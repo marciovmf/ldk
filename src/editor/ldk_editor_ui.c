@@ -941,21 +941,23 @@ static void s_editor_scene_view_camera_buttons(LDKEditorContext *editor)
 
   ldk_ui_begin_disabled(ui, camera == NULL || editor->gizmo.dragging ||
       editor->terrain_editor.stroke_active);
-  ldk_ui_set_next_width(ui, ldk_ui_px(88.0f));
+  //ldk_ui_set_next_width(ui, ldk_ui_px(88.0f));
+
+  ldk_ui_spacer(ui);
   editor->camera_navigation_enabled = ldk_ui_toggle_button(ui,
-      "Nav (Tab)", editor->camera_navigation_enabled);
+      "Navigate", editor->camera_navigation_enabled);
   ldk_ui_end_disabled(ui);
 
   ldk_ui_begin_disabled(ui, !has_selection);
-  ldk_ui_set_next_width(ui, ldk_ui_px(76.0f));
-  if (ldk_ui_button(ui, "Focus (F)"))
+  //ldk_ui_set_next_width(ui, ldk_ui_px(76.0f));
+  if (ldk_ui_button(ui, "Focus"))
   {
     ldki_editor_camera_focus_selected(editor);
   }
   ldk_ui_end_disabled(ui);
 
   ldk_ui_begin_disabled(ui, camera == NULL);
-  ldk_ui_set_next_width(ui, ldk_ui_px(104.0f));
+  //ldk_ui_set_next_width(ui, ldk_ui_px(104.0f));
   if (ldk_ui_button(ui,
           camera != NULL &&
                   camera->projection == LDK_CAMERA_PROJECTION_ORTHOGRAPHIC
@@ -968,7 +970,7 @@ static void s_editor_scene_view_camera_buttons(LDKEditorContext *editor)
 
   ldk_ui_begin_disabled(
       ui, !has_selection || editor->editor_state != LDK_EDITOR_STATE_STOPED);
-  ldk_ui_set_next_width(ui, ldk_ui_px(112.0f));
+  //ldk_ui_set_next_width(ui, ldk_ui_px(112.0f));
   if (ldk_ui_button(ui, "Align with View"))
   {
     ldki_editor_selected_align_with_view(editor);
@@ -1116,22 +1118,6 @@ static void s_editor_on_play_popup(LDKEditorContext *editor,
     else
     {
       editor->project.build_on_play = next;
-    }
-  }
-
-  ldk_ui_set_next_width(ui, ldk_ui_px(popup_width));
-  next = s_editor_on_play_option(ui, "Show stats", editor->show_statistics, false);
-  if (next != editor->show_statistics)
-  {
-    if (!s_editor_ini_bool_write(
-            &editor->editor_config_path, "show_statistics", next))
-    {
-      ldki_editor_log_warning(
-          editor, "Could not save the Statistics preference.");
-    }
-    else
-    {
-      editor->show_statistics = next;
     }
   }
 
@@ -1305,6 +1291,27 @@ static void s_editor_tool_bar(LDKEditorContext *editor)
     ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
 
   ldk_ui_set_next_weight(ui, 0.0f);
+
+  ldk_ui_push_id_cstr(ui, "show-statistics");
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_STATS];
+  ldk_ui_set_next_weight(ui, 0.0f);
+  bool show_statistics =
+      ldk_ui_toggle_icon_button(ui, icon, NULL, editor->show_statistics);
+  ldk_ui_pop_id(ui);
+  if (show_statistics != editor->show_statistics)
+  {
+    if (!s_editor_ini_bool_write(
+            &editor->editor_config_path, "show_statistics", show_statistics))
+    {
+      ldki_editor_log_warning(
+          editor, "Could not save the Statistics preference.");
+    }
+    else
+    {
+      editor->show_statistics = show_statistics;
+    }
+  }
+
   ldk_ui_set_next_width(ui, ldk_ui_px(132.0f));
   ldk_ui_combo_box_popup(ui, "On Play", on_play_popup_id);
 
@@ -1314,7 +1321,7 @@ static void s_editor_tool_bar(LDKEditorContext *editor)
         ui, !editor->project.loaded ||
                 editor->editor_state != LDK_EDITOR_STATE_STOPED);
     static const char *const play_sources[] = {
-        "Play Project", "Play Current Scene"};
+        "Play Project", "Play Scene"};
     ldk_ui_set_next_width(ui, ldk_ui_px(168.0f));
     bool play_current_scene =
         ldk_ui_combo_box(ui, play_sources, 2,

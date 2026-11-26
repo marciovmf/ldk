@@ -945,9 +945,9 @@ void ldki_editor_scene_dirty_set(LDKEditorContext *editor, bool dirty)
   }
   const bool was_dirty = s_editor_scene_is_dirty(editor);
   editor->scene_dirty = dirty;
-  /* Brush samples may call this every frame. Updating the native window
-   * title is unnecessary unless the displayed dirty marker changes. */
-  if (was_dirty != s_editor_scene_is_dirty(editor))
+  /* Brush samples may call this every frame. Refresh unconditionally when
+   * clearing dirty state because the undo history may already be cleared. */
+  if (!dirty || was_dirty != s_editor_scene_is_dirty(editor))
     s_editor_set_title(editor);
 }
 

@@ -29,7 +29,7 @@ extern "C"
 
 #ifndef LDK_UI_DEFAULT_CONTROL_HEIGHT
 /** @group ldk.module.ui */
-#define LDK_UI_DEFAULT_CONTROL_HEIGHT 22.0f
+#define LDK_UI_DEFAULT_CONTROL_HEIGHT 24.0f
 #endif
 
 #ifndef LDK_UI_DEFAULT_CONTROL_WIDTH
@@ -109,7 +109,7 @@ extern "C"
 
 #ifndef LDK_UI_DEFAULT_SPACING
 /** @group ldk.module.ui */
-#define LDK_UI_DEFAULT_SPACING 4.0f
+#define LDK_UI_DEFAULT_SPACING 6.0f
 #endif
 
 #ifndef LDK_UI_DEFAULT_PADDING

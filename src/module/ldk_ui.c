@@ -16,11 +16,6 @@
 #include <stdlib.h>
 #include <float.h>
 
-#define LDK_UI_DEFAULT_CONTROL_HEIGHT 22.0f
-#define LDK_UI_DEFAULT_SPACING 4.0f
-#define LDK_UI_DEFAULT_PADDING 4.0f
-#define LDK_UI_TITLE_BAR_HEIGHT 24.0f
-
 #define s_ui_maxf float_max
 #define s_ui_minf float_min
 #define s_ui_clampf float_clamp
