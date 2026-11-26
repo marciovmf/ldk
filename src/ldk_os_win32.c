@@ -143,6 +143,9 @@ static struct
 {
   LARGE_INTEGER frequency;
   LDKCursorType cursor_type;
+  HWND mouse_capture_window;
+  POINT mouse_capture_center;
+  POINT mouse_capture_previous;
 
   // input state
   LDKKeyboardState keyboard_state;
@@ -599,6 +602,7 @@ bool ldk_os_initialize()
 
 void ldk_os_terminate(void)
 {
+  ldk_os_mouse_capture_end();
 }
 
 void ldk_os_stack_trace_print(void)
@@ -739,6 +743,11 @@ void LDK_API ldk_os_graphics_context_destroy(LDKGCtx context)
 
 void ldk_os_window_destroy(LDKWindow window)
 {
+  if (window && ((LDKWin32Window *)window)->handle ==
+                    s_oswin32.mouse_capture_window)
+  {
+    ldk_os_mouse_capture_end();
+  }
   u32 lastWindowIndex = s_oswin32.windowCount - 1;
   for (u32 i = 0; i < s_oswin32.windowCount; i++)
   {
@@ -1469,6 +1478,10 @@ static LRESULT s_window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       // Windows does not guarantee key/button release messages after focus is
       // lost. Clear persistent input state so modifiers and mouse buttons do
       // not remain stuck when the window becomes active again.
+      if (hwnd == s_oswin32.mouse_capture_window)
+      {
+        ldk_os_mouse_capture_end();
+      }
       s_win32_input_state_clear();
     }
 
@@ -2530,6 +2543,11 @@ void ldk_os_cursor_type_set(LDKCursorType type)
   }
 
   s_oswin32.cursor_type = type;
+  if (s_oswin32.mouse_capture_window)
+  {
+    SetCursor(NULL);
+    return;
+  }
   HCURSOR hcursor = LoadCursor(NULL, cursor);
   SetCursor(hcursor);
 }
@@ -2537,6 +2555,90 @@ void ldk_os_cursor_type_set(LDKCursorType type)
 LDKCursorType ldk_os_cursor_type_get()
 {
   return s_oswin32.cursor_type;
+}
+
+bool ldk_os_mouse_capture_begin(LDKWindow window, LDKPoint center)
+{
+  RECT rect;
+  POINT top_left;
+  POINT bottom_right;
+  POINT position = {center.x, center.y};
+  POINT previous;
+  HWND hwnd = window ? ((LDKWin32Window *)window)->handle : NULL;
+
+  if (!hwnd || GetForegroundWindow() != hwnd)
+  {
+    return false;
+  }
+  if (s_oswin32.mouse_capture_window)
+  {
+    ldk_os_mouse_capture_end();
+  }
+  if (!GetClientRect(hwnd, &rect) || rect.right <= 0 || rect.bottom <= 0 ||
+      center.x < 0 || center.y < 0 || center.x >= rect.right ||
+      center.y >= rect.bottom || !GetCursorPos(&previous))
+  {
+    return false;
+  }
+  top_left = (POINT){rect.left, rect.top};
+  bottom_right = (POINT){rect.right, rect.bottom};
+  if (!ClientToScreen(hwnd, &top_left) ||
+      !ClientToScreen(hwnd, &bottom_right) ||
+      !ClientToScreen(hwnd, &position))
+  {
+    return false;
+  }
+  rect = (RECT){top_left.x, top_left.y, bottom_right.x, bottom_right.y};
+  if (!ClipCursor(&rect))
+  {
+    return false;
+  }
+  if (!SetCursorPos(position.x, position.y))
+  {
+    ClipCursor(NULL);
+    return false;
+  }
+  s_oswin32.mouse_capture_window = hwnd;
+  s_oswin32.mouse_capture_center = position;
+  s_oswin32.mouse_capture_previous = previous;
+  SetCursor(NULL);
+  return true;
+}
+
+bool ldk_os_mouse_capture_delta(LDKPoint *out_delta)
+{
+  POINT position;
+  POINT center = s_oswin32.mouse_capture_center;
+  if (!out_delta || !s_oswin32.mouse_capture_window)
+  {
+    return false;
+  }
+  if (GetForegroundWindow() != s_oswin32.mouse_capture_window ||
+      !GetCursorPos(&position) || !SetCursorPos(center.x, center.y))
+  {
+    ldk_os_mouse_capture_end();
+    return false;
+  }
+  out_delta->x = position.x - center.x;
+  out_delta->y = position.y - center.y;
+  return true;
+}
+
+void ldk_os_mouse_capture_end(void)
+{
+  HWND hwnd = s_oswin32.mouse_capture_window;
+  if (!hwnd)
+  {
+    return;
+  }
+  s_oswin32.mouse_capture_window = NULL;
+  ClipCursor(NULL);
+  if (GetForegroundWindow() == hwnd)
+  {
+    POINT previous = s_oswin32.mouse_capture_previous;
+    SetCursorPos(previous.x, previous.y);
+  }
+  ldk_os_cursor_type_set(s_oswin32.cursor_type);
 }
 
 // ---------------------------------------------------------------------------

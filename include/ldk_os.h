@@ -590,6 +590,11 @@ extern "C"
    */
   LDK_API bool ldk_os_cursor_is_in_client_area();
 
+  /* Capture the cursor at a client-space point for relative mouse look. */
+  LDK_API bool ldk_os_mouse_capture_begin(LDKWindow window, LDKPoint center);
+  LDK_API bool ldk_os_mouse_capture_delta(LDKPoint *out_delta);
+  LDK_API void ldk_os_mouse_capture_end(void);
+
   // LDKMouseState
   /** @group ldk.os */
   typedef struct
