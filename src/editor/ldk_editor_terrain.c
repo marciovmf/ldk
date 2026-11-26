@@ -32,6 +32,8 @@
 #define TERRAIN_BRUSH_MAX_RADIUS 128.0f
 #define TERRAIN_BRUSH_MAX_STRENGTH 100.0f
 
+#define TERRAIN_TALL_BUTTON LDK_UI_DEFAULT_CONTROL_HEIGHT * 2
+
 typedef struct LDKEditorTerrainUndoRegion
 {
   u32 x, y, width, height;
@@ -2978,9 +2980,9 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
   }
   ldk_ui_push_id_cstr(ui, "terrain-editor");
   ldk_ui_horizontal_line(ui);
-  ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
-  ldk_ui_begin_horizontal(ui);
-  ldk_ui_set_next_weight(ui, 1.0f);
+  ldk_ui_set_next_height(ui, ldk_ui_px(TERRAIN_TALL_BUTTON));
+  //ldk_ui_begin_horizontal(ui);
+  //ldk_ui_set_next_weight(ui, 1.0f);
   const bool editor_enabled = state->enabled;
   if (ldk_ui_toggle_icon_button(ui,
           s_terrain_ui_icon(editor, LDK_EDITOR_ICON_TERRAIN_EDITOR),
@@ -2994,40 +2996,40 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
     else
       s_terrain_brush_layer_sync(editor);
   }
-  ldk_ui_end_horizontal(ui);
+  //ldk_ui_end_horizontal(ui);
   if (state->enabled)
   {
-    ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+    ldk_ui_set_next_height(ui, ldk_ui_px(TERRAIN_TALL_BUTTON));
     ldk_ui_begin_horizontal(ui);
     const bool sculpt_active = state->enabled &&
         state->edit_mode == LDK_EDITOR_TERRAIN_EDIT_SCULPT;
     if (ldk_ui_toggle_icon_button(ui,
             s_terrain_ui_icon(editor, LDK_EDITOR_ICON_TERRAIN_EDITOR),
-            "Sculpt", sculpt_active) != sculpt_active)
+            NULL, sculpt_active) != sculpt_active)
       s_terrain_edit_mode_toggle(editor, LDK_EDITOR_TERRAIN_EDIT_SCULPT);
     const bool surface_paint_active = state->enabled &&
         state->edit_mode == LDK_EDITOR_TERRAIN_EDIT_PAINT;
     if (ldk_ui_toggle_icon_button(ui,
             s_terrain_ui_icon(editor, LDK_EDITOR_ICON_TERRAIN_TOOL_PAINTBRUSH),
-            "Paint", surface_paint_active) != surface_paint_active)
+            NULL, surface_paint_active) != surface_paint_active)
       s_terrain_edit_mode_toggle(editor, LDK_EDITOR_TERRAIN_EDIT_PAINT);
     const bool decoration_active = state->enabled &&
         state->edit_mode == LDK_EDITOR_TERRAIN_EDIT_DECORATION;
     if (ldk_ui_toggle_icon_button(ui,
             s_terrain_ui_icon(editor, LDK_EDITOR_ICON_TERRAIN_TOOL_DECORATION),
-            "Decoration", decoration_active) != decoration_active)
+            NULL, decoration_active) != decoration_active)
       s_terrain_edit_mode_toggle(editor, LDK_EDITOR_TERRAIN_EDIT_DECORATION);
     const bool trees_active = state->enabled &&
         state->edit_mode == LDK_EDITOR_TERRAIN_EDIT_TREES;
     if (ldk_ui_toggle_icon_button(ui,
             s_terrain_ui_icon(editor, LDK_EDITOR_ICON_TERRAIN_TOOL_TREE),
-            "Trees", trees_active) != trees_active)
+            NULL, trees_active) != trees_active)
       s_terrain_edit_mode_toggle(editor, LDK_EDITOR_TERRAIN_EDIT_TREES);
     const bool vegetation_active = state->enabled &&
         state->edit_mode == LDK_EDITOR_TERRAIN_EDIT_VEGETATION;
     if (ldk_ui_toggle_icon_button(ui,
             s_terrain_ui_icon(editor, LDK_EDITOR_ICON_TERRAIN_TOOL_GRASS),
-            "Vegetation", vegetation_active) != vegetation_active)
+            NULL, vegetation_active) != vegetation_active)
       s_terrain_edit_mode_toggle(editor, LDK_EDITOR_TERRAIN_EDIT_VEGETATION);
     ldk_ui_end_horizontal(ui);
   }
@@ -3035,7 +3037,7 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
   {
     if (state->edit_mode == LDK_EDITOR_TERRAIN_EDIT_SCULPT)
   {
-  ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+    ldk_ui_set_next_height(ui, ldk_ui_px(TERRAIN_TALL_BUTTON));
   ldk_ui_begin_horizontal(ui);
   bool raise_selected = state->sculpt_tool == LDK_EDITOR_TERRAIN_RAISE;
   if (ldk_ui_toggle_icon_button(ui,
@@ -3065,7 +3067,7 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
   }
   else if (state->edit_mode == LDK_EDITOR_TERRAIN_EDIT_PAINT)
   {
-    ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+    ldk_ui_set_next_height(ui, ldk_ui_px(TERRAIN_TALL_BUTTON));
     ldk_ui_begin_horizontal(ui);
     const bool paint_selected = !state->surface_paint_erase;
     if (ldk_ui_toggle_icon_button(ui,
@@ -3102,12 +3104,7 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
   else
   {
     const LDKGrassLayerKind kind = s_terrain_edit_mode_kind(state->edit_mode);
-    const char *brush_title = kind == LDK_GRASS_LAYER_DECORATION
-        ? "Decoration Brush" : (kind == LDK_GRASS_LAYER_TREE
-            ? "Tree Brush" : "Vegetation Brush");
-    ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
-    ldk_ui_label(ui, brush_title);
-    ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+    ldk_ui_set_next_height(ui, ldk_ui_px(TERRAIN_TALL_BUTTON));
     ldk_ui_begin_horizontal(ui);
     const bool paint_selected = !state->vegetation_erase;
     if (ldk_ui_toggle_icon_button(ui,
