@@ -22,6 +22,8 @@
 #define LDK_EDITOR_CAMERA_MIN_DISTANCE 0.05f
 #define LDK_EDITOR_CAMERA_MAX_DISTANCE 10000.0f
 #define LDK_EDITOR_CAMERA_MAX_PITCH 1.55334306f
+#define LDK_EDITOR_CAMERA_NAVIGATION_SPEED 0.8f
+#define LDK_EDITOR_CAMERA_FREE_LOOK_SENSITIVITY 0.003f
 #define LDK_EDITOR_SCENE_PICK_DISTANCE_EPSILON 0.0001f
 
 static bool s_editor_scene_view_drop_block_pick;
@@ -1050,6 +1052,104 @@ static bool s_editor_camera_pan(LDKEditorContext *editor,
   return true;
 }
 
+bool ldki_editor_camera_navigation_has_focus(LDKEditorContext *editor)
+{
+  return editor != NULL && editor->gizmo.scene_view_visible &&
+         !editor->game_only_active &&
+         ldki_editor_window_is_focused(editor, LDK_EDITOR_WINDOW_SCENE) &&
+         !(editor->ui.input_box_id != 0 &&
+             editor->ui.focused_id == editor->ui.input_box_id) &&
+         (!editor->ui.open_popups ||
+             x_array_ldk_ui_id_is_empty(editor->ui.open_popups));
+}
+
+void ldki_editor_camera_navigation_stop(LDKEditorContext *editor)
+{
+  if (editor->camera_navigation_captured)
+  {
+    ldk_os_mouse_capture_end();
+    editor->camera_navigation_captured = false;
+  }
+  editor->camera_navigation_enabled = false;
+}
+
+static bool s_editor_camera_navigate(LDKEditorContext *editor,
+    const LDKCamera *camera, LDKKeyboardState *keyboard, float delta_time)
+{
+  LDKEditorCameraControllerState *controller = &editor->camera_controller;
+  LDKPoint delta = {0};
+  float forward;
+  float strafe;
+  bool changed = false;
+
+  if (!editor->camera_navigation_captured)
+  {
+    LDKUIRect rect = editor->gizmo.scene_view_rect;
+    float scale = editor->ui_frame_scale;
+    LDKPoint center = {(i32)((rect.x + rect.w * 0.5f) * scale),
+        (i32)((rect.y + rect.h * 0.5f) * scale)};
+    if (!ldk_os_mouse_capture_begin(editor->window, center))
+    {
+      ldki_editor_camera_navigation_stop(editor);
+      return false;
+    }
+    editor->camera_navigation_captured = true;
+    controller->orbiting = false;
+    controller->panning = false;
+  }
+  else if (!ldk_os_mouse_capture_delta(&delta))
+  {
+    ldki_editor_camera_navigation_stop(editor);
+    return false;
+  }
+
+  if (delta.x != 0 || delta.y != 0)
+  {
+    Vec3 position = vec3_add(
+        controller->pivot, s_editor_camera_offset(controller));
+    controller->yaw -= (float)delta.x *
+        LDK_EDITOR_CAMERA_FREE_LOOK_SENSITIVITY;
+    controller->pitch = float_clamp(controller->pitch + (float)delta.y *
+        LDK_EDITOR_CAMERA_FREE_LOOK_SENSITIVITY,
+        -LDK_EDITOR_CAMERA_MAX_PITCH, LDK_EDITOR_CAMERA_MAX_PITCH);
+    controller->pivot = vec3_sub(position, s_editor_camera_offset(controller));
+    changed = true;
+  }
+
+  if (delta_time <= 0.0f ||
+      ldk_os_keyboard_key_is_pressed(keyboard, LDK_KEYCODE_CONTROL) ||
+      ldk_os_keyboard_key_is_pressed(keyboard, LDK_KEYCODE_ALT))
+  {
+    return changed;
+  }
+
+  forward = (float)ldk_os_keyboard_key_is_pressed(keyboard, LDK_KEYCODE_W) -
+            (float)ldk_os_keyboard_key_is_pressed(keyboard, LDK_KEYCODE_S);
+  strafe = (float)ldk_os_keyboard_key_is_pressed(keyboard, LDK_KEYCODE_D) -
+           (float)ldk_os_keyboard_key_is_pressed(keyboard, LDK_KEYCODE_A);
+
+  if (forward != 0.0f || strafe != 0.0f)
+  {
+    float scale = camera->projection == LDK_CAMERA_PROJECTION_ORTHOGRAPHIC
+                      ? camera->orthographic_height : controller->distance;
+    float speed = float_max(scale, 0.1f) *
+                  LDK_EDITOR_CAMERA_NAVIGATION_SPEED;
+    float yaw_sin = sinf(controller->yaw);
+    float yaw_cos = cosf(controller->yaw);
+    float pitch_sin = sinf(controller->pitch);
+    float pitch_cos = cosf(controller->pitch);
+    Vec3 movement = vec3_make(
+        strafe * yaw_cos - forward * yaw_sin * pitch_cos,
+        -forward * pitch_sin,
+        -strafe * yaw_sin - forward * yaw_cos * pitch_cos);
+    float length = vec3_len(movement);
+    controller->pivot = vec3_add(controller->pivot,
+        vec3_mul(movement, speed * delta_time / length));
+    changed = true;
+  }
+  return changed;
+}
+
 void ldki_editor_camera_update(LDKEditorContext *editor, float delta_time)
 {
   LDKEditorCameraControllerState *controller;
@@ -1065,8 +1165,6 @@ void ldki_editor_camera_update(LDKEditorContext *editor, float delta_time)
   float cursor_x;
   float cursor_y;
 
-  (void)delta_time;
-
   if (editor == NULL)
     return;
 
@@ -1079,6 +1177,17 @@ void ldki_editor_camera_update(LDKEditorContext *editor, float delta_time)
   ldk_os_keyboard_state_get(&keyboard);
   pan_modifier = ldk_os_keyboard_key_is_pressed(
       &keyboard, LDK_KEYCODE_LEFT_CONTROL);
+
+  if (editor->camera_navigation_enabled &&
+      (!ldki_editor_camera_navigation_has_focus(editor) ||
+          editor->gizmo.dragging || editor->terrain_editor.stroke_active))
+  {
+    ldki_editor_camera_navigation_stop(editor);
+  }
+  if (!editor->camera_navigation_enabled && editor->camera_navigation_captured)
+  {
+    ldki_editor_camera_navigation_stop(editor);
+  }
 
   if (!editor->gizmo.scene_view_visible ||
       x_handle_is_null(editor->editor_camera))
@@ -1100,6 +1209,16 @@ void ldki_editor_camera_update(LDKEditorContext *editor, float delta_time)
       editor->editor_camera, LDK_COMPONENT_TYPE_CAMERA);
   if (camera == NULL)
   {
+    return;
+  }
+
+  if (editor->camera_navigation_enabled)
+  {
+    if (s_editor_camera_navigate(editor, camera, &keyboard, delta_time))
+    {
+      s_editor_camera_apply(editor);
+    }
+    controller->pan_block_pick = true;
     return;
   }
 

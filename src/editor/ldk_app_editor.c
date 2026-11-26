@@ -382,6 +382,51 @@ static bool on_event_keyboard(const LDKEvent *event, void *state)
       return false;
     }
 
+    if (ldki_editor_camera_navigation_has_focus(editor) &&
+        !event->keyboard_event.ctrl_is_down &&
+        !event->keyboard_event.shift_is_down &&
+        !event->keyboard_event.alt_is_down)
+    {
+      if (event->keyboard_event.keyCode == LDK_KEYCODE_TAB)
+      {
+        editor->camera_navigation_tab_consumed = true;
+        if (!editor->gizmo.dragging && !editor->terrain_editor.stroke_active)
+        {
+          if (editor->camera_navigation_enabled)
+          {
+            ldki_editor_camera_navigation_stop(editor);
+          }
+          else
+          {
+            editor->camera_navigation_enabled = true;
+          }
+        }
+        return true;
+      }
+
+      if (editor->camera_navigation_enabled)
+      {
+        switch (event->keyboard_event.keyCode)
+        {
+        case LDK_KEYCODE_W:
+        case LDK_KEYCODE_S:
+        case LDK_KEYCODE_A:
+        case LDK_KEYCODE_D:
+        case LDK_KEYCODE_Q:
+        case LDK_KEYCODE_E:
+        case LDK_KEYCODE_R:
+        case LDK_KEYCODE_F:
+        case LDK_KEYCODE_DELETE:
+          return true;
+        case LDK_KEYCODE_ESCAPE:
+          ldki_editor_camera_navigation_stop(editor);
+          return true;
+        default:
+          break;
+        }
+      }
+    }
+
     if (undo_window_focused &&
         editor->editor_state == LDK_EDITOR_STATE_STOPED &&
         event->keyboard_event.ctrl_is_down &&
@@ -684,6 +729,7 @@ static void s_editor_game_only_update(LDKEditorContext *editor)
 
   if (active && !editor->game_only_active)
   {
+    ldki_editor_camera_navigation_stop(editor);
     editor->game_only_previous_present_game = editor->renderer->present_game;
     editor->game_only_previous_camera_enabled = camera && camera->enabled;
     editor->game_only_previous_width = editor->renderer->game_width;
@@ -851,6 +897,13 @@ static bool on_event_frame(const LDKEvent *event, void *state)
 static bool on_event_window(const LDKEvent *event, void *state)
 {
   LDKEditorContext *editor = (LDKEditorContext *)state;
+
+  if (event->window_event.type == LDK_WINDOW_EVENT_DEACTIVATE ||
+      event->window_event.type == LDK_WINDOW_EVENT_MINIMIZED ||
+      event->window_event.type == LDK_WINDOW_EVENT_CLOSE)
+  {
+    ldki_editor_camera_navigation_stop(editor);
+  }
 
   if (event->window_event.type == LDK_WINDOW_EVENT_CLOSE)
   {
@@ -1815,6 +1868,17 @@ static void s_editor_update(LDKEditorContext *editor, i32 window_width,
       .h = (float)window_height / editor->ui_frame_scale};
   ldki_editor_mouse_state_get(editor, &mouse_state);
   ldk_os_keyboard_state_get(&kbd_state);
+  if (editor->camera_navigation_captured)
+  {
+    memset(mouse_state.button, 0, sizeof(mouse_state.button));
+    mouse_state.wheel_delta = 0;
+  }
+  if (editor->camera_navigation_tab_consumed)
+  {
+    // The editor consumed Tab; do not also advance the UI focus.
+    kbd_state.key[LDK_KEYCODE_TAB] = 0;
+    editor->camera_navigation_tab_consumed = false;
+  }
   ldk_input_game_view_clear();
   ldki_editor_gizmo_begin_ui_frame(editor);
 
@@ -4595,6 +4659,7 @@ static bool s_editor_project_action_process(LDKEditorContext *editor)
 
 static void s_editor_terminate(LDKEditorContext *editor)
 {
+  ldki_editor_camera_navigation_stop(editor);
   ldk_log_info("Editor shutdown: stopping profiler capture.\n");
   s_editor_profiler_stop(editor);
   ldk_log_info("Editor shutdown: stopping profiler writer thread.\n");

@@ -939,6 +939,13 @@ static void s_editor_scene_view_camera_buttons(LDKEditorContext *editor)
 
   ldk_ui_push_id_cstr(ui, "scene-camera");
 
+  ldk_ui_begin_disabled(ui, camera == NULL || editor->gizmo.dragging ||
+      editor->terrain_editor.stroke_active);
+  ldk_ui_set_next_width(ui, ldk_ui_px(88.0f));
+  editor->camera_navigation_enabled = ldk_ui_toggle_button(ui,
+      "Nav (Tab)", editor->camera_navigation_enabled);
+  ldk_ui_end_disabled(ui);
+
   ldk_ui_begin_disabled(ui, !has_selection);
   ldk_ui_set_next_width(ui, ldk_ui_px(76.0f));
   if (ldk_ui_button(ui, "Focus (F)"))
@@ -1113,8 +1120,7 @@ static void s_editor_on_play_popup(LDKEditorContext *editor,
   }
 
   ldk_ui_set_next_width(ui, ldk_ui_px(popup_width));
-  next = s_editor_on_play_option(ui, "Show stats", editor->show_statistics,
-      false);
+  next = s_editor_on_play_option(ui, "Show stats", editor->show_statistics, false);
   if (next != editor->show_statistics)
   {
     if (!s_editor_ini_bool_write(

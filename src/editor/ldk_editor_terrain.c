@@ -1619,7 +1619,8 @@ void ldki_editor_terrain_view_update(
    * the Pan tool both move the scene; middle/right drags pan/orbit it. */
   LDKKeyboardState keyboard;
   ldk_os_keyboard_state_get(&keyboard);
-  if (editor->camera_controller.panning ||
+  if (editor->camera_navigation_captured ||
+      editor->camera_controller.panning ||
       editor->camera_controller.orbiting ||
       editor->gizmo.mode == LDK_EDITOR_GIZMO_MODE_PAN ||
       ldk_os_keyboard_key_is_pressed(
@@ -2486,6 +2487,19 @@ static bool s_terrain_vegetation_float_row(LDKEditorContext *editor,
   return true;
 }
 
+/* Keep rotation sliders on a fixed visual scale. Linking the slider bounds
+ * to the opposite value made the Min thumb move when only Max was edited.
+ * Clamp the edited value separately to preserve Min <= Max. */
+static bool s_terrain_vegetation_rotation_row(LDKEditorContext *editor,
+    const char *label, float *value, float other, bool is_min)
+{
+  float previous = *value;
+  (void)s_terrain_vegetation_float_row(editor, label, value,
+      -360.0f, 360.0f);
+  *value = is_min ? fminf(*value, other) : fmaxf(*value, other);
+  return *value != previous;
+}
+
 static bool s_terrain_vegetation_bool_row(LDKEditorContext *editor,
     const char *label, bool *value)
 {
@@ -2790,18 +2804,18 @@ static void s_terrain_vegetation_type_inspector(LDKEditorContext *editor,
     changed |= s_terrain_vegetation_float_row(editor, "Max Scale Z",
         &type.scale_max.z, type.scale_min.z,
         fmaxf(20.0f, type.scale_max.z));
-    changed |= s_terrain_vegetation_float_row(editor, "Min Rotation X",
-        &type.rotation_min.x, -360.0f, type.rotation_max.x);
-    changed |= s_terrain_vegetation_float_row(editor, "Min Rotation Y",
-        &type.rotation_min.y, -360.0f, type.rotation_max.y);
-    changed |= s_terrain_vegetation_float_row(editor, "Min Rotation Z",
-        &type.rotation_min.z, -360.0f, type.rotation_max.z);
-    changed |= s_terrain_vegetation_float_row(editor, "Max Rotation X",
-        &type.rotation_max.x, type.rotation_min.x, 360.0f);
-    changed |= s_terrain_vegetation_float_row(editor, "Max Rotation Y",
-        &type.rotation_max.y, type.rotation_min.y, 360.0f);
-    changed |= s_terrain_vegetation_float_row(editor, "Max Rotation Z",
-        &type.rotation_max.z, type.rotation_min.z, 360.0f);
+    changed |= s_terrain_vegetation_rotation_row(editor, "Min Rotation X",
+        &type.rotation_min.x, type.rotation_max.x, true);
+    changed |= s_terrain_vegetation_rotation_row(editor, "Min Rotation Y",
+        &type.rotation_min.y, type.rotation_max.y, true);
+    changed |= s_terrain_vegetation_rotation_row(editor, "Min Rotation Z",
+        &type.rotation_min.z, type.rotation_max.z, true);
+    changed |= s_terrain_vegetation_rotation_row(editor, "Max Rotation X",
+        &type.rotation_max.x, type.rotation_min.x, false);
+    changed |= s_terrain_vegetation_rotation_row(editor, "Max Rotation Y",
+        &type.rotation_max.y, type.rotation_min.y, false);
+    changed |= s_terrain_vegetation_rotation_row(editor, "Max Rotation Z",
+        &type.rotation_max.z, type.rotation_min.z, false);
   }
   else
   {

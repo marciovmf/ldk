@@ -420,6 +420,9 @@ typedef struct LDKEditorContext
   LDKEntity editor_camera;
   LDKRendererViewId scene_view;
   LDKEditorCameraControllerState camera_controller;
+  bool camera_navigation_enabled;
+  bool camera_navigation_captured;
+  bool camera_navigation_tab_consumed;
   LDKEditorGizmoState gizmo;
   XArray *hierarchy_expanded_entities;
   bool initialized;
@@ -510,6 +513,8 @@ bool ldki_editor_project_settings_apply(
 bool ldki_editor_project_clean_build_request(LDKEditorContext *editor);
 bool ldki_editor_font_apply(
     LDKEditorContext *editor, const char *font_path, i32 font_size);
+bool ldki_editor_camera_navigation_has_focus(LDKEditorContext *editor);
+void ldki_editor_camera_navigation_stop(LDKEditorContext *editor);
 void ldki_editor_camera_update(LDKEditorContext *editor, float delta_time);
 bool ldki_editor_camera_focus_selected(LDKEditorContext *editor);
 bool ldki_editor_camera_projection_toggle(LDKEditorContext *editor);
