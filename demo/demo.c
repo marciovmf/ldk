@@ -15,6 +15,7 @@
 #include <ldk_game.h>
 #include <ldk_mesh.h>
 #include <module/ldk_asset_manager.h>
+#include <module/ldk_ui.h>
 #include <component/ldk_transform.h>
 #include <stdx/stdx_math.h>
 
@@ -344,6 +345,24 @@ bool game_start(LDKGame *game)
   }
 
   return true;
+}
+
+void game_ui(LDKGame *game, LDKUIContext *ui)
+{
+  (void)game;
+
+  ldk_ui_begin_window_fixed(ui, "Game UI Test",
+      ldk_rectf(24.0f, 24.0f, 260.0f, 120.0f),
+      LDK_UI_WINDOW_TOOL);
+
+  ldk_ui_label(ui, "Game UI is rendering.");
+
+  if (ldk_ui_button(ui, "Test button"))
+  {
+    ldk_log_info("Game UI test button clicked.\n");
+  }
+
+  ldk_ui_end_window(ui);
 }
 
 void game_update(LDKGame *game, float delta_time)

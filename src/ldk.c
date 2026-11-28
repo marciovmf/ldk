@@ -45,6 +45,9 @@
 #include <string.h>
 #include <stdio.h>
 
+#define LDK_GAME_UI_DEFAULT_FONT "assets/InterDisplay-Regular.ttf"
+#define LDK_GAME_UI_DEFAULT_FONT_SIZE 18
+
 struct LDKRoot
 {
   // Engine Modules
@@ -57,6 +60,8 @@ struct LDKRoot
   LDKConfig config;
   LDKEventQueue event_queue;
   LDKGame game;
+  LDKUIContext game_ui;
+  LDKFontInstance *game_ui_font_instance;
   LDKRHIContext rhi;
   LDKRenderer renderer;
   XLogger logger;
@@ -67,6 +72,7 @@ struct LDKRoot
   bool game_step_requested;
   bool game_updating;
   bool game_stop_requested;
+  bool game_ui_initialized;
   LDKWindow window;
   LDKGCtx graphics;
   u64 previous_ticks;
@@ -451,6 +457,24 @@ static void s_stub_game_update(LDKGame *game, float delta_time)
   (void)delta_time;
 }
 
+#ifdef LDK_MONOLITHIC
+#if defined(_MSC_VER)
+void ldk_game_ui_optional_stub(LDKGame *game, LDKUIContext *ui)
+{
+  (void)game;
+  (void)ui;
+}
+
+#if defined(_M_IX86)
+#pragma comment(linker, "/alternatename:_game_ui=_ldk_game_ui_optional_stub")
+#else
+#pragma comment(linker, "/alternatename:game_ui=ldk_game_ui_optional_stub")
+#endif
+#elif defined(__GNUC__) || defined(__clang__)
+extern void game_ui(LDKGame *game, LDKUIContext *ui) __attribute__((weak));
+#endif
+#endif
+
 static void s_stub_game_terminate(LDKGame *game)
 {
   (void)game;
@@ -745,6 +769,7 @@ void s_game_instance_init_default(LDKGame *game)
   game->initialized = false;
   game->start = s_stub_game_start;
   game->update = s_stub_game_update;
+  game->ui = NULL;
   game->stop = s_stub_game_stop;
   game->terminate = s_stub_game_terminate;
   game->metadata_count = NULL;
@@ -770,6 +795,13 @@ bool ldk_game_instance_load_static(void)
   game->initialize = game_initialize;
   game->start = game_start;
   game->update = game_update;
+#if defined(_MSC_VER)
+  game->ui = game_ui == ldk_game_ui_optional_stub ? NULL : game_ui;
+#elif defined(__GNUC__) || defined(__clang__)
+  game->ui = game_ui ? game_ui : NULL;
+#else
+  game->ui = NULL;
+#endif
   game->stop = game_stop;
   game->terminate = game_terminate;
   game->metadata_count = game_component_metadata_count;
@@ -844,6 +876,12 @@ bool ldk_game_instance_load_from_shared_lib(const char *path)
   if (func_ptr)
   {
     game->update = (LDKGameUpdateFunc)func_ptr;
+  }
+
+  func_ptr = ldk_os_library_fuction_ptr_get(lib, LDK_GAME_UI_FUNC_NAME);
+  if (func_ptr)
+  {
+    game->ui = (LDKGameUIFunc)func_ptr;
   }
 
   func_ptr = ldk_os_library_fuction_ptr_get(lib, LDK_GAME_STOP_FUNC_NAME);
@@ -943,6 +981,28 @@ bool ldk_engine_config_from_ini(
   s_config_resolve_path(
       &out_config->game_dll, &out_config->runtree_path, game_dll);
 
+  // section: ui
+  const char *ui_font =
+      x_ini_get(ini, "ui", "font", LDK_GAME_UI_DEFAULT_FONT);
+  if (ui_font == NULL || ui_font[0] == 0)
+  {
+    ui_font = LDK_GAME_UI_DEFAULT_FONT;
+  }
+  if (!ldk_asset_path_set(&out_config->ui_font, ui_font))
+  {
+    ldk_log_error("Invalid game UI font asset path: '%s'.\n", ui_font);
+    return false;
+  }
+
+  out_config->ui_font_size =
+      x_ini_get_i32(ini, "ui", "font_size", LDK_GAME_UI_DEFAULT_FONT_SIZE);
+  if (out_config->ui_font_size < 6 || out_config->ui_font_size > 96)
+  {
+    ldk_log_error("Invalid game UI font size: %d.\n",
+        out_config->ui_font_size);
+    return false;
+  }
+
   // scetion: graphics
   out_config->resolution_width =
       x_ini_get_i32(ini, "graphics", "resolution_width", 400);
@@ -975,6 +1035,134 @@ bool ldk_engine_config_from_ini(
       &out_config->icon_path, &out_config->runtree_path, icon_path);
 
   return true;
+}
+
+static void s_game_ui_terminate(LDKRoot *e)
+{
+  if (e == NULL || !e->game_ui_initialized)
+  {
+    return;
+  }
+
+  ldk_ui_terminate(&e->game_ui);
+  e->game_ui_font_instance = NULL;
+  e->game_ui_initialized = false;
+}
+
+static bool s_game_ui_initialize(LDKRoot *e)
+{
+  const char *font_path;
+  i32 font_size;
+  LDKAssetFont font;
+  LDKAssetFontData *font_data;
+  LDKFontAtlasDesc font_atlas_desc = {0};
+  LDKUIConfig ui_config = {0};
+
+  if (e == NULL || e->game.ui == NULL || e->game_ui_initialized)
+  {
+    return true;
+  }
+
+  if (e->config.ui_font.buf[0] != 0)
+  {
+    font_path = e->config.ui_font.buf;
+  }
+  else
+  {
+    font_path = LDK_GAME_UI_DEFAULT_FONT;
+  }
+
+  if (e->config.ui_font_size >= 6 && e->config.ui_font_size <= 96)
+  {
+    font_size = e->config.ui_font_size;
+  }
+  else
+  {
+    font_size = LDK_GAME_UI_DEFAULT_FONT_SIZE;
+  }
+
+  font = ldk_asset_manager_font_load_shared(&e->asset_manager, font_path);
+  if (!ldk_asset_manager_font_is_alive(&e->asset_manager, font))
+  {
+    ldk_log_error("Failed to load game UI font '%s'.\n", font_path);
+    return false;
+  }
+
+  font_data = ldk_asset_manager_font_get(&e->asset_manager, font);
+  if (font_data == NULL || font_data->face == NULL)
+  {
+    ldk_log_error("Failed to resolve game UI font '%s'.\n", font_path);
+    return false;
+  }
+
+  font_atlas_desc.padding = 1;
+  font_atlas_desc.page_width = 256;
+  font_atlas_desc.page_height = 256;
+  e->game_ui_font_instance = ldk_ttf_get_instance(
+      font_data->face, (float)font_size, &font_atlas_desc);
+  if (e->game_ui_font_instance == NULL)
+  {
+    ldk_log_error("Failed to create game UI font instance for '%s'.\n",
+        font_path);
+    return false;
+  }
+
+  ui_config.frame_arena_size = 1024 * 4;
+  ui_config.initial_vertex_capacity =
+      e->config.initial_ui_vertex_capacity > 0
+          ? (u32)e->config.initial_ui_vertex_capacity
+          : 1024u;
+  ui_config.initial_index_capacity =
+      e->config.initial_ui_index_capacity > 0
+          ? (u32)e->config.initial_ui_index_capacity
+          : 256u;
+  ui_config.initial_command_capacity = 32;
+  ui_config.initial_window_capacity = 16;
+  ui_config.initial_id_stack_capacity = 16;
+  ui_config.font = e->game_ui_font_instance;
+  ui_config.font_texture_user = &e->renderer;
+  ui_config.get_font_page_texture =
+      ldk_renderer_get_font_page_texture_callback;
+
+  if (!ldk_ui_initialize(&e->game_ui, &ui_config))
+  {
+    ldk_ui_terminate(&e->game_ui);
+    e->game_ui_font_instance = NULL;
+    ldk_log_error("Failed to initialize game UI.\n");
+    return false;
+  }
+
+  ldk_ui_clipboard_window_set(&e->game_ui, e->window);
+  e->game_ui_initialized = true;
+  return true;
+}
+
+static void s_game_ui_frame(LDKRoot *e, float delta_time)
+{
+  LDKMouseState mouse_state;
+  LDKKeyboardState keyboard_state;
+  LDKUIRect viewport;
+
+  if (e == NULL || !e->game_started || e->game_stop_requested ||
+      e->game.ui == NULL || !e->game_ui_initialized ||
+      e->renderer.game_width == 0 || e->renderer.game_height == 0)
+  {
+    return;
+  }
+
+  ldk_input_mouse_state_get(&mouse_state);
+  ldk_input_keyboard_state_get(&keyboard_state);
+
+  viewport = ldk_rectf(0.0f, 0.0f, (float)e->renderer.game_width,
+      (float)e->renderer.game_height);
+  ldk_ui_begin_frame(&e->game_ui, delta_time, &mouse_state, &keyboard_state,
+      NULL, viewport);
+  e->game_updating = true;
+  e->game.ui(&e->game, &e->game_ui);
+  e->game_updating = false;
+  ldk_ui_end_frame(&e->game_ui);
+  ldk_renderer_submit_game_ui(
+      &e->renderer, ldk_ui_get_render_data(&e->game_ui));
 }
 
 bool ldk_game_instance_initialize(void)
@@ -1033,6 +1221,7 @@ void ldk_game_instance_terminate(void)
   }
 
   e->game.terminate(&e->game);
+  s_game_ui_terminate(e);
   e->game.initialized = false;
 }
 
@@ -1141,6 +1330,11 @@ bool ldk_game_instance_start(void)
     ok = e->game.start(&e->game);
   }
 
+  if (ok && !e->game_stop_requested)
+  {
+    ok = s_game_ui_initialize(e);
+  }
+
   if (!ok || e->game_stop_requested)
   {
     /* A failed initializer did not call game_start. */
@@ -1148,6 +1342,7 @@ bool ldk_game_instance_start(void)
     {
       e->game.stop(&e->game);
     }
+    s_game_ui_terminate(e);
 
     e->game_updating = false;
     e->game_started = false;
@@ -1205,6 +1400,7 @@ bool ldk_game_instance_stop(void)
     e->game.stop(&e->game);
     e->game_updating = false;
   }
+  s_game_ui_terminate(e);
 
   if (e->ecs.system.is_started)
   {
@@ -2333,6 +2529,10 @@ void ldk_engine_frame(void)
       ldk_ecs_system_bucket_run(
           &e->ecs, LDK_SYSTEM_BUCKET_RENDER, delta_time);
     }
+
+    /* Game UI is presentation, not simulation. Keep it active while the
+     * gameplay update and system registry are paused. */
+    s_game_ui_frame(e, delta_time);
   }
   s_broadcast_frame_event(
       LDK_FRAME_EVENT_SUBMIT_AFTER, current_ticks, delta_time);

@@ -36,6 +36,7 @@
 #include <module/ldk_eventqueue.h>
 #include <module/ldk_eventqueue.h>
 #include <module/ldk_system.h>
+#include <module/ldk_ui.h>
 
 #include <stdx/stdx_log.h>
 #include <stdx/stdx_filesystem.h>
@@ -51,7 +52,7 @@
 
 /* Increment when shared engine/game layouts or calling contracts change. */
 /** @group ldk.game */
-#define LDK_GAME_ABI_VERSION 6u
+#define LDK_GAME_ABI_VERSION 7u
 /** @group ldk.game */
 #define LDK_GAME_ABI_VERSION_NAME "game_abi_version"
 /**
@@ -73,6 +74,11 @@ LDK_GAME_API bool game_register_systems(void);
 
 LDK_GAME_API bool game_start(struct LDKGame* game);
 LDK_GAME_API void game_update(struct LDKGame* game, float delta_time);
+/* Optional per-frame game UI callback. When exported, the engine owns the
+ * LDKUIContext lifecycle and invokes this independently of the simulation
+ * tick, including while gameplay is paused.
+ */
+LDK_GAME_API void game_ui(struct LDKGame *game, LDKUIContext *ui);
 LDK_GAME_API void game_stop(struct LDKGame* game);
 LDK_GAME_API void game_terminate(struct LDKGame* game);
 LDK_GAME_API u32 game_component_metadata_count(void);
@@ -120,6 +126,13 @@ typedef bool (*LDKGameStartFunc)(struct LDKGame* game);
  */
 typedef void (*LDKGameUpdateFunc)(struct LDKGame* game, float delta_time);
 /**
+ * @brief Optional game-module entry point called to build screen-space UI.
+ * @param game Game instance associated with this operation.
+ * @param ui Engine-owned UI context for the game view.
+ * @group ldk.game
+ */
+typedef void (*LDKGameUIFunc)(struct LDKGame *game, LDKUIContext *ui);
+/**
  * @brief Game-module entry point called when gameplay stops.
  * @param game Game instance associated with this operation.
  * @group ldk.game
@@ -160,6 +173,11 @@ typedef const LDKComponentMeta* (*LDKGameComponentMetadataGetFunc)(u32 index);
 #define LDK_GAME_UPDATE_FUNC_NAME "game_update"
 #endif
 
+#ifndef LDK_GAME_UI_FUNC_NAME
+/** @group ldk.game */
+#define LDK_GAME_UI_FUNC_NAME "game_ui"
+#endif
+
 #ifndef LDK_GAME_STOP_FUNC_NAME
 /** @group ldk.game */
 #define LDK_GAME_STOP_FUNC_NAME "game_stop"
@@ -189,6 +207,7 @@ typedef struct LDKGame
   LDKGameInitializeFunc initialize;
   LDKGameStartFunc      start;
   LDKGameUpdateFunc     update;
+  LDKGameUIFunc         ui;
   LDKGameStopFunc       stop;
   LDKGameTerminateFunc  terminate;
   LDKGameComponentMetadataCountFunc metadata_count;

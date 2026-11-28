@@ -421,9 +421,9 @@ static LDKRHIBindings s_renderer_ui_pass_get_draw_bindings(
   return bindings;
 }
 
-static void s_renderer_ui_pass(LDKRenderer* owner,
+static void s_renderer_ui_pass_to_target(LDKRenderer* owner,
     LDKRendererUIPass* renderer, LDKRendererFrameDomainStats* stats,
-    LDKUIRenderData const* render_data,
+    LDKUIRenderData const* render_data, LDKRHITexture target,
     const LDKRendererFrameDesc* frame_desc, bool present)
 {
   if (renderer == NULL || !renderer->is_initialized || render_data == NULL ||
@@ -475,7 +475,7 @@ static void s_renderer_ui_pass(LDKRenderer* owner,
   LDKRHIPassDesc pass_desc;
   ldk_rhi_pass_desc_defaults(&pass_desc);
   pass_desc.color_attachment_count = 1;
-  pass_desc.color_attachments[0].texture = LDK_RHI_INVALID_RESOURCE;
+  pass_desc.color_attachments[0].texture = target;
   pass_desc.color_attachments[0].load_op = frame_desc->clear_color_enabled
       ? LDK_RHI_LOAD_OP_CLEAR : LDK_RHI_LOAD_OP_LOAD;
   pass_desc.color_attachments[0].store_op = LDK_RHI_STORE_OP_STORE;
@@ -578,3 +578,11 @@ static void s_renderer_ui_pass(LDKRenderer* owner,
   ldk_rhi_pass_end(renderer->rhi);
 }
 
+static void s_renderer_ui_pass(LDKRenderer* owner,
+    LDKRendererUIPass* renderer, LDKRendererFrameDomainStats* stats,
+    LDKUIRenderData const* render_data,
+    const LDKRendererFrameDesc* frame_desc, bool present)
+{
+  s_renderer_ui_pass_to_target(owner, renderer, stats, render_data,
+      LDK_RHI_INVALID_RESOURCE, frame_desc, present);
+}

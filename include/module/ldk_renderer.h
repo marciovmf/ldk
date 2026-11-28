@@ -987,6 +987,7 @@ extern "C" {
     LDKRendererBlurPass blur_pass;
     LDKRendererPostProcessPass post_process_pass;
     LDKUIRenderData const* submitted_ui;
+    LDKUIRenderData const* submitted_game_ui;
     u32 game_width;
     u32 game_height;
     bool present_game;
@@ -2011,6 +2012,24 @@ extern "C" {
    * @group ldk.module.renderer
    */
   LDK_API void ldk_renderer_submit_ui(
+      LDKRenderer* renderer,
+      LDKUIRenderData const* render_data);
+
+  /**
+   * @brief Submit UI render data for the game view in the current frame.
+   *
+   * The UI is composited over the final game-view output after post processing
+   * and before the game view is presented or sampled by the editor.
+   *
+   * The render data is not copied, so it must remain valid until the frame is
+   * rendered. After rendering, the renderer clears the submitted game UI
+   * pointer.
+   *
+   * @param renderer Renderer instance.
+   * @param render_data UI render data to draw over the game view this frame.
+   * @group ldk.module.renderer
+   */
+  LDK_API void ldk_renderer_submit_game_ui(
       LDKRenderer* renderer,
       LDKUIRenderData const* render_data);
 

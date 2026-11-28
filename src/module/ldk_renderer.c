@@ -4516,6 +4516,22 @@ void ldk_renderer_render_frame(
       rendered_game = rendered;
     }
   }
+  if (rendered_game && renderer->submitted_game_ui != NULL)
+  {
+    LDKRHITexture game_texture = s_renderer_view_output_texture(game_view);
+    if (game_texture != LDK_RHI_INVALID_RESOURCE)
+    {
+      LDKRendererFrameDesc game_ui_desc = {0};
+      game_ui_desc.framebuffer_width = (i32)game_view->width;
+      game_ui_desc.framebuffer_height = (i32)game_view->height;
+      game_ui_desc.clear_color_enabled = false;
+
+      s_renderer_ui_pass_to_target(renderer, &renderer->ui_pass,
+          &renderer->current_frame_stats.game, renderer->submitted_game_ui,
+          game_texture, &game_ui_desc, false);
+    }
+  }
+
   bool presented_game = false;
   if (rendered_game && renderer->present_game)
   {
@@ -4552,6 +4568,7 @@ void ldk_renderer_render_frame(
   renderer->submitted_text_count = 0;
   renderer->submitted_light_count = 0;
   renderer->submitted_ui = NULL;
+  renderer->submitted_game_ui = NULL;
   s_renderer_finish_views(renderer);
 
   u64 frame_end_ticks = ldk_os_time_ticks_get();
@@ -4901,6 +4918,17 @@ void ldk_renderer_submit_ui(
   }
 
   renderer->submitted_ui = render_data;
+}
+
+void ldk_renderer_submit_game_ui(
+    LDKRenderer* renderer, LDKUIRenderData const* render_data)
+{
+  if (renderer == NULL || !renderer->is_initialized)
+  {
+    return;
+  }
+
+  renderer->submitted_game_ui = render_data;
 }
 
 static bool s_renderer_submit_mesh(LDKRenderer* renderer,

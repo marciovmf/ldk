@@ -11,6 +11,7 @@
 #define LDK_H
 
 #include <ldk_common.h>
+#include <ldk_asset.h>
 #include <ldk_os.h>
 #include <stdx/stdx_log.h>
 #include <stdx/stdx_filesystem.h>
@@ -80,6 +81,7 @@ extern "C"
     XFSPath asset_root;
     XFSPath log_file;
     XFSPath game_dll;
+    LDKAssetPath ui_font;
     i32 display_width;
     i32 display_height;
     i32 resolution_width;
@@ -88,6 +90,7 @@ extern "C"
     float shadow_distance;
     i32 initial_ui_index_capacity;
     i32 initial_ui_vertex_capacity;
+    i32 ui_font_size;
     bool fullscreen;
   } LDKConfig;
 
