@@ -575,6 +575,8 @@ bool ldki_editor_project_release_request(LDKEditorContext *editor);
 bool ldki_editor_project_build_cancel_request(LDKEditorContext *editor);
 void ldki_editor_register_commands(LDKEditorContext *editor);
 void ldki_editor_scene_dirty_set(LDKEditorContext *editor, bool dirty);
+void ldki_editor_entity_required_systems_add(LDKEditorContext *editor,
+    LDKEntity entity, u32 first_component, bool recursive);
 bool ldki_editor_scene_discard_confirm(LDKEditorContext *editor);
 void ldki_editor_confirm_quit(LDKEditorContext *editor);
 bool ldki_editor_show_open_project_dialog(

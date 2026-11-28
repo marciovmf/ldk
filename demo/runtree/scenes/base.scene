@@ -17,7 +17,7 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: 3.95748019, 8.36245251, 24.4608898
+            local_position: 0.00000000, 0.00000000, 0.00000000
             local_scale: 1.00000000, 1.00000000, 1.00000000
             local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
         - type: 4294967276 # LDKTerrainComponent
@@ -409,7 +409,7 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: 7.36570406, 8.98694992, 20.7252254
+            local_position: 7.36570406, 9.32317829, 20.7252254
             local_scale: 2.28125000, 2.28125000, 2.28125000
             local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
         - type: 4294967292 # LDKMeshSource
@@ -478,7 +478,6 @@ scene:
             simulation_space: 0
             sort_mode: 1
   systems:
-    - id: "0x2b2d1d8cc2f66d1e"
     - id: "0x05047ea6f003fb8f"
       data:
         aim_marker_prefab: -1
@@ -487,12 +486,12 @@ scene:
     - id: "0x0da6bbd10b0612d1"
       data:
         seed: 0
-        min_tilt_degrees: 12.1017570
-        max_tilt_degrees: 62.3520927
-        tilt_direction_degrees: 298.568207
-        wind_direction_degrees: 63.2147675
-        wind_force: 0.772321463
-        wind_speed: 0.224634990
+        min_tilt_degrees: 0.00000000
+        max_tilt_degrees: 0.00000000
+        tilt_direction_degrees: 0.00000000
+        wind_direction_degrees: 0.00000000
+        wind_force: 0.515662670
+        wind_speed: 0.313253045
         color_noise_texture: -1
         color_noise_scale: 0.0199999996
         color_stop_1_position: 0.300000012
@@ -501,9 +500,9 @@ scene:
         color_stop_1_color: 2797234943
         color_stop_2_color: 1890277119
         color_stop_3_color: 1115506943
-        specular: 0.887227416
-        shininess: 220.252335
-        emission: 0.478504688
+        specular: 0.00000000
+        shininess: 1.00000000
+        emission: 0.00000000
         casts_shadows: false
         unlit: false
         lod_start_distance: 0.00000000

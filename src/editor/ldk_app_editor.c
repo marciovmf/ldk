@@ -951,6 +951,54 @@ void ldki_editor_scene_dirty_set(LDKEditorContext *editor, bool dirty)
     s_editor_set_title(editor);
 }
 
+/* Authoring convenience only. Do not alter live gameplay systems. */
+void ldki_editor_entity_required_systems_add(LDKEditorContext *editor,
+    LDKEntity entity, u32 first_component, bool recursive)
+{
+  if (!editor || editor->editor_state != LDK_EDITOR_STATE_STOPED)
+    return;
+
+  LDKECS *ecs = ldk_module_get(LDK_MODULE_ECS);
+  LDKGame *game = ldk_game_get();
+  const LDKEntityInfo *info = ecs
+      ? ldk_entity_info_get(&ecs->entity, entity) : NULL;
+  if (!info || !game) return;
+
+  for (u32 i = first_component; i < info->components.component_count; ++i)
+  {
+    const LDKComponentMeta *meta = ldk_scene_component_meta_find_by_type(
+        game, info->components.component_type[i]);
+    if (!meta) continue;
+    for (u32 j = 0; j < meta->required_system_count; ++j)
+    {
+      u32 old_count = editor->current_scene_systems.count;
+      if (!ldk_scene_systems_add(&editor->current_scene_systems,
+              meta->required_systems[j]))
+      {
+        ldki_editor_log_error(editor, "Failed to associate required scene system.");
+      }
+      else if (editor->current_scene_systems.count != old_count)
+      {
+        ldki_editor_scene_dirty_set(editor, true);
+      }
+    }
+  }
+
+  if (!recursive) return;
+  const LDKTransform *transform = ldk_entity_transform_get_const(
+      &ecs->entity, &ecs->component, entity);
+  LDKEntity child = transform ? transform->first_child : x_handle_null();
+  while (!x_handle_is_null(child))
+  {
+    const LDKTransform *child_transform = ldk_entity_transform_get_const(
+        &ecs->entity, &ecs->component, child);
+    if (!child_transform) break;
+    LDKEntity next = child_transform->next_sibling;
+    ldki_editor_entity_required_systems_add(editor, child, 0u, true);
+    child = next;
+  }
+}
+
 bool ldki_editor_scene_discard_confirm(LDKEditorContext *editor)
 {
   if (!s_editor_scene_is_dirty(editor))
@@ -1391,6 +1439,7 @@ static bool s_editor_selected_entity_duplicate(LDKEditorContext *editor)
   }
   else
   {
+    ldki_editor_entity_required_systems_add(editor, duplicate, 0u, true);
     editor->selected_entity = duplicate;
     editor->selected_system_id = 0;
     ldki_editor_scene_dirty_set(editor, true);

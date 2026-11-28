@@ -2321,6 +2321,7 @@ static void s_project_explorer_on_file_double_click(
       }
       else
       {
+        ldki_editor_entity_required_systems_add(editor, root, 0u, true);
         editor->selected_entity = root;
         editor->selected_system_id = 0;
         editor->scene_properties_selected = false;

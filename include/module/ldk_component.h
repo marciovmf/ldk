@@ -37,6 +37,11 @@
  * option preserves index identity: elements cannot be reordered or removed
  * from the middle of the array through the Inspector.
  *
+ * The optional annotation argument systems=SystemA,SystemB tells the editor
+ * to associate those systems with the scene when adding the component.
+ * This does not impose runtime dependencies. Names must identify systems
+ * known to Comet (public names or generated system symbol names).
+ *
  * Component structs do not need to be registered manually.
  */
 

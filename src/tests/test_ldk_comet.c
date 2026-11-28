@@ -247,6 +247,63 @@ static int test_comet_system_validation(void)
   return 0;
 }
 
+static int test_comet_component_system_requirements(void)
+{
+  const char *component_source =
+      "//@component systems=LocalSystem,NativeSystem\n"
+      "typedef struct TestComponent { float value; } TestComponent;\n";
+  const char *local_source =
+      "//@system name=LocalSystem\n"
+      "void local_update(void *data, const LDKEntityGroup *group, float dt);\n";
+  const char *native_source =
+      "//@system name=NativeSystem\n"
+      "void native_update(void *data, const LDKEntityGroup *group, float dt);\n";
+  LDKMetaState state;
+  LDKMetaState external = {0};
+  ASSERT_TRUE(test_comet_parse(&state, component_source));
+  ASSERT_EQ(state.components[0].system_count, 2u);
+  state.source_text = local_source;
+  ASSERT_TRUE(ldk_meta_parse_system_at(&state, local_source, "local.h"));
+  ASSERT_FALSE(ldk_meta_resolve_component_systems(&state, NULL));
+  ASSERT_TRUE(strstr(state.error, "unknown system 'NativeSystem'") != NULL);
+  ASSERT_EQ(state.error_line, 1u);
+  external.source_path = "native.h";
+  external.source_text = native_source;
+  ASSERT_TRUE(ldk_meta_parse_system_at(&external, native_source, "native.h"));
+  ASSERT_TRUE(ldk_meta_resolve_component_systems(&state, &external));
+  ASSERT_EQ(state.components[0].system_ids[0], state.systems[0].id);
+  ASSERT_EQ(state.components[0].system_ids[1], external.systems[0].id);
+  ASSERT_EQ(state.system_count, 1u);
+  test_comet_clear(&external);
+  test_comet_clear(&state);
+  return 0;
+}
+
+static int test_comet_component_system_annotation_failures(void)
+{
+  const char *invalid[] =
+  {
+    "//@component systems=\n",
+    "//@component systems=First,\n",
+    "//@component systems=First,,Second\n",
+    "//@component systems=First,First\n",
+    "//@component systems=First, Second\n",
+    "//@component systems=123\n",
+    "//@component system=First\n",
+  };
+  for (u32 i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i)
+  {
+    char source[256];
+    snprintf(source, sizeof(source), "%s%s", invalid[i],
+        "typedef struct TestComponent { float value; } TestComponent;\n");
+    LDKMetaState state;
+    ASSERT_FALSE(test_comet_parse(&state, source));
+    ASSERT_EQ(state.error_line, 1u);
+    test_comet_clear(&state);
+  }
+  return 0;
+}
+
 static int test_comet_editor_callback_validation(void)
 {
   const char *source =
@@ -315,6 +372,7 @@ static int test_comet_generator_fixture(void)
   buffer[length] = 0;
   ASSERT_TRUE(strstr(buffer, "LDK_COMPONENT_TestCometComponent") != NULL);
   ASSERT_TRUE(strstr(buffer, "LDK_SYSTEM_TestCometSystem") != NULL);
+  ASSERT_TRUE(strstr(buffer, "static const u64 required_systems[]") != NULL);
   ASSERT_TRUE(strstr(buffer, "ldk_array_element_TestCometElement") != NULL);
   ASSERT_TRUE(strstr(buffer, "ldk_enum_TestCometMode") != NULL);
   ASSERT_TRUE(strstr(buffer, "test_comet_editor_callback") != NULL);
@@ -334,6 +392,8 @@ int main(void)
     X_TEST(test_comet_inspect_failures),
     X_TEST(test_comet_group_failures),
     X_TEST(test_comet_system_validation),
+    X_TEST(test_comet_component_system_requirements),
+    X_TEST(test_comet_component_system_annotation_failures),
     X_TEST(test_comet_editor_callback_validation),
     X_TEST(test_comet_generator_fixture),
     X_TEST(test_comet_array_element_fields_reallocation),

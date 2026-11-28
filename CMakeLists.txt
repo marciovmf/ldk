@@ -380,6 +380,14 @@ function(ldk_game_build)
 
   list(REMOVE_DUPLICATES GAME_METADATA_INPUTS)
 
+  # Native systems are visible to the game's component annotations, but are
+  # generated and registered separately by the engine.
+  ldk_collect_headers_from_dir(GAME_NATIVE_SYSTEM_HEADERS "${INCLUDE_DIR}/system")
+  ldk_collect_headers_from_dir(GAME_NATIVE_COMPONENT_HEADERS "${INCLUDE_DIR}/component")
+  set(GAME_NATIVE_METADATA_INPUTS
+    ${GAME_NATIVE_COMPONENT_HEADERS} ${GAME_NATIVE_SYSTEM_HEADERS}
+    "${INCLUDE_DIR}/module/ldk_audio.h")
+
   # Track the complete metadata input set, including .c/.cpp function-system
   # sources. When an input is removed, the remaining files can all be older
   # than the generated metadata header, so ordinary file dependencies alone
@@ -392,6 +400,10 @@ function(ldk_game_build)
   foreach(metadata_input IN LISTS GAME_METADATA_INPUTS)
     file(TO_CMAKE_PATH "${metadata_input}" metadata_input_path)
     string(APPEND GAME_METADATA_INPUTS_TEXT "${metadata_input_path}\n")
+  endforeach()
+  foreach(metadata_input IN LISTS GAME_NATIVE_METADATA_INPUTS)
+    file(TO_CMAKE_PATH "${metadata_input}" metadata_input_path)
+    string(APPEND GAME_METADATA_INPUTS_TEXT "external:${metadata_input_path}\n")
   endforeach()
   # The input-set template changes when a component/system is added or removed.
   # Keeping templates outside generated/ lets the build restore deleted outputs.
@@ -441,9 +453,11 @@ function(ldk_game_build)
     COMMAND ${CMAKE_COMMAND} -E make_directory "${GAME_METADATA_DIR}"
     COMMAND $<TARGET_FILE:comet>
       "${GAME_METADATA_HEADER}" ${GAME_METADATA_INPUTS}
+      --external-systems ${GAME_NATIVE_METADATA_INPUTS}
     DEPENDS
       comet
       ${GAME_METADATA_INPUTS}
+      ${GAME_NATIVE_METADATA_INPUTS}
       "${GAME_METADATA_INPUTS_STAMP}"
       "${GAME_METADATA_INCLUDES_HEADER}"
     COMMAND_EXPAND_LISTS

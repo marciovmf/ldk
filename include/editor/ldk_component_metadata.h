@@ -151,6 +151,8 @@ extern "C"
     u32 field_count;
     const LDKComponentGroupMeta *groups;
     u32 group_count;
+    const u64 *required_systems;
+    u32 required_system_count;
   } LDKComponentMeta;
 
   /**

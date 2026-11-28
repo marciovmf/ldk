@@ -57,6 +57,9 @@ typedef struct LDKMetaComponent
   u32 first_group;
   u32 group_count;
   bool scalar;
+  char systems[16][128];
+  u64 system_ids[16];
+  u32 system_count;
   const char *source_path;
   u32 source_line;
 } LDKMetaComponent;
@@ -1538,6 +1541,52 @@ static const char* ldk_meta_find_matching_brace(const char* open_brace)
   return NULL;
 }
 
+/* Component annotations use public system names or generated symbol names. */
+static bool ldk_meta_parse_component_options(LDKMetaState *state,
+    const char *marker, LDKMetaComponent *component)
+{
+  const char *cursor = marker + strlen("//@component");
+  while (*cursor == ' ' || *cursor == '\t') ++cursor;
+  if (!*cursor || *cursor == '\r' || *cursor == '\n') return true;
+  if (strncmp(cursor, "systems=", 8) != 0)
+  {
+    ldk_meta_set_error(state, "expected systems= in component annotation");
+    return false;
+  }
+  cursor += 8;
+  for (;;)
+  {
+    const char *begin = cursor;
+    if (!isalpha((unsigned char)*cursor) && *cursor != '_')
+      goto invalid;
+    while (ldk_meta_is_ident_char(*cursor) && *cursor) ++cursor;
+    size_t length = (size_t)(cursor - begin);
+    if (length >= sizeof(component->systems[0]) ||
+        component->system_count >= 16u)
+      goto invalid;
+    char *name = component->systems[component->system_count];
+    memcpy(name, begin, length);
+    name[length] = 0;
+    for (u32 i = 0; i < component->system_count; ++i)
+    {
+      if (strcmp(name, component->systems[i]) == 0)
+      {
+        ldk_meta_set_error(state, "duplicate system requirement");
+        return false;
+      }
+    }
+    ++component->system_count;
+    if (*cursor != ',') break;
+    ++cursor;
+  }
+  while (*cursor == ' ' || *cursor == '\t') ++cursor;
+  if (!*cursor || *cursor == '\r' || *cursor == '\n') return true;
+invalid:
+  ldk_meta_set_error(state,
+      "systems expects comma-separated C identifiers (maximum 16)");
+  return false;
+}
+
 static bool ldk_meta_parse_component_at(LDKMetaState* state, const char* marker)
 {
   const char* typedef_struct = NULL;
@@ -1551,6 +1600,8 @@ static bool ldk_meta_parse_component_at(LDKMetaState* state, const char* marker)
   memset(&component, 0, sizeof(component));
   component.source_path = state->source_path;
   component.source_line = ldk_meta_line_at(state->source_text, marker);
+  if (!ldk_meta_parse_component_options(state, marker, &component))
+    return false;
 
   typedef_struct = strstr(marker, "typedef");
   if (!typedef_struct)
@@ -2812,7 +2863,7 @@ static bool ldk_meta_write_header(LDKMetaState* state, const char* output_path)
       ldk_meta_write_c_string(out, field->display_name);
       fprintf(out, ", NULL, NULL },\n");
     }
-    fprintf(out, "  };\n  static const LDKComponentMeta meta = {\"%s\", 0u, sizeof(%s), fields, %uu, NULL, 0u};\n",
+    fprintf(out, "  };\n  static const LDKComponentMeta meta = {\"%s\", 0u, sizeof(%s), fields, %uu, NULL, 0u, NULL, 0u};\n",
         element->type_name, element->type_name, element->field_count);
     fprintf(out, "  return &meta;\n}\n\n");
   }
@@ -2825,6 +2876,14 @@ static bool ldk_meta_write_header(LDKMetaState* state, const char* output_path)
     fprintf(out, "static inline const LDKComponentMeta* %s(void)\n", component->meta_fn_name);
     fprintf(out, "{\n");
     ldk_meta_write_groups(out, state, component->first_group, component->group_count);
+    if (component->system_count)
+    {
+      fprintf(out, "  static const u64 required_systems[] = {");
+      for (u32 n = 0; n < component->system_count; ++n)
+        fprintf(out, "%s0x%016llxULL", n ? ", " : "",
+            (unsigned long long)component->system_ids[n]);
+      fprintf(out, "};\n");
+    }
     for (u32 f = 0; f < component->field_count; ++f)
     {
       const LDKMetaField *field = &state->fields[component->first_field + f];
@@ -2909,7 +2968,9 @@ static bool ldk_meta_write_header(LDKMetaState* state, const char* output_path)
     {
       fprintf(out, "    NULL,\n");
     }
-    fprintf(out, "    %uu\n", component->group_count);
+    fprintf(out, "    %uu,\n", component->group_count);
+    fprintf(out, "    %s,\n", component->system_count ? "required_systems" : "NULL");
+    fprintf(out, "    %uu\n", component->system_count);
     fprintf(out, "  };\n\n");
     fprintf(out, "  return &meta;\n");
     fprintf(out, "}\n\n");
@@ -3261,10 +3322,55 @@ static bool ldk_meta_validate_atlas_region_fields(LDKMetaState *state)
   return true;
 }
 
-bool ldk_meta_generate_header(const char **input_files, u32 input_file_count,
-                              const char* output_header_path)
+static bool ldk_meta_resolve_component_systems(LDKMetaState *state,
+    const LDKMetaState *external)
+{
+  for (u32 i = 0; i < state->component_count; ++i)
+  {
+    LDKMetaComponent *component = &state->components[i];
+    for (u32 n = 0; n < component->system_count; ++n)
+    {
+      const char *name = component->systems[n];
+      u64 id = 0;
+      const LDKMetaState *catalogs[] = {state, external};
+      bool ambiguous = false;
+      for (u32 c = 0; c < 2u; ++c)
+      {
+        const LDKMetaState *catalog = catalogs[c];
+        if (!catalog) continue;
+        for (u32 j = 0; j < catalog->system_count; ++j)
+        {
+          const LDKMetaSystem *system = &catalog->systems[j];
+          if (strcmp(name, system->name) != 0 &&
+              strcmp(name, system->symbol_name) != 0) continue;
+          if (id) ambiguous = true;
+          id = system->id;
+        }
+      }
+      bool duplicate = false;
+      for (u32 j = 0; j < n; ++j)
+        if (component->system_ids[j] == id) duplicate = true;
+      if (!id || ambiguous || duplicate)
+      {
+        ldk_meta_error_location(state, component->source_path,
+            component->source_line);
+        snprintf(state->error, sizeof(state->error),
+            "component '%s': %s system '%s'", component->type_name,
+            ambiguous ? "ambiguous" : duplicate ? "duplicate" : "unknown", name);
+        return false;
+      }
+      component->system_ids[n] = id;
+    }
+  }
+  return true;
+}
+
+static bool ldk_meta_generate_header_with_external_systems(
+    const char **input_files, u32 input_file_count, const char *output_header_path,
+    const char **external_files, u32 external_file_count)
 {
   LDKMetaState state;
+  LDKMetaState external = {0};
   u32 i = 0;
   bool ok = true;
 
@@ -3303,6 +3409,30 @@ bool ldk_meta_generate_header(const char **input_files, u32 input_file_count,
   }
 
   if (ok && !ldk_meta_check_collisions(&state))
+  {
+    ldk_meta_print_error(&state, NULL);
+    ok = false;
+  }
+
+  /* Parse native declarations in a separate catalog: they must not be
+   * emitted again in the game-generated metadata. */
+  for (u32 j = 0; ok && j < external_file_count; ++j)
+  {
+    if (!ldk_meta_parse_enums(&external, external_files[j]))
+    {
+      ldk_meta_print_error(&external, external_files[j]);
+      ok = false;
+    }
+  }
+  for (u32 j = 0; ok && j < external_file_count; ++j)
+  {
+    if (!ldk_meta_parse_file(&external, external_files[j]))
+    {
+      ldk_meta_print_error(&external, external_files[j]);
+      ok = false;
+    }
+  }
+  if (ok && !ldk_meta_resolve_component_systems(&state, &external))
   {
     ldk_meta_print_error(&state, NULL);
     ok = false;
@@ -3381,16 +3511,31 @@ bool ldk_meta_generate_header(const char **input_files, u32 input_file_count,
   free(state.systems);
   free(state.enums);
   free(state.editor_callbacks);
+  free(external.structures);
+  free(external.components);
+  free(external.fields);
+  free(external.groups);
+  free(external.systems);
+  free(external.enums);
+  free(external.editor_callbacks);
 
   return ok;
 }
 
+
+bool ldk_meta_generate_header(const char **input_files, u32 input_file_count,
+    const char *output_header_path)
+{
+  return ldk_meta_generate_header_with_external_systems(input_files,
+      input_file_count, output_header_path, NULL, 0u);
+}
 
 #ifndef LDK_COMET_NO_MAIN
 void show_usage()
 {
   printf("usage\ncmg output_file <files>\n");
   printf("<files> is a list of C headers and sources\n");
+  printf("Optional: --external-systems <native headers>\n");
 }
 
 int main(i32 argc, const char** argv)
@@ -3401,12 +3546,25 @@ int main(i32 argc, const char** argv)
     return 1;
   }
 
-  const u32 num_files = argc - 2;
+  u32 num_files = (u32)(argc - 2);
   const char** files = &argv[2];
+  const char **external_files = NULL;
+  u32 external_count = 0;
+  for (u32 i = 0; i < num_files; ++i)
+  {
+    if (strcmp(files[i], "--external-systems") == 0)
+    {
+      external_files = files + i + 1u;
+      external_count = num_files - i - 1u;
+      num_files = i;
+      break;
+    }
+  }
   XTimer timer;
 
   x_timer_start(&timer);
-  bool success = ldk_meta_generate_header(files, num_files, argv[1]);
+  bool success = ldk_meta_generate_header_with_external_systems(
+      files, num_files, argv[1], external_files, external_count);
   XTime elapsed = x_timer_elapsed(&timer);
   double milliseconds = x_time_milliseconds(elapsed);
 

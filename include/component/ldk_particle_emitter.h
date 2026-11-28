@@ -70,7 +70,7 @@ extern "C"
   } LDKParticleRuntime;
 
   /** @group ldk.component.particle_emitter */
-  //@component
+  //@component systems=ParticleSystem
   typedef struct LDKParticleEmitter
   {
     bool enabled;

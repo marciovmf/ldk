@@ -23,7 +23,7 @@ typedef struct TestCometElement
 
 X_ARRAY_TYPE(TestCometElement)
 
-//@component
+//@component systems=TestCometSystem
 typedef struct TestCometComponent
 {
   //@inspect slider min=0 max=100

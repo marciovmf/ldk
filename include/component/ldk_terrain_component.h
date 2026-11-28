@@ -39,7 +39,7 @@ typedef struct LDKTerrainVegetationDensity
 } LDKTerrainVegetationDensity;
 
 /** @group ldk.component.terrain */
-//@component
+//@component systems=LDKTerrainSystem,GrassSystem
 typedef struct LDKTerrainComponent
 {
   //@begin_group "Geometry"

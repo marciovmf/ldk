@@ -214,6 +214,8 @@ static const LDKComponentMeta s_editor_scene_properties_meta =
   7,
   NULL,
   0,
+  NULL,
+  0,
 };
 
 typedef struct LDKEditorInspectorInputState
@@ -6107,6 +6109,7 @@ static void s_editor_inspector_add_component_draw(
     ldk_ui_set_next_width(ui, ldk_ui_px(popup_content_width));
     if (ldk_ui_button_flat(ui, component_name))
     {
+      u32 first_component = ldk_entity_component_count(&ecs->entity, entity);
       void *component = ldk_ecs_component_add(entity, component_type, NULL);
       bool initialized = component != NULL;
 
@@ -6130,6 +6133,8 @@ static void s_editor_inspector_add_component_draw(
           editor->selected_instance = 0;
         }
 
+        ldki_editor_entity_required_systems_add(editor, entity,
+            first_component, false);
         s_editor_inspector_component_expanded_set(component_type, true);
         ldki_editor_scene_dirty_set(editor, true);
         ldk_ui_close_current_popup(ui);
