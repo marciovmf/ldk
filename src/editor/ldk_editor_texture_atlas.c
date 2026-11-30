@@ -1014,7 +1014,7 @@ static void s_atlas_sprites_panel(LDKEditorContext *editor, LDKUIContext *ui)
   delete_icon.size = ldk_sizef(16.0f, 16.0f);
   delete_icon.texture = ldk_renderer_texture_ui_handle(
       editor->renderer, editor->ui_atlas);
-  delete_icon.color = ui->theme.colors[LDK_UI_COLOR_CONTROL_TEXT];
+  delete_icon.color = ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
   delete_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_DELETE];
 
   ldk_ui_push_id_cstr(ui, "atlas_sprites");

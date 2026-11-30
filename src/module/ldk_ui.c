@@ -678,7 +678,7 @@ static bool s_ui_icon_valid(LDKUIIcon icon)
 }
 
 /**
- * Retrieves an icon from the active theme and applies its control text color.
+ * Retrieves an icon from the active theme with its default icon color role.
  * @arg ctx UI context that owns the active theme.
  * @arg slot Theme icon slot to retrieve.
  * @return Configured theme icon, or an empty icon for an invalid request.
@@ -702,7 +702,7 @@ static LDKUIIcon s_ui_theme_icon(LDKUIContext *ctx, LDKUIThemeIconSlot slot)
  * @arg ctx UI context that owns the active rendering buffers.
  * @arg icon Icon descriptor containing texture, UV, and tint information.
  * @arg rect Screen-space rectangle occupied by the icon.
- * @arg color Requested tint color. The current implementation uses icon.color.
+ * @arg color Requested tint color.
  * @arg clip_rect Clip rectangle applied while rendering the icon.
  */
 static void s_ui_render_icon(LDKUIContext *ctx, LDKUIIcon icon, LDKUIRect rect,
@@ -1168,7 +1168,7 @@ static u32 s_ui_render_icon_color(LDKUIContext *ctx, LDKUIIcon icon,
   case LDK_UI_ICON_COLOR_SUCCESS:
     return ctx->theme.colors[LDK_UI_COLOR_ICON_SUCCESS];
   default:
-    return ctx->theme.colors[LDK_UI_COLOR_ICON_DEFAULT];
+    return ctx->theme.colors[LDK_UI_COLOR_ICON_TINT];
   }
 }
 
@@ -2527,9 +2527,9 @@ bool ldk_ui_theme_get(LDKUIThemeType type, LDKUITheme *theme)
   theme->colors[LDK_UI_COLOR_CONTROL_TEXT_ACTIVE] = control_text;
   theme->colors[LDK_UI_COLOR_CONTROL_TEXT_ACTIVE_HOVERED] = control_text;
   theme->colors[LDK_UI_COLOR_CONTROL_TEXT_DISABLED] = text_disabled;
-  theme->colors[LDK_UI_COLOR_ICON_DEFAULT] = control_text;
-  theme->colors[LDK_UI_COLOR_ICON_HOVERED] = control_text;
-  theme->colors[LDK_UI_COLOR_ICON_ACTIVE] = control_text;
+  theme->colors[LDK_UI_COLOR_ICON_TINT] = 0xFFFFFFFFu;
+  theme->colors[LDK_UI_COLOR_ICON_HOVERED] = 0xFFFFFFFFu;
+  theme->colors[LDK_UI_COLOR_ICON_ACTIVE] = 0xFFFFFFFFu;
   theme->colors[LDK_UI_COLOR_ICON_HIGHLIGHT] =
       type == LDK_UI_THEME_DEFAULT_DARK ? 0x85BCEAFFu : 0x205A92FFu;
   theme->colors[LDK_UI_COLOR_ICON_DISABLED] =

@@ -419,7 +419,7 @@ static LDKUIIcon s_editor_console_entry_icon(
       ldk_sizef(LDK_UI_DEFAULT_CONTROL_HEIGHT, LDK_UI_DEFAULT_CONTROL_HEIGHT);
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
-  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_TEXT];
+  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];
 
   if (type == LDK_EDITOR_CONSOLE_ENTRY_INFO)
   {
@@ -700,7 +700,7 @@ static void s_editor_console_toolbar(
       LDK_UI_DEFAULT_CONTROL_HEIGHT);
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
-  icon.color = ui->theme.colors[LDK_UI_COLOR_CONTROL_TEXT];
+  icon.color = ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
 
   ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
   ldk_ui_begin_horizontal(ui);

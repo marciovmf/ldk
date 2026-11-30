@@ -249,6 +249,7 @@ static const ProjectExplorerFileIcon s_project_explorer_file_icons[] = {
     {"hpp", LDK_EDITOR_ICON_CODE},
     {"hxx", LDK_EDITOR_ICON_CODE},
     {"inl", LDK_EDITOR_ICON_CODE},
+    {"ini", LDK_EDITOR_ICON_INI},
     {"vert", LDK_EDITOR_ICON_CODE},
     {"png", LDK_EDITOR_ICON_IMAGE},
     {"jpg", LDK_EDITOR_ICON_IMAGE},
@@ -263,8 +264,9 @@ static const ProjectExplorerFileIcon s_project_explorer_file_icons[] = {
     {"mp3", LDK_EDITOR_ICON_AUDIO_FILE},
     {"flac", LDK_EDITOR_ICON_AUDIO_FILE},
     {"scene", LDK_EDITOR_ICON_PROJECT},
-    {"prefab", LDK_EDITOR_ICON_OBJECT},
+    {"prefab", LDK_EDITOR_ICON_PREFAB},
     {"ldk", LDK_EDITOR_ICON_DATA_OBJECT},
+    {"log", LDK_EDITOR_ICON_LOG},
     {"tml", LDK_EDITOR_ICON_DATA_OBJECT},
     {"anim", LDK_EDITOR_ICON_DATA_OBJECT},
     {"material", LDK_EDITOR_ICON_MATERIAL},
@@ -3948,7 +3950,7 @@ static void s_project_explorer_files_draw(LDKEditorContext *editor,
   up_dir_icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
   up_dir_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_FOLDER_UP];
-  up_dir_icon.color = ui->theme.colors[LDK_UI_COLOR_CONTROL_TEXT];
+  up_dir_icon.color = ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
 
   ldk_ui_set_next_width(ui, ldk_ui_px(24.0f));
 

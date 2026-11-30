@@ -309,7 +309,7 @@ static LDKUIIcon s_editor_status_message_icon(
       LDK_UI_DEFAULT_CONTROL_HEIGHT, LDK_UI_DEFAULT_CONTROL_HEIGHT);
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
-  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_TEXT];
+  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];
 
   if (type == LDK_EDITOR_CONSOLE_ENTRY_INFO)
   {
@@ -467,7 +467,7 @@ static void s_editor_status_bar(LDKEditorContext *editor)
       LDK_UI_DEFAULT_CONTROL_HEIGHT);
   build_icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
-  build_icon.color = ui->theme.colors[LDK_UI_COLOR_CONTROL_TEXT];
+  build_icon.color = ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
   build_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_HEXAGON];
 
   if (!editor->project_build.active && editor->job_history_count > 0)

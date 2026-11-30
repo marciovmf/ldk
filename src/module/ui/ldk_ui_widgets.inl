@@ -501,6 +501,7 @@ bool ldk_ui_widget_tab(LDKUIContext *ctx, LDKUIId id, LDKUIIcon icon,
       s_ui_maxf(0.0f, box.rect.w - LDK_UI_TAB_BAR_TAB_PADDING * 2.0f);
   content_rect.h = box.rect.h;
 
+  icon.color = s_ui_render_icon_color(ctx, icon, frame.visual_state);
   s_ui_render_icon_label_nowrap(
       ctx, icon, text, content_rect, text_color, box.clip);
 
@@ -514,7 +515,7 @@ bool ldk_ui_widget_toggle(
   LDKUIFrameState frame;
   u32 bg;
   u32 border;
-  u32 text_color;
+  u32 icon_color;
   float check_size;
   LDKUIRect check_rect;
 
@@ -537,7 +538,6 @@ bool ldk_ui_widget_toggle(
 
   bg = s_ui_render_control_bg_color(ctx, frame.visual_state);
   border = s_ui_render_control_border_color(ctx, frame.visual_state);
-  text_color = s_ui_render_control_text_color(ctx, frame.visual_state);
 
   s_ui_render_quad(ctx, box.rect, bg, box.clip, 0);
   s_ui_render_border(
@@ -547,6 +547,8 @@ bool ldk_ui_widget_toggle(
       s_ui_theme_icon(ctx, value ? LDK_UI_THEME_ICON_TOGGLE_CHECKED
                                  : LDK_UI_THEME_ICON_TOGGLE_UNCHECKED);
 
+  icon_color = s_ui_render_icon_color(ctx, toggle_icon, frame.visual_state);
+
   if (s_ui_icon_valid(toggle_icon))
   {
     check_rect.w = s_ui_minf(toggle_icon.size.w, box.rect.w);
@@ -554,7 +556,7 @@ bool ldk_ui_widget_toggle(
     check_rect.x = box.rect.x + (box.rect.w - check_rect.w) * 0.5f;
     check_rect.y = box.rect.y + (box.rect.h - check_rect.h) * 0.5f;
 
-    s_ui_render_icon(ctx, toggle_icon, check_rect, text_color, box.clip);
+    s_ui_render_icon(ctx, toggle_icon, check_rect, icon_color, box.clip);
   }
   else if (value)
   {
@@ -564,7 +566,7 @@ bool ldk_ui_widget_toggle(
     check_rect.w = check_size;
     check_rect.h = check_size;
 
-    s_ui_render_quad(ctx, check_rect, text_color, box.clip, 0);
+    s_ui_render_quad(ctx, check_rect, icon_color, box.clip, 0);
   }
 
   return value;
@@ -2512,7 +2514,8 @@ static bool s_ui_widget_combo_box_header(LDKUIContext *ctx, LDKUIId id,
     text_rect.w =
         s_ui_maxf(0.0f, icon_rect.x - LDK_UI_DEFAULT_SPACING - text_rect.x);
 
-    s_ui_render_icon(ctx, icon, icon_rect, text_color, box.clip);
+    s_ui_render_icon(ctx, icon, icon_rect,
+        s_ui_render_icon_color(ctx, icon, frame.visual_state), box.clip);
   }
 
   LDKUIRect text_clip = s_ui_rect_intersect(&box.clip, &text_rect);

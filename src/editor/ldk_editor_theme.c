@@ -41,7 +41,7 @@ static const LDKEditorThemeColorEntry s_editor_theme_colors[] = {
     S_EDITOR_THEME_COLOR(CONTROL_TEXT_ACTIVE),
     S_EDITOR_THEME_COLOR(CONTROL_TEXT_ACTIVE_HOVERED),
     S_EDITOR_THEME_COLOR(CONTROL_TEXT_DISABLED),
-    S_EDITOR_THEME_COLOR(ICON_DEFAULT),
+    S_EDITOR_THEME_COLOR(ICON_TINT),
     S_EDITOR_THEME_COLOR(ICON_HOVERED),
     S_EDITOR_THEME_COLOR(ICON_ACTIVE),
     S_EDITOR_THEME_COLOR(ICON_HIGHLIGHT),
@@ -1356,6 +1356,13 @@ static void s_editor_theme_editor_colors_show(LDKEditorContext *editor)
 
     if (*color != previous)
     {
+      if (entry->slot == LDK_UI_COLOR_ICON_TINT)
+      {
+        if (state->theme.colors[LDK_UI_COLOR_ICON_HOVERED] == previous)
+          state->theme.colors[LDK_UI_COLOR_ICON_HOVERED] = *color;
+        if (state->theme.colors[LDK_UI_COLOR_ICON_ACTIVE] == previous)
+          state->theme.colors[LDK_UI_COLOR_ICON_ACTIVE] = *color;
+      }
       s_editor_theme_editor_apply(editor);
     }
   }

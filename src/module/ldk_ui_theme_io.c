@@ -34,7 +34,7 @@ static LDKUIThemeColorEntry const s_ui_theme_tml_colors[] = {
     S_UI_THEME_COLOR(CONTROL_TEXT_ACTIVE),
     S_UI_THEME_COLOR(CONTROL_TEXT_ACTIVE_HOVERED),
     S_UI_THEME_COLOR(CONTROL_TEXT_DISABLED),
-    S_UI_THEME_COLOR(ICON_DEFAULT),
+    S_UI_THEME_COLOR(ICON_TINT),
     S_UI_THEME_COLOR(ICON_HOVERED),
     S_UI_THEME_COLOR(ICON_ACTIVE),
     S_UI_THEME_COLOR(ICON_HIGHLIGHT),
@@ -242,6 +242,12 @@ static u32 s_ui_theme_tml_symbol_find(
 static bool s_ui_theme_tml_color_slot_find(
     TMLString name, LDKUIColorSlot *out_slot)
 {
+  if (s_ui_theme_tml_name_equals(name, "COLOR_ICON_DEFAULT"))
+  {
+    *out_slot = LDK_UI_COLOR_ICON_TINT;
+    return true;
+  }
+
   for (u32 i = 0;
        i < sizeof(s_ui_theme_tml_colors) / sizeof(s_ui_theme_tml_colors[0]);
        ++i)
@@ -658,13 +664,35 @@ static bool s_ui_theme_tml_document_resolve(TMLDocument const *doc,
   }
 
   // Only explicit COLOR_* declarations override the inherited palette.
+  bool icon_hovered_explicit = false;
+  bool icon_active_explicit = false;
+  bool icon_tint_explicit = false;
   for (u32 i = 0; i < count; ++i)
   {
     if (symbols[i].kind == LDK_UI_THEME_TML_SYMBOL_COLOR)
     {
-      theme.theme.colors[symbols[i].slot] = symbols[i].color;
+      LDKUIColorSlot slot = symbols[i].slot;
+      // Prefer the canonical spelling if both it and the legacy alias occur.
+      if (slot == LDK_UI_COLOR_ICON_TINT)
+      {
+        bool canonical = s_ui_theme_tml_name_equals(
+            symbols[i].entry->name, "COLOR_ICON_TINT");
+        if (icon_tint_explicit && !canonical)
+          continue;
+        icon_tint_explicit = canonical;
+      }
+      icon_hovered_explicit |= slot == LDK_UI_COLOR_ICON_HOVERED;
+      icon_active_explicit |= slot == LDK_UI_COLOR_ICON_ACTIVE;
+      theme.theme.colors[slot] = symbols[i].color;
     }
   }
+
+  if (!icon_hovered_explicit)
+    theme.theme.colors[LDK_UI_COLOR_ICON_HOVERED] =
+        theme.theme.colors[LDK_UI_COLOR_ICON_TINT];
+  if (!icon_active_explicit)
+    theme.theme.colors[LDK_UI_COLOR_ICON_ACTIVE] =
+        theme.theme.colors[LDK_UI_COLOR_ICON_TINT];
 
   *out_theme = theme;
   ok = true;

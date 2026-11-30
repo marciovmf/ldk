@@ -3971,7 +3971,7 @@ static void s_editor_inspector_scene_properties_draw(
     apply_icon.texture =
         ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
     apply_icon.color =
-        editor->ui.theme.colors[LDK_UI_COLOR_CONTROL_TEXT];
+        editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];
     apply_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_HEART];
 
     ldk_ui_set_next_width(&editor->ui, ldk_ui_px(24.0f));
@@ -5366,7 +5366,7 @@ static bool s_editor_inspector_system_draw(
       ldk_sizef(LDK_UI_DEFAULT_CONTROL_HEIGHT, LDK_UI_DEFAULT_CONTROL_HEIGHT);
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
-  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_CONTROL_TEXT];
+  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_SYSTEM];
 
   ldk_ui_push_id_cstr(ui, "system");
@@ -5400,7 +5400,7 @@ static bool s_editor_inspector_system_draw(
     apply_rect.w = 24.0f;
     apply_rect.h = LDK_UI_DEFAULT_CONTROL_HEIGHT;
     apply_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_HEART];
-    apply_icon.color = editor->ui.theme.colors[LDK_UI_COLOR_CONTROL_TEXT];
+    apply_icon.color = editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];
 
     ldk_ui_begin_disabled(ui, !can_apply);
     if (ldk_ui_widget_icon_button(
@@ -5824,7 +5824,7 @@ static void s_editor_inspector_array_draw(LDKEditorContext *editor,
       LDK_UI_DEFAULT_CONTROL_HEIGHT);
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
-  icon.color = ui->theme.colors[LDK_UI_COLOR_CONTROL_TEXT];
+  icon.color = ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
   u64 owner_id = (((u64)entity.version << 32) | entity.index) ^
       (((u64)component_type * 0x9e3779b97f4a7c15ULL) >> 1);
   u32 group_id = (array_index << 16) | 0xffffu;
@@ -6306,7 +6306,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
   icon.size =
       ldk_sizef(LDK_UI_DEFAULT_CONTROL_HEIGHT, LDK_UI_DEFAULT_CONTROL_HEIGHT);
 
-  const rgba32 flat_color = editor->ui.theme.colors[LDK_UI_COLOR_CONTROL_TEXT];
+  const rgba32 flat_color = editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];
 
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
@@ -6369,8 +6369,9 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
     ldk_ui_push_id_cstr(ui, "prefab_section");
     /* Matches other Inspector sections and keeps the Path read-only. */
     static bool prefab_expanded = true;
+    icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PREFAB]; 
     prefab_expanded = ldk_ui_begin_area_ex(
-        ui, "Prefab", (LDKUIIcon){0}, prefab_expanded);
+        ui, "Prefab", icon, prefab_expanded);
     if (prefab_expanded)
     {
       /* Reuse the Inspector's standard label/splitter/field row. The field
@@ -6478,6 +6479,11 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
     else if (component_type == LDK_COMPONENT_TYPE_TERRAIN)
     {
       icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_TERRAIN];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_MESH_SOURCE || component_type == LDK_COMPONENT_TYPE_INSTANCED_MESH_SOURCE)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_MESH];
       icon.color = flat_color;
     }
     else

@@ -339,7 +339,7 @@ static void s_editor_hierarchy_entity_draw(LDKEditorContext *editor,
       ldk_sizef(LDK_EDITOR_HIERARCHY_ICON_SIZE, LDK_EDITOR_HIERARCHY_ICON_SIZE);
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
-  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_CONTROL_TEXT];
+  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_OBJECT];
 
   ldki_editor_entity_display_name(info, entity, label, sizeof(label));
@@ -650,7 +650,7 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
       ldk_sizef(LDK_EDITOR_HIERARCHY_ICON_SIZE, LDK_EDITOR_HIERARCHY_ICON_SIZE);
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
-  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_CONTROL_TEXT];
+  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_SYSTEM];
 
   if (editor == NULL || ecs == NULL)

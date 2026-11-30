@@ -150,7 +150,9 @@ static u32 s_ui_tree_node_ex(LDKUIContext *ctx, char const *title, LDKUIIcon ico
       icon_rect.w = chevron_icon.size.w;
       icon_rect.h = chevron_icon.size.h;
 
-      s_ui_render_icon(ctx, chevron_icon, icon_rect, text_color, box.clip);
+      s_ui_render_icon(ctx, chevron_icon, icon_rect,
+          s_ui_render_icon_color(ctx, chevron_icon, frame.visual_state),
+          box.clip);
     }
     else
     {
@@ -174,6 +176,7 @@ static u32 s_ui_tree_node_ex(LDKUIContext *ctx, char const *title, LDKUIIcon ico
   label_rect.h = box.rect.h;
 
   LDKUIRect label_clip = s_ui_rect_intersect(&box.clip, &label_rect);
+  icon.color = s_ui_render_icon_color(ctx, icon, frame.visual_state);
   s_ui_render_icon_label_nowrap(
       ctx, icon, safe_title, label_rect, text_color, label_clip);
 

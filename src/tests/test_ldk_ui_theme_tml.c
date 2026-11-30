@@ -58,6 +58,31 @@ static int test_inheritance(void)
   return 0;
 }
 
+static int test_icon_tint(void)
+{
+  LDKUIThemeFile result;
+  char error[256];
+  TEST_CHECK(ldk_ui_theme_tml_parse(
+      "ldk_editor_theme:\n    COLOR_TEXT: 0x101010FF\n"
+      "    COLOR_CONTROL_TEXT: 0x202020FF\n", &result, error, sizeof(error)));
+  TEST_CHECK(result.theme.colors[LDK_UI_COLOR_ICON_TINT] == 0xFFFFFFFFu);
+  TEST_CHECK(ldk_ui_theme_tml_parse(
+      "ldk_editor_theme:\n    COLOR_ICON_TINT: 0x123456FF\n"
+      "    COLOR_ICON_ACTIVE: 0xABCDEFff\n", &result, error, sizeof(error)));
+  TEST_CHECK(result.theme.colors[LDK_UI_COLOR_ICON_TINT] == 0x123456FFu);
+  TEST_CHECK(result.theme.colors[LDK_UI_COLOR_ICON_HOVERED] == 0x123456FFu);
+  TEST_CHECK(result.theme.colors[LDK_UI_COLOR_ICON_ACTIVE] == 0xABCDEFFFu);
+  TEST_CHECK(ldk_ui_theme_tml_parse(
+      "ldk_editor_theme:\n    COLOR_ICON_DEFAULT: 0x112233FF\n",
+      &result, error, sizeof(error)));
+  TEST_CHECK(result.theme.colors[LDK_UI_COLOR_ICON_TINT] == 0x112233FFu);
+  TEST_CHECK(ldk_ui_theme_tml_parse(
+      "ldk_editor_theme:\n    COLOR_ICON_TINT: 0x123456FF\n"
+      "    COLOR_ICON_DEFAULT: 0x112233FF\n", &result, error, sizeof(error)));
+  TEST_CHECK(result.theme.colors[LDK_UI_COLOR_ICON_TINT] == 0x123456FFu);
+  return 0;
+}
+
 static int test_overrides_and_references(void)
 {
   LDKUIThemeFile result;
@@ -252,6 +277,7 @@ int main(void)
   int failures = 0;
   failures += test_inheritance();
   failures += test_overrides_and_references();
+  failures += test_icon_tint();
   failures += test_aliases_do_not_implicitly_override();
   failures += test_invalid_documents();
   failures += test_invalid_references();

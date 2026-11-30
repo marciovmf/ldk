@@ -2018,7 +2018,7 @@ static LDKEditorWindowId s_editor_dock_leaf_draw(
 
   
   LDKUIIcon icon = {0};
-  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_TEXT];
+  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];
   icon.size = ldk_sizef(8, 8);
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
@@ -2557,7 +2557,7 @@ static void s_editor_dock_targets_draw(
   dock->target_overlay_window_id = ui->last_id;
 
   LDKUIIcon icon = {0};
-  icon.color = ui->theme.colors[LDK_UI_COLOR_TAB_TEXT];
+  icon.color = ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
   icon.size = ldk_sizef(24, 24);
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
@@ -2571,7 +2571,7 @@ static void s_editor_dock_targets_draw(
 
     icon.color = target == dock->drag.target
                      ? ui->theme.colors[LDK_UI_COLOR_FOCUS]
-                     : ui->theme.colors[LDK_UI_COLOR_TAB_TEXT];
+                     : ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
     icon.uv = ldk_editor_icon_rects[s_editor_dock_target_icon(target)];
 
     ldk_ui_widget_icon_label(ui, id, icon, "", rect);
@@ -2589,7 +2589,7 @@ static void s_editor_dock_targets_draw(
 
       icon.color = target == dock->drag.target
                        ? ui->theme.colors[LDK_UI_COLOR_FOCUS]
-                       : ui->theme.colors[LDK_UI_COLOR_TAB_TEXT];
+                       : ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
       icon.uv = ldk_editor_icon_rects[s_editor_dock_target_icon(target)];
 
       ldk_ui_widget_icon_label(ui, id, icon, "", rect);
