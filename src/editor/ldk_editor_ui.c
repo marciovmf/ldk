@@ -941,7 +941,6 @@ static void s_editor_scene_view_camera_buttons(LDKEditorContext *editor)
 
   ldk_ui_begin_disabled(ui, camera == NULL || editor->gizmo.dragging ||
       editor->terrain_editor.stroke_active);
-  //ldk_ui_set_next_width(ui, ldk_ui_px(88.0f));
 
   ldk_ui_spacer(ui);
   editor->camera_navigation_enabled = ldk_ui_toggle_button(ui,
@@ -949,7 +948,6 @@ static void s_editor_scene_view_camera_buttons(LDKEditorContext *editor)
   ldk_ui_end_disabled(ui);
 
   ldk_ui_begin_disabled(ui, !has_selection);
-  //ldk_ui_set_next_width(ui, ldk_ui_px(76.0f));
   if (ldk_ui_button(ui, "Focus"))
   {
     ldki_editor_camera_focus_selected(editor);
@@ -957,7 +955,6 @@ static void s_editor_scene_view_camera_buttons(LDKEditorContext *editor)
   ldk_ui_end_disabled(ui);
 
   ldk_ui_begin_disabled(ui, camera == NULL);
-  //ldk_ui_set_next_width(ui, ldk_ui_px(104.0f));
   if (ldk_ui_button(ui,
           camera != NULL &&
                   camera->projection == LDK_CAMERA_PROJECTION_ORTHOGRAPHIC
@@ -970,7 +967,6 @@ static void s_editor_scene_view_camera_buttons(LDKEditorContext *editor)
 
   ldk_ui_begin_disabled(
       ui, !has_selection || editor->editor_state != LDK_EDITOR_STATE_STOPED);
-  //ldk_ui_set_next_width(ui, ldk_ui_px(112.0f));
   if (ldk_ui_button(ui, "Align with View"))
   {
     ldki_editor_selected_align_with_view(editor);
@@ -998,7 +994,7 @@ void ldki_editor_scene_view_toolbar_show(LDKEditorContext *editor)
   ldk_ui_set_next_width(ui, ldk_ui_px(LDK_UI_DEFAULT_SPACING * 2.0f));
   ldk_ui_spacer(ui);
   s_editor_scene_view_camera_buttons(editor);
-  ldk_ui_spacer(ui);
+  //ldk_ui_spacer(ui);
   ldk_ui_end_horizontal(ui);
 }
 
