@@ -10,7 +10,7 @@ material:
   material_texture_0_uv_offset_y: 0
   material_type: 2
   material_color: 0xffffffff
-  material_texture: "assets/dungeon/textures/passage_arch_alpha.png"
+  material_texture: "guid:b3270e4074934ad693aa2c6a9c47f1af"
   material_alpha_mode: 2
   material_specular: 0
   material_shininess: 32

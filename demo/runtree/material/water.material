@@ -1,7 +1,7 @@
 material:
   material_type: 2
   material_color: 0xffffff7d
-  material_texture: "assets/textures/dev_L_water2.jpg"
+  material_texture: "guid:e07508a6d8434a9f9ba6ca897c009067"
   material_texture_mip_filter: 1
   material_texture_wrap_u: 0
   material_texture_wrap_v: 0

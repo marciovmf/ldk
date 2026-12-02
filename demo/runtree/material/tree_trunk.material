@@ -10,7 +10,7 @@ material:
   material_texture_0_uv_offset_y: 0
   material_type: 2
   material_color: 0xffffffff
-  material_texture: "assets/textures/tree/T_Trunk.png"
+  material_texture: "guid:6c0759d021ec4e46ad0985cf3f0496c2"
   material_specular: 0
   material_shininess: 32
   material_emission: 0

@@ -1,7 +1,7 @@
 material:
   material_type: 2
   material_color: 0xffffffff
-  material_texture: "assets/textures/particle/transparent/muzzle_05.png"
+  material_texture: "guid:12ff9bad0d5f41f99d853a8fd7786dc4"
   material_alpha_mode: 2
   material_specular: 0
   material_shininess: 186.101517

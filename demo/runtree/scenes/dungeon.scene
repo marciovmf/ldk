@@ -31,7 +31,7 @@ scene:
             enabled: true
             background_mode: 0
             background_color: 255
-            skybox_asset: "assets/skybox/sky_01.skybox"
+            skybox_asset: "guid:893154950fb043dfaa01290b8d6d6448"
         - type: 4294967286 # LDKPostProcessing
           fields:
             enabled: true
@@ -47,6 +47,7 @@ scene:
             blur_focus_size: 0.574819386
             blur_focus_feather: 0.254901975
             blur_inverted: false
+            blur_order: 0
             blur_focus_offset_x: 0.00000000
             blur_focus_offset_y: 0.00000000
             color_enabled: false
@@ -72,6 +73,7 @@ scene:
             retro_pixel_size: 1.00000000
             retro_color_levels: 2.00000000
             retro_dither_strength: 1.00000000
+            retro_dither_contrast: 0.500000000
             retro_pattern_scale: 1.00000000
             retro_dither_pattern: 2
             drunk_enabled: false
@@ -80,6 +82,13 @@ scene:
             drunk_ghosting: 0.500000000
             drunk_chromatic_aberration: 0.349999994
             drunk_movement: 0.500000000
+            retro_dither_radial_enabled: false
+            retro_dither_radius: 0.300000012
+            retro_dither_feather: 0.180000007
+            retro_dither_offset_x: 0.00000000
+            retro_dither_offset_y: 0.00000000
+            retro_dither_horizontal_band_enabled: false
+            retro_dither_band_half_height: 0.200000003
     - entity: 1
       parent: -1
       flags: 0
@@ -114,7 +123,7 @@ scene:
             mesh_index: 0
             casts_shadows: true
             billboard: false
-            material_asset: "assets/dungeon/material/floor.material"
+            material_asset: "guid:7e7bdef38f954e31b168fbf3cbfe5085"
     - entity: 3
       parent: -1
       flags: 0
@@ -143,7 +152,7 @@ scene:
             material_texture_0_uv_offset_y: 0
             material_type: 2
             material_color: 0xffffffff
-            material_texture: "assets/dungeon/textures/wall_brick_alpha.png"
+            material_texture: "guid:9f24677fee9a48e987dc392962545a6b"
             material_alpha_mode: 2
             material_specular: 0
             material_shininess: 32
@@ -165,7 +174,7 @@ scene:
             mesh_index: 0
             casts_shadows: true
             billboard: false
-            material_asset: "assets/dungeon/material/passage.material"
+            material_asset: "guid:06dea35107f5484391dbe6c17ee8872d"
     - entity: 5
       parent: -1
       flags: 0
@@ -183,7 +192,7 @@ scene:
             mesh_index: 0
             casts_shadows: true
             billboard: false
-            material_asset: "assets/dungeon/material/floor.material"
+            material_asset: "guid:7e7bdef38f954e31b168fbf3cbfe5085"
     - entity: 6
       parent: -1
       flags: 0
@@ -212,7 +221,7 @@ scene:
             material_texture_0_uv_offset_y: 0
             material_type: 2
             material_color: 0xffffffff
-            material_texture: "assets/dungeon/textures/wall_brick_alpha.png"
+            material_texture: "guid:9f24677fee9a48e987dc392962545a6b"
             material_alpha_mode: 2
             material_specular: 0
             material_shininess: 32
@@ -234,7 +243,7 @@ scene:
             mesh_index: 0
             casts_shadows: true
             billboard: false
-            material_asset: "assets/dungeon/material/floor.material"
+            material_asset: "guid:7e7bdef38f954e31b168fbf3cbfe5085"
     - entity: 8
       parent: -1
       flags: 0
@@ -252,7 +261,7 @@ scene:
             mesh_index: 0
             casts_shadows: true
             billboard: false
-            material_asset: "assets/dungeon/material/floor.material"
+            material_asset: "guid:7e7bdef38f954e31b168fbf3cbfe5085"
     - entity: 9
       parent: -1
       flags: 0
@@ -281,7 +290,7 @@ scene:
             material_texture_0_uv_offset_y: 0
             material_type: 2
             material_color: 0xffffffff
-            material_texture: "assets/dungeon/textures/wall_brick_alpha.png"
+            material_texture: "guid:9f24677fee9a48e987dc392962545a6b"
             material_alpha_mode: 2
             material_specular: 0
             material_shininess: 32

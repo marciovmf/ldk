@@ -1,6 +1,6 @@
 texture_atlas:
   version: 1
-  texture: "assets/textures/megaman.png"
+  texture: "guid:2a2274f7b4ae4c419b028b5925470057"
   next_id: 23
   regions:
     - id: 13

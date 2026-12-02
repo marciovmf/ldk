@@ -8,7 +8,7 @@ material:
   material_texture_0_uv_scale_y: 1
   material_texture_0_uv_offset_x: 0
   material_texture_0_uv_offset_y: 0
-  material_texture_0_atlas: "assets/megaman.atlas"
+  material_texture_0_atlas: "guid:fb68aa3a6809438b941e8b6b16067e0a"
   material_texture_0_region: "0x000000000000000d"
   material_type: 2
   material_color: 0xffffffff

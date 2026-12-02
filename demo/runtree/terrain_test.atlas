@@ -1,6 +1,6 @@
 texture_atlas:
   version: 1
-  texture: "assets/textures/tftf_terrain_atlas.png"
+  texture: "guid:069712cce2f84e81ad89cd6cdb1523e9"
   next_id: 7
   regions:
     - id: 1

@@ -18,8 +18,8 @@ material:
   material_texture_1_uv_offset_y: 0
   material_type: 2
   material_color: 0xffffffff
-  material_texture: "assets/textures/dungeon/wall2.png"
+  material_texture: "guid:5348c3bee611466f8372860ec1b32d31"
   material_specular: 0
   material_shininess: 32
   material_emission: 0
-  material_normal_map: "assets/textures/dungeon/floor_normal.png"
+  material_normal_map: "guid:db3f16c2382e4163bd76a631819cdaa0"

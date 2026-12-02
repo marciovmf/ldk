@@ -118,9 +118,9 @@ scene:
                   seed: 0
                   type_settings:
                     kind: 2
-                    mesh: "mesh/tree.mesh"
-                    material_0: "material/tree_leavs.material"
-                    material_1: "material/tree_trunk.material"
+                    mesh: "guid:6704beeb58694bbdab0049718ce23e2f"
+                    material_0: "guid:c27814d2491f43e996afd7852db83567"
+                    material_1: "guid:48eb3ae88f28460cad9fd0b4de4ee77b"
                     material_2: ""
                     material_3: ""
                     material_4: ""
@@ -161,9 +161,9 @@ scene:
                   seed: 0
                   type_settings:
                     kind: 2
-                    mesh: "mesh/tree.mesh"
-                    material_0: "material/tree_trunk.material"
-                    material_1: "material/tree_leavs.material"
+                    mesh: "guid:6704beeb58694bbdab0049718ce23e2f"
+                    material_0: "guid:48eb3ae88f28460cad9fd0b4de4ee77b"
+                    material_1: "guid:c27814d2491f43e996afd7852db83567"
                     material_2: ""
                     material_3: ""
                     material_4: ""
@@ -204,9 +204,9 @@ scene:
                   seed: 0
                   type_settings:
                     kind: 2
-                    mesh: "mesh/tree.mesh"
-                    material_0: "material/tree_trunk.material"
-                    material_1: "material/tree_leaves_02.material"
+                    mesh: "guid:6704beeb58694bbdab0049718ce23e2f"
+                    material_0: "guid:48eb3ae88f28460cad9fd0b4de4ee77b"
+                    material_1: "guid:39713355207d44508b72346a6d9b9d9a"
                     material_2: ""
                     material_3: ""
                     material_4: ""
@@ -268,7 +268,7 @@ scene:
             enabled: true
             background_mode: 1
             background_color: 2880154623
-            skybox_asset: "assets/skybox/sky_07.skybox"
+            skybox_asset: "guid:dd5e3a6c3f3046a4b468097e0b29bf4f"
         - type: 4294967286 # LDKPostProcessing
           fields:
             enabled: true
@@ -356,7 +356,7 @@ scene:
             local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
         - type: 4294967288 # LDKInstancedMeshSource
           fields:
-            source_asset: "assets/mesh/tree.mesh"
+            source_asset: "guid:00a84ebf69d54da0b882fe1f89a8a5f3"
             mesh_index: 0
             casts_shadows: true
             billboard: false
@@ -388,14 +388,14 @@ scene:
         - type: 4294967285 # LDKText3DComponent
           fields:
             text: "Hello, Sailor!"
-            font: "assets/InterDisplay-Regular.ttf"
+            font: "guid:988f0bd6d9d44cda96f6ccd51d5a0a4f"
             pixel_height: 256.000000
             color: 4294967295
             billboard: true
             depth_test: true
         - type: 4294967284 # LDKAudioSource
           fields:
-            audio: "audio/ambient-music.mp3"
+            audio: "guid:27deebdb1a4648c5867b2fe852be3005"
             priority: 1
             range: 10.0000000
             volume: 0.895678103
@@ -418,7 +418,7 @@ scene:
             mesh_index: 0
             casts_shadows: true
             billboard: true
-            material_asset: "assets/megaman.material"
+            material_asset: "guid:618187a8d1544a60b60e45b74cf0e661"
         - type: 4294967279 # LDKMaterialInstance
           fields:
             sprite_id: "18"
@@ -429,7 +429,7 @@ scene:
             loop: true
             speed: 1.00000000
             animations:
-              - path: "assets/megaman.anim"
+              - path: "guid:219388b29be44b1d9ee0ed58c31306b1"
         - type: 4294967288 # LDKInstancedMeshSource
           fields:
             source_asset: -1

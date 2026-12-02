@@ -10,7 +10,7 @@ material:
   material_texture_0_uv_offset_y: 0
   material_type: 2
   material_color: 0xffffffff
-  material_texture: "assets/dungeon/textures/floor_stone_opaque.png"
+  material_texture: "guid:6ce82a89d22143b4af4852bd22f9d6c6"
   material_specular: 0
   material_shininess: 32
   material_emission: 0

@@ -10,7 +10,7 @@ material:
   material_texture_0_uv_offset_y: 0
   material_type: 2
   material_color: 0xffffffff
-  material_texture: "assets/textures/concrete_seamless.png"
+  material_texture: "guid:a3b18e7d5f4f492091bf63bb493905bf"
   material_specular: 0
   material_shininess: 32
   material_emission: 0

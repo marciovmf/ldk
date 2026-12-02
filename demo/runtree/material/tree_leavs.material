@@ -10,7 +10,7 @@ material:
   material_texture_0_uv_offset_y: 0
   material_type: 2
   material_color: 0xffffffff
-  material_texture: "assets/textures/tree/T_Leaf_01.png"
+  material_texture: "guid:633d51101e9846da88b111dddc71f693"
   material_alpha_mode: 1
   material_alpha_cutoff: 0.5
   material_specular: 0

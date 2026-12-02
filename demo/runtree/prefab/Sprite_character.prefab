@@ -19,7 +19,7 @@ prefab:
             mesh_index: 0
             casts_shadows: true
             billboard: true
-            material_asset: "assets/megaman.material"
+            material_asset: "guid:618187a8d1544a60b60e45b74cf0e661"
         - type: 4294967279 # LDKMaterialInstance
           fields:
             sprite_id: "18"
@@ -30,7 +30,7 @@ prefab:
             loop: true
             speed: 1.00000000
             animations:
-              - path: "assets/megaman.anim"
+              - path: "guid:219388b29be44b1d9ee0ed58c31306b1"
         - type: 4294967288 # LDKInstancedMeshSource
           fields:
             source_asset: -1

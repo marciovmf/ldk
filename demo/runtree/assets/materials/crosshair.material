@@ -10,6 +10,6 @@ material:
   material_texture_0_uv_offset_y: 0
   material_type: 1
   material_color: 0xffffffff
-  material_texture: "assets/textures/crosshair.png"
+  material_texture: "guid:4d6c5980ff694520919876ae812628a7"
   material_alpha_mode: 1
   material_alpha_cutoff: 0.5

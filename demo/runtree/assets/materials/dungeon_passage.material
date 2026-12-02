@@ -18,8 +18,8 @@ material:
   material_texture_1_uv_offset_y: 0
   material_type: 2
   material_color: 0xffffffff
-  material_texture: "assets/textures/dungeon/passage.png"
+  material_texture: "guid:161248d0e2a84e069ea9e14e3a9ae392"
   material_specular: 0.218777686
   material_shininess: 18.3914967
   material_emission: 0.0956598669
-  material_normal_map: "assets/textures/dungeon/passage_normal.png"
+  material_normal_map: "guid:4f22b66029e34757bb429ca6333e3cde"
