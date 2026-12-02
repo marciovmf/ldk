@@ -153,7 +153,6 @@ typedef struct LDKEditorThemeEditorState
   XSmallstr source;
   LDKUIPoint scroll;
   char name[128];
-  char filename[X_SMALLSTR_MAX_LENGTH];
   char metric_text[LDK_EDITOR_THEME_METRIC_COUNT][32];
   char status[256];
   bool initialized;
@@ -850,43 +849,6 @@ static void s_editor_theme_metric_text_reset(LDKEditorThemeEditorState *state)
   }
 }
 
-static void s_editor_theme_filename_suggest(
-    LDKEditorThemeEditorState *state, LDKEditorThemeCatalog *catalog)
-{
-  const LDKEditorThemeEntry *entry;
-
-  if (state == NULL || catalog == NULL)
-  {
-    return;
-  }
-
-  if (strcmp(catalog->active.buf, "dark") == 0)
-  {
-    snprintf(state->filename, sizeof(state->filename), "dark_custom.tml");
-    return;
-  }
-
-  if (strcmp(catalog->active.buf, "light") == 0)
-  {
-    snprintf(state->filename, sizeof(state->filename), "light_custom.tml");
-    return;
-  }
-
-  entry = s_editor_theme_active_entry_get(catalog);
-  if (entry != NULL)
-  {
-    XSlice stem = x_fs_path_stem_cstr(entry->filename.buf);
-    int length = stem.length < sizeof(state->filename) - sizeof("_copy.tml")
-                     ? (int)stem.length
-                     : (int)(sizeof(state->filename) - sizeof("_copy.tml"));
-    snprintf(state->filename, sizeof(state->filename), "%.*s_copy.tml", length,
-        stem.ptr);
-    return;
-  }
-
-  snprintf(state->filename, sizeof(state->filename), "theme_copy.tml");
-}
-
 static void s_editor_theme_editor_sync(LDKEditorContext *editor)
 {
   LDKEditorThemeCatalog *catalog;
@@ -919,7 +881,6 @@ static void s_editor_theme_editor_sync(LDKEditorContext *editor)
         entry != NULL && entry->name[0] != 0 ? entry->name : "Custom Theme");
   }
 
-  s_editor_theme_filename_suggest(state, catalog);
   s_editor_theme_metric_text_reset(state);
   state->initialized = true;
 }
@@ -1195,20 +1156,13 @@ static bool s_editor_theme_filename_normalize(
   return s_editor_theme_filename_valid(out);
 }
 
-static bool s_editor_theme_editor_save_as(LDKEditorContext *editor)
+static bool s_editor_theme_editor_save(LDKEditorContext *editor, bool save_as)
 {
   LDKEditorThemeEditorState *state = &s_editor_theme_editor;
-  LDKEditorThemeCatalog *catalog;
+  LDKEditorThemeCatalog *catalog = editor->theme_catalog;
   XFSPath path = {0};
   XSmallstr identifier = {0};
-  char filename[X_SMALLSTR_MAX_LENGTH];
 
-  if (editor == NULL || editor->theme_catalog == NULL)
-  {
-    return false;
-  }
-
-  catalog = editor->theme_catalog;
   if (state->name[0] == 0)
   {
     snprintf(
@@ -1233,34 +1187,102 @@ static bool s_editor_theme_editor_save_as(LDKEditorContext *editor)
     *target = value;
   }
 
-  if (!s_editor_theme_filename_normalize(
-          state->filename, filename, sizeof(filename)) ||
-      !s_editor_theme_path_make(&catalog->directory, filename, &path))
+  if (save_as)
   {
-    snprintf(state->status, sizeof(state->status), "Invalid theme filename.");
+    XFSPath basename = {0};
+    XFSPath directory = {0};
+    char filename[X_SMALLSTR_MAX_LENGTH];
+
+    if (!ldk_os_dialog_show_save_file_at(editor->window, "Save Theme As",
+            "LDK Theme (*.tml)\0*.tml\0", catalog->directory.buf, &path))
+    {
+      return false;
+    }
+
+    x_fs_path_normalize(&path);
+    if (!x_fs_path_basename(&path, &basename) ||
+        !x_fs_path_dirname(&path, &directory) ||
+        !s_editor_theme_filename_normalize(
+            basename.buf, filename, sizeof(filename)) ||
+        !s_editor_theme_path_make(&directory, filename, &path))
+    {
+      snprintf(state->status, sizeof(state->status), "Invalid theme filename.");
+      return false;
+    }
+
+    XFSPath root = catalog->directory;
+    x_fs_path_normalize(&root);
+    if (x_fs_path_compare(&directory, &root) != 0 ||
+        !s_editor_theme_identifier_make(filename, &identifier))
+    {
+      snprintf(state->status, sizeof(state->status),
+          "Save themes in %s.", catalog->directory.buf);
+      return false;
+    }
+
+    if (x_fs_path_exists(&path))
+    {
+      snprintf(state->status, sizeof(state->status),
+          "A theme named '%s' already exists. Save As never overwrites.",
+          filename);
+      return false;
+    }
+  }
+  else
+  {
+    identifier = state->source;
+    x_fs_path_dirname(&catalog->config_path, &path);
+    if (strcmp(identifier.buf, "dark") == 0 ||
+        strcmp(identifier.buf, "light") == 0 ||
+        !x_fs_path_join(&path, identifier.buf))
+    {
+      return false;
+    }
+  }
+
+  XFSPath temporary = {0};
+  XFSPath backup = {0};
+  char text[sizeof(path.buf)];
+  int length = snprintf(text, sizeof(text), "%s.tmp", path.buf);
+  if (length < 0 || (size_t)length >= sizeof(text) ||
+      !x_fs_path_set(&temporary, text))
+  {
+    return false;
+  }
+  length = snprintf(text, sizeof(text), "%s.bak", path.buf);
+  if (length < 0 || (size_t)length >= sizeof(text) ||
+      !x_fs_path_set(&backup, text) || x_fs_path_exists(&temporary) ||
+      x_fs_path_exists(&backup) ||
+      !s_editor_theme_file_write(&temporary, state->name, &state->theme))
+  {
+    snprintf(state->status, sizeof(state->status), "Could not write theme.");
     return false;
   }
 
-  if (x_fs_path_exists(&path))
+  bool backed_up = !save_as && x_fs_path_exists(&path);
+  if (backed_up && !x_fs_file_rename(path.buf, backup.buf))
   {
-    snprintf(state->status, sizeof(state->status),
-        "A theme named '%s' already exists. Save As never overwrites.",
-        filename);
+    remove(temporary.buf);
+    snprintf(state->status, sizeof(state->status), "Could not back up theme.");
     return false;
   }
-
-  if (!s_editor_theme_file_write(&path, state->name, &state->theme))
+  if (!x_fs_file_rename(temporary.buf, path.buf))
   {
-    snprintf(state->status, sizeof(state->status),
-        "Could not write theme '%s'.", filename);
-    s_editor_theme_message(
-        editor, filename, "Could not write theme file.", true);
+    remove(temporary.buf);
+    if (backed_up && !x_fs_file_rename(backup.buf, path.buf))
+    {
+      s_editor_theme_message(editor, backup.buf, "Backup recovery required.", true);
+    }
+    snprintf(state->status, sizeof(state->status), "Could not replace theme.");
     return false;
+  }
+  if (backed_up && remove(backup.buf) != 0)
+  {
+    s_editor_theme_message(editor, backup.buf, "Could not remove backup.", false);
   }
 
   if (!ldki_editor_theme_refresh(editor) ||
-      !s_editor_theme_identifier_make(filename, &identifier) ||
-      !ldki_editor_theme_select(editor, identifier.buf, true))
+      !ldki_editor_theme_select(editor, identifier.buf, save_as))
   {
     snprintf(state->status, sizeof(state->status),
         "Theme was written, but could not be activated.");
@@ -1268,8 +1290,7 @@ static bool s_editor_theme_editor_save_as(LDKEditorContext *editor)
   }
 
   s_editor_theme_editor_sync(editor);
-  snprintf(
-      state->status, sizeof(state->status), "Saved as themes/%s", filename);
+  snprintf(state->status, sizeof(state->status), "Saved %s", identifier.buf);
   ldki_editor_log_info(editor, state->status);
   return true;
 }
@@ -1297,32 +1318,6 @@ static void s_editor_theme_editor_identity_show(LDKEditorContext *editor)
   {
     state->dirty = true;
   }
-  ldk_ui_end_horizontal(ui);
-
-  s_editor_theme_row_begin(ui, "Save as");
-  ldk_ui_input_box(ui, state->filename, (u32)sizeof(state->filename));
-  ldk_ui_end_horizontal(ui);
-
-  ldk_ui_begin_horizontal(ui);
-  ldk_ui_set_next_weight(ui, 0.0f);
-  if (ldk_ui_button(ui, "Revert"))
-  {
-    XSmallstr source = state->source;
-    if (s_editor_theme_editor_snapshot_restore(editor))
-    {
-      s_editor_theme_editor_sync(editor);
-      snprintf(
-          state->status, sizeof(state->status), "Reverted to %s", source.buf);
-    }
-  }
-
-  ldk_ui_set_next_weight(ui, 0.0f);
-  if (ldk_ui_button(ui, "Save As"))
-  {
-    s_editor_theme_editor_save_as(editor);
-  }
-
-  ldk_ui_spacer(ui);
   ldk_ui_end_horizontal(ui);
 
   if (state->dirty)
@@ -1476,4 +1471,40 @@ static void s_editor_theme_editor_show(LDKEditorContext *editor)
   }
 
   ldk_ui_end_scrollview(ui);
+
+  ldk_ui_set_next_weight(ui, 0.0f);
+  ldk_ui_horizontal_line(ui);
+  ldk_ui_set_next_weight(ui, 0.0f);
+  ldk_ui_begin_horizontal(ui);
+  ldk_ui_spacer(ui);
+
+  ldk_ui_set_next_disabled(ui, !state->dirty ||
+      strcmp(state->source.buf, "dark") == 0 ||
+      strcmp(state->source.buf, "light") == 0);
+  ldk_ui_set_next_weight(ui, 0.0f);
+  if (ldk_ui_button(ui, "Save"))
+  {
+    s_editor_theme_editor_save(editor, false);
+  }
+
+  ldk_ui_set_next_weight(ui, 0.0f);
+  if (ldk_ui_button(ui, "Save As..."))
+  {
+    s_editor_theme_editor_save(editor, true);
+  }
+
+  ldk_ui_set_next_disabled(ui, !state->dirty);
+  ldk_ui_set_next_weight(ui, 0.0f);
+  if (ldk_ui_button(ui, "Revert"))
+  {
+    XSmallstr source = state->source;
+    if (s_editor_theme_editor_snapshot_restore(editor))
+    {
+      s_editor_theme_editor_sync(editor);
+      snprintf(
+          state->status, sizeof(state->status), "Reverted to %s", source.buf);
+    }
+  }
+
+  ldk_ui_end_horizontal(ui);
 }

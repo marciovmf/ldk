@@ -145,6 +145,7 @@ typedef struct LDKMetaState
 #define LDK_META_FLAG_RUNTIME  2u
 #define LDK_META_FLAG_HIDDEN   4u
 #define LDK_META_FLAG_HEADLINE 8u
+#define LDK_META_FLAG_HEADER_TOGGLE 16u
 
 static u32 ldk_meta_hash_fnv1a32(const char* text)
 {
@@ -646,6 +647,7 @@ static bool ldk_meta_apply_inspect_annotation(LDKMetaState *state,
 {
   char buffer[512];
   char *token = NULL;
+  char *cursor;
   if (!annotation || !*annotation)
   {
     ldk_meta_set_error(state, "empty //@inspect annotation");
@@ -657,14 +659,34 @@ static bool ldk_meta_apply_inspect_annotation(LDKMetaState *state,
     return false;
   }
   snprintf(buffer, sizeof(buffer), "%s", annotation);
-  token = strtok(buffer, " \t\r\n");
-  if (!token)
+  cursor = buffer;
+  while (isspace((unsigned char)*cursor)) ++cursor;
+  token = cursor;
+  if (!*token)
   {
     ldk_meta_set_error(state, "empty //@inspect annotation");
     return false;
   }
-  while (token)
+  while (*cursor)
   {
+    token = cursor;
+    if (strncmp(token, "label=\"", 7) == 0)
+    {
+      char *end = strchr(token + 7, '"');
+      if (!end || (end[1] && !isspace((unsigned char)end[1])))
+      {
+        ldk_meta_set_error(state, "invalid quoted //@inspect label");
+        return false;
+      }
+      *end = 0;
+      if (!ldk_meta_copy_option(state, field->display_name,
+              sizeof(field->display_name), token + 7, "label")) return false;
+      cursor = end + 1;
+      while (isspace((unsigned char)*cursor)) ++cursor;
+      continue;
+    }
+    while (*cursor && !isspace((unsigned char)*cursor)) ++cursor;
+    if (*cursor) *cursor++ = 0;
     if (strcmp(token, "readonly") == 0)
     {
       field->flags |= LDK_META_FLAG_READONLY;
@@ -680,6 +702,10 @@ static bool ldk_meta_apply_inspect_annotation(LDKMetaState *state,
     else if (strcmp(token, "headline") == 0)
     {
       field->flags |= LDK_META_FLAG_HEADLINE;
+    }
+    else if (strcmp(token, "header_toggle") == 0)
+    {
+      field->flags |= LDK_META_FLAG_HEADER_TOGGLE;
     }
     else if (strcmp(token, "slider") == 0)
     {
@@ -770,7 +796,7 @@ static bool ldk_meta_apply_inspect_annotation(LDKMetaState *state,
           "unknown //@inspect option '%s'", token);
       return false;
     }
-    token = strtok(NULL, " \t\r\n");
+    while (isspace((unsigned char)*cursor)) ++cursor;
   }
   return true;
 }
@@ -2667,6 +2693,11 @@ static u32 ldk_meta_emit_flags(u32 flags)
   if ((flags & LDK_META_FLAG_HEADLINE) != 0u)
   {
     result |= 4u;
+  }
+
+  if ((flags & LDK_META_FLAG_HEADER_TOGGLE) != 0u)
+  {
+    result |= 8u;
   }
 
   return result;

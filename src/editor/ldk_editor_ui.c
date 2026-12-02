@@ -923,6 +923,10 @@ static void s_editor_scene_view_camera_buttons(LDKEditorContext *editor)
   LDKCamera *camera;
   LDKEntity selected = x_handle_null();
   bool has_selection;
+  static const char *projection_items[] = {
+      "Perspective",
+      "Orthographic",
+  };
 
   if (editor == NULL)
   {
@@ -938,39 +942,54 @@ static void s_editor_scene_view_camera_buttons(LDKEditorContext *editor)
                   !ldk_entity_internal_flags_has(
                       &ecs->entity, selected, LDK_ENTITY_INTERNAL_EDITOR);
 
+  LDKUIIcon icon = {0};
+  icon.color_role = LDK_UI_ICON_COLOR_DEFAULT;
+  icon.texture =
+      ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
+  icon.size.w = icon.size.h = 24;
+
   ldk_ui_push_id_cstr(ui, "scene-camera");
 
-  ldk_ui_begin_disabled(ui, camera == NULL || editor->gizmo.dragging ||
-      editor->terrain_editor.stroke_active);
-
-  ldk_ui_spacer(ui);
-  editor->camera_navigation_enabled = ldk_ui_toggle_button(ui,
-      "Navigate", editor->camera_navigation_enabled);
+  ldk_ui_begin_disabled(
+      ui, !has_selection || editor->editor_state != LDK_EDITOR_STATE_STOPED);
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_VIEW_ALIGN];
+  ldk_ui_set_next_width(ui, ldk_ui_px(24.0f + 2 * LDK_UI_DEFAULT_PADDING));
+  if (ldk_ui_icon_button(ui, icon, NULL))
+  {
+    ldki_editor_selected_align_with_view(editor);
+  }
   ldk_ui_end_disabled(ui);
 
   ldk_ui_begin_disabled(ui, !has_selection);
-  if (ldk_ui_button(ui, "Focus"))
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_VIEW_SHOW];
+  ldk_ui_set_next_width(ui, ldk_ui_px(24.0f + 2 * LDK_UI_DEFAULT_PADDING));
+  if (ldk_ui_icon_button(ui, icon, NULL))
   {
     ldki_editor_camera_focus_selected(editor);
   }
   ldk_ui_end_disabled(ui);
 
-  ldk_ui_begin_disabled(ui, camera == NULL);
-  if (ldk_ui_button(ui,
-          camera != NULL &&
-                  camera->projection == LDK_CAMERA_PROJECTION_ORTHOGRAPHIC
-              ? "Orthographic"
-              : "Perspective"))
-  {
-    ldki_editor_camera_projection_toggle(editor);
-  }
+  ldk_ui_begin_disabled(ui, camera == NULL || editor->gizmo.dragging ||
+      editor->terrain_editor.stroke_active);
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_VIEW_NAVIGATE];
+  ldk_ui_set_next_width(ui, ldk_ui_px(24.0f + 2 * LDK_UI_DEFAULT_PADDING));
+  editor->camera_navigation_enabled = ldk_ui_toggle_icon_button(ui,
+      icon, NULL, editor->camera_navigation_enabled);
   ldk_ui_end_disabled(ui);
 
-  ldk_ui_begin_disabled(
-      ui, !has_selection || editor->editor_state != LDK_EDITOR_STATE_STOPED);
-  if (ldk_ui_button(ui, "Align with View"))
+  ldk_ui_begin_disabled(ui, camera == NULL);
+  if (camera != NULL)
   {
-    ldki_editor_selected_align_with_view(editor);
+    u32 projection_index =
+        camera->projection == LDK_CAMERA_PROJECTION_ORTHOGRAPHIC ? 1u : 0u;
+    ldk_ui_set_next_width(ui, ldk_ui_px(140.0f));
+    u32 next_projection_index = ldk_ui_combo_box(ui, projection_items,
+        (u32)(sizeof(projection_items) / sizeof(projection_items[0])),
+        projection_index);
+    if (next_projection_index != projection_index)
+    {
+      ldki_editor_camera_projection_toggle(editor);
+    }
   }
   ldk_ui_end_disabled(ui);
 

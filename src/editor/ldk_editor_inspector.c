@@ -3769,6 +3769,11 @@ static void s_editor_inspector_field_or_array_draw(LDKEditorContext *editor,
     LDKEntity entity, u32 component_type, const LDKComponentMeta *meta,
     const LDKComponentFieldMeta *field, void *component)
 {
+  if (component_type == LDK_COMPONENT_TYPE_POST_PROCESSING &&
+      field->group == NULL && field->type == LDK_FIELD_BOOL &&
+      field->offset == offsetof(LDKPostProcessing, enabled))
+    return;
+
   if (field->type == LDK_FIELD_ARRAY && field->array_meta)
   {
     if (field >= meta->fields && field < meta->fields + meta->field_count)
@@ -3813,6 +3818,50 @@ static void s_editor_material_instance_atlas_sync(
     instance->atlas = atlas;
     instance->cache_valid = false;
   }
+}
+
+static const LDKComponentFieldMeta *s_editor_inspector_header_toggle_find(
+    const LDKComponentMeta *meta, const LDKComponentGroupMeta *group)
+{
+  if (!meta || !meta->fields || meta->size < sizeof(bool))
+    return NULL;
+
+  for (u32 i = 0; i < meta->field_count; ++i)
+  {
+    const LDKComponentFieldMeta *field = &meta->fields[i];
+    if (field->group == group && field->type == LDK_FIELD_BOOL &&
+        (field->flags & LDK_FIELD_FLAG_HEADER_TOGGLE) != 0 &&
+        field->offset <= meta->size - sizeof(bool))
+      return field;
+  }
+  return NULL;
+}
+
+static void s_editor_inspector_header_toggle_write(LDKEditorContext *editor,
+    LDKEntity entity, u32 component_type, const LDKComponentMeta *meta,
+    const LDKComponentFieldMeta *field, void *component, bool next)
+{
+  bool *value = (bool *)((u8 *)component + field->offset);
+  if ((field->flags & LDK_FIELD_FLAG_READONLY) || next == *value)
+    return;
+
+  LDKEditorUIUndoProperty property = s_editor_inspector_undo_property(
+      entity, component_type, meta, field, value);
+  bool undo_started = false;
+  if (editor->editor_state == LDK_EDITOR_STATE_STOPED && property.size)
+  {
+    if (ldk_editor_undo_has_active_change(&editor->undo) &&
+        !ldk_editor_undo_end_change_resolved(&editor->undo))
+      ldk_editor_undo_clear(&editor->undo);
+    editor->undo_widget_id = 0;
+    editor->undo_end_requested = false;
+    undo_started = ldk_editor_undo_begin_change(&editor->undo, property.key,
+        property.type, value, property.size);
+  }
+
+  (void)s_editor_inspector_property_write(entity, component_type, field, &next);
+  if (undo_started && !ldk_editor_undo_end_change_resolved(&editor->undo))
+    ldk_editor_undo_clear(&editor->undo);
 }
 
 static void s_editor_inspector_fields_draw(
@@ -3929,8 +3978,30 @@ static void s_editor_inspector_fields_draw(
 
         ldk_ui_push_id_cstr(ui, "property_group");
         ldk_ui_push_id_u32(ui, group_index);
+        const LDKComponentFieldMeta *toggle =
+            group_domain == LDK_EDITOR_INSPECTOR_GROUP_DOMAIN_COMPONENT ?
+                s_editor_inspector_header_toggle_find(meta, group) : NULL;
+        if (toggle)
+        {
+          ldk_ui_begin_horizontal(ui);
+          ldk_ui_set_next_weight(ui, 1.0f);
+        }
         next_expanded = ldk_ui_tree_node(ui,
             group_title, expanded, depth, LDK_UI_TREE_NODE_NONE);
+        if (toggle)
+        {
+          bool value = *(bool *)((u8 *)component + toggle->offset);
+          ldk_ui_push_id_cstr(ui, toggle->name);
+          ldk_ui_begin_disabled(ui,
+              (toggle->flags & LDK_FIELD_FLAG_READONLY) != 0);
+          ldk_ui_set_next_width(ui, ldk_ui_px(24.0f));
+          bool next = ldk_ui_toggle(ui, value);
+          ldk_ui_end_disabled(ui);
+          ldk_ui_pop_id(ui);
+          s_editor_inspector_header_toggle_write(editor, entity,
+              component_type, meta, toggle, component, next);
+          ldk_ui_end_horizontal(ui);
+        }
         ldk_ui_pop_id(ui);
         ldk_ui_pop_id(ui);
 
@@ -3948,7 +4019,9 @@ static void s_editor_inspector_fields_draw(
       }
     }
 
-    if (visible)
+    if (visible && !(field->group &&
+        group_domain == LDK_EDITOR_INSPECTOR_GROUP_DOMAIN_COMPONENT &&
+        field == s_editor_inspector_header_toggle_find(meta, field->group)))
     {
       s_editor_inspector_row_group_depth = current_count;
       s_editor_inspector_field_or_array_draw(editor, entity, component_type,
@@ -6584,6 +6657,35 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       if (editor->editor_state != LDK_EDITOR_STATE_STOPED)
       {
         enabled_rect.x -= 24.0f + LDK_UI_DEFAULT_SPACING;
+      }
+      if (component_type == LDK_COMPONENT_TYPE_POST_PROCESSING && meta &&
+          component)
+      {
+        for (u32 i = 0; i < meta->field_count; ++i)
+        {
+          const LDKComponentFieldMeta *field = &meta->fields[i];
+          if (field->group || field->type != LDK_FIELD_BOOL ||
+              field->offset != offsetof(LDKPostProcessing, enabled) ||
+              meta->size < sizeof(bool) ||
+              field->offset > meta->size - sizeof(bool))
+            continue;
+
+          LDKUIRect effect_rect = enabled_rect;
+          effect_rect.x -= 24.0f + LDK_UI_DEFAULT_SPACING;
+          LDKUIId effect_id = 2166136261u;
+          effect_id = (effect_id ^ 0x504F5354u) * 16777619u;
+          effect_id = (effect_id ^ entity.index) * 16777619u;
+          effect_id = (effect_id ^ entity.version) * 16777619u;
+          if (effect_id == 0u) effect_id = 1u;
+          bool value = ((LDKPostProcessing *)component)->enabled;
+          ldk_ui_begin_disabled(ui,
+              (field->flags & LDK_FIELD_FLAG_READONLY) != 0);
+          bool next = ldk_ui_widget_toggle(ui, effect_id, value, effect_rect);
+          ldk_ui_end_disabled(ui);
+          s_editor_inspector_header_toggle_write(editor, entity,
+              component_type, meta, field, component, next);
+          break;
+        }
       }
       bool enabled = ldk_ecs_component_is_enabled(entity, component_type);
       // Explicit-rectangle widgets use the supplied ID directly: unlike
