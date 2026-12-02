@@ -2376,6 +2376,8 @@ static bool s_editor_config_load_from_ini(
   editor->file_explorer_open_folders_single_click = x_ini_get_bool(
       ini, EDITOR, "file_explorer_open_folders_single_click", false);
 
+  ldki_editor_inspector_defaults_load(ini);
+
   memset(editor->file_associations, 0, sizeof(editor->file_associations));
   editor->file_association_count = 0;
 

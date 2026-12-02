@@ -319,6 +319,18 @@ static char
     s_editor_inspector_input_buffer[LDK_EDITOR_INSPECTOR_INPUT_CAPACITY] = {0};
 
 
+void ldki_editor_inspector_defaults_load(XIni *ini)
+{
+  s_editor_inspector_expand_systems =
+      x_ini_get_bool(ini, ".editor", "inspector_expand_systems", true);
+  s_editor_inspector_expand_components =
+      x_ini_get_bool(ini, ".editor", "inspector_expand_components", true);
+  s_editor_inspector_expand_groups =
+      x_ini_get_bool(ini, ".editor", "inspector_expand_groups", true);
+  s_editor_inspector_expand_arrays =
+      x_ini_get_bool(ini, ".editor", "inspector_expand_arrays", false);
+}
+
 static LDKUIPoint s_editor_inspector_scroll_begin(
     LDKUIContext *ui, LDKUIPoint scroll)
 {
@@ -636,14 +648,27 @@ static void s_editor_inspector_folds_set(bool expanded)
   }
 }
 
-static void s_editor_inspector_default_option(LDKUIContext *ui,
-    const char *label, bool *expanded)
+static void s_editor_inspector_default_option(LDKEditorContext *editor,
+    const char *label, const char *key, bool *expanded)
 {
+  LDKUIContext *ui = &editor->ui;
   ldk_ui_push_id_cstr(ui, label);
   ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
   ldk_ui_begin_horizontal(ui);
   ldk_ui_set_next_weight(ui, 0.0f);
-  *expanded = ldk_ui_toggle(ui, *expanded);
+  bool next = ldk_ui_toggle(ui, *expanded);
+  if (next != *expanded)
+  {
+    if (ldki_editor_ini_bool_write(&editor->editor_config_path, key, next))
+    {
+      *expanded = next;
+    }
+    else
+    {
+      ldki_editor_log_warning(
+          editor, "Could not save the Inspector On Show preference.");
+    }
+  }
   ldk_ui_set_next_weight(ui, 1.0f);
   ldk_ui_label(ui, label);
   ldk_ui_end_horizontal(ui);
@@ -680,16 +705,20 @@ static void s_editor_inspector_folds_toolbar_draw(LDKEditorContext *editor)
     float popup_width = combo_rect.w > 190.0f ? combo_rect.w : 190.0f;
     ldk_ui_set_next_width(ui, ldk_ui_px(popup_width));
     s_editor_inspector_default_option(
-        ui, "Expand Systems", &s_editor_inspector_expand_systems);
+        editor, "Expand Systems", "inspector_expand_systems",
+        &s_editor_inspector_expand_systems);
     ldk_ui_set_next_width(ui, ldk_ui_px(popup_width));
     s_editor_inspector_default_option(
-        ui, "Expand Components", &s_editor_inspector_expand_components);
+        editor, "Expand Components", "inspector_expand_components",
+        &s_editor_inspector_expand_components);
     ldk_ui_set_next_width(ui, ldk_ui_px(popup_width));
     s_editor_inspector_default_option(
-        ui, "Expand Groups", &s_editor_inspector_expand_groups);
+        editor, "Expand Groups", "inspector_expand_groups",
+        &s_editor_inspector_expand_groups);
     ldk_ui_set_next_width(ui, ldk_ui_px(popup_width));
     s_editor_inspector_default_option(
-        ui, "Expand Arrays", &s_editor_inspector_expand_arrays);
+        editor, "Expand Arrays", "inspector_expand_arrays",
+        &s_editor_inspector_expand_arrays);
     ldk_ui_end_popup(ui);
   }
   ldk_ui_pop_id(ui);
@@ -6472,6 +6501,11 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
     else if (component_type == LDK_COMPONENT_TYPE_CAMERA)
     {
       icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_GIZMO_CAMERA];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_POST_PROCESSING)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_POSTFX];
       icon.color = flat_color;
     }
     else if (component_type == LDK_COMPONENT_TYPE_MESH_SOURCE)

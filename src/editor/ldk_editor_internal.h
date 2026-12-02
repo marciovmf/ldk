@@ -511,6 +511,9 @@ void ldki_editor_mouse_state_get(
     const LDKEditorContext *editor, LDKMouseState *out_state);
 void ldki_editor_scene_view_toolbar_show(LDKEditorContext *editor);
 void ldki_editor_inspector_show(LDKEditorContext *editor);
+void ldki_editor_inspector_defaults_load(XIni *ini);
+bool ldki_editor_ini_bool_write(
+    const XFSPath *path, const char *key, bool value);
 bool ldki_editor_project_settings_apply(
     LDKEditorContext *editor, const LDKProject *project);
 bool ldki_editor_project_clean_build_request(LDKEditorContext *editor);

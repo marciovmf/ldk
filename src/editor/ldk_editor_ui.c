@@ -999,7 +999,7 @@ void ldki_editor_scene_view_toolbar_show(LDKEditorContext *editor)
   ldk_ui_end_horizontal(ui);
 }
 
-static bool s_editor_ini_bool_write(
+bool ldki_editor_ini_bool_write(
     const XFSPath *path, const char *key, bool value)
 {
   XIni ini = {0};
@@ -1023,7 +1023,7 @@ void ldki_editor_profile_set(LDKEditorContext *editor, bool profile)
   {
     return;
   }
-  if (!s_editor_ini_bool_write(&editor->editor_config_path, "profile", profile))
+  if (!ldki_editor_ini_bool_write(&editor->editor_config_path, "profile", profile))
   {
     ldki_editor_log_warning(editor, "Could not save the Profile preference.");
     return;
@@ -1039,7 +1039,7 @@ static bool s_editor_project_play_current_scene_write(
     return false;
   }
 
-  return s_editor_ini_bool_write(
+  return ldki_editor_ini_bool_write(
       &editor->project.project_file_path, "play_current_scene", value);
 }
 
@@ -1051,7 +1051,7 @@ static bool s_editor_project_build_on_play_write(
     return false;
   }
 
-  return s_editor_ini_bool_write(
+  return ldki_editor_ini_bool_write(
       &editor->project.project_file_path, "build_on_play", value);
 }
 
@@ -1090,7 +1090,7 @@ static void s_editor_on_play_popup(LDKEditorContext *editor,
       editor->editor_state != LDK_EDITOR_STATE_STOPED);
   if (next != editor->exclusive_mode)
   {
-    if (!s_editor_ini_bool_write(
+    if (!ldki_editor_ini_bool_write(
             &editor->editor_config_path, "expand_on_play", next))
     {
       ldki_editor_log_warning(
@@ -1297,7 +1297,7 @@ static void s_editor_tool_bar(LDKEditorContext *editor)
   ldk_ui_pop_id(ui);
   if (show_statistics != editor->show_statistics)
   {
-    if (!s_editor_ini_bool_write(
+    if (!ldki_editor_ini_bool_write(
             &editor->editor_config_path, "show_statistics", show_statistics))
     {
       ldki_editor_log_warning(
