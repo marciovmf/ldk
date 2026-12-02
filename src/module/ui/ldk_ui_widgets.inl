@@ -640,9 +640,12 @@ static void s_ui_widget_slider_render(LDKUIContext *ctx,
 
   s_ui_render_quad(ctx, track_rect, track_color, box->clip, 0);
   s_ui_render_quad(ctx, fill_rect, fill_color, box->clip, 0);
-  s_ui_render_quad(ctx, thumb_rect, thumb_color, box->clip, 0);
-  s_ui_render_border(
-      ctx, thumb_rect, ctx->theme.control_border_size, border_color, box->clip);
+  if (thumb_rect.w > 0.0f && thumb_rect.h > 0.0f)
+  {
+    s_ui_render_quad(ctx, thumb_rect, thumb_color, box->clip, 0);
+    s_ui_render_border(
+        ctx, thumb_rect, ctx->theme.control_border_size, border_color, box->clip);
+  }
 }
 
 float ldk_ui_widget_slider(LDKUIContext *ctx, LDKUIId id, float value,
