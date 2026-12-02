@@ -1,5 +1,6 @@
 /* Manager-owned texture atlas assets. Images are shared, never individually freed. */
 #include <module/ldk_asset_manager.h>
+#include <ldk.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -115,6 +116,8 @@ static bool s_atlas_find(LDKAssetHandle handle, LDKAssetInfo *info, void *user)
 
 static bool s_atlas_path_valid(const char *path)
 {
+  if (ldk_asset_reference_is_guid(path))
+    return true;
   if (!path)
   {
     return false;
@@ -158,6 +161,12 @@ static bool s_atlas_read(LDKAssetManager *manager, const char *path,
   if (ok)
   {
     ok = ldk_texture_atlas_from_tml(atlas, buffer);
+#ifdef LDK_EDITOR
+    if (ok && atlas->texture_path.buf[0] &&
+        !ldk_asset_reference_is_guid(atlas->texture_path.buf))
+      ldk_log_error("[Asset Registry] Direct atlas texture path '%s' "
+          "is valid but should use a GUID.\n", atlas->texture_path.buf);
+#endif
   }
   free(buffer);
   return ok;

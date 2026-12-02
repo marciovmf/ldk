@@ -460,6 +460,9 @@ typedef struct LDKEditorContext
   float statistics_frame_time_ms;
 
   LDKEditorProjectAction pending_project_action;
+  struct LDKEditorAssetRegistryScan *asset_registry_scan;
+  u64 asset_registry_edit_revision;
+  bool asset_registry_scan_pending;
   LDKEditorProjectBuild project_build;
   LDKEditorJobHistoryEntry job_history[LDK_EDITOR_JOB_HISTORY_CAPACITY];
   u32 job_history_count;
@@ -663,6 +666,9 @@ bool ldki_editor_texture_atlas_open(LDKEditorContext *editor,
     const char *filename, const char *logical_path, bool read_only);
 void ldki_editor_texture_atlas_terminate(LDKEditorContext *editor);
 bool ldki_editor_texture_atlas_project_close(LDKEditorContext *editor);
+void ldki_editor_texture_atlas_asset_moved(LDKEditorContext *editor,
+    const XFSPath *old_physical, const XFSPath *new_physical,
+    const char *old_logical, const char *new_logical, bool directory);
 /* Persist the current scene as the last scene of the current project. */
 void ldki_editor_last_scene_path_update(LDKEditorContext *editor);
 void ldki_editor_animation_window_show(LDKEditor *editor, void *data);

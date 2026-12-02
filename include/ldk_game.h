@@ -52,7 +52,7 @@
 
 /* Increment when shared engine/game layouts or calling contracts change. */
 /** @group ldk.game */
-#define LDK_GAME_ABI_VERSION 8u
+#define LDK_GAME_ABI_VERSION 9u
 /** @group ldk.game */
 #define LDK_GAME_ABI_VERSION_NAME "game_abi_version" 
 /**

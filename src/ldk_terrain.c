@@ -1,4 +1,5 @@
 #include <ldk_terrain.h>
+#include <ldk.h>
 
 #include <module/ldk_asset_source.h>
 #include <stdx/stdx_strbuilder.h>
@@ -631,6 +632,20 @@ static void s_write_string_entry(
   x_strbuilder_append_char(out, '\n');
 }
 
+/* Asset references in terrain configuration use the same project Registry as
+ * scene/component fields. Plain paths are still supported without a project. */
+static void s_write_asset_entry(
+    XStrBuilder *out, const char *key, const char *path)
+{
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+  if (path && path[0] && source &&
+      ldk_asset_source_reference_for_path(source, path, reference))
+    s_write_string_entry(out, key, reference);
+  else
+    s_write_string_entry(out, key, path);
+}
+
 /* Base64 holds the logical heightfield, not a PNG representation. The TML
  * remains a self-contained, text-based asset and is platform independent.
  * Each encoded sample is u16 little endian regardless of host endianness. */
@@ -866,7 +881,7 @@ static bool s_terrain_to_tml_internal(const LDKTerrain *terrain,
   }
 
   x_strbuilder_append(out, "terrain:\n  version: 1\n");
-  s_write_string_entry(out, "  heightmap: ", terrain->heightmap_path.buf);
+  s_write_asset_entry(out, "  heightmap: ", terrain->heightmap_path.buf);
   x_strbuilder_append_format(out, "  height_channel: %u\n"
       "  resolution: %u, %u\n", (u32)terrain->height_channel,
       terrain->width, terrain->height);
@@ -885,10 +900,10 @@ static bool s_terrain_to_tml_internal(const LDKTerrain *terrain,
   x_strbuilder_append(out, ", ");
   s_write_float(out, terrain->origin_z);
   x_strbuilder_append_char(out, '\n');
-  s_write_string_entry(out, "  material: ", terrain->material_path.buf);
-  s_write_string_entry(out, "  texture_atlas: ",
+  s_write_asset_entry(out, "  material: ", terrain->material_path.buf);
+  s_write_asset_entry(out, "  texture_atlas: ",
       terrain->texture_atlas_path.buf);
-  s_write_string_entry(out, "  color_noise: ",
+  s_write_asset_entry(out, "  color_noise: ",
       terrain->color_noise_path.buf);
   s_write_float_entry(out, "  color_noise_scale: ",
       terrain->color_noise_scale);
@@ -920,7 +935,7 @@ static bool s_terrain_to_tml_internal(const LDKTerrain *terrain,
         s->min_slope_degrees);
     s_write_float_entry(out, "      slope_blend_degrees: ",
         s->slope_blend_degrees);
-    s_write_string_entry(out, "      paint_mask: ", s->paint_mask_path.buf);
+    s_write_asset_entry(out, "      paint_mask: ", s->paint_mask_path.buf);
     if (surface_paint)
     {
       const u64 count = (u64)terrain->width * terrain->height;
@@ -956,12 +971,12 @@ static bool s_terrain_to_tml_internal(const LDKTerrain *terrain,
     x_strbuilder_append(out, "      type_settings:\n");
     x_strbuilder_append_format(out, "        kind: %u\n",
         (u32)type->kind);
-    s_write_string_entry(out, "        mesh: ", type->mesh_path.buf);
+    s_write_asset_entry(out, "        mesh: ", type->mesh_path.buf);
     for (u32 slot = 0u; slot < LDK_GRASS_MESH_MATERIAL_SLOT_COUNT; ++slot)
     {
       char key[32];
       snprintf(key, sizeof(key), "        material_%u: ", slot);
-      s_write_string_entry(out, key, type->material_paths[slot].buf);
+      s_write_asset_entry(out, key, type->material_paths[slot].buf);
     }
     x_strbuilder_append_format(out, "        mesh_index: %u\n",
         type->mesh_index);
@@ -1055,8 +1070,15 @@ static bool s_read_path(const TMLDocument *doc, const TMLNode *node,
     const char *key, LDKAssetPath *out_path)
 {
   char buffer[LDK_ASSET_PATH_MAX_LENGTH + 1u];
-  return s_read_string(doc, node, key, buffer, sizeof(buffer)) &&
-      s_optional_path_set(out_path, buffer);
+  if (!s_read_string(doc, node, key, buffer, sizeof(buffer)) ||
+      !s_optional_path_set(out_path, buffer))
+    return false;
+#ifdef LDK_EDITOR
+  if (buffer[0] && !ldk_asset_reference_is_guid(buffer))
+    ldk_log_error("[Asset Registry] Direct terrain asset path '%s' (%s) "
+        "is valid but should use a GUID.\n", buffer, key);
+#endif
+  return true;
 }
 
 bool ldk_terrain_to_tml_with_component_data(const LDKTerrain *terrain,

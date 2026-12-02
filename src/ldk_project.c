@@ -2,6 +2,7 @@
 #include <ldk.h>
 #include <ldk_project.h>
 #include <module/ldk_scene_manager.h>
+#include <module/ldk_asset_source.h>
 
 #ifdef LDK_EDITOR
 #include <ldk_os.h>
@@ -954,6 +955,28 @@ bool ldk_project_scene_catalog_save(const LDKProject *project,
     ldk_scene_result_set_error(result, "Invalid scene catalog.");
     return false;
   }
+  LDKAssetSource *asset_source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  if (asset_source && asset_source->registry_manifest_path.length)
+  {
+    for (u32 i = 0; i < count; ++i)
+    {
+      char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+      if (!ldk_asset_source_reference_for_path(asset_source,
+              scenes[i].path.buf, reference))
+      {
+        ldk_scene_result_set_error(result,
+            "Failed to register scene reference in Asset Registry.");
+        return false;
+      }
+    }
+    if (!ldk_asset_source_registry_flush(asset_source))
+    {
+      ldk_scene_result_set_error(result,
+          "Failed to save scene GUIDs in Asset Registry.");
+      return false;
+    }
+  }
+
   if (!s_catalog_file_prepare(&manifest, &project->project_file_path) ||
       !s_catalog_file_prepare(&runtime, &project->runtime_ini_path))
   {
@@ -1021,7 +1044,13 @@ bool ldk_project_scene_catalog_save(const LDKProject *project,
   for (u32 i = 0; i < count; ++i)
   {
     fprintf(out, "%u.path = ", i);
-    s_catalog_ini_string(out, scenes[i].path.buf);
+    char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+    const char *serial_path = scenes[i].path.buf;
+    if (asset_source && asset_source->registry_manifest_path.length &&
+        ldk_asset_source_reference_for_path(
+            asset_source, serial_path, reference))
+      serial_path = reference;
+    s_catalog_ini_string(out, serial_path);
     fprintf(out, "\n%u.name = ", i);
     s_catalog_ini_string(out, scenes[i].name.buf);
     fputc('\n', out);
@@ -1063,6 +1092,8 @@ bool ldk_project_scene_catalog_save(const LDKProject *project,
     goto done;
   }
   ok = true;
+  if (asset_source)
+    ldk_asset_source_registry_touch(asset_source);
   if (manifest.backed_up)
     x_fs_file_delete(manifest.backup.buf);
   if (runtime.backed_up)

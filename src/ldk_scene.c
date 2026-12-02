@@ -23,6 +23,7 @@
 #include <component/ldk_keyframe_animation_source.h>
 
 #include <module/ldk_asset_manager.h>
+#include <module/ldk_asset_source.h>
 #include <module/ldk_component.h>
 #include <module/ldk_ecs.h>
 #include <module/ldk_entity.h>
@@ -885,6 +886,33 @@ static bool s_apply_field_value(const TMLDocument *doc,
   {
     return false;
   }
+
+#ifdef LDK_EDITOR
+  if (entry->type == TML_VALUE_STRING &&
+      field->type >= LDK_FIELD_ASSET_MESH &&
+      (field->type <= LDK_FIELD_ASSET_SKYBOX ||
+       field->type == LDK_FIELD_ASSET_AUDIO ||
+       field->type == LDK_FIELD_ASSET_KEYFRAME_ANIMATION ||
+       field->type == LDK_FIELD_ASSET_TEXTURE_ATLAS ||
+       field->type == LDK_FIELD_ASSET_PREFAB))
+  {
+    TMLString reference;
+    if (tml_entry_get_string(entry, &reference) &&
+        reference.size && reference.size <= LDK_ASSET_PATH_MAX_LENGTH &&
+        !memchr(reference.data, 0, reference.size))
+    {
+      char text[LDK_ASSET_PATH_MAX_LENGTH + 1u] = {0};
+      memcpy(text, reference.data, reference.size);
+      LDKMeshPrimitive primitive;
+      bool builtin_mesh = field->type == LDK_FIELD_ASSET_MESH &&
+          s_mesh_primitive_from_asset_reference(text, &primitive);
+      if (!ldk_asset_reference_is_guid(text) && !builtin_mesh &&
+          strncmp(text, "@primitive:", 11) != 0)
+        ldk_log_error("[Asset Registry] Direct path in %s: '%s'. "
+            "Valid legacy reference; prefer GUID.\n", field->name, text);
+    }
+  }
+#endif
 
   base = (u8 *)component;
   ptr = base + field->offset;
@@ -3144,6 +3172,27 @@ static void s_append_escaped_string(XStrBuilder *out, const char *text)
   x_strbuilder_append_char(out, '"');
 }
 
+
+static void s_append_asset_reference(XStrBuilder *out, const char *path)
+{
+  LDKAssetSource *source = (LDKAssetSource *)ldk_module_get(
+      LDK_MODULE_ASSET_SOURCE);
+  char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+  if (path && path[0] && source &&
+      ldk_asset_source_reference_for_path(source, path, reference))
+  {
+    s_append_escaped_string(out, reference);
+    return;
+  }
+  if (path && path[0] && source &&
+      source->registry_manifest_path.length &&
+      !ldk_asset_reference_is_guid(path))
+    ldk_log_error("[Asset Registry] Cannot register '%s'; "
+        "writing a direct path instead.\n", path);
+  s_append_escaped_string(out, path);
+}
+
+
 static bool s_write_scene_entity_reference(XStrBuilder *out,
     const LDKSceneEntityMap *map, LDKEntity entity)
 {
@@ -3378,7 +3427,7 @@ static bool s_write_field_value(XStrBuilder *out,
         return false;
       }
 
-      s_append_escaped_string(out, asset_path.buf);
+      s_append_asset_reference(out, asset_path.buf);
     }
   }
   break;
@@ -3415,7 +3464,7 @@ static bool s_write_field_value(XStrBuilder *out,
     {
       return false;
     }
-    s_append_escaped_string(out, asset_path.buf);
+    s_append_asset_reference(out, asset_path.buf);
   }
   break;
 
@@ -3436,7 +3485,7 @@ static bool s_write_field_value(XStrBuilder *out,
     if (!info || info->type != LDK_ASSET_TYPE_TEXTURE_ATLAS ||
         !assets->source || info->source_revision != assets->source->revision ||
         !info->asset_path.length) return false;
-    s_append_escaped_string(out, info->asset_path.buf);
+    s_append_asset_reference(out, info->asset_path.buf);
   }
   break;
 
@@ -3464,7 +3513,7 @@ static bool s_write_field_value(XStrBuilder *out,
         info->source_revision != asset_manager->source->revision ||
         !ldk_asset_path_set(&asset_path, info->asset_path.buf))
       return false;
-    s_append_escaped_string(out, asset_path.buf);
+    s_append_asset_reference(out, asset_path.buf);
   }
   break;
 
@@ -3490,7 +3539,7 @@ static bool s_write_field_value(XStrBuilder *out,
     {
       return false;
     }
-    s_append_escaped_string(out, info->asset_path.buf);
+    s_append_asset_reference(out, info->asset_path.buf);
   }
   break;
 
@@ -3529,7 +3578,7 @@ static bool s_write_field_value(XStrBuilder *out,
       return false;
     }
 
-    s_append_escaped_string(out, asset_path.buf);
+    s_append_asset_reference(out, asset_path.buf);
   }
   break;
 
@@ -3568,7 +3617,7 @@ static bool s_write_field_value(XStrBuilder *out,
       return false;
     }
 
-    s_append_escaped_string(out, asset_path.buf);
+    s_append_asset_reference(out, asset_path.buf);
   }
   break;
 
@@ -3607,7 +3656,7 @@ static bool s_write_field_value(XStrBuilder *out,
       return false;
     }
 
-    s_append_escaped_string(out, asset_path.buf);
+    s_append_asset_reference(out, asset_path.buf);
   }
   break;
 
@@ -3630,7 +3679,7 @@ static bool s_write_field_value(XStrBuilder *out,
     {
       return false;
     }
-    s_append_escaped_string(out, info->asset_path.buf);
+    s_append_asset_reference(out, info->asset_path.buf);
   }
   break;
 
@@ -3704,7 +3753,7 @@ static bool s_write_material_binding(LDKSceneSaveContext *context,
 
     s_append_indent(context->out, indent);
     x_strbuilder_append(context->out, "material_asset: ");
-    s_append_escaped_string(context->out, asset_path.buf);
+    s_append_asset_reference(context->out, asset_path.buf);
     x_strbuilder_append_char(context->out, '\n');
     return true;
   }
@@ -4002,7 +4051,7 @@ static bool s_write_component(LDKSceneSaveContext *context,
       }
       s_append_indent(context->out, 7u);
       x_strbuilder_append(context->out, "- path: ");
-      s_append_escaped_string(context->out, info->asset_path.buf);
+      s_append_asset_reference(context->out, info->asset_path.buf);
       x_strbuilder_append_char(context->out, '\n');
     }
     wrote_any_field = true;
@@ -4122,7 +4171,7 @@ static bool s_write_entity_callback(LDKEntity entity, void *user)
       {
         s_append_indent(context->out, 3u);
         x_strbuilder_append(context->out, "prefab_source: ");
-        s_append_escaped_string(context->out, asset->asset_path.buf);
+        s_append_asset_reference(context->out, asset->asset_path.buf);
         x_strbuilder_append_char(context->out, '\n');
       }
     }
@@ -4468,8 +4517,19 @@ bool ldk_scene_save_tml_file(
     return false;
   }
 
+  LDKAssetSource *registry_source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  if (registry_source && !ldk_asset_source_registry_flush(registry_source))
+  {
+    x_strbuilder_destroy(builder);
+    s_result_error(result, "failed to save asset GUID registry");
+    return false;
+  }
+
   ok = s_file_write_text(path, x_strbuilder_to_string(builder));
   x_strbuilder_destroy(builder);
+
+  if (ok && registry_source)
+    ldk_asset_source_registry_touch(registry_source);
 
   if (!ok)
   {
@@ -4497,9 +4557,13 @@ bool ldk_prefab_save_tml_file(
     s_result_error(result, "failed to create prefab TML string builder");
     return false;
   }
+  LDKAssetSource *registry_source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
   ok = ldk_prefab_to_tml(root, builder, result) &&
+      (!registry_source || ldk_asset_source_registry_flush(registry_source)) &&
       s_file_write_text(path, x_strbuilder_to_string(builder));
   x_strbuilder_destroy(builder);
+  if (ok && registry_source)
+    ldk_asset_source_registry_touch(registry_source);
   if (!ok && (!result || result->ok))
   {
     s_result_error(result, "failed to write prefab TML file");

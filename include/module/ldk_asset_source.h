@@ -51,12 +51,29 @@ extern "C"
     } location;
   } LDKAssetSourceFile;
 
+  /** Persistent identifier for a project asset. */
+#define LDK_ASSET_GUID_LENGTH 32u
+#define LDK_ASSET_REFERENCE_LENGTH (5u + LDK_ASSET_GUID_LENGTH)
+
+  /** @group ldk.module.asset_source */
+  typedef struct LDKAssetRegistryEntry
+  {
+    char guid[LDK_ASSET_GUID_LENGTH + 1u];
+    LDKAssetPath path;
+  } LDKAssetRegistryEntry;
+
   /** @group ldk.module.asset_source */
   typedef struct LDKAssetSource
   {
     XFSPath runtree_path;
     LDKAssetSourcePackage *packages;
     u64 revision;
+    LDKAssetRegistryEntry *registry;
+    u32 registry_count;
+    u32 registry_capacity;
+    u64 registry_revision;
+    XFSPath registry_manifest_path; /* Nonempty only for an editable project. */
+    bool registry_dirty;
   } LDKAssetSource;
 
   /* Asset paths name packageable content below RunTree. They are always
@@ -94,6 +111,46 @@ extern "C"
    */
   LDK_API bool ldk_asset_source_runtree_set(
       LDKAssetSource *source, const char *runtree_path);
+
+  /* GUID references have the form guid:<32 lowercase/uppercase hex digits>.
+   * Ordinary logical paths remain valid and are never implicitly registered. */
+  LDK_API bool ldk_asset_reference_is_guid(const char *reference);
+
+  /* Load the [assets] section from a project .ldk or runtime game.ini.
+   * Editable manifests may register and persist new identities. */
+  LDK_API bool ldk_asset_source_registry_load(
+      LDKAssetSource *source, const char *ini_path, bool editable);
+  LDK_API void ldk_asset_source_registry_clear(LDKAssetSource *source);
+
+  /* Resolve a GUID to its current path. Ordinary paths pass through.
+   * Unknown GUIDs never silently fall back to filesystem paths. */
+  LDK_API bool ldk_asset_source_reference_resolve(
+      const LDKAssetSource *source, const char *reference,
+      LDKAssetPath *out_path);
+
+  /* Editor serialization: preserve GUIDs and register a path on first use.
+   * The resulting identifier is stored in caller-provided memory. */
+  LDK_API bool ldk_asset_source_reference_for_path(
+      LDKAssetSource *source, const char *path,
+      char out_reference[LDK_ASSET_REFERENCE_LENGTH + 1u]);
+
+  /* Write pending registry changes to .ldk and runtree/game.ini.
+   * No effect for a read-only (runtime) registry. */
+  LDK_API bool ldk_asset_source_registry_flush(LDKAssetSource *source);
+
+  /* Called by editor file operations only after a successful filesystem move.
+   * Renaming a directory updates all registered descendants. */
+  LDK_API bool ldk_asset_source_registry_move(LDKAssetSource *source,
+      const char *old_path, const char *new_path, bool directory);
+
+  /* Read-only access for the editor's background validation snapshot. */
+  LDK_API void ldk_asset_source_registry_touch(LDKAssetSource *source);
+  LDK_API u32 ldk_asset_source_registry_count(const LDKAssetSource *source);
+  LDK_API bool ldk_asset_source_registry_at(const LDKAssetSource *source,
+      u32 index, LDKAssetRegistryEntry *out_entry);
+  LDK_API bool ldk_asset_source_registry_prune(LDKAssetSource *source,
+      const char (*guids)[LDK_ASSET_GUID_LENGTH + 1u], u32 count,
+      u64 expected_revision);
 
   /* Opens a package from a physical filesystem path and prepends it to the
    * package lookup list. Package files are not assets and are not resolved

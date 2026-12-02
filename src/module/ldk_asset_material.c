@@ -280,6 +280,11 @@ bool ldk_asset_manager_material_save(const LDKMaterialIOContext *context,
   }
   x_strbuilder_append(out, "material:\n");
   bool ok = ldk_material_desc_write(context, &data->descriptor, out, 1, result);
+  if (ok && !ldk_asset_source_registry_flush(context->assets->source))
+  {
+    s_error(result, "failed to save asset GUID registry");
+    ok = false;
+  }
   if (ok && !ldk_asset_source_file_write(context->assets->source,
                 asset_path.buf, out->data, (u64)out->length))
   {
@@ -287,6 +292,8 @@ bool ldk_asset_manager_material_save(const LDKMaterialIOContext *context,
     ok = false;
   }
   x_strbuilder_destroy(out);
+  if (ok)
+    ldk_asset_source_registry_touch(context->assets->source);
   if (ok)
     data->dirty = false;
   return ok;

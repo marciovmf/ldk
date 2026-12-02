@@ -310,6 +310,52 @@ static void s_atlas_editor_reset(LDKEditorContext *editor)
   }
 }
 
+/* Keep the open atlas editor consistent with File Explorer moves. Its
+ * working copy stores a resolved texture path, not the serialized GUID. */
+static bool s_atlas_path_relocate(char *path, size_t capacity,
+    const char *old_path, const char *new_path, bool directory, char separator)
+{
+  size_t old_length = strlen(old_path);
+  if (strncmp(path, old_path, old_length) != 0)
+    return false;
+  const char *suffix = path + old_length;
+  if (directory ? (*suffix && *suffix != separator && *suffix != '/') :
+                  (*suffix != 0))
+    return false;
+  char relocated[sizeof(s_atlas_editor.file.buf)];
+  int count = snprintf(relocated, sizeof(relocated), "%s%s", new_path, suffix);
+  if (count < 0 || (size_t)count >= sizeof(relocated) ||
+      (size_t)count >= capacity)
+    return false;
+  memcpy(path, relocated, (size_t)count + 1u);
+  return true;
+}
+
+void ldki_editor_texture_atlas_asset_moved(LDKEditorContext *editor,
+    const XFSPath *old_physical, const XFSPath *new_physical,
+    const char *old_logical, const char *new_logical, bool directory)
+{
+  (void)editor;
+  if (!s_atlas_editor.loaded || s_atlas_editor.read_only ||
+      !old_physical || !new_physical || !old_logical || !new_logical)
+    return;
+
+  if (s_atlas_editor.atlas.texture_path.length &&
+      s_atlas_path_relocate(s_atlas_editor.atlas.texture_path.buf,
+          sizeof(s_atlas_editor.atlas.texture_path.buf),
+          old_logical, new_logical, directory, '/'))
+    s_atlas_editor.atlas.texture_path.length =
+        strlen(s_atlas_editor.atlas.texture_path.buf);
+  (void)s_atlas_path_relocate(s_atlas_editor.asset_path,
+      sizeof(s_atlas_editor.asset_path), old_logical, new_logical,
+      directory, '/');
+  if (s_atlas_editor.file.length &&
+      s_atlas_path_relocate(s_atlas_editor.file.buf,
+          sizeof(s_atlas_editor.file.buf), old_physical->buf,
+          new_physical->buf, directory, '\\'))
+    s_atlas_editor.file.length = strlen(s_atlas_editor.file.buf);
+}
+
 void ldki_editor_texture_atlas_terminate(LDKEditorContext *editor)
 {
   s_atlas_editor_reset(editor);
@@ -359,10 +405,24 @@ bool ldki_editor_texture_atlas_open(LDKEditorContext *editor,
   {
     success = ldk_texture_atlas_load(&candidate, filename);
   }
+#ifdef LDK_EDITOR
+  if (success && candidate.texture_path.buf[0] &&
+      !ldk_asset_reference_is_guid(candidate.texture_path.buf))
+    ldki_editor_log_error(editor,
+        "[Asset Registry] Atlas uses a valid direct texture path; prefer GUID.");
+#endif
   if (!success)
   {
     ldk_texture_atlas_clear(&candidate);
     return false;
+  }
+  LDKAssetSource *registry = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  if (registry && ldk_asset_reference_is_guid(candidate.texture_path.buf))
+  {
+    LDKAssetPath resolved = {0};
+    if (ldk_asset_source_reference_resolve(
+            registry, candidate.texture_path.buf, &resolved))
+      (void)ldk_texture_atlas_texture_set(&candidate, resolved.buf);
   }
   s_atlas_editor_reset(editor);
   s_atlas_editor.atlas = candidate;
@@ -396,12 +456,31 @@ static void s_atlas_error(LDKEditorContext *editor, const char *message)
 static bool s_atlas_save(LDKEditorContext *editor)
 {
   LDKAtlasEditorState *state = &s_atlas_editor;
-  if (!state->loaded || state->read_only || !state->file.length ||
-      !ldk_texture_atlas_save(&state->atlas, state->file.buf))
+  if (!state->loaded || state->read_only || !state->file.length)
+    return false;
+
+  LDKTextureAtlas serialized = state->atlas;
+  LDKAssetSource *registry = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  if (serialized.texture_path.buf[0] && registry &&
+      registry->registry_manifest_path.length)
+  {
+    char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+    if (!ldk_asset_source_reference_for_path(
+            registry, serialized.texture_path.buf, reference) ||
+        !ldk_texture_atlas_texture_set(&serialized, reference) ||
+        !ldk_asset_source_registry_flush(registry))
+    {
+      s_atlas_error(editor, "Failed to register atlas texture GUID.");
+      return false;
+    }
+  }
+  if (!ldk_texture_atlas_save(&serialized, state->file.buf))
   {
     s_atlas_error(editor, "Failed to save texture atlas.");
     return false;
   }
+  if (registry)
+    ldk_asset_source_registry_touch(registry);
   state->dirty = false;
   LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
   if (assets && assets->source &&
@@ -427,6 +506,14 @@ static bool s_atlas_discard(LDKEditorContext *editor)
     ldk_texture_atlas_clear(&original);
     s_atlas_error(editor, "Failed to reload saved texture atlas.");
     return false;
+  }
+  LDKAssetSource *registry = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  if (registry && ldk_asset_reference_is_guid(original.texture_path.buf))
+  {
+    LDKAssetPath resolved = {0};
+    if (ldk_asset_source_reference_resolve(
+            registry, original.texture_path.buf, &resolved))
+      (void)ldk_texture_atlas_texture_set(&original, resolved.buf);
   }
   s_atlas_texture_release(editor->renderer);
   ldk_texture_atlas_clear(&state->atlas);

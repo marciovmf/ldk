@@ -1,3 +1,4 @@
+#include <module/ldk_asset_source.h>
 #include "ldk_editor_color_picker.h"
 #include "ldk_editor_atlas.h"
 #include "ldk_editor_internal.h"
@@ -2020,6 +2021,17 @@ bool ldk_editor_ui_row_vec4(LDKEditorContext *editor, const char *label,
 }
 
 
+static const char *s_editor_asset_info_path(const LDKAssetInfo *info,
+    LDKAssetPath *resolved)
+{
+  if (!info || !info->asset_path.length) return "";
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  if (source && ldk_asset_source_reference_resolve(
+          source, info->asset_path.buf, resolved)) return resolved->buf;
+  return ldk_asset_reference_is_guid(info->asset_path.buf)
+      ? "(missing asset)" : info->asset_path.buf;
+}
+
 static LDKEditorUIRowSlotAction s_editor_ui_row_slot_asset(
     LDKEditorContext *editor, const char *label, u32 group_depth,
     const LDKAssetInfo *info, bool readonly, bool optional, bool has_value,
@@ -2037,7 +2049,9 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_asset(
   }
 
   ui = &editor->ui;
-  snprintf(display, sizeof(display), "%s", info ? info->asset_path.buf : "");
+  LDKAssetPath resolved_path = {0};
+  snprintf(display, sizeof(display), "%s",
+      s_editor_asset_info_path(info, &resolved_path));
   ldk_editor_ui_row_begin(editor, label, group_depth);
   ldk_ui_begin_disabled(ui, true);
   ldk_ui_input_box(ui, display, sizeof(display));
@@ -2054,7 +2068,7 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_asset(
     if (ldk_rectf_contains(&target, (float)cursor.x, (float)cursor.y) &&
         ldk_rectf_contains(&ui->clip_rect, (float)cursor.x, (float)cursor.y))
     {
-      ldki_editor_file_explorer_reveal_asset(editor, info->asset_path.buf);
+      ldki_editor_file_explorer_reveal_asset(editor, display);
     }
   }
 
@@ -2173,8 +2187,10 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_image_filtered(LDKEditorCon
   }
 
   ui = &editor->ui;
+  LDKAssetPath resolved_path = {0};
   snprintf(display, sizeof(display), "%s", info
-      ? (info->asset_path.length ? info->asset_path.buf : "Generated image")
+      ? (info->asset_path.length
+          ? s_editor_asset_info_path(info, &resolved_path) : "Generated image")
       : "");
 
   if (expanded)
@@ -2202,7 +2218,7 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_image_filtered(LDKEditorCon
     if (ldk_rectf_contains(&target, (float)cursor.x, (float)cursor.y) &&
         ldk_rectf_contains(&ui->clip_rect, (float)cursor.x, (float)cursor.y))
     {
-      ldki_editor_file_explorer_reveal_asset(editor, info->asset_path.buf);
+      ldki_editor_file_explorer_reveal_asset(editor, display);
     }
   }
 

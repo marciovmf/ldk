@@ -869,6 +869,8 @@ endif()
 if (OPTION_BUILD_EDITOR)
   add_executable(ldk_editor
     src/editor/ldk_app_editor.c
+    src/editor/ldk_editor_asset_registry.h
+    src/editor/ldk_editor_asset_registry.c
     include/editor/ldk_editor.h
     src/editor/ldk_editor_ui.c
     src/editor/ldk_editor_undo.h

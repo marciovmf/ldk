@@ -622,7 +622,17 @@ bool ldk_scene_manager_configure_file(LDKSceneManager *manager,
     const char *value;
     snprintf(key, sizeof(key), "%u.path", i);
     value = x_ini_get(&ini, "scenes", key, NULL);
-    if (!value || !ldk_asset_path_set(&paths[i], value))
+#ifdef LDK_EDITOR
+    if (value && !ldk_asset_reference_is_guid(value))
+      ldk_log_error("[Asset Registry] Direct scene catalog path '%s' "
+          "is valid but should use a GUID.\n", value);
+#endif
+    LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+    if (!value || (ldk_asset_reference_is_guid(value) &&
+                      (!source || !ldk_asset_source_reference_resolve(
+                           source, value, &paths[i]))) ||
+        (!ldk_asset_reference_is_guid(value) &&
+            !ldk_asset_path_set(&paths[i], value)))
     {
       snprintf(invalid_detail, sizeof(invalid_detail),
           "invalid or missing [scenes].%u.path", i);

@@ -22,7 +22,9 @@
 #include <module/ldk_asset_source.h>
 #include <module/ldk_scene_manager.h>
 #include <module/ldk_scenegraph.h>
+#include <stdx/stdx_tml.h>
 #include "ldk_editor_internal.h"
+#include "ldk_editor_asset_registry.h"
 #include "ldk_editor_project_create.h"
 #include "ldk_editor_scene_ops.h"
 #include "ldk_editor_package_catalog.h"
@@ -818,6 +820,7 @@ static bool on_event_frame(const LDKEvent *event, void *state)
     }
 
     LDK_PROFILE_BEGIN("Editor Project Actions");
+    ldki_editor_asset_registry_scan_poll(editor);
     s_editor_project_action_process(editor);
     LDK_PROFILE_END();
 
@@ -944,6 +947,7 @@ void ldki_editor_scene_dirty_set(LDKEditorContext *editor, bool dirty)
     return;
   }
   const bool was_dirty = s_editor_scene_is_dirty(editor);
+  if (dirty) ldki_editor_asset_registry_invalidate(editor);
   editor->scene_dirty = dirty;
   /* Brush samples may call this every frame. Refresh unconditionally when
    * clearing dirty state because the undo history may already be cleared. */
@@ -3488,8 +3492,10 @@ bool ldki_editor_project_import_packages_reload(LDKEditorContext *editor)
   return s_project_import_packages_mount(editor);
 }
 
+
 static bool s_project_unload(LDKEditorContext *editor)
 {
+  ldki_editor_asset_registry_scan_dispose(editor);
   ldki_editor_scene_catalog_close(editor);
   XFSPath editor_game_dll_path = {0};
   XFSPath editor_next_dll_path = {0};
@@ -3578,6 +3584,8 @@ static bool s_project_unload(LDKEditorContext *editor)
   ldk_editor_undo_clear(&editor->undo);
   editor->scene_undo_position_seen = 0;
   ldki_editor_scene_dirty_set(editor, false);
+  ldk_asset_source_registry_clear(
+      (LDKAssetSource *)ldk_module_get(LDK_MODULE_ASSET_SOURCE));
   ldk_project_unload(&editor->project);
   editor->editor_state = LDK_EDITOR_STATE_STOPED;
   s_editor_set_title(editor);
@@ -3643,6 +3651,14 @@ static bool s_project_load(
     s_editor_project_load_error(editor, project_file_path, "asset source",
         asset_source ? "failed to set project runtree" :
                        "asset source module is unavailable");
+    goto fail;
+  }
+
+  if (!ldk_asset_source_registry_load(asset_source,
+          editor->project.project_file_path.buf, true))
+  {
+    s_editor_project_load_error(editor, project_file_path, "asset registry",
+        "invalid or unreadable [assets] section");
     goto fail;
   }
 
@@ -3727,6 +3743,7 @@ static bool s_project_load(
   {
     s_editor_last_scene_restore(editor);
   }
+  ldki_editor_asset_registry_scan_start(editor);
   return true;
 
 fail:

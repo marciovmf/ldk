@@ -616,6 +616,7 @@ static bool s_shared_keyframe_find(
 
 static bool s_keyframe_asset_path_valid(const char *path)
 {
+  if (ldk_asset_reference_is_guid(path)) return true;
   const char *extension = path ? strrchr(path, '.') : NULL;
   static const char suffix[] = ".anim";
   if (!extension || strlen(extension) != sizeof(suffix) - 1u)
@@ -801,6 +802,7 @@ static bool s_shared_prefab_find(
 
 static bool s_prefab_asset_path_valid(const char *path)
 {
+  if (ldk_asset_reference_is_guid(path)) return true;
   const char *extension = path ? strrchr(path, '.') : NULL;
   static const char suffix[] = ".prefab";
   if (!extension || strlen(extension) != sizeof(suffix) - 1u)

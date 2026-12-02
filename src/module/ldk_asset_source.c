@@ -1,9 +1,13 @@
+#ifdef _WIN32
+#define _CRT_RAND_S
+#endif
 #include <module/ldk_asset_source.h>
 
 #include <ldk.h>
 
 #include <stdx/stdx_io.h>
-
+#include <stdx/stdx_ini.h>
+#include <ctype.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -25,9 +29,20 @@ static void s_asset_source_revision_increment(LDKAssetSource *source)
   source->revision = source->revision == UINT64_MAX ? 1 : source->revision + 1;
 }
 
+bool ldk_asset_reference_is_guid(const char *reference)
+{
+  if (!reference || strncmp(reference, "guid:", 5) != 0 ||
+      strlen(reference) != LDK_ASSET_REFERENCE_LENGTH)
+    return false;
+  for (u32 i = 5; i < LDK_ASSET_REFERENCE_LENGTH; ++i)
+    if (!isxdigit((unsigned char)reference[i])) return false;
+  return true;
+}
+
 bool ldk_asset_path_set(LDKAssetPath *out_path, const char *path)
 {
-  if (!out_path || !ldk_package_path_is_valid(path))
+  if (!out_path || (!ldk_package_path_is_valid(path) &&
+                      !ldk_asset_reference_is_guid(path)))
   {
     return false;
   }
@@ -35,6 +50,439 @@ bool ldk_asset_path_set(LDKAssetPath *out_path, const char *path)
   size_t length = strlen(path);
   memcpy(out_path->buf, path, length + 1);
   out_path->length = length;
+  return true;
+}
+
+
+static i32 s_registry_find_guid(const LDKAssetSource *source, const char *guid)
+{
+  i32 low = 0, high = (i32)source->registry_count - 1;
+  while (low <= high)
+  {
+    i32 mid = low + (high - low) / 2;
+    i32 cmp = strcmp(source->registry[mid].guid, guid);
+    if (cmp == 0) return mid;
+    if (cmp < 0) low = mid + 1;
+    else high = mid - 1;
+  }
+  return -low - 1;
+}
+
+static i32 s_registry_find_path(const LDKAssetSource *source, const char *path)
+{
+  for (u32 i = 0; i < source->registry_count; ++i)
+    if (strcmp(source->registry[i].path.buf, path) == 0) return (i32)i;
+  return -1;
+}
+
+static bool s_registry_insert(LDKAssetSource *source, const char *guid,
+    const char *path)
+{
+  i32 pos = s_registry_find_guid(source, guid);
+  LDKAssetPath validated = {0};
+  if (pos >= 0 || ldk_asset_reference_is_guid(path) ||
+      !ldk_package_path_is_valid(path) ||
+      !ldk_asset_path_set(&validated, path) ||
+      s_registry_find_path(source, path) >= 0) return false;
+  if (source->registry_count == source->registry_capacity)
+  {
+    u32 capacity = source->registry_capacity ? source->registry_capacity * 2u : 32u;
+    if (capacity <= source->registry_capacity ||
+        (size_t)capacity > SIZE_MAX / sizeof(*source->registry)) return false;
+    LDKAssetRegistryEntry *next = realloc(source->registry,
+        (size_t)capacity * sizeof(*next));
+    if (!next) return false;
+    source->registry = next;
+    source->registry_capacity = capacity;
+  }
+  u32 index = (u32)(-pos - 1);
+  memmove(&source->registry[index + 1], &source->registry[index],
+      (size_t)(source->registry_count - index) * sizeof(*source->registry));
+  LDKAssetRegistryEntry *entry = &source->registry[index];
+  memcpy(entry->guid, guid, LDK_ASSET_GUID_LENGTH + 1u);
+  entry->path = validated;
+  ++source->registry_count;
+  return true;
+}
+
+void ldk_asset_source_registry_clear(LDKAssetSource *source)
+{
+  if (!source) return;
+  free(source->registry);
+  source->registry = NULL;
+  source->registry_count = 0;
+  source->registry_capacity = 0;
+  source->registry_manifest_path = (XFSPath){0};
+  source->registry_dirty = false;
+  ++source->registry_revision;
+}
+
+bool ldk_asset_source_registry_load(
+    LDKAssetSource *source, const char *ini_path, bool editable)
+{
+  XIni ini = {0};
+  XIniError error = {0};
+  int section = -1;
+  if (!source || !ini_path || !x_ini_load_file(ini_path, &ini, &error))
+  {
+    ldk_log_error("[Asset Registry] Cannot read '%s'.\n",
+        ini_path ? ini_path : "<null>");
+    return false;
+  }
+  ldk_asset_source_registry_clear(source);
+  for (int i = 0; i < x_ini_section_count(&ini); ++i)
+    if (strcmp(x_ini_section_name(&ini, i), "assets") == 0) section = i;
+  if (section >= 0)
+  {
+    for (int i = 0; i < x_ini_key_count(&ini, section); ++i)
+    {
+      const char *key = x_ini_key_name(&ini, section, i);
+      const char *path = x_ini_get(&ini, "assets", key, NULL);
+      char guid[LDK_ASSET_GUID_LENGTH + 1u];
+      if (strlen(key) != LDK_ASSET_GUID_LENGTH || !path)
+      {
+        ldk_log_error("[Asset Registry] Invalid GUID in '%s': '%s'.\n",
+            ini_path, key);
+        goto failed;
+      }
+      for (u32 j = 0; j < LDK_ASSET_GUID_LENGTH; ++j)
+      {
+        if (!isxdigit((unsigned char)key[j]))
+        {
+          ldk_log_error("[Asset Registry] Invalid GUID in '%s': '%s'.\n",
+              ini_path, key);
+          goto failed;
+        }
+        guid[j] = (char)tolower((unsigned char)key[j]);
+      }
+      guid[LDK_ASSET_GUID_LENGTH] = 0;
+      if (!s_registry_insert(source, guid, path))
+      {
+        ldk_log_error("[Asset Registry] Duplicate/invalid asset '%s' in '%s'.\n",
+            key, ini_path);
+        goto failed;
+      }
+    }
+  }
+  if (editable && !x_fs_path_set(&source->registry_manifest_path, ini_path))
+    goto failed;
+  source->registry_dirty = false;
+  x_ini_free(&ini);
+  return true;
+failed:
+  x_ini_free(&ini);
+  ldk_asset_source_registry_clear(source);
+  return false;
+}
+
+bool ldk_asset_source_reference_resolve(const LDKAssetSource *source,
+    const char *reference, LDKAssetPath *out_path)
+{
+  if (!source || !out_path || !reference) return false;
+  if (ldk_asset_reference_is_guid(reference))
+  {
+    char guid[LDK_ASSET_GUID_LENGTH + 1u];
+    for (u32 i = 0; i < LDK_ASSET_GUID_LENGTH; ++i)
+      guid[i] = (char)tolower((unsigned char)reference[i + 5]);
+    guid[LDK_ASSET_GUID_LENGTH] = 0;
+    i32 index = s_registry_find_guid(source, guid);
+    if (index < 0) return false;
+    *out_path = source->registry[index].path;
+    return true;
+  }
+  return ldk_package_path_is_valid(reference) &&
+      ldk_asset_path_set(out_path, reference);
+}
+
+/* UUIDv4, with cryptographically random bytes from the operating system. */
+static bool s_registry_generate_guid(char out[LDK_ASSET_GUID_LENGTH + 1u])
+{
+  u8 bytes[16];
+#ifdef _WIN32
+  for (size_t i = 0; i < sizeof(bytes); i += sizeof(unsigned int))
+  {
+    unsigned int value = 0;
+    if (rand_s(&value) != 0) return false;
+    memcpy(bytes + i, &value, sizeof(value));
+  }
+#else
+  FILE *random = fopen("/dev/urandom", "rb");
+  if (!random) return false;
+  bool ok = fread(bytes, 1, sizeof(bytes), random) == sizeof(bytes);
+  fclose(random);
+  if (!ok) return false;
+#endif
+  bytes[6] = (u8)((bytes[6] & 0x0fu) | 0x40u);
+  bytes[8] = (u8)((bytes[8] & 0x3fu) | 0x80u);
+  static const char hex[] = "0123456789abcdef";
+  for (u32 i = 0; i < 16; ++i)
+  {
+    out[i * 2] = hex[bytes[i] >> 4];
+    out[i * 2 + 1] = hex[bytes[i] & 15];
+  }
+  out[32] = 0;
+  return true;
+}
+
+bool ldk_asset_source_reference_for_path(LDKAssetSource *source,
+    const char *path, char out_reference[LDK_ASSET_REFERENCE_LENGTH + 1u])
+{
+  LDKAssetPath validated = {0};
+  if (!source || !path || !out_reference ||
+      !ldk_asset_path_set(&validated, path)) return false;
+  if (ldk_asset_reference_is_guid(path))
+  {
+    memcpy(out_reference, path, LDK_ASSET_REFERENCE_LENGTH + 1u);
+    return true;
+  }
+  /* No registry in unit tests or standalone serialization: retain the path. */
+  if (!source->registry_manifest_path.length) return false;
+  i32 index = s_registry_find_path(source, path);
+  if (index < 0)
+  {
+    char guid[LDK_ASSET_GUID_LENGTH + 1u];
+    do {
+      if (!s_registry_generate_guid(guid)) return false;
+    } while (s_registry_find_guid(source, guid) >= 0);
+    if (!s_registry_insert(source, guid, path)) return false;
+    ++source->registry_revision;
+    source->registry_dirty = true;
+    index = s_registry_find_path(source, path);
+  }
+  if (index < 0) return false;
+  snprintf(out_reference, LDK_ASSET_REFERENCE_LENGTH + 1u,
+      "guid:%s", source->registry[index].guid);
+  return true;
+}
+
+/* Stage both manifests before replacing either one. A failed runtime INI
+ * write must never leave the .ldk pointing to paths that were rolled back
+ * by the File Explorer. */
+typedef struct LDKRegistryWriteFile
+{
+  XFSPath path;
+  XFSPath temporary;
+  XFSPath backup;
+  bool backed_up;
+  bool installed;
+} LDKRegistryWriteFile;
+
+static bool s_registry_write_path(
+    XFSPath *out, const XFSPath *original, const char *suffix)
+{
+  char text[sizeof(out->buf)];
+  int count = snprintf(text, sizeof(text), "%s%s", original->buf, suffix);
+  return count >= 0 && (size_t)count < sizeof(text) &&
+      x_fs_path_set(out, text);
+}
+
+static bool s_registry_write_prepare(
+    LDKRegistryWriteFile *file, const XFSPath *path)
+{
+  file->path = *path;
+  return x_fs_path_is_file(path) &&
+      s_registry_write_path(&file->temporary, path, ".asset-registry.tmp") &&
+      s_registry_write_path(&file->backup, path, ".asset-registry.bak") &&
+      !x_fs_path_exists(&file->temporary) &&
+      !x_fs_path_exists(&file->backup);
+}
+
+static bool s_registry_write_ini(
+    const LDKAssetSource *source, const LDKRegistryWriteFile *file)
+{
+  XIni ini = {0};
+  XIniError error = {0};
+  if (!x_ini_load_file(file->path.buf, &ini, &error)) return false;
+  (void)x_ini_remove_section(&ini, "assets");
+  bool ok = true;
+  for (u32 i = 0; i < source->registry_count && ok; ++i)
+    ok = x_ini_set(&ini, "assets", source->registry[i].guid,
+        source->registry[i].path.buf);
+  if (ok) ok = x_ini_write_file(file->temporary.buf, &ini, &error);
+  x_ini_free(&ini);
+  return ok;
+}
+
+static bool s_registry_write_install(LDKRegistryWriteFile *file)
+{
+  if (!x_fs_file_rename(file->path.buf, file->backup.buf)) return false;
+  file->backed_up = true;
+  file->installed = x_fs_file_rename(file->temporary.buf, file->path.buf);
+  return file->installed;
+}
+
+static bool s_registry_write_rollback(LDKRegistryWriteFile *file)
+{
+  if (file->installed && !x_fs_file_delete(file->path.buf)) return false;
+  if (file->backed_up && !x_fs_file_rename(file->backup.buf, file->path.buf))
+    return false;
+  return true;
+}
+
+bool ldk_asset_source_registry_flush(LDKAssetSource *source)
+{
+  LDKRegistryWriteFile manifest = {0}, runtime = {0};
+  XFSPath runtime_path = {0};
+  bool has_runtime;
+  bool ok;
+
+  if (!source) return false;
+  if (!source->registry_dirty) return true;
+  if (!source->registry_manifest_path.length ||
+      !x_fs_path(&runtime_path, source->runtree_path.buf, "game.ini"))
+    return false;
+
+  has_runtime = x_fs_path_is_file(&runtime_path);
+  if (!s_registry_write_prepare(&manifest, &source->registry_manifest_path) ||
+      (has_runtime && !s_registry_write_prepare(&runtime, &runtime_path)))
+    return false;
+
+  if (!s_registry_write_ini(source, &manifest) ||
+      (has_runtime && !s_registry_write_ini(source, &runtime)))
+  {
+    if (manifest.temporary.length) x_fs_file_delete(manifest.temporary.buf);
+    if (runtime.temporary.length) x_fs_file_delete(runtime.temporary.buf);
+    return false;
+  }
+
+  ok = s_registry_write_install(&manifest) &&
+      (!has_runtime || s_registry_write_install(&runtime));
+  if (!ok)
+  {
+    bool runtime_restored = s_registry_write_rollback(&runtime);
+    bool manifest_restored = s_registry_write_rollback(&manifest);
+    if (!runtime_restored || !manifest_restored)
+      ldk_log_error("[Asset Registry] Manifest rollback failed; recover "
+          "the .asset-registry.bak files before editing the project.\n");
+  }
+  else
+  {
+    source->registry_dirty = false;
+    if (manifest.backed_up) x_fs_file_delete(manifest.backup.buf);
+    if (runtime.backed_up) x_fs_file_delete(runtime.backup.buf);
+  }
+  if (manifest.temporary.length) x_fs_file_delete(manifest.temporary.buf);
+  if (runtime.temporary.length) x_fs_file_delete(runtime.temporary.buf);
+  return ok;
+}
+
+bool ldk_asset_source_registry_move(LDKAssetSource *source,
+    const char *old_path, const char *new_path, bool directory)
+{
+  if (!source || !source->registry_manifest_path.length ||
+      ldk_asset_reference_is_guid(old_path) ||
+      ldk_asset_reference_is_guid(new_path) ||
+      !ldk_package_path_is_valid(old_path) ||
+      !ldk_package_path_is_valid(new_path)) return false;
+  size_t old_len = strlen(old_path);
+  LDKAssetPath *previous = malloc(sizeof(*previous) *
+      (source->registry_count ? source->registry_count : 1u));
+  if (!previous) return false;
+  u32 moved = 0;
+  for (u32 i = 0; i < source->registry_count; ++i)
+  {
+    LDKAssetRegistryEntry *entry = &source->registry[i];
+    previous[i] = entry->path;
+    if (entry->path.length < old_len) continue;
+    const char *suffix = entry->path.buf + old_len;
+    if (strncmp(entry->path.buf, old_path, old_len) != 0 ||
+        (directory ? (*suffix && *suffix != '/') : (*suffix != 0))) continue;
+    char joined[LDK_ASSET_PATH_MAX_LENGTH + 1u];
+    int length = snprintf(joined, sizeof(joined), "%s%s", new_path, suffix);
+    if (length < 0 || (size_t)length >= sizeof(joined) ||
+        !ldk_package_path_is_valid(joined) ||
+        !ldk_asset_path_set(&entry->path, joined))
+      goto rollback;
+    ++moved;
+  }
+  if (moved)
+  {
+    for (u32 i = 0; i < source->registry_count; ++i)
+      for (u32 j = i + 1; j < source->registry_count; ++j)
+        if (strcmp(source->registry[i].path.buf,
+                source->registry[j].path.buf) == 0)
+          goto rollback;
+    source->registry_dirty = true;
+    if (!ldk_asset_source_registry_flush(source)) goto rollback;
+    ++source->registry_revision;
+  }
+  free(previous);
+  return true;
+rollback:
+  for (u32 i = 0; i < source->registry_count; ++i)
+    source->registry[i].path = previous[i];
+  free(previous);
+  source->registry_dirty = true;
+  return false;
+}
+
+void ldk_asset_source_registry_touch(LDKAssetSource *source)
+{
+  if (source) ++source->registry_revision;
+}
+
+u32 ldk_asset_source_registry_count(const LDKAssetSource *source)
+{
+  return source ? source->registry_count : 0;
+}
+
+bool ldk_asset_source_registry_at(const LDKAssetSource *source,
+    u32 index, LDKAssetRegistryEntry *out_entry)
+{
+  if (!source || !out_entry || index >= source->registry_count) return false;
+  *out_entry = source->registry[index];
+  return true;
+}
+
+bool ldk_asset_source_registry_prune(LDKAssetSource *source,
+    const char (*guids)[LDK_ASSET_GUID_LENGTH + 1u], u32 count,
+    u64 expected_revision)
+{
+  if (!source || (count && !guids) ||
+      expected_revision != source->registry_revision) return false;
+  u32 original_count = source->registry_count;
+  LDKAssetRegistryEntry *original = NULL;
+  if (count && original_count)
+  {
+    original = malloc((size_t)original_count * sizeof(*original));
+    if (!original) return false;
+    memcpy(original, source->registry,
+        (size_t)original_count * sizeof(*original));
+  }
+  u32 removed = 0;
+  for (u32 i = 0; i < count; ++i)
+  {
+    i32 index = s_registry_find_guid(source, guids[i]);
+    if (index < 0) continue;
+    LDKAssetSourceFile file = {0};
+    if (ldk_asset_source_find(source, source->registry[index].path.buf, &file))
+      continue;
+    memmove(&source->registry[index], &source->registry[index + 1],
+        (size_t)(source->registry_count - (u32)index - 1u) *
+            sizeof(*source->registry));
+    --source->registry_count;
+    ++removed;
+  }
+  if (!removed)
+  {
+    free(original);
+    return true;
+  }
+  bool was_dirty = source->registry_dirty;
+  source->registry_dirty = true;
+  if (!ldk_asset_source_registry_flush(source))
+  {
+    memcpy(source->registry, original,
+        (size_t)original_count * sizeof(*original));
+    source->registry_count = original_count;
+    source->registry_dirty = true;
+    (void)ldk_asset_source_registry_flush(source);
+    source->registry_dirty = was_dirty;
+    free(original);
+    return false;
+  }
+  ++source->registry_revision;
+  free(original);
   return true;
 }
 
@@ -66,6 +514,7 @@ void ldk_asset_source_terminate(LDKAssetSource *source)
     node = next;
   }
 
+  ldk_asset_source_registry_clear(source);
   memset(source, 0, sizeof(*source));
 }
 
@@ -81,6 +530,7 @@ bool ldk_asset_source_runtree_set(
   }
 
   x_fs_path_normalize(&path);
+  ldk_asset_source_registry_clear(source);
   source->runtree_path = path;
   s_asset_source_revision_increment(source);
   return true;
@@ -169,7 +619,8 @@ bool ldk_asset_source_find(const LDKAssetSource *source, const char *path,
   XFSPath filesystem_path;
   FSFileStat stat;
 
-  if (!source || !out_file || !ldk_asset_path_set(&asset_path, path))
+  if (!source || !out_file ||
+      !ldk_asset_source_reference_resolve(source, path, &asset_path))
   {
     return false;
   }
@@ -410,7 +861,7 @@ bool ldk_asset_source_file_write(const LDKAssetSource *source,
   XFSPath filesystem_path;
   XFile *output;
 
-  if (!source || !ldk_asset_path_set(&asset_path, path) ||
+  if (!source || !ldk_asset_source_reference_resolve(source, path, &asset_path) ||
       size > (u64)SIZE_MAX || (size > 0 && !data) ||
       !x_fs_path(&filesystem_path,
           x_fs_path_cstr(&source->runtree_path), asset_path.buf))

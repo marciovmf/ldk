@@ -212,12 +212,158 @@ static int test_asset_source_missing_and_invalid_paths(void)
   return 0;
 }
 
+
+static int test_asset_registry_identity_survives_move(void)
+{
+  XFSPath root = {0}, source_dir = {0}, moved_dir = {0};
+  XFSPath asset = {0}, manifest = {0}, runtime = {0};
+  LDKAssetSource source = {0}, recovered = {0};
+  LDKAssetSourceFile file = {0};
+  char reference[LDK_ASSET_REFERENCE_LENGTH + 1u] = {0};
+  char reference_again[LDK_ASSET_REFERENCE_LENGTH + 1u] = {0};
+  static const char content[] = "asset-data";
+  static const char ini[] = "[.project]\nname = Example\n";
+
+  ASSERT_TRUE(s_test_root_create("ldk-asset-registry-move", &root));
+  ASSERT_TRUE(x_fs_path(&source_dir, root.buf, "old"));
+  ASSERT_TRUE(x_fs_path(&moved_dir, root.buf, "new"));
+  ASSERT_TRUE(x_fs_directory_create_recursive(source_dir.buf));
+  ASSERT_TRUE(x_fs_path(&asset, source_dir.buf, "stone.material"));
+  ASSERT_TRUE(s_write_file(&asset, content, sizeof(content) - 1u));
+  ASSERT_TRUE(x_fs_path(&manifest, root.buf, "game.ldk"));
+  ASSERT_TRUE(x_fs_path(&runtime, root.buf, "game.ini"));
+  ASSERT_TRUE(s_write_file(&manifest, ini, sizeof(ini) - 1u));
+  ASSERT_TRUE(s_write_file(&runtime, ini, sizeof(ini) - 1u));
+  ASSERT_TRUE(ldk_asset_source_initialize(&source, root.buf));
+  ASSERT_TRUE(ldk_asset_source_registry_load(&source, manifest.buf, true));
+  ASSERT_TRUE(ldk_asset_source_reference_for_path(
+      &source, "old/stone.material", reference));
+  ASSERT_TRUE(ldk_asset_reference_is_guid(reference));
+  ASSERT_TRUE(ldk_asset_source_registry_flush(&source));
+  ASSERT_EQ(ldk_asset_source_registry_count(&source), 1u);
+  ASSERT_TRUE(ldk_asset_source_find(&source, reference, &file));
+  ASSERT_EQ(file.origin, LDK_ASSET_SOURCE_ORIGIN_FILESYSTEM);
+
+  ASSERT_TRUE(x_fs_directory_rename(source_dir.buf, moved_dir.buf));
+  ASSERT_TRUE(ldk_asset_source_registry_move(
+      &source, "old", "new", true));
+  ASSERT_TRUE(ldk_asset_source_find(&source, reference, &file));
+  ASSERT_FALSE(ldk_asset_source_find(
+      &source, "old/stone.material", &file));
+  ASSERT_TRUE(ldk_asset_source_find(
+      &source, "new/stone.material", &file));
+  ASSERT_TRUE(ldk_asset_source_reference_for_path(
+      &source, "new/stone.material", reference_again));
+  ASSERT_TRUE(strcmp(reference, reference_again) == 0);
+
+  ASSERT_TRUE(ldk_asset_source_initialize(&recovered, root.buf));
+  ASSERT_TRUE(ldk_asset_source_registry_load(&recovered, runtime.buf, false));
+  ASSERT_TRUE(ldk_asset_source_find(&recovered, reference, &file));
+  ldk_asset_source_terminate(&recovered);
+  ldk_asset_source_terminate(&source);
+  ASSERT_TRUE(x_fs_directory_delete_recursive(root.buf));
+  return 0;
+}
+
+static int test_asset_registry_prune_only_missing(void)
+{
+  XFSPath root = {0}, asset = {0}, manifest = {0};
+  LDKAssetSource source = {0};
+  char reference[LDK_ASSET_REFERENCE_LENGTH + 1u] = {0};
+  char candidate[1][LDK_ASSET_GUID_LENGTH + 1u] = {{0}};
+  static const char ini[] = "[.project]\nname = Example\n";
+  ASSERT_TRUE(s_test_root_create("ldk-asset-registry-prune", &root));
+  ASSERT_TRUE(x_fs_path(&asset, root.buf, "stone.material"));
+  ASSERT_TRUE(x_fs_path(&manifest, root.buf, "game.ldk"));
+  ASSERT_TRUE(s_write_file(&asset, "data", 4));
+  ASSERT_TRUE(s_write_file(&manifest, ini, sizeof(ini) - 1u));
+  ASSERT_TRUE(ldk_asset_source_initialize(&source, root.buf));
+  ASSERT_TRUE(ldk_asset_source_registry_load(&source, manifest.buf, true));
+  ASSERT_TRUE(ldk_asset_source_reference_for_path(
+      &source, "stone.material", reference));
+  ASSERT_TRUE(ldk_asset_source_registry_flush(&source));
+  memcpy(candidate[0], reference + 5u, sizeof(candidate[0]));
+  ASSERT_TRUE(ldk_asset_source_registry_prune(&source,
+      (const char (*)[LDK_ASSET_GUID_LENGTH + 1u])candidate, 1u,
+      source.registry_revision));
+  ASSERT_EQ(ldk_asset_source_registry_count(&source), 1u);
+  ASSERT_TRUE(x_fs_file_delete(asset.buf));
+  ASSERT_TRUE(ldk_asset_source_registry_prune(&source,
+      (const char (*)[LDK_ASSET_GUID_LENGTH + 1u])candidate, 1u,
+      source.registry_revision));
+  ASSERT_EQ(ldk_asset_source_registry_count(&source), 0u);
+  ldk_asset_source_terminate(&source);
+  ASSERT_TRUE(x_fs_directory_delete_recursive(root.buf));
+  return 0;
+}
+
+static int test_asset_registry_failed_write_does_not_change_manifest(void)
+{
+  XFSPath root = {0}, manifest = {0}, runtime = {0};
+  LDKAssetSource source = {0}, recovered = {0};
+  LDKAssetPath resolved = {0};
+  char reference[LDK_ASSET_REFERENCE_LENGTH + 1u] = {0};
+  static const char ini[] = "[.project]\nname = Example\n";
+  static const char malformed_ini[] = "[unclosed\n";
+
+  ASSERT_TRUE(s_test_root_create("ldk-asset-registry-rollback", &root));
+  ASSERT_TRUE(x_fs_path(&manifest, root.buf, "game.ldk"));
+  ASSERT_TRUE(x_fs_path(&runtime, root.buf, "game.ini"));
+  ASSERT_TRUE(s_write_file(&manifest, ini, sizeof(ini) - 1u));
+  ASSERT_TRUE(s_write_file(&runtime, ini, sizeof(ini) - 1u));
+  ASSERT_TRUE(ldk_asset_source_initialize(&source, root.buf));
+  ASSERT_TRUE(ldk_asset_source_registry_load(&source, manifest.buf, true));
+  ASSERT_TRUE(ldk_asset_source_reference_for_path(
+      &source, "old/stone.material", reference));
+  ASSERT_TRUE(ldk_asset_source_registry_flush(&source));
+
+  /* The second manifest cannot be parsed; the first must stay unchanged. */
+  ASSERT_TRUE(s_write_file(
+      &runtime, malformed_ini, sizeof(malformed_ini) - 1u));
+  ASSERT_FALSE(ldk_asset_source_registry_move(
+      &source, "old", "new", true));
+  ASSERT_TRUE(ldk_asset_source_reference_resolve(
+      &source, reference, &resolved));
+  ASSERT_TRUE(strcmp(resolved.buf, "old/stone.material") == 0);
+
+  ASSERT_TRUE(ldk_asset_source_initialize(&recovered, root.buf));
+  ASSERT_TRUE(ldk_asset_source_registry_load(&recovered, manifest.buf, false));
+  ASSERT_TRUE(ldk_asset_source_reference_resolve(
+      &recovered, reference, &resolved));
+  ASSERT_TRUE(strcmp(resolved.buf, "old/stone.material") == 0);
+  ldk_asset_source_terminate(&recovered);
+  ldk_asset_source_terminate(&source);
+  ASSERT_TRUE(x_fs_directory_delete_recursive(root.buf));
+  return 0;
+}
+
+static int test_asset_registry_rejects_truncated_guid_keys(void)
+{
+  XFSPath root = {0}, manifest = {0};
+  LDKAssetSource source = {0};
+  static const char invalid[] =
+      "[assets]\n0123456789abcdef0123456789abcdefabcd = stone.material\n";
+  ASSERT_TRUE(s_test_root_create("ldk-asset-registry-invalid-key", &root));
+  ASSERT_TRUE(x_fs_path(&manifest, root.buf, "game.ldk"));
+  ASSERT_TRUE(s_write_file(&manifest, invalid, sizeof(invalid) - 1u));
+  ASSERT_TRUE(ldk_asset_source_initialize(&source, root.buf));
+  ASSERT_FALSE(ldk_asset_source_registry_load(&source, manifest.buf, false));
+  ASSERT_EQ(ldk_asset_source_registry_count(&source), 0u);
+  ldk_asset_source_terminate(&source);
+  ASSERT_TRUE(x_fs_directory_delete_recursive(root.buf));
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
       X_TEST(test_asset_source_package_precedes_filesystem),
       X_TEST(test_asset_source_walks_open_packages),
       X_TEST(test_asset_source_missing_and_invalid_paths),
+      X_TEST(test_asset_registry_identity_survives_move),
+      X_TEST(test_asset_registry_prune_only_missing),
+      X_TEST(test_asset_registry_failed_write_does_not_change_manifest),
+      X_TEST(test_asset_registry_rejects_truncated_guid_keys),
   };
   return x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
 }

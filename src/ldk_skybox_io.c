@@ -1,4 +1,5 @@
 #include <ldk_skybox_io.h>
+#include <ldk.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -61,6 +62,17 @@ static void s_append_escaped_string(XStrBuilder *out, const char *text)
   x_strbuilder_append_char(out, '"');
 }
 
+static void s_append_asset_reference(XStrBuilder *out, const char *path)
+{
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+  if (path && path[0] && source &&
+      ldk_asset_source_reference_for_path(source, path, reference))
+    s_append_escaped_string(out, reference);
+  else
+    s_append_escaped_string(out, path);
+}
+
 static bool s_face_read(const LDKSkyboxIOContext *context,
     const TMLDocument *doc, const TMLNode *fields, const char *field_name,
     LDKAssetImage *out_image, LDKSkyboxIOResult *result)
@@ -78,6 +90,10 @@ static bool s_face_read(const LDKSkyboxIOContext *context,
   }
 
   memcpy(path, image_path.data, image_path.size);
+  /* Skybox descriptors can be loaded from read-only .box packages.
+   * Their internal paths are valid and cannot be migrated in place.
+   * The editor's Asset Registry scan diagnoses and migrates direct paths
+   * in editable .skybox files instead. */
   if (!ldk_asset_path_set(&asset_path, path))
   {
     s_error(result, "skybox face has an invalid image asset path");
@@ -123,7 +139,7 @@ static bool s_face_write(const LDKSkyboxIOContext *context,
 
   s_append_indent(out, indent);
   x_strbuilder_append_format(out, "%s: ", field_name);
-  s_append_escaped_string(out, asset_path.buf);
+  s_append_asset_reference(out, asset_path.buf);
   x_strbuilder_append_char(out, '\n');
   return true;
 }

@@ -147,6 +147,18 @@ static void s_append_escaped_string(XStrBuilder *out, const char *text)
   x_strbuilder_append_char(out, '"');
 }
 
+static void s_append_asset_reference(XStrBuilder *out, const char *path)
+{
+  LDKAssetSource *source = (LDKAssetSource *)ldk_module_get(
+      LDK_MODULE_ASSET_SOURCE);
+  char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+  if (path && path[0] && source &&
+      ldk_asset_source_reference_for_path(source, path, reference))
+    s_append_escaped_string(out, reference);
+  else
+    s_append_escaped_string(out, path);
+}
+
 static void s_report_missing_image(
     const LDKMaterialIOContext *context, const char *path)
 {
@@ -209,6 +221,11 @@ static bool s_material_extra_texture_read(
   }
 
   memcpy(path, image_path.data, image_path.size);
+#ifdef LDK_EDITOR
+  if (path[0] && !ldk_asset_reference_is_guid(path))
+    ldk_log_error("[Asset Registry] Direct material texture path '%s' "
+        "is valid but should use a GUID.\n", path);
+#endif
   if (!path[0])
   {
     out_image->h = x_handle_null();
@@ -273,7 +290,7 @@ static bool s_material_extra_texture_write(
   snprintf(field_name, sizeof(field_name), "material_texture_%u", slot);
   s_append_indent(out, indent);
   x_strbuilder_append_format(out, "%s: ", field_name);
-  s_append_escaped_string(out, asset_path.buf);
+  s_append_asset_reference(out, asset_path.buf);
   x_strbuilder_append_char(out, '\n');
   return true;
 }
@@ -305,6 +322,11 @@ static bool s_material_surface_map_read(const LDKMaterialIOContext *context,
   }
 
   memcpy(path, image_path.data, image_path.size);
+#ifdef LDK_EDITOR
+  if (path[0] && !ldk_asset_reference_is_guid(path))
+    ldk_log_error("[Asset Registry] Direct material surface map path '%s' "
+        "is valid but should use a GUID.\n", path);
+#endif
   if (!path[0])
   {
     out_image->h = x_handle_null();
@@ -366,7 +388,7 @@ static bool s_material_surface_map_write(const LDKMaterialIOContext *context,
 
   s_append_indent(out, indent);
   x_strbuilder_append_format(out, "%s: ", field_name);
-  s_append_escaped_string(out, asset_path.buf);
+  s_append_asset_reference(out, asset_path.buf);
   x_strbuilder_append_char(out, '\n');
   return true;
 }
@@ -394,6 +416,11 @@ static bool s_material_atlas_sources_read(const LDKMaterialIOContext *context,
     char text[LDK_ASSET_PATH_MAX_LENGTH + 1u];
     memcpy(text, path.data, path.size);
     text[path.size] = 0;
+#ifdef LDK_EDITOR
+    if (!ldk_asset_reference_is_guid(text))
+      ldk_log_error("[Asset Registry] Direct material atlas path '%s' "
+          "is valid but should use a GUID.\n", text);
+#endif
     LDKAssetTextureAtlas atlas = ldk_asset_manager_texture_atlas_load_shared(
         context->assets, text);
     if (x_handle_is_null(atlas.h))
@@ -451,7 +478,7 @@ static bool s_material_atlas_sources_write(const LDKMaterialIOContext *context,
     }
     s_append_indent(out, indent);
     x_strbuilder_append_format(out, "material_texture_%u_atlas: ", slot);
-    s_append_escaped_string(out, info->asset_path.buf);
+    s_append_asset_reference(out, info->asset_path.buf);
     x_strbuilder_append_char(out, '\n');
     if (desc->texture_regions[slot])
     {
@@ -583,6 +610,11 @@ bool ldk_material_desc_read(const LDKMaterialIOContext *context,
         return false;
       }
       memcpy(path, image_path.data, image_path.size);
+#ifdef LDK_EDITOR
+      if (path[0] && !ldk_asset_reference_is_guid(path))
+        ldk_log_error("[Asset Registry] Direct material image path '%s' "
+            "is valid but should use a GUID.\n", path);
+#endif
       if (path[0])
       {
         if (!s_material_image_path(context, path, &asset_path))
@@ -866,7 +898,7 @@ bool ldk_material_desc_write(const LDKMaterialIOContext *context,
     }
     s_append_indent(out, indent);
     x_strbuilder_append(out, "material_texture: ");
-    s_append_escaped_string(out, asset_path.buf);
+    s_append_asset_reference(out, asset_path.buf);
     x_strbuilder_append_char(out, '\n');
 
     for (u32 slot = 3u; slot < LDK_MATERIAL_TEXTURE_SLOT_COUNT; ++slot)

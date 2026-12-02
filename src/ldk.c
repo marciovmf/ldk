@@ -1659,6 +1659,13 @@ bool ldk_engine_initialize(const char *config_ini_path)
     return false;
   }
 
+  if (!ldk_asset_source_registry_load(
+          &g_engine.asset_source, config_ini_path, false))
+  {
+    ldk_engine_terminate();
+    return false;
+  }
+
   if (!s_asset_packages_open(&g_engine.asset_source, &ini))
   {
     ldk_engine_terminate();

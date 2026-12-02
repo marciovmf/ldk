@@ -14,6 +14,7 @@
 #include <ldk_scene.h>
 #include <module/ldk_asset_manager.h>
 #include <module/ldk_asset_source.h>
+#include <module/ldk_scene_manager.h>
 #include <module/ldk_jobs.h>
 #include <stdx/stdx_io.h>
 
@@ -2639,6 +2640,115 @@ static void s_project_explorer_current_scene_renamed(
   }
 }
 
+/* Keep already-loaded asset metadata in sync with the new filesystem path.
+ * Handles must remain valid while the editor is open; otherwise saving a scene
+ * after a move can accidentally register the old path under a new GUID. */
+typedef struct ProjectExplorerAssetMove
+{
+  const char *old_path;
+  const char *new_path;
+  size_t old_length;
+  bool directory;
+} ProjectExplorerAssetMove;
+
+static bool s_project_explorer_asset_path_relocate(
+    LDKAssetPath *path, const ProjectExplorerAssetMove *move)
+{
+  const char *suffix;
+  char relocated[LDK_ASSET_PATH_MAX_LENGTH + 1u];
+  int count;
+
+  if (!path || !path->length ||
+      strncmp(path->buf, move->old_path, move->old_length) != 0)
+    return true;
+  suffix = path->buf + move->old_length;
+  if (move->directory ? (*suffix && *suffix != '/') : (*suffix != 0))
+    return true;
+  count = snprintf(relocated, sizeof(relocated), "%s%s",
+      move->new_path, suffix);
+  return count >= 0 && (size_t)count < sizeof(relocated) &&
+      ldk_asset_path_set(path, relocated);
+}
+
+static bool s_project_explorer_asset_move_loaded(
+    LDKAssetHandle handle, LDKAssetInfo *info, void *user)
+{
+  ProjectExplorerAssetMove *move = user;
+  (void)handle;
+  if (!info ||
+      !s_project_explorer_asset_path_relocate(&info->asset_path, move))
+    return false;
+  if (info->type == LDK_ASSET_TYPE_TEXTURE_ATLAS && info->data)
+  {
+    LDKAssetTextureAtlasData *atlas = info->data;
+    if (!s_project_explorer_asset_path_relocate(
+            &atlas->atlas.texture_path, move))
+      return false;
+  }
+  return true;
+}
+
+/* Update only registered assets; paths without GUIDs are intentionally not
+ * rewritten. Both arguments are physical paths below the project's RunTree. */
+static bool s_project_explorer_registry_move(LDKEditorContext *editor,
+    const XFSPath *old_path, const XFSPath *new_path, bool directory)
+{
+  XFSPath old_relative = {0}, new_relative = {0};
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  if (!editor || !old_path || !new_path)
+    return false;
+  if (!editor->project.loaded || !source)
+    return true;
+  bool old_in_runtree = x_fs_path_relative_to(
+      &editor->project.run_root_path, old_path, &old_relative) != 0 &&
+      ldk_package_path_is_valid(old_relative.buf);
+  bool new_in_runtree = x_fs_path_relative_to(
+      &editor->project.run_root_path, new_path, &new_relative) != 0 &&
+      ldk_package_path_is_valid(new_relative.buf);
+  if (!old_in_runtree && !new_in_runtree)
+    return true;
+  if (!old_in_runtree || !new_in_runtree)
+    return false;
+  if (!ldk_asset_source_registry_move(
+          source, old_relative.buf, new_relative.buf, directory))
+    return false;
+
+  /* Asset handles loaded through paths must not retain the old location.
+   * GUID-backed handles remain untouched and resolve through the registry. */
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  if (assets)
+  {
+    ProjectExplorerAssetMove move = {
+        old_relative.buf, new_relative.buf, strlen(old_relative.buf), directory};
+    ldk_asset_foreach(assets, s_project_explorer_asset_move_loaded, &move);
+  }
+  ldki_editor_texture_atlas_asset_moved(editor, old_path, new_path,
+      old_relative.buf, new_relative.buf, directory);
+
+  /* The scene manager keeps resolved paths in memory. Keep its catalog
+   * consistent with the registry until the next project reload. */
+  LDKSceneManager *manager = ldk_module_get(LDK_MODULE_SCENE_MANAGER);
+  size_t old_length = old_relative.length;
+  if (manager)
+  {
+    for (u32 i = 0; i < manager->scene_count; ++i)
+    {
+      LDKScene *scene = &manager->scenes[i];
+      if (strncmp(scene->path.buf, old_relative.buf, old_length) != 0)
+        continue;
+      const char *suffix = scene->path.buf + old_length;
+      if (directory ? (*suffix && *suffix != '/') : (*suffix != 0))
+        continue;
+      char moved[LDK_ASSET_PATH_MAX_LENGTH + 1u];
+      int length = snprintf(moved, sizeof(moved), "%s%s",
+          new_relative.buf, suffix);
+      if (length > 0 && (size_t)length < sizeof(moved))
+        (void)ldk_asset_path_set(&scene->path, moved);
+    }
+  }
+  return true;
+}
+
 static bool s_project_explorer_rename_commit(
     LDKEditorContext *editor, ProjectExplorerState *state)
 {
@@ -2657,6 +2767,18 @@ static bool s_project_explorer_rename_commit(
     ldki_editor_log_error(editor, "Failed to rename path.");
     state->rename_focus_requested = true;
     state->rename_had_focus = false;
+    return false;
+  }
+
+  if (!s_project_explorer_registry_move(editor, &old_path, &renamed,
+          state->context_target.is_directory))
+  {
+    bool rolled_back = state->context_target.is_directory
+        ? x_fs_directory_rename(renamed.buf, old_path.buf)
+        : x_fs_file_rename(renamed.buf, old_path.buf);
+    ldki_editor_log_error(editor, rolled_back
+        ? "Asset registry update failed; rename was rolled back."
+        : "Asset registry update failed; rename rollback also failed.");
     return false;
   }
 
@@ -3025,6 +3147,18 @@ static bool s_project_explorer_drop_commit(LDKEditorContext *editor,
     if (!moved)
     {
       ldki_editor_log_error(editor, "Failed to move file or folder.");
+      return true;
+    }
+
+    if (!s_project_explorer_registry_move(editor, &source, &destination,
+            is_directory))
+    {
+      bool rolled_back = is_directory
+          ? x_fs_directory_rename(destination.buf, source.buf)
+          : x_fs_file_rename(destination.buf, source.buf);
+      ldki_editor_log_error(editor, rolled_back
+          ? "Asset registry update failed; move was rolled back."
+          : "Asset registry update failed; move rollback also failed.");
       return true;
     }
 

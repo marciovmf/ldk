@@ -4,6 +4,7 @@
 #include <ldk_material_asset.h>
 #include <ldk_skybox_asset.h>
 #include <module/ldk_asset_manager.h>
+#include <module/ldk_asset_source.h>
 #include <module/ldk_ecs.h>
 
 #include <stdx/stdx_tml.h>
@@ -913,6 +914,102 @@ failed:
 
 #include <stdx/stdx_strbuilder.h>
 
+/* Protect persistent references when an incomplete scene was loaded with
+ * missing assets. A failed asset load can leave a null handle which otherwise
+ * serializes as -1, permanently replacing the original GUID. */
+static bool s_scene_systems_guid_references_check(const char *text,
+    size_t size, LDKAssetSource *source, LDKSceneResult *result)
+{
+  if (!source || !text)
+  {
+    return true;
+  }
+
+  const size_t quoted_length = LDK_ASSET_REFERENCE_LENGTH + 2u;
+  for (size_t i = 0; i + quoted_length <= size; ++i)
+  {
+    if (text[i] != '"' ||
+        memcmp(text + i + 1u, "guid:", 5u) != 0 ||
+        text[i + quoted_length - 1u] != '"')
+    {
+      continue;
+    }
+
+    char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+    memcpy(reference, text + i + 1u, LDK_ASSET_REFERENCE_LENGTH);
+    reference[LDK_ASSET_REFERENCE_LENGTH] = 0;
+    if (!ldk_asset_reference_is_guid(reference))
+    {
+      continue;
+    }
+
+    LDKAssetSourceFile file = {0};
+    if (!ldk_asset_source_find(source, reference, &file))
+    {
+      char message[192];
+      snprintf(message, sizeof(message),
+          "Scene save blocked: unresolved asset '%s'. "
+          "Restore or relink it before saving.", reference);
+      ldk_scene_result_set_error(result, message);
+      return false;
+    }
+    i += quoted_length - 1u;
+  }
+  return true;
+}
+
+static bool s_scene_systems_existing_guids_check(const char *path,
+    LDKAssetSource *source, LDKSceneResult *result)
+{
+  if (!source)
+  {
+    return true;
+  }
+
+  FILE *file = fopen(path, "rb");
+  if (!file)
+  {
+    if (errno == ENOENT)
+    {
+      return true;
+    }
+    ldk_scene_result_set_error(result,
+        "failed to inspect existing scene before saving");
+    return false;
+  }
+
+  bool ok = fseek(file, 0, SEEK_END) == 0;
+  long length = ok ? ftell(file) : -1;
+  ok = length >= 0 && (u64)length <= UINT64_C(64) * 1024u * 1024u &&
+      fseek(file, 0, SEEK_SET) == 0;
+  char *data = ok ? malloc((size_t)length + 1u) : NULL;
+  if (!data)
+  {
+    ok = false;
+  }
+  if (ok)
+  {
+    ok = fread(data, 1, (size_t)length, file) == (size_t)length;
+  }
+  if (fclose(file) != 0)
+  {
+    ok = false;
+  }
+  if (ok)
+  {
+    data[length] = 0;
+    ok = s_scene_systems_guid_references_check(
+        data, (size_t)length, source, result);
+  }
+  else
+  {
+    ldk_scene_result_set_error(result,
+        "failed to read existing scene before saving");
+  }
+  free(data);
+  return ok;
+}
+
 bool ldk_scene_systems_to_tml(XStrBuilder *out,
     const LDKSceneSystems *systems, LDKSceneResult *result)
 {
@@ -943,6 +1040,16 @@ bool ldk_scene_systems_save_tml_file(const char *path,
     return false;
   }
 
+  /* The editor saves through this function, not ldk_scene_save_tml_file.
+   * Flush GUID registrations before the scene can reference them on disk. */
+  LDKAssetSource *asset_source =
+      (LDKAssetSource *)ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  if (!s_scene_systems_existing_guids_check(path, asset_source, result))
+  {
+    x_strbuilder_destroy(out);
+    return false;
+  }
+
   if (!ldk_scene_systems_to_tml(out, systems, result))
   {
     x_strbuilder_destroy(out);
@@ -951,6 +1058,19 @@ bool ldk_scene_systems_save_tml_file(const char *path,
 
   source = x_strbuilder_to_string(out);
   size = x_strbuilder_length(out);
+  if (!s_scene_systems_guid_references_check(
+          source, size, asset_source, result) ||
+      (asset_source && !ldk_asset_source_registry_flush(asset_source)))
+  {
+    x_strbuilder_destroy(out);
+    if (!result || result->ok)
+    {
+      ldk_scene_result_set_error(result,
+          "failed to save asset GUID registry");
+    }
+    return false;
+  }
+
   file = fopen(path, "wb");
   if (!file)
   {
@@ -969,6 +1089,10 @@ bool ldk_scene_systems_save_tml_file(const char *path,
   if (!ok)
   {
     ldk_scene_result_set_error(result, "failed to write scene TML file");
+  }
+  else if (asset_source)
+  {
+    ldk_asset_source_registry_touch(asset_source);
   }
   return ok;
 }
