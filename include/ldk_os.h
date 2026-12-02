@@ -1072,6 +1072,10 @@ extern "C"
    */
   LDK_API bool ldk_os_dialog_show_save_file(LDKWindow owner, const char *title,
       const char *filter, XFSPath *out_path);
+  /** @brief Open a native save-file dialog with an initial directory. */
+  LDK_API bool ldk_os_dialog_show_save_file_at(LDKWindow owner,
+      const char *title, const char *filter, const char *directory,
+      XFSPath *out_path);
   /**
    * @brief Show a Yes/No message dialog.
    * @param owner Parent window for the dialog.

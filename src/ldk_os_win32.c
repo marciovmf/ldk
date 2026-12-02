@@ -3105,6 +3105,12 @@ bool ldk_os_dialog_show_open_folder(LDKWindow owner, const char *title,
 bool ldk_os_dialog_show_save_file(LDKWindow owner, const char *title,
     const char *filter, XFSPath *out_path)
 {
+  return ldk_os_dialog_show_save_file_at(owner, title, filter, NULL, out_path);
+}
+
+bool ldk_os_dialog_show_save_file_at(LDKWindow owner, const char *title,
+    const char *filter, const char *directory, XFSPath *out_path)
+{
   if (!out_path)
   {
     return false;
@@ -3118,6 +3124,7 @@ bool ldk_os_dialog_show_save_file(LDKWindow owner, const char *title,
   ofn.lStructSize = sizeof(ofn);
   ofn.hwndOwner = owner ? ((LDKWin32Window *)owner)->handle : NULL;
   ofn.lpstrTitle = title;
+  ofn.lpstrInitialDir = directory;
   ofn.lpstrFilter = filter;
   ofn.lpstrFile = out_path->buf;
   ofn.nMaxFile = (DWORD)sizeof(out_path->buf);
