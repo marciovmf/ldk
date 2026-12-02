@@ -1230,6 +1230,7 @@ void ldk_ui_window_invalidate(LDKUIContext *ctx, LDKUIId id)
 
   window->cache_dirty = true;
   window->cache_idle_frames = 0;
+  window->cache_font = NULL;
 }
 
 void ldk_ui_windows_invalidate(LDKUIContext *ctx)
@@ -1246,6 +1247,7 @@ void ldk_ui_windows_invalidate(LDKUIContext *ctx)
     {
       window->cache_dirty = true;
       window->cache_idle_frames = 0;
+      window->cache_font = NULL;
     }
   }
 }

@@ -381,6 +381,12 @@ typedef struct LDKEditorTerrainState
   bool stroke_active;
 } LDKEditorTerrainState;
 
+typedef struct LDKEditorRetiredFont
+{
+  LDKAssetFont asset;
+  LDKFontInstance *instance;
+} LDKEditorRetiredFont;
+
 typedef struct LDKEditorContext
 {
   LDKWindow window;
@@ -401,6 +407,7 @@ typedef struct LDKEditorContext
   float settings_label_width;
   LDKAssetFont font;
   LDKFontInstance *font_instance;
+  XArray *retired_fonts;
   LDKRenderer *renderer;
   XArray *commands;
 
@@ -519,6 +526,8 @@ bool ldki_editor_project_settings_apply(
 bool ldki_editor_project_clean_build_request(LDKEditorContext *editor);
 bool ldki_editor_font_apply(
     LDKEditorContext *editor, const char *font_path, i32 font_size);
+void ldki_editor_font_retire(LDKEditorContext *editor, LDKAssetFont font,
+    LDKFontInstance *instance);
 bool ldki_editor_camera_navigation_has_focus(LDKEditorContext *editor);
 void ldki_editor_camera_navigation_stop(LDKEditorContext *editor);
 void ldki_editor_camera_update(LDKEditorContext *editor, float delta_time);

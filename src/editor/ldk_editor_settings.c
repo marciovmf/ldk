@@ -182,6 +182,8 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
   XFSPath old_font_path;
   LDKAssetFont old_font;
   LDKFontInstance *old_font_instance;
+  LDKAssetFont new_font = ldk_asset_font_null();
+  LDKFontInstance *new_font_instance = NULL;
   i32 old_font_size;
   bool font_changed;
   bool ok;
@@ -220,10 +222,14 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
   font_changed = strcmp(editor->editor_font.buf, draft->font_path) != 0 ||
                  editor->editor_font_size != font_size;
 
-  if (font_changed &&
-      !ldki_editor_font_apply(editor, draft->font_path, font_size))
+  if (font_changed)
   {
-    return false;
+    if (!ldki_editor_font_apply(editor, draft->font_path, font_size))
+    {
+      return false;
+    }
+    new_font = editor->font;
+    new_font_instance = editor->font_instance;
   }
 
   if (!x_ini_load_file(editor->editor_config_path.buf, &ini, &error))
@@ -235,6 +241,8 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
       editor->ui.font = old_font_instance;
       editor->editor_font = old_font_path;
       editor->editor_font_size = old_font_size;
+      ldk_ui_windows_invalidate(&editor->ui);
+      ldki_editor_font_retire(editor, new_font, new_font_instance);
     }
     return false;
   }
@@ -310,8 +318,15 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
       editor->ui.font = old_font_instance;
       editor->editor_font = old_font_path;
       editor->editor_font_size = old_font_size;
+      ldk_ui_windows_invalidate(&editor->ui);
+      ldki_editor_font_retire(editor, new_font, new_font_instance);
     }
     return false;
+  }
+
+  if (font_changed)
+  {
+    ldki_editor_font_retire(editor, old_font, old_font_instance);
   }
 
   editor->restore_last_project = draft->restore_last_project;

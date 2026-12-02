@@ -4254,6 +4254,46 @@ LDKUITextureHandle ldk_renderer_get_font_page_texture(
   return (LDKUITextureHandle)texture;
 }
 
+void ldk_renderer_font_cache_release(
+    LDKRenderer* renderer, LDKFontInstance* font)
+{
+  u32 i = 0;
+
+  if (renderer == NULL || font == NULL)
+  {
+    return;
+  }
+
+  while (i < renderer->font_page_count)
+  {
+    LDKRendererFontPageCacheEntry* entry = &renderer->font_pages[i];
+
+    if (entry->font != font)
+    {
+      ++i;
+      continue;
+    }
+
+    if (renderer->rhi != NULL)
+    {
+      s_renderer_ui_pass_remove_texture_bindings(
+          &renderer->ui_pass, entry->texture);
+      s_renderer_text_pass_remove_texture_bindings(
+          &renderer->text_pass, entry->texture);
+      ldk_rhi_texture_destroy(renderer->rhi, entry->texture);
+    }
+
+    renderer->font_page_count -= 1;
+    if (i != renderer->font_page_count)
+    {
+      renderer->font_pages[i] =
+          renderer->font_pages[renderer->font_page_count];
+    }
+    memset(&renderer->font_pages[renderer->font_page_count], 0,
+        sizeof(renderer->font_pages[renderer->font_page_count]));
+  }
+}
+
 LDKUITextureHandle ldk_renderer_get_font_page_texture_callback(
     void* user, LDKFontInstance* font, u32 page_index)
 {

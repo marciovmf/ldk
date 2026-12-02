@@ -59,6 +59,7 @@
 
 static void s_editor_statistics_only(LDKEditorContext *editor, i32 window_width,
     i32 window_height, float delta_time);
+static void s_editor_retired_fonts_release(LDKEditorContext *editor);
 
 static void s_editor_update(LDKEditorContext *editor, i32 window_width,
     i32 window_height, float delta_time);
@@ -813,6 +814,8 @@ static bool on_event_frame(const LDKEvent *event, void *state)
 
   if (event->frame_event.type == LDK_FRAME_EVENT_RENDER_AFTER)
   {
+    s_editor_retired_fonts_release(editor);
+
     if (editor->game_only_active)
     {
       s_editor_profiler_frame_event(editor, event);
@@ -2115,6 +2118,100 @@ static LDKAssetFont s_editor_font_asset_load(
   return result;
 }
 
+void ldki_editor_font_retire(LDKEditorContext *editor, LDKAssetFont font,
+    LDKFontInstance *instance)
+{
+  LDKEditorRetiredFont retired;
+
+  if (editor == NULL || instance == NULL || x_handle_is_null(font.h))
+  {
+    return;
+  }
+
+  if (editor->retired_fonts == NULL)
+  {
+    editor->retired_fonts = x_array_create(sizeof(LDKEditorRetiredFont), 4);
+    if (editor->retired_fonts == NULL)
+    {
+      ldk_log_warning(
+          "Failed to allocate retired font queue; keeping font alive.\n");
+      return;
+    }
+  }
+
+  for (u32 i = 0; i < x_array_count(editor->retired_fonts); ++i)
+  {
+    LDKEditorRetiredFont *entry = x_array_get(editor->retired_fonts, i);
+    if (entry != NULL && entry->instance == instance &&
+        entry->asset.h.index == font.h.index &&
+        entry->asset.h.version == font.h.version)
+    {
+      return;
+    }
+  }
+
+  retired.asset = font;
+  retired.instance = instance;
+  if (x_array_add(editor->retired_fonts, &retired) != XARRAY_OK)
+  {
+    ldk_log_warning(
+        "Failed to queue retired font; keeping font alive.\n");
+  }
+}
+
+static void s_editor_retired_fonts_release(LDKEditorContext *editor)
+{
+  LDKAssetManager *asset_manager;
+  u32 i = 0;
+
+  if (editor == NULL || editor->retired_fonts == NULL ||
+      x_array_count(editor->retired_fonts) == 0)
+  {
+    return;
+  }
+
+  asset_manager = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+
+  /* This runs after rendering. Invalidate every window again so draw data
+   * cached during the font-switch frame cannot retain texture handles for an
+   * atlas that is about to be destroyed. */
+  ldk_ui_windows_invalidate(&editor->ui);
+
+  while (i < x_array_count(editor->retired_fonts))
+  {
+    LDKEditorRetiredFont *retired =
+        x_array_get(editor->retired_fonts, i);
+    bool active;
+
+    if (retired == NULL)
+    {
+      x_array_delete_at(editor->retired_fonts, i);
+      continue;
+    }
+
+    active = retired->instance == editor->font_instance ||
+             retired->instance == editor->ui.font ||
+             (retired->asset.h.index == editor->font.h.index &&
+                 retired->asset.h.version == editor->font.h.version);
+    if (active)
+    {
+      /* Retirement was canceled because this font became active again. A
+       * later replacement will queue it again when it is actually retired. */
+      x_array_delete_at(editor->retired_fonts, i);
+      continue;
+    }
+
+    ldk_renderer_font_cache_release(editor->renderer, retired->instance);
+    if (asset_manager != NULL &&
+        ldk_asset_manager_font_is_alive(asset_manager, retired->asset))
+    {
+      ldk_asset_manager_font_unload(asset_manager, retired->asset);
+    }
+
+    x_array_delete_at(editor->retired_fonts, i);
+  }
+}
+
 bool ldki_editor_font_apply(
     LDKEditorContext *editor, const char *font_path, i32 font_size)
 {
@@ -2180,9 +2277,6 @@ bool ldki_editor_font_apply(
   editor->editor_font = normalized_path;
   editor->editor_font_size = font_size;
 
-  /* Keep the previous font asset alive until editor shutdown. UI draw commands
-   * generated earlier in this frame may still reference its atlas textures,
-   * and the renderer font cache keys those textures by font-instance pointer. */
   return true;
 }
 
@@ -4752,6 +4846,12 @@ static void s_editor_terminate(LDKEditorContext *editor)
   ldki_editor_theme_terminate(editor);
   ldk_editor_dock_terminate(editor);
   ldk_editor_undo_terminate(&editor->undo);
+  s_editor_retired_fonts_release(editor);
+  if (editor->retired_fonts != NULL)
+  {
+    x_array_destroy(editor->retired_fonts);
+    editor->retired_fonts = NULL;
+  }
   ldk_log_info("Editor shutdown: complete.\n");
 }
 

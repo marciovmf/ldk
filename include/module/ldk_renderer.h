@@ -1920,7 +1920,8 @@ extern "C" {
    *
    * The returned handle is intended for UI draw commands. It is owned by the
    * renderer and must not be destroyed by the caller. Cached font page textures
-   * are released when the renderer is terminated.
+   * are released when explicitly removed from the font cache or when the
+   * renderer is terminated.
    *
    * @param renderer Renderer that owns the font page texture cache.
    * @param font Font instance that owns the requested atlas page.
@@ -1929,6 +1930,23 @@ extern "C" {
    * @group ldk.module.renderer
    */
   LDK_API LDKUITextureHandle ldk_renderer_get_font_page_texture(LDKRenderer* renderer, LDKFontInstance* font, u32 page_index);
+
+  /**
+   * @brief Release all cached atlas page textures for a font instance.
+   *
+   * Call this only after draw commands that may reference the font have been
+   * consumed. The renderer removes UI/text-pass bindings for every cached page
+   * owned by the instance and destroys the corresponding RHI textures.
+   *
+   * The font instance is used only as a cache identity and is not dereferenced.
+   * The caller remains responsible for the lifetime of the font instance.
+   *
+   * @param renderer Renderer that owns the font page texture cache.
+   * @param font Font instance whose cached atlas pages should be released.
+   * @group ldk.module.renderer
+   */
+  LDK_API void ldk_renderer_font_cache_release(
+      LDKRenderer* renderer, LDKFontInstance* font);
 
   /**
    * @brief Callback wrapper for ldk_renderer_get_font_page_texture().
