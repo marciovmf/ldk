@@ -415,8 +415,9 @@ static LDKUIIcon s_editor_console_entry_icon(
     return icon;
   }
 
+  const float icon_size = LDK_UI_DEFAULT_CONTROL_HEIGHT * 0.8f;
   icon.size =
-      ldk_sizef(LDK_UI_DEFAULT_CONTROL_HEIGHT, LDK_UI_DEFAULT_CONTROL_HEIGHT);
+      ldk_sizef(icon_size, icon_size);
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
   icon.color = editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];

@@ -34,16 +34,21 @@ scene:
             skybox_asset: -1
         - type: 4294967286 # LDKPostProcessing
           fields:
-            enabled: false
+            enabled: true
             tonemapping_enabled: false
             exposure: 0.00000000
             bloom_enabled: false
-            bloom_threshold: 1.00000000
+            bloom_threshold: 4.63858891
             bloom_intensity: 0.500000000
             bloom_radius: 0.500000000
             bloom_soft_knee: 0.500000000
             blur_enabled: true
-            blur_strength: 0.500000000
+            blur_mode: 1
+            dof_focus_distance: 23.9531898
+            dof_focus_range: 14.4691172
+            dof_near_transition: 7.73930645
+            dof_far_transition: 34.9202843
+            blur_strength: 0.518694401
             blur_focus_size: 0.250000000
             blur_focus_feather: 0.150000006
             blur_inverted: false

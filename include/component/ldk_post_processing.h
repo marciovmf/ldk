@@ -40,6 +40,14 @@ extern "C" {
   } LDKBlurOrder;
 
   /** @group ldk.component.post_processing */
+  //@enum
+  typedef enum LDKBlurMode
+  {
+    LDK_BLUR_MODE_BLUR = 0,
+    LDK_BLUR_MODE_DOF
+  } LDKBlurMode;
+
+  /** @group ldk.component.post_processing */
   //@component
   typedef struct LDKPostProcessing
   {
@@ -65,6 +73,17 @@ extern "C" {
 
     //@begin_group "Blur"
     bool blur_enabled;
+    LDKBlurMode blur_mode;
+    // Distances in view space, in world units. Range is the full sharp band.
+    // A zero transition disables blur on that side.
+    //@inspect slider min=0.0 max=100.0
+    float dof_focus_distance;
+    //@inspect slider min=0.0 max=50.0
+    float dof_focus_range;
+    //@inspect slider min=0.0 max=50.0
+    float dof_near_transition;
+    //@inspect slider min=0.0 max=100.0
+    float dof_far_transition;
     //@inspect slider min=0.0 max=1.0
     float blur_strength;
     //@inspect slider min=0.0 max=1.0

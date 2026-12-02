@@ -2535,7 +2535,7 @@ bool ldk_ui_theme_get(LDKUIThemeType type, LDKUITheme *theme)
   theme->colors[LDK_UI_COLOR_ICON_DISABLED] =
       type == LDK_UI_THEME_DEFAULT_DARK ? 0x777777FFu : 0x969696FFu;
   theme->colors[LDK_UI_COLOR_ICON_INFO] =
-      type == LDK_UI_THEME_DEFAULT_DARK ? 0x8CC5EDFFu : 0x29669AFFu;
+      type == LDK_UI_THEME_DEFAULT_DARK ? 0xFFFFFFFFu : 0xFFFFFFFFu;
   theme->colors[LDK_UI_COLOR_ICON_WARNING] =
       type == LDK_UI_THEME_DEFAULT_DARK ? 0xEDBC67FFu : 0x9D6207FFu;
   theme->colors[LDK_UI_COLOR_ICON_ERROR] =

@@ -1321,10 +1321,109 @@
   "  return mask;\n" \
   "}\n"
 
-#define LDK_RHI_GL33_POST_PROCESS_PASS_FRAGMENT_SHADER \
-  "#version 330 core\n" \
-  "in vec2 v_uv;\n" \
-  "out vec4 out_color;\n" \
+#define LDK_RHI_GL33_DOF_COC_GLSL \
+  "float ldk_dof_coc(sampler2D depth_texture, vec2 uv, vec4 focus, vec4 projection)\n" \
+  "{\n" \
+  "  ivec2 size = textureSize(depth_texture, 0);\n" \
+  "  ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);\n" \
+  "  float ndc = texelFetch(depth_texture, pixel, 0).r * 2.0 - 1.0;\n" \
+  "  float denominator = ndc * projection.z - projection.x;\n" \
+  "  if (abs(denominator) < 1e-8)\n" \
+  "    return focus.w > 0.0 ? 1.0 : 0.0;\n" \
+  "  float depth = abs((projection.y - ndc * projection.w) / denominator);\n" \
+  "  float delta = depth - focus.x;\n" \
+  "  float transition = delta < 0.0 ? focus.z : focus.w;\n" \
+  "  float distance_to_band = max(abs(delta) - focus.y, 0.0);\n" \
+  "  float coc = transition > 0.0 ? smoothstep(0.0, transition, distance_to_band) : 0.0;\n" \
+  "  return delta < 0.0 ? -coc : coc;\n" \
+  "}\n" \
+  "const vec2 ldk_dof_disk[32] = vec2[32](\n" \
+  "    vec2(0.12500000, 0.00000000),\n" \
+  "    vec2(-0.15964505, 0.14624794),\n" \
+  "    vec2(0.02443623, -0.27843827),\n" \
+  "    vec2(0.20122224, 0.26245878),\n" \
+  "    vec2(-0.36926756, -0.06531823),\n" \
+  "    vec2(0.34980247, -0.22251570),\n" \
+  "    vec2(-0.11700208, 0.43524190),\n" \
+  "    vec2(-0.22313565, -0.42963412),\n" \
+  "    vec2(0.48411511, 0.17679806),\n" \
+  "    vec2(-0.50364111, 0.20789573),\n" \
+  "    vec2(0.24278830, -0.51882448),\n" \
+  "    vec2(0.17941437, 0.57200130),\n" \
+  "    vec2(-0.54075701, -0.31337974),\n" \
+  "    vec2(0.63436952, -0.13946436),\n" \
+  "    vec2(-0.38714585, 0.55067512),\n" \
+  "    vec2(-0.08943965, -0.69019964),\n" \
+  "    vec2(0.54907176, 0.46275826),\n" \
+  "    vec2(-0.73887847, 0.03055494),\n" \
+  "    vec2(0.53895513, -0.53633233),\n" \
+  "    vec2(-0.03605819, 0.77979152),\n" \
+  "    vec2(-0.51281753, -0.61452680),\n" \
+  "    vec2(0.81235959, 0.10930184),\n" \
+  "    vec2(-0.68831064, 0.47890861),\n" \
+  "    vec2(0.18808606, -0.83606138),\n" \
+  "    vec2(0.43503326, 0.75919106),\n" \
+  "    vec2(-0.85044841, -0.27131624),\n" \
+  "    vec2(0.82610240, -0.38168026),\n" \
+  "    vec2(-0.35788821, 0.85515556),\n" \
+  "    vec2(-0.31940733, -0.88803376),\n" \
+  "    vec2(0.84990863, 0.44668817),\n" \
+  "    vec2(-0.94403465, 0.24884450),\n" \
+  "    vec2(0.53659582, -0.83452977));\n"
+
+#define LDK_RHI_GL33_DOF_RESOLVE_GLSL \
+  "vec4 ldk_dof_resolve(sampler2D source, sampler2D depth_texture, vec2 uv,\n" \
+  "    vec4 focus, vec4 projection, float max_radius)\n" \
+  "{\n" \
+  "  vec2 texel = 1.0 / vec2(textureSize(source, 0));\n" \
+  "  vec2 lo = texel * 0.5;\n" \
+  "  vec2 hi = vec2(1.0) - lo;\n" \
+  "  float center = ldk_dof_coc(depth_texture, ldk_dof_depth_uv(uv), focus, projection);\n" \
+  "  float radius = abs(center) * max_radius;\n" \
+  "  vec4 original = texture(source, uv);\n" \
+  "  vec4 local_sum = vec4(0.0);\n" \
+  "  float local_weight = 0.0;\n" \
+  "  vec4 near_sum = vec4(0.0);\n" \
+  "  float near_weight = 0.0;\n" \
+  "  float near_coverage = 0.0;\n" \
+  "  for (int i = 0; i < 32; ++i)\n" \
+  "  {\n" \
+  "    vec2 disk = ldk_dof_disk[i];\n" \
+  "    if (radius > 0.01)\n" \
+  "    {\n" \
+  "      vec2 pos = clamp(uv + disk * radius * texel, lo, hi);\n" \
+  "      float sample_coc = ldk_dof_coc(depth_texture, ldk_dof_depth_uv(pos), focus, projection);\n" \
+  "      // A focused foreground must not bleed into a defocused background.\n" \
+  "      // Near blur may gather background to soften its own silhouette.\n" \
+  "      float weight = center > 0.0 ? smoothstep(0.0, max(center * 0.5, 0.001), sample_coc) : 1.0;\n" \
+  "      local_sum += texture(source, pos) * weight;\n" \
+  "      local_weight += weight;\n" \
+  "    }\n" \
+  "    if (focus.z > 0.0 && max_radius > 0.01)\n" \
+  "    {\n" \
+  "      vec2 pos = clamp(uv + disk * max_radius * texel, lo, hi);\n" \
+  "      float sample_coc = ldk_dof_coc(depth_texture, ldk_dof_depth_uv(pos), focus, projection);\n" \
+  "      float sample_radius = max(-sample_coc, 0.0) * max_radius;\n" \
+  "      float distance_px = length((pos - uv) / texel);\n" \
+  "      // Gather foreground disks that actually cover this destination.\n" \
+  "      float coverage = smoothstep(0.0, 1.0, sample_radius - distance_px);\n" \
+  "      float weight = coverage / max(sample_radius * sample_radius, 1.0);\n" \
+  "      if (weight > 0.0)\n" \
+  "      {\n" \
+  "        near_sum += texture(source, pos) * weight;\n" \
+  "        near_weight += weight;\n" \
+  "        near_coverage += coverage;\n" \
+  "      }\n" \
+  "    }\n" \
+  "  }\n" \
+  "  vec4 local_color = local_weight > 1e-5 ? local_sum / local_weight : original;\n" \
+  "  // Foreground coverage is a separate occlusion layer, not a focus-mask mix.\n" \
+  "  if (near_weight > 1e-5)\n" \
+  "    local_color = mix(local_color, near_sum / near_weight, clamp(near_coverage / 32.0, 0.0, 1.0));\n" \
+  "  return local_color;\n" \
+  "}\n"
+
+#define LDK_RHI_GL33_POST_PROCESS_UBO_GLSL \
   "layout(std140) uniform LDK_UBO_0\n" \
   "{\n" \
   "  vec4 u_tonemapping;\n" \
@@ -1342,39 +1441,11 @@
   "  vec4 u_animation;\n" \
   "  vec4 u_bloom_options;\n" \
   "  vec4 u_retro_focus;\n" \
-  "};\n" \
-  "uniform sampler2D LDK_TEXTURE_1;\n" \
-  "uniform sampler2D LDK_TEXTURE_2;\n" \
-  "uniform sampler2D LDK_TEXTURE_3;\n" \
-  "const float LDK_RETRO_CLUSTERED_4X4[16] = float[16](\n" \
-  "    12.0, 5.0, 6.0, 13.0,\n" \
-  "    4.0, 0.0, 1.0, 7.0,\n" \
-  "    11.0, 3.0, 2.0, 8.0,\n" \
-  "    15.0, 10.0, 9.0, 14.0);\n" \
-  "const float LDK_RETRO_BAYER_4X4[16] = float[16](\n" \
-  "    0.0, 8.0, 2.0, 10.0,\n" \
-  "    12.0, 4.0, 14.0, 6.0,\n" \
-  "    3.0, 11.0, 1.0, 9.0,\n" \
-  "    15.0, 7.0, 13.0, 5.0);\n" \
-  "const float LDK_RETRO_BAYER_8X8[64] = float[64](\n" \
-  "    0.0, 48.0, 12.0, 60.0, 3.0, 51.0, 15.0, 63.0,\n" \
-  "    32.0, 16.0, 44.0, 28.0, 35.0, 19.0, 47.0, 31.0,\n" \
-  "    8.0, 56.0, 4.0, 52.0, 11.0, 59.0, 7.0, 55.0,\n" \
-  "    40.0, 24.0, 36.0, 20.0, 43.0, 27.0, 39.0, 23.0,\n" \
-  "    2.0, 50.0, 14.0, 62.0, 1.0, 49.0, 13.0, 61.0,\n" \
-  "    34.0, 18.0, 46.0, 30.0, 33.0, 17.0, 45.0, 29.0,\n" \
-  "    10.0, 58.0, 6.0, 54.0, 9.0, 57.0, 5.0, 53.0,\n" \
-  "    42.0, 26.0, 38.0, 22.0, 41.0, 25.0, 37.0, 21.0);\n" \
-  "vec3 ldk_aces_tonemap(vec3 color)\n" \
-  "{\n" \
-  "  const float a = 2.51;\n" \
-  "  const float b = 0.03;\n" \
-  "  const float c = 2.43;\n" \
-  "  const float d = 0.59;\n" \
-  "  const float e = 0.14;\n" \
-  "  return clamp((color * (a * color + b)) /\n" \
-  "      (color * (c * color + d) + e), 0.0, 1.0);\n" \
-  "}\n" \
+  "  vec4 u_dof_focus;\n" \
+  "  vec4 u_dof_projection;\n" \
+  "};\n"
+
+#define LDK_RHI_GL33_POST_DISTORT_UV_GLSL \
   "vec2 ldk_distort_uv(vec2 uv)\n" \
   "{\n" \
   "  if (u_lens.y <= 0.5)\n" \
@@ -1385,20 +1456,9 @@
   "  float radius_squared = dot(radial, radial);\n" \
   "  radial *= 1.0 + u_lens.x * radius_squared;\n" \
   "  return vec2(radial.x / aspect, radial.y) + vec2(0.5);\n" \
-  "}\n" \
-  "vec2 ldk_heat_uv(vec2 uv, vec2 texture_size)\n" \
-  "{\n" \
-  "  if (u_stylization_options.x <= 0.5 || u_heat.y <= 0.0)\n" \
-  "    return uv;\n" \
-  "  float scale = max(u_heat.z, 0.01);\n" \
-  "  float time = u_animation.x * max(u_heat.w, 0.0);\n" \
-  "  float wave_x = sin(uv.y * (90.0 / scale) + time * 4.0) +\n" \
-  "      sin(uv.y * (157.0 / scale) - time * 2.3) * 0.5;\n" \
-  "  float wave_y = sin((uv.x * 71.0 + uv.y * 31.0) / scale +\n" \
-  "      time * 1.9) * 0.25;\n" \
-  "  vec2 texel_size = 1.0 / max(texture_size, vec2(1.0));\n" \
-  "  return uv + vec2(wave_x, wave_y) * texel_size * u_heat.y;\n" \
-  "}\n" \
+  "}\n"
+
+#define LDK_RHI_GL33_POST_RETRO_UV_GLSL \
   "vec2 ldk_retro_uv(vec2 uv, vec2 texture_size)\n" \
   "{\n" \
   "  if (u_stylization_options.w <= 0.5)\n" \
@@ -1410,38 +1470,9 @@
   "  vec2 min_uv = vec2(0.5) / size;\n" \
   "  vec2 max_uv = (size - vec2(0.5)) / size;\n" \
   "  return clamp(pixel / size, min_uv, max_uv);\n" \
-  "}\n" \
-  "vec4 ldk_sample_color(sampler2D source, vec2 uv)\n" \
-  "{\n" \
-  "  vec4 center = texture(source, uv);\n" \
-  "  if (u_lens.w <= 0.5 || u_lens.z <= 0.0)\n" \
-  "    return center;\n" \
-  "  float aspect = max(u_blur_options.z, 1e-6);\n" \
-  "  vec2 delta = uv - vec2(0.5);\n" \
-  "  vec2 radial = vec2(delta.x * aspect, delta.y);\n" \
-  "  float radius = length(radial);\n" \
-  "  if (radius <= 1e-6)\n" \
-  "    return center;\n" \
-  "  vec2 direction = radial / radius;\n" \
-  "  direction.x /= aspect;\n" \
-  "  vec2 offset = direction * (u_lens.z * 0.02 * radius);\n" \
-  "  float red = texture(source, uv + offset).r;\n" \
-  "  float blue = texture(source, uv - offset).b;\n" \
-  "  return vec4(red, center.g, blue, center.a);\n" \
-  "}\n" \
-  "vec4 ldk_sample_post_source(sampler2D source, vec2 uv)\n" \
-  "{\n" \
-  "  vec2 texture_size = vec2(textureSize(source, 0));\n" \
-  "  vec2 base_uv = ldk_retro_uv(uv, texture_size);\n" \
-  "  vec4 base = ldk_sample_color(source, base_uv);\n" \
-  "  if (u_stylization_options.x <= 0.5 || u_heat.x <= 0.0 ||\n" \
-  "      u_heat.y <= 0.0)\n" \
-  "    return base;\n" \
-  "  vec2 heat_uv = ldk_heat_uv(uv, texture_size);\n" \
-  "  heat_uv = ldk_retro_uv(heat_uv, texture_size);\n" \
-  "  vec4 distorted = ldk_sample_color(source, heat_uv);\n" \
-  "  return mix(base, distorted, clamp(u_heat.x, 0.0, 1.0));\n" \
-  "}\n" \
+  "}\n"
+
+#define LDK_RHI_GL33_POST_DRUNK_UV_GLSL \
   "float ldk_drunk_hash(float value)\n" \
   "{\n" \
   "  return fract(sin(value * 91.3458 + 17.123) * 47453.5453);\n" \
@@ -1492,7 +1523,93 @@
   "  float c = cos(roll);\n" \
   "  delta = mat2(c, -s, s, c) * delta;\n" \
   "  return vec2(0.5) + delta + drift;\n" \
+  "}\n"
+
+#define LDK_RHI_GL33_POST_PROCESS_PASS_FRAGMENT_SHADER \
+  "#version 330 core\n" \
+  "in vec2 v_uv;\n" \
+  "out vec4 out_color;\n" \
+  LDK_RHI_GL33_POST_PROCESS_UBO_GLSL \
+  "uniform sampler2D LDK_TEXTURE_1;\n" \
+  "uniform sampler2D LDK_TEXTURE_2;\n" \
+  "uniform sampler2D LDK_TEXTURE_3;\n" \
+  "uniform sampler2D LDK_TEXTURE_4;\n" \
+  "const float LDK_RETRO_CLUSTERED_4X4[16] = float[16](\n" \
+  "    12.0, 5.0, 6.0, 13.0,\n" \
+  "    4.0, 0.0, 1.0, 7.0,\n" \
+  "    11.0, 3.0, 2.0, 8.0,\n" \
+  "    15.0, 10.0, 9.0, 14.0);\n" \
+  "const float LDK_RETRO_BAYER_4X4[16] = float[16](\n" \
+  "    0.0, 8.0, 2.0, 10.0,\n" \
+  "    12.0, 4.0, 14.0, 6.0,\n" \
+  "    3.0, 11.0, 1.0, 9.0,\n" \
+  "    15.0, 7.0, 13.0, 5.0);\n" \
+  "const float LDK_RETRO_BAYER_8X8[64] = float[64](\n" \
+  "    0.0, 48.0, 12.0, 60.0, 3.0, 51.0, 15.0, 63.0,\n" \
+  "    32.0, 16.0, 44.0, 28.0, 35.0, 19.0, 47.0, 31.0,\n" \
+  "    8.0, 56.0, 4.0, 52.0, 11.0, 59.0, 7.0, 55.0,\n" \
+  "    40.0, 24.0, 36.0, 20.0, 43.0, 27.0, 39.0, 23.0,\n" \
+  "    2.0, 50.0, 14.0, 62.0, 1.0, 49.0, 13.0, 61.0,\n" \
+  "    34.0, 18.0, 46.0, 30.0, 33.0, 17.0, 45.0, 29.0,\n" \
+  "    10.0, 58.0, 6.0, 54.0, 9.0, 57.0, 5.0, 53.0,\n" \
+  "    42.0, 26.0, 38.0, 22.0, 41.0, 25.0, 37.0, 21.0);\n" \
+  "vec3 ldk_aces_tonemap(vec3 color)\n" \
+  "{\n" \
+  "  const float a = 2.51;\n" \
+  "  const float b = 0.03;\n" \
+  "  const float c = 2.43;\n" \
+  "  const float d = 0.59;\n" \
+  "  const float e = 0.14;\n" \
+  "  return clamp((color * (a * color + b)) /\n" \
+  "      (color * (c * color + d) + e), 0.0, 1.0);\n" \
   "}\n" \
+  LDK_RHI_GL33_POST_DISTORT_UV_GLSL \
+  "vec2 ldk_heat_uv(vec2 uv, vec2 texture_size)\n" \
+  "{\n" \
+  "  if (u_stylization_options.x <= 0.5 || u_heat.y <= 0.0)\n" \
+  "    return uv;\n" \
+  "  float scale = max(u_heat.z, 0.01);\n" \
+  "  float time = u_animation.x * max(u_heat.w, 0.0);\n" \
+  "  float wave_x = sin(uv.y * (90.0 / scale) + time * 4.0) +\n" \
+  "      sin(uv.y * (157.0 / scale) - time * 2.3) * 0.5;\n" \
+  "  float wave_y = sin((uv.x * 71.0 + uv.y * 31.0) / scale +\n" \
+  "      time * 1.9) * 0.25;\n" \
+  "  vec2 texel_size = 1.0 / max(texture_size, vec2(1.0));\n" \
+  "  return uv + vec2(wave_x, wave_y) * texel_size * u_heat.y;\n" \
+  "}\n" \
+  LDK_RHI_GL33_POST_RETRO_UV_GLSL \
+  "vec4 ldk_sample_color(sampler2D source, vec2 uv)\n" \
+  "{\n" \
+  "  vec4 center = texture(source, uv);\n" \
+  "  if (u_lens.w <= 0.5 || u_lens.z <= 0.0)\n" \
+  "    return center;\n" \
+  "  float aspect = max(u_blur_options.z, 1e-6);\n" \
+  "  vec2 delta = uv - vec2(0.5);\n" \
+  "  vec2 radial = vec2(delta.x * aspect, delta.y);\n" \
+  "  float radius = length(radial);\n" \
+  "  if (radius <= 1e-6)\n" \
+  "    return center;\n" \
+  "  vec2 direction = radial / radius;\n" \
+  "  direction.x /= aspect;\n" \
+  "  vec2 offset = direction * (u_lens.z * 0.02 * radius);\n" \
+  "  float red = texture(source, uv + offset).r;\n" \
+  "  float blue = texture(source, uv - offset).b;\n" \
+  "  return vec4(red, center.g, blue, center.a);\n" \
+  "}\n" \
+  "vec4 ldk_sample_post_source(sampler2D source, vec2 uv)\n" \
+  "{\n" \
+  "  vec2 texture_size = vec2(textureSize(source, 0));\n" \
+  "  vec2 base_uv = ldk_retro_uv(uv, texture_size);\n" \
+  "  vec4 base = ldk_sample_color(source, base_uv);\n" \
+  "  if (u_stylization_options.x <= 0.5 || u_heat.x <= 0.0 ||\n" \
+  "      u_heat.y <= 0.0)\n" \
+  "    return base;\n" \
+  "  vec2 heat_uv = ldk_heat_uv(uv, texture_size);\n" \
+  "  heat_uv = ldk_retro_uv(heat_uv, texture_size);\n" \
+  "  vec4 distorted = ldk_sample_color(source, heat_uv);\n" \
+  "  return mix(base, distorted, clamp(u_heat.x, 0.0, 1.0));\n" \
+  "}\n" \
+  LDK_RHI_GL33_POST_DRUNK_UV_GLSL \
   "vec2 ldk_drunk_offset(vec2 uv)\n" \
   "{\n" \
   "  float strength = clamp(u_drunk_primary.x, 0.0, 1.0);\n" \
@@ -1611,7 +1728,8 @@
   "  if (u_blur_options.x > 0.5)\n" \
   "  {\n" \
   "    vec4 blurred = ldk_sample_drunk_source(LDK_TEXTURE_2, sample_uv);\n" \
-  "    color = mix(original, blurred, ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
+  "    color = u_blur_options.w > 0.5 ? blurred :\n" \
+  "        mix(original, blurred, ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
   "  }\n" \
   "  if (u_bloom_options.x > 0.0)\n" \
   "    color.rgb += max(texture(LDK_TEXTURE_3, sample_uv).rgb,\n" \
@@ -1708,20 +1826,29 @@
   "#version 330 core\n" \
   "in vec2 v_uv;\n" \
   "out vec4 out_color;\n" \
-  "layout(std140) uniform LDK_UBO_0\n" \
-  "{\n" \
-  "  vec4 u_blur_focus;\n" \
-  "  vec4 u_blur_options;\n" \
-  "};\n" \
+  LDK_RHI_GL33_POST_PROCESS_UBO_GLSL \
   "uniform sampler2D LDK_TEXTURE_1;\n" \
   "uniform sampler2D LDK_TEXTURE_2;\n" \
+  "uniform sampler2D LDK_TEXTURE_3;\n" \
   LDK_RHI_GL33_BLUR_MASK_GLSL \
+  LDK_RHI_GL33_POST_DISTORT_UV_GLSL \
+  LDK_RHI_GL33_POST_RETRO_UV_GLSL \
+  LDK_RHI_GL33_POST_DRUNK_UV_GLSL \
+  LDK_RHI_GL33_DOF_COC_GLSL \
+  "vec2 ldk_dof_depth_uv(vec2 uv)\n" \
+  "{\n" \
+  "  return ldk_retro_uv(ldk_drunk_uv(ldk_distort_uv(uv)), vec2(textureSize(LDK_TEXTURE_1, 0)));\n" \
+  "}\n" \
+  LDK_RHI_GL33_DOF_RESOLVE_GLSL \
   "void main()\n" \
   "{\n" \
   "  vec4 original = texture(LDK_TEXTURE_1, v_uv);\n" \
   "  vec4 blurred = texture(LDK_TEXTURE_2, v_uv);\n" \
-  "  out_color = mix(original, blurred,\n" \
-  "      ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
+  "  if (u_blur_options.w > 0.5)\n" \
+  "    out_color = ldk_dof_resolve(LDK_TEXTURE_1, LDK_TEXTURE_3, v_uv,\n" \
+  "        u_dof_focus, u_dof_projection, u_blur_options.y);\n" \
+  "  else\n" \
+  "    out_color = mix(original, blurred, ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
   "}\n"
 
 #define LDK_RHI_GL33_BLOOM_EXTRACT_PASS_FRAGMENT_SHADER \
@@ -1767,10 +1894,22 @@
   "layout(std140) uniform LDK_UBO_0\n" \
   "{\n" \
   "  vec4 u_direction;\n" \
+  "  vec4 u_dof_focus;\n" \
+  "  vec4 u_dof_projection;\n" \
   "};\n" \
   "uniform sampler2D LDK_TEXTURE_1;\n" \
+  "uniform sampler2D LDK_TEXTURE_2;\n" \
+  LDK_RHI_GL33_DOF_COC_GLSL \
+  "vec2 ldk_dof_depth_uv(vec2 uv) { return uv; }\n" \
+  LDK_RHI_GL33_DOF_RESOLVE_GLSL \
   "void main()\n" \
   "{\n" \
+  "  if (u_direction.z > 0.5)\n" \
+  "  {\n" \
+  "    out_color = ldk_dof_resolve(LDK_TEXTURE_1, LDK_TEXTURE_2, v_uv,\n" \
+  "        u_dof_focus, u_dof_projection, u_direction.w);\n" \
+  "    return;\n" \
+  "  }\n" \
   "  vec2 direction = u_direction.xy;\n" \
   "  vec4 color = texture(LDK_TEXTURE_1, v_uv) * 0.2270270270;\n" \
   "  color += texture(LDK_TEXTURE_1, v_uv + direction * 1.3846153846) *\n" \

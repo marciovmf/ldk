@@ -15,6 +15,7 @@
 #include <ldk_scene.h>
 #include <ldk_property.h>
 #include <component/ldk_transform.h>
+#include <component/ldk_post_processing.h>
 #include <component/ldk_mesh_source.h>
 #include <component/ldk_material_instance.h>
 #include <component/ldk_instanced_mesh_source.h>
@@ -3836,6 +3837,18 @@ static void s_editor_inspector_fields_draw(
   for (u32 field_i = 0; field_i < meta->field_count; ++field_i)
   {
     const LDKComponentFieldMeta *field = &meta->fields[field_i];
+    if (component_type == LDK_COMPONENT_TYPE_POST_PROCESSING &&
+        group_domain == LDK_EDITOR_INSPECTOR_GROUP_DOMAIN_COMPONENT)
+    {
+      const LDKPostProcessing *post_processing = component;
+      bool dof = post_processing->blur_mode == LDK_BLUR_MODE_DOF;
+      if ((!dof && strncmp(field->name, "dof_", 4) == 0) ||
+          (dof && (strncmp(field->name, "blur_focus_", 11) == 0 ||
+                      strcmp(field->name, "blur_inverted") == 0)))
+      {
+        continue;
+      }
+    }
     u32 current_count = s_editor_inspector_group_path_build(
         meta, field->group, current_path, meta->group_count);
     u32 common_count = 0u;

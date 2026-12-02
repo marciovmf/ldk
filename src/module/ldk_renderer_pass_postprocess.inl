@@ -50,18 +50,15 @@ typedef struct LDKRendererPostProcessParams
   // The mode and horizontal half-height use spare u_retro_options channels.
   // Appended to keep all original std140 vec4 offsets unchanged.
   float retro_focus[4];
+  float dof_focus[4];
+  float dof_projection[4];
 } LDKRendererPostProcessParams;
-
-/* Minimal UBO for the LDR compositor, not a second post-processing UBO. */
-typedef struct LDKRendererPostProcessCompositeParams
-{
-  float blur_focus[4];
-  float blur_options[4];
-} LDKRendererPostProcessCompositeParams;
 
 typedef struct LDKRendererBlurParams
 {
   float direction[4];
+  float dof_focus[4];
+  float dof_projection[4];
 } LDKRendererBlurParams;
 
 static float s_renderer_saturate(float value)
@@ -330,7 +327,7 @@ static bool s_renderer_overlay_display_ensure(
     LDKRHIBindingsDesc bindings_desc = {0};
     ldk_rhi_bindings_desc_defaults(&bindings_desc);
     bindings_desc.layout = renderer->post_process_pass.bindings_layout;
-    bindings_desc.binding_count = 4;
+    bindings_desc.binding_count = 5;
     bindings_desc.bindings[0].slot = 0;
     bindings_desc.bindings[0].buffer = renderer->post_process_pass.params_buffer;
     bindings_desc.bindings[0].buffer_size =
@@ -344,6 +341,9 @@ static bool s_renderer_overlay_display_ensure(
     bindings_desc.bindings[3].slot = 3;
     bindings_desc.bindings[3].texture = view->overlay_target.color_texture;
     bindings_desc.bindings[3].sampler = renderer->post_process_pass.sampler;
+    bindings_desc.bindings[4].slot = 4;
+    bindings_desc.bindings[4].texture = view->overlay_target.depth_texture;
+    bindings_desc.bindings[4].sampler = renderer->post_process_pass.sampler;
     view->overlay_display_bindings =
         ldk_rhi_bindings_create(renderer->rhi, &bindings_desc);
   }
@@ -565,13 +565,16 @@ static bool s_renderer_post_process_bloom_bindings_ensure(
   LDKRHIBindingsDesc desc = {0};
   ldk_rhi_bindings_desc_defaults(&desc);
   desc.layout = renderer->blur_pass.bindings_layout;
-  desc.binding_count = 2;
+  desc.binding_count = 3;
   desc.bindings[0].slot = 0;
   desc.bindings[0].buffer = renderer->blur_pass.params_buffer;
   desc.bindings[0].buffer_size = sizeof(LDKRendererBlurParams);
   desc.bindings[1].slot = 1;
   desc.bindings[1].texture = input_texture;
   desc.bindings[1].sampler = renderer->blur_pass.sampler;
+  desc.bindings[2].slot = 2;
+  desc.bindings[2].texture = view->target.depth_texture;
+  desc.bindings[2].sampler = renderer->blur_pass.sampler;
   view->post_process_bloom_bindings[index] =
       ldk_rhi_bindings_create(renderer->rhi, &desc);
   if (view->post_process_bloom_bindings[index] == LDK_RHI_INVALID_RESOURCE)
@@ -616,7 +619,7 @@ static bool s_renderer_post_process_bindings_ensure(
   LDKRHIBindingsDesc desc = {0};
   ldk_rhi_bindings_desc_defaults(&desc);
   desc.layout = renderer->post_process_pass.bindings_layout;
-  desc.binding_count = 4;
+  desc.binding_count = 5;
   desc.bindings[0].slot = 0;
   desc.bindings[0].buffer = renderer->post_process_pass.params_buffer;
   desc.bindings[0].buffer_offset = 0;
@@ -630,6 +633,10 @@ static bool s_renderer_post_process_bindings_ensure(
   desc.bindings[3].slot = 3;
   desc.bindings[3].texture = bloom_texture;
   desc.bindings[3].sampler = renderer->post_process_pass.sampler;
+
+  desc.bindings[4].slot = 4;
+  desc.bindings[4].texture = view->target.depth_texture;
+  desc.bindings[4].sampler = renderer->post_process_pass.sampler;
 
   view->post_process_bindings =
       ldk_rhi_bindings_create(renderer->rhi, &desc);
@@ -668,16 +675,20 @@ static bool s_renderer_post_process_composite_bindings_ensure(
   LDKRHIBindingsDesc desc = {0};
   ldk_rhi_bindings_desc_defaults(&desc);
   desc.layout = renderer->post_process_pass.composite_bindings_layout;
-  desc.binding_count = 3;
+  desc.binding_count = 4;
   desc.bindings[0].slot = 0;
-  desc.bindings[0].buffer = renderer->post_process_pass.composite_params_buffer;
-  desc.bindings[0].buffer_size = sizeof(LDKRendererPostProcessCompositeParams);
+  desc.bindings[0].buffer = renderer->post_process_pass.params_buffer;
+  desc.bindings[0].buffer_size = sizeof(LDKRendererPostProcessParams);
   desc.bindings[1].slot = 1;
   desc.bindings[1].texture = input_texture;
   desc.bindings[1].sampler = renderer->post_process_pass.sampler;
   desc.bindings[2].slot = 2;
   desc.bindings[2].texture = blurred_texture;
   desc.bindings[2].sampler = renderer->post_process_pass.sampler;
+  desc.bindings[3].slot = 3;
+  desc.bindings[3].texture = view->target.depth_texture;
+  desc.bindings[3].sampler = renderer->post_process_pass.sampler;
+
   view->post_process_composite_bindings =
       ldk_rhi_bindings_create(renderer->rhi, &desc);
   if (view->post_process_composite_bindings == LDK_RHI_INVALID_RESOURCE)
@@ -718,7 +729,7 @@ static bool s_renderer_post_process_blur_bindings_ensure(
   LDKRHIBindingsDesc desc = {0};
   ldk_rhi_bindings_desc_defaults(&desc);
   desc.layout = renderer->blur_pass.bindings_layout;
-  desc.binding_count = 2;
+  desc.binding_count = 3;
   desc.bindings[0].slot = 0;
   desc.bindings[0].buffer = renderer->blur_pass.params_buffer;
   desc.bindings[0].buffer_offset = 0;
@@ -726,6 +737,9 @@ static bool s_renderer_post_process_blur_bindings_ensure(
   desc.bindings[1].slot = 1;
   desc.bindings[1].texture = input_texture;
   desc.bindings[1].sampler = renderer->blur_pass.sampler;
+  desc.bindings[2].slot = 2;
+  desc.bindings[2].texture = view->target.depth_texture;
+  desc.bindings[2].sampler = renderer->blur_pass.sampler;
 
   view->post_process_blur_bindings[index] =
       ldk_rhi_bindings_create(renderer->rhi, &desc);
@@ -813,13 +827,16 @@ static bool s_renderer_blur_pass_initialize(
 
   LDKRHIBindingsLayoutDesc bindings_layout = {0};
   ldk_rhi_bindings_layout_desc_defaults(&bindings_layout);
-  bindings_layout.entry_count = 2;
+  bindings_layout.entry_count = 3;
   bindings_layout.entries[0].slot = 0;
   bindings_layout.entries[0].type = LDK_RHI_BINDING_TYPE_UNIFORM_BUFFER;
   bindings_layout.entries[0].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
   bindings_layout.entries[1].slot = 1;
   bindings_layout.entries[1].type = LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER;
   bindings_layout.entries[1].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
+  bindings_layout.entries[2].slot = 2;
+  bindings_layout.entries[2].type = LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER;
+  bindings_layout.entries[2].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
   pass->bindings_layout =
       ldk_rhi_bindings_layout_create(pass->rhi, &bindings_layout);
   if (pass->bindings_layout == LDK_RHI_INVALID_RESOURCE)
@@ -975,7 +992,7 @@ static bool s_renderer_post_process_pass_initialize(
 
   LDKRHIBindingsLayoutDesc bindings_layout = {0};
   ldk_rhi_bindings_layout_desc_defaults(&bindings_layout);
-  bindings_layout.entry_count = 4;
+  bindings_layout.entry_count = 5;
   bindings_layout.entries[0].slot = 0;
   bindings_layout.entries[0].type = LDK_RHI_BINDING_TYPE_UNIFORM_BUFFER;
   bindings_layout.entries[0].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
@@ -988,6 +1005,9 @@ static bool s_renderer_post_process_pass_initialize(
   bindings_layout.entries[3].slot = 3;
   bindings_layout.entries[3].type = LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER;
   bindings_layout.entries[3].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
+  bindings_layout.entries[4].slot = 4;
+  bindings_layout.entries[4].type = LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER;
+  bindings_layout.entries[4].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
   pass->bindings_layout =
       ldk_rhi_bindings_layout_create(pass->rhi, &bindings_layout);
   if (pass->bindings_layout == LDK_RHI_INVALID_RESOURCE)
@@ -996,11 +1016,11 @@ static bool s_renderer_post_process_pass_initialize(
     return false;
   }
 
-  /* The compositor reads an LDR original and its LDR blurred copy. It uses
-   * a separate small UBO, not the full color/dithering parameter block. */
+  /* The compositor reads an LDR original and its LDR blurred copy,
+   * reusing the main post-process UBO for focus and UV transformations. */
   LDKRHIBindingsLayoutDesc composite_layout = {0};
   ldk_rhi_bindings_layout_desc_defaults(&composite_layout);
-  composite_layout.entry_count = 3;
+  composite_layout.entry_count = 4;
   composite_layout.entries[0].slot = 0;
   composite_layout.entries[0].type = LDK_RHI_BINDING_TYPE_UNIFORM_BUFFER;
   composite_layout.entries[0].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
@@ -1010,6 +1030,9 @@ static bool s_renderer_post_process_pass_initialize(
   composite_layout.entries[2].slot = 2;
   composite_layout.entries[2].type = LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER;
   composite_layout.entries[2].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
+  composite_layout.entries[3].slot = 3;
+  composite_layout.entries[3].type = LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER;
+  composite_layout.entries[3].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
   pass->composite_bindings_layout =
       ldk_rhi_bindings_layout_create(pass->rhi, &composite_layout);
   if (pass->composite_bindings_layout == LDK_RHI_INVALID_RESOURCE)
@@ -1086,15 +1109,6 @@ static bool s_renderer_post_process_pass_initialize(
     return false;
   }
 
-  params_buffer.size = sizeof(LDKRendererPostProcessCompositeParams);
-  pass->composite_params_buffer =
-      ldk_rhi_buffer_create(pass->rhi, &params_buffer);
-  if (pass->composite_params_buffer == LDK_RHI_INVALID_RESOURCE)
-  {
-    s_renderer_post_process_pass_terminate(pass);
-    return false;
-  }
-
   LDKRHISamplerDesc sampler = {0};
   ldk_rhi_sampler_desc_defaults(&sampler);
   pass->sampler = ldk_rhi_sampler_create(pass->rhi, &sampler);
@@ -1121,10 +1135,6 @@ static void s_renderer_post_process_pass_terminate(
     if (pass->sampler != LDK_RHI_INVALID_RESOURCE)
     {
       ldk_rhi_sampler_destroy(pass->rhi, pass->sampler);
-    }
-    if (pass->composite_params_buffer != LDK_RHI_INVALID_RESOURCE)
-    {
-      ldk_rhi_buffer_destroy(pass->rhi, pass->composite_params_buffer);
     }
     if (pass->params_buffer != LDK_RHI_INVALID_RESOURCE)
     {
@@ -1189,6 +1199,31 @@ static LDKRHITexture s_renderer_view_output_texture(
 
 /* Shared separable blur: works on scene-linear LDR/HDR (before) and on the
  * already encoded LDR post-process texture (after) without resampling scene. */
+static void s_renderer_dof_params_get(
+    LDKRendererPostProcessing const* post_processing,
+    LDKRendererView const* view, float options[4], float focus[4],
+    float projection[4])
+{
+  options[3] = post_processing->blur_mode == LDK_BLUR_MODE_DOF ? 1.0f : 0.0f;
+  if (options[3] > 0.5f)
+  {
+    options[1] = 12.0f * s_renderer_saturate(post_processing->blur_strength);
+  }
+  focus[0] = s_renderer_clamp_finite(
+      post_processing->dof_focus_distance, 0.0f, FLT_MAX, 15.0f);
+  focus[1] = s_renderer_clamp_finite(
+      post_processing->dof_focus_range, 0.0f, FLT_MAX, 5.0f) * 0.5f;
+  focus[2] = s_renderer_clamp_finite(
+      post_processing->dof_near_transition, 0.0f, FLT_MAX, 8.0f);
+  focus[3] = s_renderer_clamp_finite(
+      post_processing->dof_far_transition, 0.0f, FLT_MAX, 20.0f);
+  // Clip-space Z and W coefficients (column-major projection matrix).
+  projection[0] = view->projection.m[10];
+  projection[1] = view->projection.m[14];
+  projection[2] = view->projection.m[11];
+  projection[3] = view->projection.m[15];
+}
+
 static bool s_renderer_blur_draw(LDKRenderer* renderer,
     LDKRendererView* view, LDKRHITexture input_texture,
     LDKRHIFormat input_format, LDKRHITexture* out_texture)
@@ -1204,12 +1239,19 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
     return true;
   }
 
+  bool dof = view->post_processing.blur_mode == LDK_BLUR_MODE_DOF;
+  // LDR DOF is resolved directly by the final compositor.
+  if (dof && s_renderer_blur_after_dither(&view->post_processing))
+  {
+    return true;
+  }
+
   if (!s_renderer_post_process_blur_textures_ensure(
           renderer, view, input_format) ||
       !s_renderer_post_process_blur_bindings_ensure(
           renderer, view, 0, input_texture) ||
-      !s_renderer_post_process_blur_bindings_ensure(
-          renderer, view, 1, view->post_process_blur_textures[0]))
+      (!dof && !s_renderer_post_process_blur_bindings_ensure(
+          renderer, view, 1, view->post_process_blur_textures[0])))
   {
     return false;
   }
@@ -1233,7 +1275,8 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
   LDKRendererFrameDomainStats* stats =
       s_renderer_frame_stats_for_view(renderer, view);
 
-  for (u32 i = 0; i < 2; i++)
+  u32 pass_count = dof ? 1 : 2;
+  for (u32 i = 0; i < pass_count; i++)
   {
     LDKRendererBlurParams params = {0};
     params.direction[0] = i == 0
@@ -1242,6 +1285,14 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
     params.direction[1] = i == 1
         ? sample_scale / (float)view->height
         : 0.0f;
+    if (dof)
+    {
+      float options[4] = {0};
+      s_renderer_dof_params_get(&view->post_processing, view, options,
+          params.dof_focus, params.dof_projection);
+      params.direction[2] = options[3];
+      params.direction[3] = options[1];
+    }
     if (!ldk_rhi_buffer_update(renderer->rhi,
             renderer->blur_pass.params_buffer, 0, sizeof(params), &params))
     {
@@ -1282,7 +1333,7 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
     }
   }
 
-  *out_texture = view->post_process_blur_textures[1];
+  *out_texture = view->post_process_blur_textures[pass_count - 1];
   return true;
 }
 
@@ -1453,6 +1504,8 @@ static bool s_renderer_post_process_color_draw(LDKRenderer* renderer,
       post_processing->color_enabled ? 1.0f : 0.0f;
   s_renderer_blur_focus_params_get(post_processing, view,
       params.blur_focus, params.blur_options);
+  s_renderer_dof_params_get(post_processing, view,
+      params.blur_options, params.dof_focus, params.dof_projection);
   params.blur_options[0] = blur_active ? 1.0f : 0.0f;
   params.vignette[0] =
       s_renderer_saturate(post_processing->vignette_intensity);
@@ -1568,16 +1621,6 @@ static bool s_renderer_post_process_composite_draw(LDKRenderer* renderer,
     return false;
   }
 
-  LDKRendererPostProcessCompositeParams params = {0};
-  s_renderer_blur_focus_params_get(&view->post_processing, view,
-      params.blur_focus, params.blur_options);
-  if (!ldk_rhi_buffer_update(renderer->rhi,
-          renderer->post_process_pass.composite_params_buffer,
-          0, sizeof(params), &params))
-  {
-    return false;
-  }
-
   s_renderer_post_process_fullscreen_draw(renderer, view,
       view->post_process_texture,
       renderer->post_process_pass.composite_pipeline,
@@ -1667,6 +1710,7 @@ bool ldk_renderer_view_post_processing_set(
           view->target.color_format != scene_color_format))
   {
     s_renderer_post_process_bindings_destroy(renderer, view);
+    s_renderer_post_process_composite_bindings_destroy(renderer, view);
     s_renderer_post_process_blur_bindings_destroy(renderer, view);
     s_renderer_post_process_bloom_bindings_destroy(renderer, view);
   }

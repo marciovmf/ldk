@@ -636,6 +636,11 @@ extern "C" {
     float bloom_radius;
     float bloom_soft_knee;
     bool blur_enabled;
+    u32 blur_mode; // LDKBlurMode values.
+    float dof_focus_distance;
+    float dof_focus_range;
+    float dof_near_transition;
+    float dof_far_transition;
     float blur_strength;
     float blur_focus_x;
     float blur_focus_y;
@@ -699,7 +704,6 @@ extern "C" {
     LDKRHIPipeline composite_pipeline;
     LDKRHIBuffer vertex_buffer;
     LDKRHIBuffer params_buffer;
-    LDKRHIBuffer composite_params_buffer;
     LDKRHISampler sampler;
     bool is_initialized;
   } LDKRendererPostProcessPass;

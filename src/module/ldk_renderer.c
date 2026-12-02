@@ -286,7 +286,9 @@
 #include <ldk.h>
 #include <ldk_os.h>
 #include <ldk_text.h>
+#include <float.h>
 #include <math.h>
+#include <component/ldk_post_processing.h>
 #include <module/ldk_renderer.h>
 #include <module/ldk_asset_manager.h>
 
@@ -307,6 +309,8 @@ static void s_renderer_blur_pass_terminate(LDKRendererBlurPass* pass);
 static void s_renderer_post_process_view_destroy(
     LDKRenderer* renderer, LDKRendererView* view);
 static bool s_renderer_overlay_display_draw(
+    LDKRenderer* renderer, LDKRendererView* view);
+static void s_renderer_post_process_composite_bindings_destroy(
     LDKRenderer* renderer, LDKRendererView* view);
 static void s_renderer_post_process_bindings_destroy(
     LDKRenderer* renderer, LDKRendererView* view);
@@ -2250,6 +2254,7 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
       view->target.color_format != scene_color_format)
   {
     s_renderer_post_process_bindings_destroy(renderer, view);
+    s_renderer_post_process_composite_bindings_destroy(renderer, view);
     s_renderer_post_process_blur_bindings_destroy(renderer, view);
   }
 
