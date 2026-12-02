@@ -54,25 +54,29 @@ extern "C" {
     bool enabled;
 
     //@begin_group "Tonemapping"
+    //@inspect header_toggle
     bool tonemapping_enabled;
     //@inspect slider min=-10.0 max=10.0
     float exposure;
     //@end_group
 
     //@begin_group "Bloom"
+    //@inspect header_toggle
     bool bloom_enabled;
-    //@inspect slider min=0.0 max=10.0
+    //@inspect slider min=0.0 max=10.0 label=Threshold
     float bloom_threshold;
-    //@inspect slider min=0.0 max=3.0
+    //@inspect slider min=0.0 max=3.0 label=Intensity
     float bloom_intensity;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label=Radius
     float bloom_radius;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label="Soft Knee"
     float bloom_soft_knee;
     //@end_group
 
     //@begin_group "Blur"
+    //@inspect header_toggle
     bool blur_enabled;
+    //@inspect label=Mode
     LDKBlurMode blur_mode;
     // Distances in view space, in world units. Range is the full sharp band.
     // A zero transition disables blur on that side.
@@ -84,22 +88,25 @@ extern "C" {
     float dof_near_transition;
     //@inspect slider min=0.0 max=100.0
     float dof_far_transition;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label=Strength
     float blur_strength;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label="Focus Size"
     float blur_focus_size;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label="Focus Feather"
     float blur_focus_feather;
+    //@inspect label=Inverted
     bool blur_inverted;
     // After Dither blurs the finished post-process image (also when Retro is off).
+    //@inspect label=Order
     LDKBlurOrder blur_order;
-    //@inspect slider min=-1.0 max=1.0
+    //@inspect slider min=-1.0 max=1.0 label="Focus Offset X"
     float blur_focus_offset_x;
-    //@inspect slider min=-1.0 max=1.0
+    //@inspect slider min=-1.0 max=1.0 label="Focus Offset Y"
     float blur_focus_offset_y;
     //@end_group
 
     //@begin_group "Color"
+    //@inspect header_toggle
     bool color_enabled;
     //@inspect slider min=-1.0 max=1.0
     float brightness;
@@ -110,36 +117,40 @@ extern "C" {
     //@end_group
 
     //@begin_group "Vignette"
+    //@inspect header_toggle
     bool vignette_enabled;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label=Intensity
     float vignette_intensity;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label=Radius
     float vignette_radius;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label=Softness
     float vignette_softness;
     //@end_group
 
     //@begin_group "Screen Distortion"
+    //@inspect header_toggle
     bool screen_distortion_enabled;
-    //@inspect slider min=-1.0 max=1.0
+    //@inspect slider min=-1.0 max=1.0 label=Strength
     float screen_distortion_strength;
     //@end_group
 
     //@begin_group "Chromatic Aberration"
+    //@inspect header_toggle
     bool chromatic_aberration_enabled;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label=Strength
     float chromatic_aberration_strength;
     //@end_group
 
     //@begin_group "Heat"
+    //@inspect header_toggle
     bool heat_enabled;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label=Strength
     float heat_strength;
-    //@inspect slider min=0.0 max=32.0
+    //@inspect slider min=0.0 max=32.0 label=Amplitude
     float heat_amplitude;
-    //@inspect slider min=0.25 max=4.0
+    //@inspect slider min=0.25 max=4.0 label=Scale
     float heat_scale;
-    //@inspect slider min=0.0 max=4.0
+    //@inspect slider min=0.0 max=4.0 label=Speed
     float heat_speed;
     //@end_group
 
@@ -149,32 +160,35 @@ extern "C" {
     //@end_group
 
     //@begin_group "Retro"
+    //@inspect header_toggle
     bool retro_enabled;
-    //@inspect slider min=1.0 max=16.0
+    //@inspect slider min=1.0 max=16.0 label="Pixel Size"
     float retro_pixel_size;
-    //@inspect slider min=2.0 max=16.0
+    //@inspect slider min=2.0 max=16.0 label="Color Levels"
     float retro_color_levels;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label="Dither Strength"
     float retro_dither_strength;
     // Additional ordered-dot contrast, independently of color levels.
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label="Dither Contrast"
     float retro_dither_contrast;
-    //@inspect slider min=1.0 max=8.0
+    //@inspect slider min=1.0 max=8.0 label="Pattern Scale"
     float retro_pattern_scale;
+    //@inspect label="Dither Pattern"
     LDKRetroDitherPattern retro_dither_pattern;
     //@end_group
 
     //@begin_group "Drunk"
+    //@inspect header_toggle
     bool drunk_enabled;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label=Strength
     float drunk_strength;
-    //@inspect slider min=0.0 max=4.0
+    //@inspect slider min=0.0 max=4.0 label=Speed
     float drunk_speed;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label=Ghosting
     float drunk_ghosting;
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label="Chromatic Aberration"
     float drunk_chromatic_aberration;
-    //@inspect slider min=0.0 max=3.0
+    //@inspect slider min=0.0 max=3.0 label=Movement
     float drunk_movement;
     //@end_group
 
@@ -183,29 +197,31 @@ extern "C" {
     // dithering covers the whole screen as before. The horizontal band wins
     // when both toggles are on, preserving existing radial-enabled scenes.
     // These masks only affect dither strength, not pixelation or blur.
+    //@inspect label="Radial Enabled"
     bool retro_dither_radial_enabled;
     // Radial radius uses the normalized screen half-diagonal, accounting for
     // aspect ratio to remain circular in pixels. Ignored by horizontal band.
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label=Radius
     float retro_dither_radius;
     // The radial mode measures feather in half-diagonal units; the band mode
     // measures it in viewport height. In either case this extends outwards
     // from the fully dithered area, never cutting it with a hard edge.
-    //@inspect slider min=0.0 max=1.0
+    //@inspect slider min=0.0 max=1.0 label=Feather
     float retro_dither_feather;
     // UV-space offsets from the screen center: +0.1 shifts by 10% of the
     // viewport width/height. Horizontal band uses only offset_y (the X offset
     // does not alter a band that crosses the entire viewport).
-    //@inspect slider min=-1.0 max=1.0
+    //@inspect slider min=-1.0 max=1.0 label="Offset X"
     float retro_dither_offset_x;
-    //@inspect slider min=-1.0 max=1.0
+    //@inspect slider min=-1.0 max=1.0 label="Offset Y"
     float retro_dither_offset_y;
     // New horizontal band controls follow the original radial fields so
     // existing component member offsets remain unchanged.
+    //@inspect label="Horizontal Band Enabled"
     bool retro_dither_horizontal_band_enabled;
     // Half the vertical height of the fully dithered horizontal band, in
     // normalized viewport height (0.25 = middle 50% of the screen).
-    //@inspect slider min=0.0 max=0.5
+    //@inspect slider min=0.0 max=0.5 label="Band Half Height"
     float retro_dither_band_half_height;
     //@end_group
   } LDKPostProcessing;

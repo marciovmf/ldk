@@ -82,6 +82,7 @@ extern "C"
     LDK_FIELD_FLAG_READONLY = 1 << 0,
     LDK_FIELD_FLAG_RUNTIME = 1 << 1,
     LDK_FIELD_FLAG_HEADLINE = 1 << 2, /* Use field value as collapsed group title. */
+    LDK_FIELD_FLAG_HEADER_TOGGLE = 1 << 3, /* Draw a bool in its group header. */
   } LDKFieldFlags;
 
   /** @group ldk.editor.component_metadata */
