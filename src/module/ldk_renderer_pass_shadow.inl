@@ -234,7 +234,7 @@ static LDKRHIBindings s_renderer_shadow_pass_get_cutout_bindings(
   return bindings;
 }
 
-static void s_renderer_shadow_pass_remove_texture_bindings(
+void ldki_renderer_shadow_pass_remove_texture_bindings(
     LDKRendererShadowPass *pass, LDKRHITexture texture)
 {
   if (!pass || !pass->rhi || texture == LDK_RHI_INVALID_RESOURCE)
@@ -632,7 +632,7 @@ static void s_renderer_shadow_pass_draw_run(LDKRenderer *renderer,
   }
 
   LDKRendererInstanceSetResource *instance_set =
-      s_renderer_instance_set_get_resource(
+      ldki_renderer_instance_set_get_resource(
           renderer, first_submit->instance_set);
   const Mat4 *worlds = !instance_set && first_submit->instance_count
       ? renderer->submitted_instance_worlds + first_submit->instance_offset
@@ -705,9 +705,9 @@ static void s_renderer_shadow_pass_draw_run(LDKRenderer *renderer,
   }
 
   LDKRendererMeshResource *mesh =
-      s_renderer_mesh_get_resource(renderer, first_submit->mesh);
+      ldki_renderer_mesh_get_resource(renderer, first_submit->mesh);
   LDKRendererMaterialResource *material =
-      s_renderer_material_get_resource(renderer, first_submit->material);
+      ldki_renderer_material_get_resource(renderer, first_submit->material);
   if (!mesh || !mesh->index_count || !material)
   {
     return;
@@ -762,7 +762,7 @@ static void s_renderer_shadow_pass_draw_run(LDKRenderer *renderer,
   if (cutout)
   {
     LDKRendererTextureResource *texture =
-        s_renderer_texture_get_resource(renderer, material->desc.texture);
+        ldki_renderer_texture_get_resource(renderer, material->desc.texture);
     if (!texture)
     {
       return;
@@ -780,7 +780,7 @@ static void s_renderer_shadow_pass_draw_run(LDKRenderer *renderer,
     }
 
     material_params.color_alpha =
-        ldk_renderer_color_from_rgba32(material->desc.color).a;
+        ldki_renderer_color_from_rgba32(material->desc.color).a;
     material_params.alpha_cutoff = material->desc.alpha_cutoff;
   }
   ldk_rhi_buffer_update(pass->rhi, pass->material_buffer, 0,
@@ -891,7 +891,7 @@ static void s_renderer_shadow_pass_draw_unsorted(LDKRenderer *renderer,
     }
 
     LDKRendererMaterialResource *material =
-        s_renderer_material_get_resource(renderer, submit->material);
+        ldki_renderer_material_get_resource(renderer, submit->material);
     if (s_renderer_mesh_material_excluded_from_queue(material, true))
     {
       continue;

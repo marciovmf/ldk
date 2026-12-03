@@ -329,9 +329,9 @@ static void s_renderer_water_params(LDKRendererWaterParams *params,
   params->viewport[1] = 1.0f / (float)view->height;
   params->viewport[2] = desc->water_level;
   params->viewport[3] = desc->depth_color_distance;
-  params->shallow_color = ldk_renderer_color_from_rgba32(desc->shallow_color);
-  params->deep_color = ldk_renderer_color_from_rgba32(desc->deep_color);
-  params->foam_color = ldk_renderer_color_from_rgba32(desc->foam_color);
+  params->shallow_color = ldki_renderer_color_from_rgba32(desc->shallow_color);
+  params->deep_color = ldki_renderer_color_from_rgba32(desc->deep_color);
+  params->foam_color = ldki_renderer_color_from_rgba32(desc->foam_color);
   for (u32 i = 0u; i < LDK_RENDERER_WATER_WAVE_COUNT; ++i)
   {
     const LDKRendererWaterWave *wave = &desc->waves[i];
@@ -483,7 +483,7 @@ static bool s_renderer_water_pass_draw(LDKRenderer *renderer,
       continue;
     }
     LDKRendererMeshResource *mesh =
-        s_renderer_mesh_get_resource(renderer, submit->mesh);
+        ldki_renderer_mesh_get_resource(renderer, submit->mesh);
     if (!mesh)
     {
       continue;
@@ -493,7 +493,7 @@ static bool s_renderer_water_pass_draw(LDKRenderer *renderer,
     for (u32 t = 0u; t < LDK_RENDERER_WATER_TEXTURE_COUNT; ++t)
     {
       LDKRendererTextureResource *texture =
-          s_renderer_texture_get_resource(renderer, submit->desc.textures[t]);
+          ldki_renderer_texture_get_resource(renderer, submit->desc.textures[t]);
       LDKRHITexture handle =
           texture ? texture->texture : pass->fallback_texture;
       if (t < LDK_RENDERER_WATER_TEXTURE_SILHOUETTE)

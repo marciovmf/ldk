@@ -929,7 +929,7 @@ static LDKRHIBindings s_renderer_mesh_pass_get_material_bindings(
   return bindings;
 }
 
-static void s_renderer_mesh_pass_remove_texture_bindings(
+void ldki_renderer_mesh_pass_remove_texture_bindings(
     LDKRendererMeshPass* pass, LDKRHITexture texture)
 {
   if (!pass || !pass->rhi || texture == LDK_RHI_INVALID_RESOURCE)
@@ -1296,7 +1296,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
   }
 
   LDKRendererInstanceSetResource *instance_set =
-      s_renderer_instance_set_get_resource(
+      ldki_renderer_instance_set_get_resource(
           renderer, first_submit->instance_set);
   const Mat4 *worlds = !instance_set && first_submit->instance_count
       ? renderer->submitted_instance_worlds + first_submit->instance_offset
@@ -1350,7 +1350,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
         break;
       }
       pass->staging_worlds[i] = submit->world;
-      pass->staging_colors[i] = ldk_renderer_color_from_rgba32(0xffffffffu);
+      pass->staging_colors[i] = ldki_renderer_color_from_rgba32(0xffffffffu);
       pass->staging_uvs[i] = submit->uv_rect;
     }
     if (complete)
@@ -1370,9 +1370,9 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
 
   LDKRendererMeshSubmit* first = first_submit;
   LDKRendererMeshResource* mesh =
-      s_renderer_mesh_get_resource(renderer, first->mesh);
+      ldki_renderer_mesh_get_resource(renderer, first->mesh);
   LDKRendererMaterialResource* material =
-      s_renderer_material_get_resource(renderer, first->material);
+      ldki_renderer_material_get_resource(renderer, first->material);
   if (mesh == NULL || mesh->index_count == 0 || material == NULL)
   {
     return;
@@ -1408,7 +1408,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
     if (textured)
     {
       LDKRendererTextureResource* texture =
-          s_renderer_texture_get_resource(renderer, material->desc.texture);
+          ldki_renderer_texture_get_resource(renderer, material->desc.texture);
       if (texture == NULL)
       {
         if (material->selection != LDK_RENDERER_MATERIAL_SELECTION_TERRAIN)
@@ -1433,7 +1433,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
         {
           continue;
         }
-        texture = s_renderer_texture_get_resource(
+        texture = ldki_renderer_texture_get_resource(
             renderer, material->desc.additional_textures[i]);
         if (texture == NULL)
         {
@@ -1453,7 +1453,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
     {
       for (u32 i = 0u; i < 2u; ++i)
       {
-        LDKRendererTextureResource *paint = s_renderer_texture_get_resource(
+        LDKRendererTextureResource *paint = ldki_renderer_texture_get_resource(
             renderer, material->desc.terrain_paint_textures[i]);
         if (!paint) return;
         textures[6u + i] = paint->texture;
@@ -1465,7 +1465,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
     {
       if (material->desc.normal_map.id != LDK_RHI_INVALID_RESOURCE)
       {
-        LDKRendererTextureResource* texture = s_renderer_texture_get_resource(
+        LDKRendererTextureResource* texture = ldki_renderer_texture_get_resource(
             renderer, material->desc.normal_map);
         if (texture != NULL)
         {
@@ -1479,7 +1479,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
       }
       if (material->desc.specular_map.id != LDK_RHI_INVALID_RESOURCE)
       {
-        LDKRendererTextureResource* texture = s_renderer_texture_get_resource(
+        LDKRendererTextureResource* texture = ldki_renderer_texture_get_resource(
             renderer, material->desc.specular_map);
         if (texture != NULL)
         {
@@ -1503,7 +1503,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
 
   LDKRendererMeshMaterialParams material_params = {0};
   material_params.color =
-      ldk_renderer_color_from_rgba32(material->desc.color);
+      ldki_renderer_color_from_rgba32(material->desc.color);
   material_params.alpha_cutoff = material->desc.alpha_cutoff;
   material_params.vegetation[0] = material->desc.vegetation_curvature;
   material_params.vegetation[1] = material->desc.vegetation_wind_strength;
@@ -1538,7 +1538,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
     {
       const LDKRendererTerrainSurfaceDesc *surface =
           &material->desc.terrain_surfaces[i];
-      LDKRHIColor color = ldk_renderer_color_from_rgba32(surface->color);
+      LDKRHIColor color = ldki_renderer_color_from_rgba32(surface->color);
       material_params.terrain_range[i][0] = surface->min_height;
       material_params.terrain_range[i][1] = surface->blend_width;
       material_params.terrain_range[i][2] = surface->texture_weight;
@@ -1618,7 +1618,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
     {
       LDKRendererMeshObjectParams object = {0};
       object.world = mat4_identity();
-      object.instance_color = ldk_renderer_color_from_rgba32(0xffffffffu);
+      object.instance_color = ldki_renderer_color_from_rgba32(0xffffffffu);
       object.uv_rect[0] = 0.0f;
       object.uv_rect[1] = 0.0f;
       object.uv_rect[2] = 1.0f;
@@ -1694,7 +1694,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
     object.world = worlds ? worlds[i] : submit->world;
     object.instance_color = colors
         ? colors[i]
-        : ldk_renderer_color_from_rgba32(0xffffffffu);
+        : ldki_renderer_color_from_rgba32(0xffffffffu);
     object.uv_rect[0] = submit->uv_rect.x;
     object.uv_rect[1] = submit->uv_rect.y;
     object.uv_rect[2] = submit->uv_rect.z;
@@ -1742,7 +1742,7 @@ static void s_renderer_mesh_pass_draw_unsorted_submissions(
     }
 
     LDKRendererMaterialResource *material =
-        s_renderer_material_get_resource(renderer, submit->material);
+        ldki_renderer_material_get_resource(renderer, submit->material);
     if ((flags & LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY) == 0 &&
         s_renderer_material_is_blended(material))
     {
@@ -1896,7 +1896,7 @@ static void s_renderer_mesh_pass_draw_translucent(LDKRenderer *renderer,
       }
 
       LDKRendererMaterialResource *material =
-          s_renderer_material_get_resource(renderer, submit->material);
+          ldki_renderer_material_get_resource(renderer, submit->material);
       if (s_renderer_material_is_blended(material))
       {
         s_renderer_mesh_pass_draw_run(
@@ -1918,7 +1918,7 @@ static void s_renderer_mesh_pass_draw_translucent(LDKRenderer *renderer,
     }
 
     LDKRendererMaterialResource *material =
-        s_renderer_material_get_resource(renderer, submit->material);
+        ldki_renderer_material_get_resource(renderer, submit->material);
     if (!s_renderer_material_is_blended(material))
     {
       continue;
@@ -2318,7 +2318,7 @@ static void s_renderer_lines_draw(LDKRenderer *renderer,
     return;
   }
   LDKRendererMeshResource *mesh =
-      s_renderer_mesh_get_resource(renderer, renderer->line_mesh);
+      ldki_renderer_mesh_get_resource(renderer, renderer->line_mesh);
   if (!mesh)
   {
     return;
@@ -2345,9 +2345,9 @@ static void s_renderer_lines_draw(LDKRenderer *renderer,
     }
     LDKRendererMeshObjectParams object = {0};
     object.world = line->world;
-    object.instance_color = ldk_renderer_color_from_rgba32(0xffffffffu);
+    object.instance_color = ldki_renderer_color_from_rgba32(0xffffffffu);
     LDKRendererMeshMaterialParams material = {0};
-    material.color = ldk_renderer_color_from_rgba32(line->color);
+    material.color = ldki_renderer_color_from_rgba32(line->color);
     ldk_rhi_buffer_update(pass->rhi, pass->object_buffer, 0,
         sizeof(object), &object);
     ldk_rhi_buffer_update(pass->rhi, pass->material_buffer, 0,
@@ -2384,7 +2384,7 @@ static void s_renderer_wireframes_draw(LDKRenderer *renderer,
     }
 
     LDKRendererMeshResource *mesh =
-        s_renderer_mesh_get_resource(renderer, submit->mesh);
+        ldki_renderer_mesh_get_resource(renderer, submit->mesh);
     if (!mesh || mesh->index_count == 0)
     {
       continue;
@@ -2399,12 +2399,12 @@ static void s_renderer_wireframes_draw(LDKRenderer *renderer,
 
     LDKRendererMeshObjectParams object = {0};
     object.world = submit->world;
-    object.instance_color = ldk_renderer_color_from_rgba32(0xffffffffu);
+    object.instance_color = ldki_renderer_color_from_rgba32(0xffffffffu);
     object.options[0] =
         (submit->flags & LDK_RENDERER_MESH_SUBMIT_FLAG_BILLBOARD)
         ? 1.0f : 0.0f;
     LDKRendererMeshMaterialParams material = {0};
-    material.color = ldk_renderer_color_from_rgba32(submit->color);
+    material.color = ldki_renderer_color_from_rgba32(submit->color);
     ldk_rhi_buffer_update(pass->rhi, pass->object_buffer, 0,
         sizeof(object), &object);
     ldk_rhi_buffer_update(pass->rhi, pass->material_buffer, 0,

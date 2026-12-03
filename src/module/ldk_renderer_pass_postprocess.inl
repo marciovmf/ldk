@@ -261,7 +261,7 @@ static void s_renderer_post_process_view_destroy(
 
   if (view->post_process_texture != LDK_RHI_INVALID_RESOURCE)
   {
-    s_renderer_ui_pass_remove_texture_bindings(
+    ldki_renderer_ui_pass_remove_texture_bindings(
         &renderer->ui_pass, view->post_process_texture);
     ldk_rhi_texture_destroy(renderer->rhi, view->post_process_texture);
   }
@@ -285,7 +285,7 @@ static void s_renderer_post_process_view_destroy(
 
   if (view->overlay_display_texture != LDK_RHI_INVALID_RESOURCE)
   {
-    s_renderer_ui_pass_remove_texture_bindings(
+    ldki_renderer_ui_pass_remove_texture_bindings(
         &renderer->ui_pass, view->overlay_display_texture);
     ldk_rhi_texture_destroy(renderer->rhi, view->overlay_display_texture);
   }

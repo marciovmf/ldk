@@ -340,7 +340,7 @@ static LDKRHIBindings s_renderer_text_pass_get_bindings(
   return bindings;
 }
 
-static void s_renderer_text_pass_remove_texture_bindings(
+void ldki_renderer_text_pass_remove_texture_bindings(
     LDKRendererTextPass *pass, LDKRHITexture texture)
 {
   if (pass == NULL || pass->rhi == NULL ||

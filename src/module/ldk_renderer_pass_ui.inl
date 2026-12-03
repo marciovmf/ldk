@@ -333,7 +333,7 @@ static LDKRHIBindings s_renderer_ui_pass_find_cached_bindings(
   return LDK_RHI_INVALID_RESOURCE;
 }
 
-static void s_renderer_ui_pass_remove_texture_bindings(
+void ldki_renderer_ui_pass_remove_texture_bindings(
     LDKRendererUIPass* renderer, LDKRHITexture texture)
 {
   if (renderer == NULL || renderer->rhi == NULL ||
@@ -480,7 +480,7 @@ static void s_renderer_ui_pass_to_target(LDKRenderer* owner,
       ? LDK_RHI_LOAD_OP_CLEAR : LDK_RHI_LOAD_OP_LOAD;
   pass_desc.color_attachments[0].store_op = LDK_RHI_STORE_OP_STORE;
   pass_desc.color_attachments[0].clear_color =
-      s_renderer_color_from_rgba32_unorm(frame_desc->clear_color);
+      ldki_renderer_color_from_rgba32_unorm(frame_desc->clear_color);
   pass_desc.has_viewport = true;
   pass_desc.viewport.x = 0.0f;
   pass_desc.viewport.y = 0.0f;
@@ -518,7 +518,7 @@ static void s_renderer_ui_pass_to_target(LDKRenderer* owner,
     }
 
     LDKRHISampler sampler =
-        s_renderer_texture_sampler_from_rhi_texture(owner, texture);
+        ldki_renderer_texture_sampler_from_rhi_texture(owner, texture);
     if (sampler == LDK_RHI_INVALID_RESOURCE)
     {
       sampler = renderer->sampler;

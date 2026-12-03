@@ -11,14 +11,6 @@ typedef struct LDKRendererSkyboxVertex
   float z;
 } LDKRendererSkyboxVertex;
 
-typedef struct LDKRendererSkyboxParams
-{
-  Mat4 view;
-  Mat4 projection;
-  float fog_color[4];
-  float fog_params[4];
-} LDKRendererSkyboxParams;
-
 static bool s_renderer_skybox_pass_create_shaders(LDKRendererSkyboxPass *pass)
 {
   pass->vertex_shader_module = ldk_rhi_create_builtin_shader_module(
@@ -193,7 +185,7 @@ static void s_renderer_skybox_pass_draw(LDKRenderer *renderer,
   }
 
   LDKRendererSkyboxResource *resource =
-      s_renderer_skybox_get_resource(renderer, view->skybox);
+      ldki_renderer_skybox_get_resource(renderer, view->skybox);
   if (!resource)
   {
     return;
@@ -202,7 +194,7 @@ static void s_renderer_skybox_pass_draw(LDKRenderer *renderer,
   LDKRendererSkyboxParams params = {0};
   params.view = view->view;
   params.projection = view->projection;
-  LDKRHIColor fog_color = ldk_renderer_color_from_rgba32(renderer->fog.color);
+  LDKRHIColor fog_color = ldki_renderer_color_from_rgba32(renderer->fog.color);
   params.fog_color[0] = fog_color.r;
   params.fog_color[1] = fog_color.g;
   params.fog_color[2] = fog_color.b;

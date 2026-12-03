@@ -606,6 +606,12 @@ list(APPEND LDK_SOURCE
   ${INCLUDE_DIR}/module/ldk_eventqueue.h      src/module/ldk_eventqueue.c
   ${INCLUDE_DIR}/module/ldk_ecs.h             src/module/ldk_ecs.c
   ${INCLUDE_DIR}/module/ldk_renderer.h        src/module/ldk_renderer.c
+  src/module/ldk_renderer_mesh.c
+  src/module/ldk_renderer_skybox.c
+  src/module/ldk_renderer_texture.c
+  src/module/ldk_renderer_material.c
+  src/module/ldk_renderer_font.c
+  src/module/ldk_renderer_private.h
   ${INCLUDE_DIR}/module/ldk_rhi.h             src/module/ldk_rhi.c
   ${INCLUDE_DIR}/module/ldk_system.h          src/module/ldk_system.c
   ${INCLUDE_DIR}/module/ldk_ui.h              src/module/ldk_ui.c src/module/ldk_ui_theme_io.c
