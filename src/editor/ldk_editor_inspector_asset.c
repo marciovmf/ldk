@@ -146,7 +146,6 @@ bool ldki_editor_inspector_font_asset_field(LDKEditorContext *editor,
   LDKAssetHandle handle;
   const LDKAssetInfo *info;
   XFSPath path = {0};
-  bool assign = false;
 
   if (!editor || !value)
   {
@@ -158,11 +157,17 @@ bool ldki_editor_inspector_font_asset_field(LDKEditorContext *editor,
   info = assets && !x_handle_is_null(value->h)
       ? ldk_asset_get_info_const(assets, handle)
       : NULL;
-  assign = ldk_editor_ui_row_slot_font(editor, label,
-      ldki_editor_inspector_row_group_depth(), info, readonly, &path, NULL) ==
-      LDK_EDITOR_UI_ROW_SLOT_ASSIGN;
+  LDKEditorUIRowSlotAction action = ldk_editor_ui_row_slot_font(editor, label,
+      ldki_editor_inspector_row_group_depth(), info, readonly,
+      !x_handle_is_null(value->h), &path, NULL);
 
-  if (!assign)
+  if (action == LDK_EDITOR_UI_ROW_SLOT_CLEAR)
+  {
+    *value = ldk_asset_font_null();
+    return true;
+  }
+
+  if (action != LDK_EDITOR_UI_ROW_SLOT_ASSIGN)
   {
     return false;
   }

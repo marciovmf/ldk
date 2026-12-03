@@ -484,11 +484,14 @@ static void s_editor_hierarchy_systems_draw(
       systems_rect.w > LDK_UI_DEFAULT_PADDING * 2.0f
           ? systems_rect.w - LDK_UI_DEFAULT_PADDING * 2.0f
           : 0.0f;
-  LDKUIRect add_button_rect = systems_rect;
-  add_button_rect.x +=
-      add_button_rect.w - 24.0f - LDK_UI_DEFAULT_PADDING;
-  add_button_rect.w = 24.0f;
-  add_button_rect.h = LDK_UI_DEFAULT_CONTROL_HEIGHT;
+  LDKUIRect grouping_button_rect = systems_rect;
+  grouping_button_rect.x +=
+      grouping_button_rect.w - 24.0f - LDK_UI_DEFAULT_PADDING;
+  grouping_button_rect.w = 24.0f;
+  grouping_button_rect.h = LDK_UI_DEFAULT_CONTROL_HEIGHT;
+
+  LDKUIRect add_button_rect = grouping_button_rect;
+
 
   ldk_ui_begin_disabled(ui, !can_edit);
   if (ldk_ui_widget_button(ui, ADD_SYSTEM_BUTTON, "+", add_button_rect))

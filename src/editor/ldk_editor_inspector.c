@@ -1,4 +1,5 @@
 #include "ldk_editor_inspector.h"
+#include "ldk_editor_atlas.h"
 #include "ldk_editor_inspector_private.h"
 #include "ldk_editor_callbacks_internal.h"
 #include "ldk_editor_console.h"
@@ -11,6 +12,7 @@
 #include "ldk_editor_scene_ops.h"
 #include "ldk_editor_scene_apply.h"
 #include "ldk_ui_drag_n_drop.h"
+#include "module/ldk_entity.h"
 #include <ldk_material_asset.h>
 #include <ldk_scene.h>
 #include <ldk_property.h>
@@ -1571,9 +1573,6 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
     ldk_ui_pop_id(ui);
   }
 
-  ldk_ui_set_next_height(ui, ldk_ui_px(4.0f));
-  ldk_ui_spacer(ui);
-
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_COMPONENT];
   s_editor_inspector_area_state_sync(entity);
   bool stop_inspector = false;
@@ -1613,6 +1612,36 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
     else if (component_type == LDK_COMPONENT_TYPE_CAMERA)
     {
       icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_GIZMO_CAMERA];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_PARTICLE_EMITTER)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PARTICLE];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_KEYFRAME_ANIMATION_SOURCE)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_FILE_TYPE_ANIMATION];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_DIRECTIONAL_LIGHT)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_DIRECTIONAL];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_SPOT_LIGHT)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_SPOT];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_POINT_LIGHT)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_POINT];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_MATERIAL_INSTANCE)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_FILE_TYPE_MATERIAL];
       icon.color = flat_color;
     }
     else if (component_type == LDK_COMPONENT_TYPE_POST_PROCESSING)
@@ -1885,9 +1914,6 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
     }
 
     ldk_ui_end_area(ui);
-    // The spacer already contributes two layout gaps: 8 px in total.
-    ldk_ui_set_next_height(ui, ldk_ui_px(0.0f));
-    ldk_ui_spacer(ui);
     ldk_ui_pop_id(ui);
     ldk_ui_pop_id(ui);
     if (action_invoked)

@@ -626,6 +626,24 @@ static const char *s_editor_asset_info_path(const LDKAssetInfo *info,
       ? "(missing asset)" : info->asset_path.buf;
 }
 
+static bool s_editor_ui_asset_clear_button(LDKEditorContext *editor,
+    bool readonly, bool has_value)
+{
+  LDKUIContext *ui = &editor->ui;
+  LDKUIIcon icon = {0};
+  icon.texture =
+      ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_CANCEL_BUTTON];
+  icon.size = ldk_sizef(16.0f, 16.0f);
+  icon.color_role = LDK_UI_ICON_COLOR_DEFAULT;
+
+  ldk_ui_set_next_width(ui, ldk_ui_px(28.0f));
+  ldk_ui_begin_disabled(ui, readonly || !has_value);
+  bool clear = ldk_ui_icon_button(ui, icon, NULL);
+  ldk_ui_end_disabled(ui);
+  return clear;
+}
+
 static LDKEditorUIRowSlotAction s_editor_ui_row_slot_asset(
     LDKEditorContext *editor, const char *label, u32 group_depth,
     const LDKAssetInfo *info, bool readonly, bool optional, bool has_value,
@@ -694,10 +712,7 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_asset(
 
   if (optional)
   {
-    ldk_ui_set_next_width(ui, ldk_ui_px(28.0f));
-    ldk_ui_begin_disabled(ui, readonly || !has_value);
-    clear = ldk_ui_button(ui, "X");
-    ldk_ui_end_disabled(ui);
+    clear = s_editor_ui_asset_clear_button(editor, readonly, has_value);
   }
   ldk_ui_end_horizontal(ui);
 
@@ -717,11 +732,20 @@ LDKEditorUIRowSlotAction ldk_editor_ui_row_slot_##name(LDKEditorContext *editor,
 }
 
 S_EDITOR_SLOT_ROW(mesh, "Choose mesh", "Meshes\0*.mesh\0\0")
-S_EDITOR_SLOT_ROW(font, "Choose font", "Fonts\0*.ttf;*.otf\0\0")
 S_EDITOR_SLOT_ROW(audio, "Choose audio", "Audio\0*.wav;*.mp3;*.flac\0\0")
 S_EDITOR_SLOT_ROW(animation, "Choose animation", "Animation\0*.anim\0\0")
 
 #undef S_EDITOR_SLOT_ROW
+
+LDKEditorUIRowSlotAction ldk_editor_ui_row_slot_font(LDKEditorContext *editor,
+    const char *label, u32 group_depth, const LDKAssetInfo *info,
+    bool readonly, bool has_value, XFSPath *path,
+    const LDKEditorUIUndoProperty *undo_property)
+{
+  (void)undo_property;
+  return s_editor_ui_row_slot_asset(editor, label, group_depth, info, readonly,
+      true, has_value, "Choose font", "Fonts\0*.ttf;*.otf\0\0", path);
+}
 
 LDKEditorUIRowSlotAction ldk_editor_ui_row_slot_prefab(LDKEditorContext *editor,
     const char *label, u32 group_depth, const LDKAssetInfo *info,
@@ -842,10 +866,7 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_image_filtered(LDKEditorCon
 
   if (optional)
   {
-    ldk_ui_set_next_width(ui, ldk_ui_px(28.0f));
-    ldk_ui_begin_disabled(ui, readonly || !has_value);
-    clear = ldk_ui_button(ui, "X");
-    ldk_ui_end_disabled(ui);
+    clear = s_editor_ui_asset_clear_button(editor, readonly, has_value);
   }
 
   ldk_ui_end_horizontal(ui);

@@ -100,7 +100,8 @@ LDKEditorUIRowSlotAction ldk_editor_ui_row_slot_audio(LDKEditorContext *editor,
     bool readonly, XFSPath *path, const LDKEditorUIUndoProperty *undo_property);
 LDKEditorUIRowSlotAction ldk_editor_ui_row_slot_font(LDKEditorContext *editor,
     const char *label, u32 group_depth, const LDKAssetInfo *info,
-    bool readonly, XFSPath *path, const LDKEditorUIUndoProperty *undo_property);
+    bool readonly, bool has_value, XFSPath *path,
+    const LDKEditorUIUndoProperty *undo_property);
 LDKEditorUIRowSlotAction ldk_editor_ui_row_slot_skybox(LDKEditorContext *editor,
     const char *label, u32 group_depth, const LDKAssetInfo *info,
     bool readonly, bool optional, bool has_value, XFSPath *path, const LDKEditorUIUndoProperty *undo_property);
