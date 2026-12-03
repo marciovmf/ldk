@@ -88,9 +88,6 @@ static bool s_editor_scene_entity_equal(LDKEntity left, LDKEntity right)
   return left.index == right.index && left.version == right.version;
 }
 
-static const LDKSystemMeta *s_editor_play_scene_system_meta(
-    LDKGame *game, u64 system_id);
-
 static XArray *s_editor_play_scene_array_clone(XArray *array,
     const LDKArrayFieldMeta *array_meta)
 {
@@ -167,7 +164,7 @@ static void s_editor_play_scene_override_payload_clear(
 
   if (override->kind == LDK_EDITOR_SCENE_APPLY_SYSTEM && override->data)
   {
-    const LDKSystemMeta *meta = s_editor_play_scene_system_meta(
+    const LDKSystemMeta *meta = ldki_editor_scene_system_meta(
         ldk_game_get(), override->system_id);
     if (meta && meta->size == override->data_size)
       s_editor_play_scene_system_arrays_release(meta, override->data);
@@ -799,49 +796,6 @@ static bool s_editor_play_scene_fields_apply(const LDKComponentMeta *meta,
   return true;
 }
 
-static const LDKSystemMeta *s_editor_play_scene_system_meta(
-    LDKGame *game, u64 system_id)
-{
-  if (!game || !game->system_metadata_count || !game->system_metadata_get)
-  {
-    return NULL;
-  }
-
-  for (u32 i = 0; i < game->system_metadata_count(); ++i)
-  {
-    const LDKSystemMeta *meta = game->system_metadata_get(i);
-    if (meta && meta->id == system_id)
-    {
-      return meta;
-    }
-  }
-
-  return NULL;
-}
-
-static bool s_editor_play_scene_system_index(
-    const LDKSceneSystems *systems, u64 system_id, u32 *out_index)
-{
-  if (!systems || !system_id)
-  {
-    return false;
-  }
-
-  for (u32 i = 0; i < systems->count; ++i)
-  {
-    if (systems->ids[i] == system_id)
-    {
-      if (out_index)
-      {
-        *out_index = i;
-      }
-      return true;
-    }
-  }
-
-  return false;
-}
-
 static bool s_editor_play_scene_authoring_systems_capture(
     LDKEditorContext *editor)
 {
@@ -883,7 +837,7 @@ static bool s_editor_play_scene_authoring_systems_capture(
     snapshot->system_id = system_id;
 
 
-    meta = s_editor_play_scene_system_meta(game, system_id);
+    meta = ldki_editor_scene_system_meta(game, system_id);
     if (!meta)
     {
       if (data_size != 0u)
@@ -1049,12 +1003,12 @@ static bool s_editor_play_scene_system_override_apply(
     return false;
   }
 
-  if (!s_editor_play_scene_system_index(
+  if (!ldki_editor_scene_system_index(
           &editor->current_scene_systems, override->system_id, &system_index))
   {
     if (!ldk_scene_systems_add(&editor->current_scene_systems,
             override->system_id) ||
-        !s_editor_play_scene_system_index(&editor->current_scene_systems,
+        !ldki_editor_scene_system_index(&editor->current_scene_systems,
             override->system_id, &system_index))
     {
       return false;
@@ -1063,7 +1017,7 @@ static bool s_editor_play_scene_system_override_apply(
 
 
   game = ldk_game_get();
-  meta = s_editor_play_scene_system_meta(game, override->system_id);
+  meta = ldki_editor_scene_system_meta(game, override->system_id);
   if (!meta)
   {
     return false;
@@ -1381,14 +1335,14 @@ bool ldki_editor_scene_play_apply_system(
   LDKComponentMeta field_meta = {0};
 
   if (!ldki_editor_scene_play_apply_available(editor) || !system_id ||
-      !s_editor_play_scene_system_index(
+      !ldki_editor_scene_system_index(
           &editor->current_scene_systems, system_id, &system_index))
   {
     return false;
   }
 
   game = ldk_game_get();
-  meta = s_editor_play_scene_system_meta(game, system_id);
+  meta = ldki_editor_scene_system_meta(game, system_id);
   if (!meta)
   {
     return false;
@@ -1512,7 +1466,7 @@ static bool s_editor_play_scene_authoring_systems_restore(
   {
     const LDKEditorSceneApplyOverride *snapshot =
         &s_editor_play_scene.authoring_systems[i];
-    const LDKSystemMeta *meta = s_editor_play_scene_system_meta(
+    const LDKSystemMeta *meta = ldki_editor_scene_system_meta(
         ldk_game_get(), snapshot->system_id);
 
     if (!meta)
@@ -1521,7 +1475,7 @@ static bool s_editor_play_scene_authoring_systems_restore(
       {
         return false;
       }
-      if (!s_editor_play_scene_system_index(
+      if (!ldki_editor_scene_system_index(
               &editor->current_scene_systems, snapshot->system_id, NULL))
       {
         if (!ldk_scene_systems_add(
@@ -2103,4 +2057,73 @@ void ldki_editor_last_scene_restore(LDKEditorContext *editor)
     ldki_editor_log_warning(editor,
         "Could not restore the last scene; project remains open.");
   }
+}
+
+LDKSceneSystems *ldki_editor_scene_systems_current(
+    LDKEditorContext *editor)
+{
+  LDKSceneManager *manager;
+
+  if (!editor)
+  {
+    return NULL;
+  }
+
+  if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
+  {
+    return &editor->current_scene_systems;
+  }
+
+  manager = ldk_module_get(LDK_MODULE_SCENE_MANAGER);
+  if (!manager || !ldk_scene_manager_current(manager))
+  {
+    // Play Current Scene uses the editor's systems without a catalog scene.
+    return &editor->current_scene_systems;
+  }
+
+  return &manager->current_systems;
+}
+
+bool ldki_editor_scene_system_index(
+    const LDKSceneSystems *systems, u64 id, u32 *out_index)
+{
+  if (!systems || id == 0)
+  {
+    return false;
+  }
+
+  for (u32 i = 0; i < systems->count; ++i)
+  {
+    if (systems->ids[i] == id)
+    {
+      if (out_index)
+      {
+        *out_index = i;
+      }
+      return true;
+    }
+  }
+
+  return false;
+}
+
+const LDKSystemMeta *ldki_editor_scene_system_meta(
+    LDKGame *game, u64 id)
+{
+  if (!game || !game->system_metadata_count || !game->system_metadata_get)
+  {
+    return NULL;
+  }
+
+  u32 count = game->system_metadata_count();
+  for (u32 i = 0; i < count; ++i)
+  {
+    const LDKSystemMeta *meta = game->system_metadata_get(i);
+    if (meta && meta->id == id)
+    {
+      return meta;
+    }
+  }
+
+  return NULL;
 }

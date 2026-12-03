@@ -38,6 +38,7 @@
 #include "ldk_editor_grid.h"
 #include "ldk_editor_input.h"
 #include "ldk_editor_inspector.h"
+#include "ldk_editor_undo_property.h"
 #include "ldk_editor_menubar.h"
 #include "ldk_editor_play.h"
 #include "ldk_editor_profiler.h"

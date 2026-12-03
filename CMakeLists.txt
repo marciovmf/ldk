@@ -935,6 +935,15 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_editor_color_picker.c
     src/editor/ldk_editor_inspector.h
     src/editor/ldk_editor_inspector.c
+    src/editor/ldk_editor_inspector_private.h
+    src/editor/ldk_editor_inspector_property.c
+    src/editor/ldk_editor_inspector_asset.c
+    src/editor/ldk_editor_inspector_material.c
+    src/editor/ldk_editor_inspector_mesh_instances.c
+    src/editor/ldk_editor_undo_property.h
+    src/editor/ldk_editor_undo_property.c
+    src/editor/ldk_editor_asset_field.h
+    src/editor/ldk_editor_asset_field.c
     src/editor/ldk_editor_callbacks.c
     src/editor/ldk_editor_file_explorer.h
     src/editor/ldk_editor_file_explorer.c

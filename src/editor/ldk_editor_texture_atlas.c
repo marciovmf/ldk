@@ -3,7 +3,7 @@
 #include "ldk_editor_console.h"
 #include "ldk_editor_dock.h"
 #include "ldk_editor_file_explorer.h"
-#include "ldk_editor_inspector.h"
+#include "ldk_editor_asset_field.h"
 #include "ldk_editor_texture_atlas.h"
 #include "ldk_ui_drag_n_drop.h"
 #include <ldk_texture_atlas.h>
