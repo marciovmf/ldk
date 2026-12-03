@@ -135,12 +135,6 @@ LDK_API bool ldk_ecs_component_register(const LDKComponentDesc *desc);
 // ---------------------------------------------------------------------------
 // Grouping management
 // ---------------------------------------------------------------------------
-/**
- * Register a grouping description from code. A grouping matches every
- * game entity that has all component types listed by the description.
- * Editor-internal entities and disabled requirements are excluded.
- * Empty requirements use the empty group, ID zero. desc.id is ignored.
- */
 /** Zero means an empty requirement set (or an invalid declaration).
  * Hashes count and sorted unique u32 IDs in fixed little-endian byte order.
  * @param component_types Array of registered ECS component type identifiers.
@@ -169,7 +163,10 @@ LDK_API bool ldk_ecs_component_is_enabled(LDKEntity entity, u32 component_type);
 LDK_API bool ldk_ecs_component_enabled_set(
     LDKEntity entity, u32 component_type, bool enabled);
 /**
- * @brief Register the ECS grouping.
+ * @brief Register a grouping from component requirements.
+ * A grouping matches game entities with all required components enabled.
+ * Editor-internal entities are excluded. Empty requirements use group ID zero.
+ * The grouping ID is computed from the requirements; desc->id is ignored.
  * @param desc Description or configuration for this operation.
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.module.ecs
@@ -211,20 +208,6 @@ LDK_API bool ldk_ecs_grouping_at(u32 index, LDKGroupingDesc *out);
  * @group ldk.module.ecs
  */
 LDK_API const LDKEntityGroup *ldk_ecs_grouping_get(u64 id);
-
-/** Legacy compatibility no-op. Project [groupings] sections are ignored.
- * @param ini_path Path to the INI configuration.
- * @return True if the operation succeeds; false otherwise.
- * @group ldk.module.ecs
- */
-LDK_API bool ldk_ecs_grouping_configure_file(const char *ini_path);
-
-/** True when a grouping originated in the current configuration file.
- * @param id Identifier of the target object.
- * @return True when the queried condition holds; false otherwise.
- * @group ldk.module.ecs
- */
-LDK_API bool ldk_ecs_grouping_is_config_defined(u64 id);
 
 // ---------------------------------------------------------------------------
 // System management

@@ -658,16 +658,6 @@ bool ldk_scene_manager_configure_file(LDKSceneManager *manager,
     goto invalid;
   }
 
-  /* Groupings depend on game component registration, so load them only after
-   * the whole scene catalog has been validated. This prevents a malformed
-   * [scenes] section from replacing an otherwise valid grouping catalog.
-   */
-  if (ldk_game_get() && !ldk_ecs_grouping_configure_file(ini_path))
-  {
-    ldk_scene_result_set_error(result, "failed to load [groupings]");
-    goto done;
-  }
-
   ok = ldk_scene_manager_override(manager, &config);
   if (!ok)
   {

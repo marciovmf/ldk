@@ -22,9 +22,7 @@
 #include "../ldk_scene_internal.h"
 
 #include <stdx/stdx_hashtable.h>
-#include <stdx/stdx_ini.h>
 
-#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -79,7 +77,6 @@ typedef struct LDKRegisteredGrouping
   u32 entity_capacity;
   XHashtable_grouping_slot *slots;
   LDKEntityGroup view;
-  bool config_defined;
 } LDKRegisteredGrouping;
 
 typedef struct LDKGroupingRegistryInternal
@@ -501,7 +498,7 @@ static void s_grouping_destroy(LDKRegisteredGrouping *grouping)
 }
 
 static LDKRegisteredGrouping *s_grouping_create(
-    LDKECS *ecs, const LDKGroupingDesc *desc, bool config_defined)
+    LDKECS *ecs, const LDKGroupingDesc *desc)
 {
   LDKRegisteredGrouping *grouping;
 
@@ -542,7 +539,6 @@ static LDKRegisteredGrouping *s_grouping_create(
   grouping->desc.component_types = grouping->component_types;
   grouping->desc.component_count = desc->component_count;
   grouping->view.grouping_id = desc->id;
-  grouping->config_defined = config_defined;
 
   if (!s_grouping_rebuild(ecs, grouping))
   {
@@ -1506,7 +1502,7 @@ bool ldk_ecs_grouping_register(const LDKGroupingDesc *desc)
   {
     return false;
   }
-  LDKRegisteredGrouping *grouping = s_grouping_create(ecs, &canonical, false);
+  LDKRegisteredGrouping *grouping = s_grouping_create(ecs, &canonical);
   if (!grouping)
   {
     return false;
@@ -1622,22 +1618,6 @@ const LDKEntityGroup *ldk_ecs_grouping_get(u64 id)
   grouping = s_grouping_find(internal, id);
   return grouping ? &grouping->view : NULL;
 }
-
-bool ldk_ecs_grouping_is_config_defined(u64 id)
-{
-  LDKECS *ecs = s_ecs();
-  const LDKGroupingRegistryInternal *internal = s_grouping_internal(ecs);
-  const LDKRegisteredGrouping *grouping = s_grouping_find_const(internal, id);
-  return grouping && grouping->config_defined;
-}
-
-bool ldk_ecs_grouping_configure_file(const char *ini_path)
-{
-  /* Legacy project sections no longer define ECS membership. */
-  (void)ini_path;
-  return true;
-}
-
 
 // ---------------------------------------------------------------------------
 // System management
