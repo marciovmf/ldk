@@ -51,6 +51,7 @@
 #include "ldk_editor_asset_registry.h"
 #include "ldk_editor_project_create.h"
 #include "ldk_editor_scene_ops.h"
+#include "ldk_editor_scene_apply.h"
 #include "ldk_editor_theme.h"
 #include "ldk_ui_drag_n_drop.h"
 

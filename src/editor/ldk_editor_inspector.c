@@ -9,6 +9,7 @@
 #include "ldk_editor_settings.h"
 #include "ldk_editor_terrain.h"
 #include "ldk_editor_scene_ops.h"
+#include "ldk_editor_scene_apply.h"
 #include "ldk_ui_drag_n_drop.h"
 #include <ldk_material_asset.h>
 #include <ldk_scene.h>

@@ -909,6 +909,8 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_editor_project_create.c
     src/editor/ldk_editor_scene_ops.h
     src/editor/ldk_editor_scene_ops.c
+    src/editor/ldk_editor_scene_apply.h
+    src/editor/ldk_editor_scene_apply.c
     src/editor/ldk_editor_scene_catalog.h
     src/editor/ldk_editor_scene_catalog.c
     src/editor/ldk_editor_package_catalog.h

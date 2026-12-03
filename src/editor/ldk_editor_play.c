@@ -7,6 +7,7 @@
 #include "ldk_editor_project.h"
 #include "ldk_editor_callbacks_internal.h"
 #include "ldk_editor_scene_ops.h"
+#include "ldk_editor_scene_apply.h"
 #include <ldk_scene.h>
 #include <module/ldk_ecs.h>
 #include <module/ldk_scene_manager.h>
