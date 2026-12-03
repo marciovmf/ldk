@@ -68,6 +68,7 @@ void ldki_editor_window_invalidate(
     LDKEditorContext *editor, LDKEditorWindowId window_id);
 bool ldki_editor_window_hide(LDKEditorWindowId window_id);
 bool ldki_editor_window_add(LDKEditor *editor, const LDKEditorWindow *window);
+bool ldki_editor_dock_windows_register(LDKEditorContext *editor);
 bool ldki_editor_dock_init(LDKEditorContext *editor);
 void ldki_editor_dock_update(LDKEditorContext *editor);
 void ldki_editor_dock_terminate(LDKEditorContext *editor);

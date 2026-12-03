@@ -37,7 +37,6 @@
 #include "ldk_editor_gizmo.h"
 #include "ldk_editor_grid.h"
 #include "ldk_editor_input.h"
-#include "ldk_editor_inspector.h"
 #include "ldk_editor_undo_property.h"
 #include "ldk_editor_menubar.h"
 #include "ldk_editor_play.h"
@@ -47,13 +46,11 @@
 #include "ldk_editor_settings.h"
 #include "ldk_editor_statusbar.h"
 #include "ldk_editor_terrain.h"
-#include "ldk_editor_texture_atlas.h"
 #include "ldk_editor_toolbar.h"
 #include "ldk_editor_ui.h"
 #include "ldk_editor_asset_registry.h"
 #include "ldk_editor_project_create.h"
 #include "ldk_editor_scene_ops.h"
-#include "ldk_editor_package_catalog.h"
 #include "ldk_editor_theme.h"
 #include "ldk_ui_drag_n_drop.h"
 
@@ -225,26 +222,6 @@ static bool on_event_window(const LDKEvent *event, void *state)
     return true; // Do not propagate this message further
   }
   return false;
-}
-
-static void s_editor_inspector_content_window(
-    LDKEditor *opaque_editor, void *data)
-{
-  (void)data;
-  ldki_editor_inspector_show((LDKEditorContext *)opaque_editor);
-}
-
-static void s_editor_hierarchy_window(LDKEditor *opaque_editor, void *data)
-{
-  (void)data;
-  LDKECS *ecs = ldk_module_get(LDK_MODULE_ECS);
-  ldk_editor_hierarchy_show(opaque_editor, ecs);
-}
-
-static void s_editor_profiler_window(LDKEditor *opaque_editor, void *data)
-{
-  (void)data;
-  ldk_editor_profiler_show(opaque_editor);
 }
 
 static void s_draw_editor_ui(LDKEditorContext *editor, float delta_time)
@@ -622,118 +599,11 @@ static i32 s_editor_main(const char *project_file_path)
     }
   }
 
-  LDKEditorWindow game_window = {.id = LDK_EDITOR_WINDOW_GAME,
-      .title = "Game",
-      .function = ldki_editor_game_window,
-      .data = NULL};
-
-  if (!ldki_editor_window_add((LDKEditor *)editor, &game_window))
+  if (!ldki_editor_dock_windows_register(editor))
   {
-    ldk_log_error("Failed to register the Game editor window.\n");
     ldk_engine_terminate();
     return 1;
   }
-
-  LDKEditorWindow inspector_window = {.id = LDK_EDITOR_WINDOW_INSPECTOR,
-      .title = "Inspector",
-      .function = s_editor_inspector_content_window,
-      .data = NULL};
-
-  if (!ldki_editor_window_add((LDKEditor *)editor, &inspector_window))
-  {
-    ldk_log_error("Failed to register the Inspector editor window.\n");
-    ldk_engine_terminate();
-    return 1;
-  }
-
-  LDKEditorWindow hierarchy_window = {.id = LDK_EDITOR_WINDOW_HIERARCHY,
-      .title = "Hierarchy",
-      .function = s_editor_hierarchy_window,
-      .data = NULL};
-
-  if (!ldki_editor_window_add((LDKEditor *)editor, &hierarchy_window))
-  {
-    ldk_log_error("Failed to register the Hierarchy editor window.\n");
-    ldk_engine_terminate();
-    return 1;
-  }
-
-  LDKEditorWindow profiler_window = {.id = LDK_EDITOR_WINDOW_PROFILER,
-      .title = "Profiler",
-      .function = s_editor_profiler_window,
-      .data = NULL};
-
-  if (!ldki_editor_window_add((LDKEditor *)editor, &profiler_window))
-  {
-    ldk_log_error("Failed to register the Profiler editor window.\n");
-    ldk_engine_terminate();
-    return 1;
-  }
-  ldki_editor_window_hide(LDK_EDITOR_WINDOW_PROFILER);
-
-  LDKEditorWindow animation_window = {.id = LDK_EDITOR_WINDOW_ANIMATION,
-      .title = "Animation",
-      .function = ldki_editor_animation_window_show,
-      .data = NULL};
-
-  if (!ldki_editor_window_add((LDKEditor *)editor, &animation_window))
-  {
-    ldk_log_error("Failed to register the Animation editor window.\n");
-    ldk_engine_terminate();
-    return 1;
-  }
-  ldki_editor_window_hide(LDK_EDITOR_WINDOW_ANIMATION);
-
-  LDKEditorWindow atlas_window = {.id = LDK_EDITOR_WINDOW_TEXTURE_ATLAS,
-      .title = "Texture Atlas",
-      .function = ldki_editor_texture_atlas_window_show,
-      .data = NULL};
-  if (!ldki_editor_window_add((LDKEditor *)editor, &atlas_window))
-  {
-    ldk_log_error("Failed to register the Texture Atlas editor window.\n");
-    ldk_engine_terminate();
-    return 1;
-  }
-  ldki_editor_window_hide(LDK_EDITOR_WINDOW_TEXTURE_ATLAS);
-
-  LDKEditorWindow catalog_window = {.id = LDK_EDITOR_WINDOW_SCENE_CATALOG,
-      .title = "Scene Catalog",
-      .function = ldki_editor_scene_catalog_show,
-      .data = NULL};
-
-  if (!ldki_editor_window_add((LDKEditor *)editor, &catalog_window))
-  {
-    ldk_log_error("Failed to register the Scene Catalog editor window.\n");
-    ldk_engine_terminate();
-    return 1;
-  }
-  ldki_editor_window_hide(LDK_EDITOR_WINDOW_SCENE_CATALOG);
-
-  LDKEditorWindow tag_catalog_window = {.id = LDK_EDITOR_WINDOW_TAG_CATALOG,
-      .title = "Tag Catalog",
-      .function = ldki_editor_tag_catalog_show,
-      .data = NULL};
-
-  if (!ldki_editor_window_add((LDKEditor *)editor, &tag_catalog_window))
-  {
-    ldk_log_error("Failed to register the Tag Catalog editor window.\n");
-    ldk_engine_terminate();
-    return 1;
-  }
-  ldki_editor_window_hide(LDK_EDITOR_WINDOW_TAG_CATALOG);
-
-  LDKEditorWindow package_catalog_window = {.id = LDK_EDITOR_WINDOW_PACKAGE_CATALOG,
-      .title = "Packages",
-      .function = ldki_editor_package_catalog_show,
-      .data = NULL};
-
-  if (!ldki_editor_window_add((LDKEditor *)editor, &package_catalog_window))
-  {
-    ldk_log_error("Failed to register the Packages editor window.\n");
-    ldk_engine_terminate();
-    return 1;
-  }
-  ldki_editor_window_hide(LDK_EDITOR_WINDOW_PACKAGE_CATALOG);
 
   if (!ldki_editor_dock_init(editor))
   {

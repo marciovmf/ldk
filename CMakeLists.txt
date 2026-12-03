@@ -917,6 +917,9 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_editor_theme.c
     src/editor/ldk_editor_dock.h
     src/editor/ldk_editor_dock.c
+    src/editor/ldk_editor_dock_private.h
+    src/editor/ldk_editor_dock_layout.c
+    src/editor/ldk_editor_dock_windows.c
     src/editor/ldk_editor_animation.h
     src/editor/ldk_editor_animation.c
     src/editor/ldk_editor_texture_atlas.h
