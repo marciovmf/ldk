@@ -947,6 +947,10 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_editor_callbacks.c
     src/editor/ldk_editor_file_explorer.h
     src/editor/ldk_editor_file_explorer.c
+    src/editor/ldk_editor_file_explorer_private.h
+    src/editor/ldk_editor_file_explorer_thumbnail.c
+    src/editor/ldk_editor_file_explorer_directory_cache.c
+    src/editor/ldk_editor_file_explorer_file_ops.c
     src/editor/ldk_editor_hierarchy_viewer.h
     src/editor/ldk_editor_hierarchy_viewer.c
     src/editor/ldk_editor_profiler.h
