@@ -1,5 +1,4 @@
 #include "ldk_editor_inspector.h"
-#include "ldk_editor_atlas.h"
 #include "ldk_editor_inspector_private.h"
 #include "ldk_editor_callbacks_internal.h"
 #include "ldk_editor_console.h"
@@ -12,7 +11,6 @@
 #include "ldk_editor_scene_ops.h"
 #include "ldk_editor_scene_apply.h"
 #include "ldk_ui_drag_n_drop.h"
-#include "module/ldk_entity.h"
 #include <ldk_material_asset.h>
 #include <ldk_scene.h>
 #include <ldk_property.h>
@@ -1614,36 +1612,6 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_GIZMO_CAMERA];
       icon.color = flat_color;
     }
-    else if (component_type == LDK_COMPONENT_TYPE_PARTICLE_EMITTER)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PARTICLE];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_KEYFRAME_ANIMATION_SOURCE)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_FILE_TYPE_ANIMATION];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_DIRECTIONAL_LIGHT)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_DIRECTIONAL];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_SPOT_LIGHT)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_SPOT];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_POINT_LIGHT)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_POINT];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_MATERIAL_INSTANCE)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_FILE_TYPE_MATERIAL];
-      icon.color = flat_color;
-    }
     else if (component_type == LDK_COMPONENT_TYPE_POST_PROCESSING)
     {
       icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_POSTFX];
@@ -1698,8 +1666,15 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
 #endif
 
     // Header buttons positioned over the area bar.
-    u32 id = component_type + component_i;
-    ldk_ui_push_id_u32(ui, id); // header button id scope
+    // Explicit-rectangle widgets require their own stable, nonzero IDs.
+    LDKUIId delete_id = 2166136261u;
+    delete_id = (delete_id ^ 0x44454C45u) * 16777619u;
+    delete_id = (delete_id ^ entity.index) * 16777619u;
+    delete_id = (delete_id ^ entity.version) * 16777619u;
+    delete_id = (delete_id ^ component_type) * 16777619u;
+    if (delete_id == 0u)
+      delete_id = 1u;
+    ldk_ui_push_id_u32(ui, component_type + component_i); // layout ID scope
 #ifdef LDK_UI_AREA_HEADER_HEIGHT
     LDKUIRect delete_rect = ldk_ui_area_header_rect(ui);
 #else
@@ -1779,7 +1754,13 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
 
     if (editor->editor_state != LDK_EDITOR_STATE_STOPED)
     {
-      const LDKUIId apply_id = LDK_INSPECTOR_LIKE_BUTTON_ID + id;
+      LDKUIId apply_id = 2166136261u;
+      apply_id = (apply_id ^ LDK_INSPECTOR_LIKE_BUTTON_ID) * 16777619u;
+      apply_id = (apply_id ^ entity.index) * 16777619u;
+      apply_id = (apply_id ^ entity.version) * 16777619u;
+      apply_id = (apply_id ^ component_type) * 16777619u;
+      if (apply_id == 0u)
+        apply_id = 1u;
       LDKUIRect apply_rect = delete_rect;
       LDKUIIcon apply_icon = icon;
       bool can_apply =
@@ -1895,27 +1876,31 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       }
     }
 
-    if (!action_invoked && has_delete_button &&
-        ldk_ui_widget_icon_button(ui, id, icon, "", delete_rect))
-    {
-      if (ldk_os_dialog_show_yes_no(editor->window, "Delete Component ?",
-              "Are you sure you want to delete this component instance ?"))
-      {
-        if (!ldk_ecs_component_remove(entity, component_type))
-        {
-          ldk_os_dialog_show_error(editor->window, "Error", "Error removing component.");
-        }
-        else
-        {
-          ldki_editor_scene_dirty_set(editor, true);
-        }
-      }
-      
-    }
+    bool remove_requested = !action_invoked && has_delete_button &&
+        ldk_ui_widget_icon_button(ui, delete_id, icon, "", delete_rect);
 
     ldk_ui_end_area(ui);
     ldk_ui_pop_id(ui);
     ldk_ui_pop_id(ui);
+
+    if (remove_requested &&
+        ldk_os_dialog_show_yes_no(editor->window, "Delete Component ?",
+            "Are you sure you want to delete this component instance ?"))
+    {
+      if (!ldk_ecs_component_remove(entity, component_type))
+      {
+        ldk_os_dialog_show_error(
+            editor->window, "Error", "Error removing component.");
+      }
+      else
+      {
+        ldki_editor_scene_dirty_set(editor, true);
+        // Removing a component changes the directory being traversed.
+        stop_inspector = true;
+        break;
+      }
+    }
+
     if (action_invoked)
     {
       stop_inspector = true;

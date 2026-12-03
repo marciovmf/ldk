@@ -291,13 +291,11 @@ static void s_editor_hierarchy_entity_destroy_subtree(
   ldk_ecs_entity_destroy(entity);
 }
 
-bool ldki_editor_selected_entity_remove(
-    LDKEditorContext *editor, LDKECS *ecs)
+static bool s_editor_hierarchy_entity_remove(
+    LDKEditorContext *editor, LDKECS *ecs, LDKEntity entity)
 {
-  LDKEntity entity;
-
   if (!editor || !ecs || !s_editor_hierarchy_can_edit(editor) ||
-      !ldki_editor_selected_entity_get(editor, ecs, &entity) ||
+      !ldk_entity_is_alive(&ecs->entity, entity) ||
       ldk_entity_internal_flags_has(
           &ecs->entity, entity, LDK_ENTITY_INTERNAL_EDITOR))
   {
@@ -306,14 +304,41 @@ bool ldki_editor_selected_entity_remove(
 
   s_editor_hierarchy_entity_destroy_subtree(editor, ecs, entity);
   ldki_editor_scene_dirty_set(editor, true);
-  editor->selected_entity = x_handle_null();
-  editor->selected_system_id = 0;
+  if (!x_handle_is_null(editor->selected_entity) &&
+      !ldk_entity_is_alive(&ecs->entity, editor->selected_entity))
+  {
+    editor->selected_entity = x_handle_null();
+    editor->selected_system_id = 0;
+  }
   return true;
+}
+
+bool ldki_editor_selected_entity_remove(
+    LDKEditorContext *editor, LDKECS *ecs)
+{
+  LDKEntity entity;
+
+  if (!editor || !ecs || !ldki_editor_selected_entity_get(editor, ecs, &entity))
+  {
+    return false;
+  }
+
+  return s_editor_hierarchy_entity_remove(editor, ecs, entity);
+}
+
+static void s_editor_hierarchy_row_begin(LDKUIContext *ui)
+{
+  ldk_ui_begin_horizontal(ui);
+  float width = ui->current_layout->content_rect.w -
+                LDK_UI_DEFAULT_CONTROL_HEIGHT - LDK_UI_DEFAULT_SPACING -
+                LDK_UI_DEFAULT_PADDING;
+  ldk_ui_set_next_width(ui, ldk_ui_px(width > 0.0f ? width : 0.0f));
 }
 
 static void s_editor_hierarchy_entity_draw(LDKEditorContext *editor,
     LDKECS *ecs, LDKEntity entity, u32 depth, LDKEntity *selected_entity,
-    bool *has_selection, LDKEditorHierarchyDropTarget *drop_target)
+    bool *has_selection, LDKEditorHierarchyDropTarget *drop_target,
+    LDKEntity *remove_entity)
 {
   if (ldk_entity_internal_flags_has(
           &ecs->entity, entity, LDK_ENTITY_INTERNAL_EDITOR))
@@ -355,8 +380,25 @@ static void s_editor_hierarchy_entity_draw(LDKEditorContext *editor,
   ldk_ui_push_id_u32(ui, (u32)id);
   ldk_ui_push_id_u32(ui, (u32)(id >> 32));
 
+  LDKUIIcon delete_icon = icon;
+  delete_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_DELETE];
+  bool can_edit = s_editor_hierarchy_can_edit(editor) &&
+                  !ldk_entity_internal_flags_has(
+                      &ecs->entity, entity, LDK_ENTITY_INTERNAL_EDITOR);
+
+  s_editor_hierarchy_row_begin(ui);
   u32 result = ldk_ui_tree_node_ex(ui, label, icon, expanded, depth, flags);
   LDKUIId node_id = ui->last_id;
+
+  ldk_ui_set_next_disabled(ui, !can_edit);
+  ldk_ui_set_next_size(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT),
+      ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+  if (ldk_ui_icon_button(ui, delete_icon, NULL) && can_edit &&
+      remove_entity != NULL)
+  {
+    *remove_entity = entity;
+  }
+  ldk_ui_end_horizontal(ui);
 
   if (s_editor_hierarchy_node_pressed(ui, node_id))
   {
@@ -411,7 +453,7 @@ static void s_editor_hierarchy_entity_draw(LDKEditorContext *editor,
                                  : x_handle_null();
 
     s_editor_hierarchy_entity_draw(editor, ecs, child, depth + 1,
-        selected_entity, has_selection, drop_target);
+        selected_entity, has_selection, drop_target, remove_entity);
 
     child = next_sibling;
   }
@@ -484,17 +526,17 @@ static void s_editor_hierarchy_systems_draw(
       systems_rect.w > LDK_UI_DEFAULT_PADDING * 2.0f
           ? systems_rect.w - LDK_UI_DEFAULT_PADDING * 2.0f
           : 0.0f;
-  LDKUIRect grouping_button_rect = systems_rect;
-  grouping_button_rect.x +=
-      grouping_button_rect.w - 24.0f - LDK_UI_DEFAULT_PADDING;
-  grouping_button_rect.w = 24.0f;
-  grouping_button_rect.h = LDK_UI_DEFAULT_CONTROL_HEIGHT;
+  LDKUIRect add_button_rect = systems_rect;
+  add_button_rect.x +=
+      add_button_rect.w - LDK_UI_DEFAULT_CONTROL_HEIGHT - LDK_UI_DEFAULT_PADDING;
+  add_button_rect.w = LDK_UI_DEFAULT_CONTROL_HEIGHT;
+  add_button_rect.h = LDK_UI_DEFAULT_CONTROL_HEIGHT;
 
-  LDKUIRect add_button_rect = grouping_button_rect;
-
-
+  LDKUIIcon add_icon = icon;
+  add_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PLUS_BUTTON];
   ldk_ui_begin_disabled(ui, !can_edit);
-  if (ldk_ui_widget_button(ui, ADD_SYSTEM_BUTTON, "+", add_button_rect))
+  if (ldk_ui_widget_icon_button(
+          ui, ADD_SYSTEM_BUTTON, add_icon, NULL, add_button_rect))
   {
     LDKUIPoint popup_position = {
         systems_rect.x,
@@ -549,8 +591,7 @@ static void s_editor_hierarchy_systems_draw(
 
       ldk_ui_push_id_u32(ui, (u32)id);
       ldk_ui_push_id_u32(ui, (u32)(id >> 32));
-      ldk_ui_begin_horizontal(ui);
-      ldk_ui_set_next_weight(ui, 1.0f);
+      s_editor_hierarchy_row_begin(ui);
       ldk_ui_tree_node_ex(ui, label, system_icon, false, 1, node_flags);
       LDKUIId node_id = ui->last_id;
 
@@ -562,7 +603,8 @@ static void s_editor_hierarchy_systems_draw(
       }
 
       ldk_ui_set_next_disabled(ui, !can_edit);
-      ldk_ui_set_next_width(ui, ldk_ui_px(24.0f + LDK_UI_DEFAULT_SPACING));
+      ldk_ui_set_next_size(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT),
+          ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
       if (ldk_ui_icon_button(ui, delete_icon, NULL) && can_edit)
       {
         if (!ldk_scene_systems_remove(systems, id))
@@ -683,7 +725,7 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
   }
 
   bool add_entity_requested = false;
-  bool remove_entity_requested = false;
+  LDKEntity remove_entity = x_handle_null();
   bool can_edit = s_editor_hierarchy_can_edit(editor);
 
   scroll = ldk_ui_begin_scrollview(
@@ -708,30 +750,18 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
   }
 
   const LDKUIId ADD_ENTITY_BUTTON = 0x454E5441u;
-  const LDKUIId DELETE_ENTITY_BUTTON = 0x454E5444u;
 
-  LDKUIRect delete_button_rect = ldk_ui_last_rect(ui);
-  delete_button_rect.x +=
-      delete_button_rect.w - 24.0f - LDK_UI_DEFAULT_PADDING;
-  delete_button_rect.w = 24.0f;
-  delete_button_rect.h = LDK_UI_DEFAULT_CONTROL_HEIGHT;
+  LDKUIRect add_button_rect = ldk_ui_last_rect(ui);
+  add_button_rect.x +=
+      add_button_rect.w - LDK_UI_DEFAULT_CONTROL_HEIGHT - LDK_UI_DEFAULT_PADDING;
+  add_button_rect.w = LDK_UI_DEFAULT_CONTROL_HEIGHT;
+  add_button_rect.h = LDK_UI_DEFAULT_CONTROL_HEIGHT;
 
-  LDKUIRect add_button_rect = delete_button_rect;
-
-
-  LDKUIIcon delete_icon = icon;
-  delete_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_DELETE];
-
-  ldk_ui_begin_disabled(ui, !can_edit || !has_selection);
-  if (ldk_ui_widget_icon_button(
-          ui, DELETE_ENTITY_BUTTON, delete_icon, "", delete_button_rect))
-  {
-    remove_entity_requested = true;
-  }
-  ldk_ui_end_disabled(ui);
-
+  LDKUIIcon add_icon = icon;
+  add_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PLUS_BUTTON];
   ldk_ui_begin_disabled(ui, !can_edit);
-  if (ldk_ui_widget_button(ui, ADD_ENTITY_BUTTON, "+", add_button_rect))
+  if (ldk_ui_widget_icon_button(
+          ui, ADD_ENTITY_BUTTON, add_icon, NULL, add_button_rect))
   {
     add_entity_requested = true;
   }
@@ -743,24 +773,13 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
   }
   ldk_ui_pop_id(ui);
 
-  /*
-   * Create/delete before starting the entity iterator. Both operations can
-   * change ECS storage and must not invalidate an active iterator.
-   */
+  // Create before starting the entity iterator to avoid invalidating it.
   if (add_entity_requested && can_edit)
   {
     if (ldki_editor_entity_add(editor, ecs))
     {
       selected_entity = editor->selected_entity;
       has_selection = true;
-    }
-  }
-  else if (remove_entity_requested && can_edit && has_selection)
-  {
-    if (ldki_editor_selected_entity_remove(editor, ecs))
-    {
-      selected_entity = x_handle_null();
-      has_selection = false;
     }
   }
 
@@ -787,7 +806,7 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
       }
 
       s_editor_hierarchy_entity_draw(editor, ecs, entity, 1, &selected_entity,
-          &has_selection, &drop_target);
+          &has_selection, &drop_target, &remove_entity);
     }
 
     ldk_entity_iterator_end(&it);
@@ -801,7 +820,15 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
     drop_target.valid = true;
   }
 
-  s_editor_hierarchy_drop_commit(editor, ecs, &drop_target);
+  // Row buttons set the request during traversal. Destroy only afterwards.
+  if (!x_handle_is_null(remove_entity) && can_edit)
+  {
+    (void)s_editor_hierarchy_entity_remove(editor, ecs, remove_entity);
+  }
+  else
+  {
+    s_editor_hierarchy_drop_commit(editor, ecs, &drop_target);
+  }
 
   if (owns_window)
   {
