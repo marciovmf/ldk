@@ -873,6 +873,21 @@ endif()
 
 # --- EDITOR -----------------------------------------------------------------
 if (OPTION_BUILD_EDITOR)
+  set(LDK_EDITOR_BUILD_INFO_DIR
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/ldk_editor")
+  set(LDK_EDITOR_BUILD_INFO_HEADER
+    "${LDK_EDITOR_BUILD_INFO_DIR}/ldk_editor_build_info.h")
+
+  # Refresh on every editor build; the script only writes changed contents.
+  add_custom_target(ldk_editor_build_info
+    COMMAND "${CMAKE_COMMAND}"
+      "-DLDK_SOURCE_DIR=${LDK_ROOT_DIR}"
+      "-DLDK_BUILD_INFO_HEADER=${LDK_EDITOR_BUILD_INFO_HEADER}"
+      -P "${LDK_ROOT_DIR}/cmake/ldk_editor_build_info.cmake"
+    BYPRODUCTS "${LDK_EDITOR_BUILD_INFO_HEADER}"
+    VERBATIM
+  )
+
   add_executable(ldk_editor
     src/editor/ldk_app_editor.c
     src/editor/ldk_editor_build.h
@@ -974,11 +989,13 @@ if (OPTION_BUILD_EDITOR)
   set_target_properties(ldk_editor PROPERTIES OUTPUT_NAME "ldk")
   set_target_properties(ldk_editor PROPERTIES PDB_NAME "ldk_editor")
   add_dependencies(ldk_editor comet) # make sure the tools are built
+  add_dependencies(ldk_editor ldk_editor_build_info)
   ldk_target_defaults(ldk_editor)
   ldk_target_dpi_aware(ldk_editor)
 
   target_include_directories(ldk_editor PRIVATE
     ${INCLUDE_DIR}
+    "${LDK_EDITOR_BUILD_INFO_DIR}"
   )
 
   target_compile_definitions(ldk_editor PRIVATE

@@ -8,7 +8,106 @@
 #include "ldk_editor_scene_ops.h"
 #include "ldk_editor_theme.h"
 #include "ldk_os.h"
+#include "ldk_editor_build_info.h"
 #include <module/ldk_ui.h>
+#include <stdio.h>
+#include <time.h>
+
+#define LDK_EDITOR_VERSION_STRING_(value) #value
+#define LDK_EDITOR_VERSION_STRING(value) LDK_EDITOR_VERSION_STRING_(value)
+#define LDK_EDITOR_VERSION_TEXT \
+  LDK_EDITOR_VERSION_STRING(LDK_VERSION_MAJOR) "." \
+  LDK_EDITOR_VERSION_STRING(LDK_VERSION_MINOR) "." \
+  LDK_EDITOR_VERSION_STRING(LDK_VERSION_PATCH)
+
+static const char *s_editor_about_quote_get(void)
+{
+  static const char *const quotes[] = {
+    "We have Unreal5 at home. The Unreal5 at home...",
+    "Almost a decade in development. Still a work in progress.",
+    "Ten years of development. No release date.",
+    "A decade of solving problems I created myself.",
+    "Built from scratch. Rebuilt from scratch. Repeat.",
+    "It was supposed to be a small engine.",
+    "Thousands of hours later, here we are.",
+    "Built by one person, for an audience of one.",
+    "Powered by coffee and the absence of other hobbies.",
+    "A full-time obsession disguised as a side project.",
+    "Some people have hobbies. I have a this engine.",
+    "An ongoing experiment in unreasonable persistence.",
+    "Completion is a theoretical concept.",
+    "A monument to the inability to leave things alone.",
+    "The closer it gets to completion, the further completion moves.",
+    "Not a commercial product. A personal condition.",
+    "A decade of solving problems I created myself.",
+    "An engine for games I never have time to make.",
+    "AAA ambitions. Single-A budget. Single developer.",
+    "The world's leading game engine among its only user.",
+    "Competing with Unreal Engine in a market of one.",
+    "Written in C because life wasn't complicated enough.",
+    "Every feature is a legacy feature if you develop long enough.",
+    "Built from scratch. Including the scratch.",
+    "A side project built on top of three unfinished side projects.",
+    "Four side projects in a trench coat.",
+    "My side projects have side projects.",
+    "What am I doing with my life ...",
+    "At this point, it's too late to stop.",
+    "I used to have other interests.",
+    "Imagine what I could have accomplished instead.",
+    "Too much progress to quit. Too much work to finish.",
+    "One day I will make a game. Probably.",
+    "There must have been an easier way."
+  };
+  const u32 count = (u32)X_ARRAY_COUNT(quotes);
+  static u32 state = 0;
+  static u32 previous = (u32)X_ARRAY_COUNT(quotes);
+
+  // Keep the About dialog independent of the game's random state.
+  if (state == 0)
+  {
+    state = (u32)time(NULL);
+    if (state == 0)
+    {
+      state = 1u;
+    }
+  }
+
+  state ^= state << 13;
+  state ^= state >> 17;
+  state ^= state << 5;
+
+  u32 index;
+  if (previous < count)
+  {
+    index = state % (count - 1u);
+    if (index >= previous)
+    {
+      ++index;
+    }
+  }
+  else
+  {
+    index = state % count;
+  }
+
+  previous = index;
+  return quotes[index];
+}
+
+static void s_editor_about_show(LDKEditorContext *editor)
+{
+  const char prefix[] =
+      "LDK Engine " LDK_EDITOR_VERSION_TEXT "\n\n"
+      "Branch: " LDK_EDITOR_GIT_BRANCH "\n"
+      "Commit: " LDK_EDITOR_GIT_COMMIT "\n"
+      "Working tree: " LDK_EDITOR_GIT_WORKING_TREE "\n\n"
+      "Copyright (c) Marcio (marciovmf).\n\n";
+  char message[sizeof(prefix) + 128];
+  snprintf(message, sizeof(message), "%s%s", prefix,
+      s_editor_about_quote_get());
+
+  (void)ldk_os_dialog_show_ok(editor->window, "About LDK", message);
+}
 
 static void s_editor_menu_bar(LDKEditorContext *editor)
 {
@@ -68,9 +167,12 @@ static void s_editor_menu_bar(LDKEditorContext *editor)
     ldk_ui_open_popup(ui, MENU_ID_THEME);
   }
   LDKUIRect theme_button_rect = ldk_ui_last_rect(ui);
+
   i32 menu_width = ldk_ui_measure_from(ui, mark).w;
 
   ldk_ui_spacer(ui);
+  ldk_ui_set_next_weight(ui, 0.0f);
+  bool about_requested = ldk_ui_button_flat(ui, "LDK v" LDK_EDITOR_VERSION_TEXT);
   ldk_ui_end_horizontal(ui);
   ldk_ui_horizontal_line(ui);
 
@@ -281,7 +383,16 @@ static void s_editor_menu_bar(LDKEditorContext *editor)
   }
 
   ldk_ui_end_window(ui);
+
+  if (about_requested)
+  {
+    s_editor_about_show(editor);
+  }
 }
+
+#undef LDK_EDITOR_VERSION_TEXT
+#undef LDK_EDITOR_VERSION_STRING
+#undef LDK_EDITOR_VERSION_STRING_
 
 void ldki_editor_menubar_show(LDKEditorContext *editor)
 {
