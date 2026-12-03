@@ -1,4 +1,5 @@
 #include "ldk_editor_internal.h"
+#include "ldk_editor_grid.h"
 
 #include <component/ldk_camera.h>
 

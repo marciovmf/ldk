@@ -869,10 +869,34 @@ endif()
 if (OPTION_BUILD_EDITOR)
   add_executable(ldk_editor
     src/editor/ldk_app_editor.c
+    src/editor/ldk_editor_build.h
+    src/editor/ldk_editor_build.c
+    src/editor/ldk_editor_entity_ops.h
+    src/editor/ldk_editor_entity_ops.c
+    src/editor/ldk_editor_font.h
+    src/editor/ldk_editor_font.c
+    src/editor/ldk_editor_game_module.h
+    src/editor/ldk_editor_game_module.c
+    src/editor/ldk_editor_game_viewer.h
+    src/editor/ldk_editor_game_viewer.c
+    src/editor/ldk_editor_input.h
+    src/editor/ldk_editor_input.c
+    src/editor/ldk_editor_play.h
+    src/editor/ldk_editor_play.c
+    src/editor/ldk_editor_project.h
+    src/editor/ldk_editor_project.c
     src/editor/ldk_editor_asset_registry.h
     src/editor/ldk_editor_asset_registry.c
     include/editor/ldk_editor.h
     src/editor/ldk_editor_ui.c
+    src/editor/ldk_editor_menubar.h
+    src/editor/ldk_editor_menubar.c
+    src/editor/ldk_editor_statusbar.h
+    src/editor/ldk_editor_statusbar.c
+    src/editor/ldk_editor_toolbar.h
+    src/editor/ldk_editor_toolbar.c
+    src/editor/ldk_editor_scene_viewer.h
+    src/editor/ldk_editor_scene_viewer.c
     src/editor/ldk_editor_undo.h
     src/editor/ldk_editor_undo.c
     src/editor/ldk_editor_settings.h
@@ -885,27 +909,40 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_editor_project_create.c
     src/editor/ldk_editor_scene_ops.h
     src/editor/ldk_editor_scene_ops.c
+    src/editor/ldk_editor_scene_catalog.h
     src/editor/ldk_editor_scene_catalog.c
-    src/editor/ldk_editor_grouping_catalog.c
     src/editor/ldk_editor_package_catalog.h
     src/editor/ldk_editor_package_catalog.c
     src/editor/ldk_editor_theme.h
     src/editor/ldk_editor_theme.c
+    src/editor/ldk_editor_dock.h
     src/editor/ldk_editor_dock.c
+    src/editor/ldk_editor_animation.h
     src/editor/ldk_editor_animation.c
+    src/editor/ldk_editor_texture_atlas.h
     src/editor/ldk_editor_texture_atlas.c
+    src/editor/ldk_editor_terrain.h
     src/editor/ldk_editor_terrain.c
+    src/editor/ldk_editor_camera.h
     src/editor/ldk_editor_camera.c
+    src/editor/ldk_editor_grid.h
     src/editor/ldk_editor_grid.c
+    src/editor/ldk_editor_gizmo.h
     src/editor/ldk_editor_gizmo.c
+    src/editor/ldk_editor_console.h
     src/editor/ldk_editor_console.c
     src/editor/ldk_editor_color_picker.h
     src/editor/ldk_editor_color_picker.c
+    src/editor/ldk_editor_inspector.h
     src/editor/ldk_editor_inspector.c
     src/editor/ldk_editor_callbacks.c
+    src/editor/ldk_editor_file_explorer.h
     src/editor/ldk_editor_file_explorer.c
+    src/editor/ldk_editor_hierarchy_viewer.h
     src/editor/ldk_editor_hierarchy_viewer.c
+    src/editor/ldk_editor_profiler.h
     src/editor/ldk_editor_profiler.c
+    src/editor/ldk_editor_cmd.h
     src/editor/ldk_editor_cmd.c
     src/editor/ldk_ui_drag_n_drop.h
     src/editor/ldk_ui_drag_n_drop.c

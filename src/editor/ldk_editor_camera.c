@@ -1,4 +1,9 @@
 #include "ldk_editor_internal.h"
+#include "ldk_editor_camera.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_dock.h"
+#include "ldk_editor_hierarchy_viewer.h"
+#include "ldk_editor_input.h"
 #include "ldk_ui_drag_n_drop.h"
 
 #include <ldk.h>
@@ -16,6 +21,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ldk_scene.h>
 
 #define LDK_EDITOR_CAMERA_ORBIT_SENSITIVITY 0.005f
 #define LDK_EDITOR_CAMERA_ZOOM_STEP 0.85f
@@ -1314,4 +1320,148 @@ void ldki_editor_camera_update(LDKEditorContext *editor, float delta_time)
     s_editor_camera_apply(editor);
   }
 
+}
+
+static LDKRendererViewId s_editor_view_id_from_entity(LDKEntity entity)
+{
+  return ((u64)entity.version << 32u) | ((u64)entity.index + 1u);
+}
+
+static void s_editor_camera_settings_apply(
+    const LDKEditorContext *editor, LDKCamera *camera)
+{
+  if (editor == NULL || camera == NULL)
+  {
+    return;
+  }
+
+  camera->fov_y = deg_to_rad(editor->editor_camera_fov);
+  camera->near_plane = editor->editor_camera_near_clip;
+  camera->far_plane = editor->editor_camera_far_clip;
+
+  LDKCameraBackgroundMode background_mode = LDK_CAMERA_BACKGROUND_COLOR;
+  u32 background_color = 0xABABABFFu;
+  LDKAssetSkybox skybox_asset = ldk_asset_skybox_null();
+  LDKComponentRegistry *registry = ldk_ecs_component_registry_get();
+
+  if (registry != NULL)
+  {
+    XArray *cameras = ldk_component_store_get(
+        registry, LDK_COMPONENT_TYPE_CAMERA);
+    XArray *owners = ldk_component_owners_get(
+        registry, LDK_COMPONENT_TYPE_CAMERA);
+
+    if (cameras != NULL && owners != NULL)
+    {
+      for (u32 i = 0; i < x_array_count(cameras); ++i)
+      {
+        const LDKCamera *source = x_array_get(cameras, i);
+        const LDKEntity *owner = x_array_get(owners, i);
+
+        if (source == NULL || owner == NULL ||
+            source->role != LDK_CAMERA_ROLE_MAIN || !source->enabled ||
+            !ldk_ecs_component_is_enabled(*owner, LDK_COMPONENT_TYPE_CAMERA))
+        {
+          continue;
+        }
+
+        if (source->background_mode == LDK_CAMERA_BACKGROUND_SKYBOX)
+        {
+          background_mode = LDK_CAMERA_BACKGROUND_SKYBOX;
+          background_color = source->background_color;
+          skybox_asset = source->skybox_asset;
+        }
+        else if (source->background_mode == LDK_CAMERA_BACKGROUND_COLOR)
+        {
+          background_color = source->background_color;
+        }
+
+        break;
+      }
+    }
+  }
+
+  if (camera->skybox_asset.h.index != skybox_asset.h.index ||
+      camera->skybox_asset.h.version != skybox_asset.h.version)
+  {
+    if (camera->renderer != NULL)
+    {
+      ldk_renderer_skybox_destroy(camera->renderer, camera->renderer_skybox);
+    }
+
+    camera->renderer_skybox = LDK_RESOURCE_SKYBOX_INVALID;
+    camera->skybox_revision = 0;
+  }
+
+  camera->background_mode = background_mode;
+  camera->background_color = background_color;
+  camera->skybox_asset = skybox_asset;
+}
+
+bool ldki_editor_camera_ensure(LDKEditorContext *editor)
+{
+  LDKECS *ecs;
+  LDKCamera *camera;
+  LDKEntity entity;
+
+  if (editor == NULL)
+  {
+    return false;
+  }
+
+  ecs = ldk_module_get(LDK_MODULE_ECS);
+  if (ecs == NULL)
+  {
+    return false;
+  }
+
+  if (ldk_entity_is_alive(&ecs->entity, editor->editor_camera))
+  {
+    camera = (LDKCamera *)ldk_ecs_component_get(
+        editor->editor_camera, LDK_COMPONENT_TYPE_CAMERA);
+
+    if (camera != NULL && camera->role == LDK_CAMERA_ROLE_EDITOR)
+    {
+      s_editor_camera_settings_apply(editor, camera);
+      editor->scene_view =
+          s_editor_view_id_from_entity(editor->editor_camera);
+      return true;
+    }
+  }
+
+  editor->editor_camera = x_handle_null();
+  editor->scene_view = LDK_RENDERER_VIEW_INVALID;
+
+  entity = ldk_ecs_entity_create();
+  if (x_handle_is_null(entity))
+  {
+    return false;
+  }
+
+  camera = (LDKCamera *)ldk_ecs_component_add(
+      entity, LDK_COMPONENT_TYPE_CAMERA, NULL);
+  if (camera == NULL)
+  {
+    ldk_ecs_entity_destroy(entity);
+    return false;
+  }
+
+  camera->role = LDK_CAMERA_ROLE_EDITOR;
+  camera->enabled = true;
+  s_editor_camera_settings_apply(editor, camera);
+  ldk_entity_internal_flags_add(
+      &ecs->entity, entity, LDK_ENTITY_INTERNAL_EDITOR);
+  ldk_transform_set_local_position(
+      entity, vec3_make(8.0f, 8.0f, 8.0f));
+  ldk_camera_look_at(entity, vec3_make(0.0f, 0.0f, 0.0f));
+
+  if (!ldk_scenegraph_update_entity(entity))
+  {
+    ldk_ecs_entity_destroy(entity);
+    return false;
+  }
+
+  editor->editor_camera = entity;
+  editor->scene_view = s_editor_view_id_from_entity(entity);
+  return true;
 }

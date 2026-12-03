@@ -1,4 +1,8 @@
 #include "ldk_editor_internal.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_dock.h"
+#include "ldk_editor_profiler.h"
+#include "ldk_editor_settings.h"
 #include "ldk_os.h"
 #include "stdx/stdx_filesystem.h"
 #include "../ldk_profiler_format.h"
@@ -8,8 +12,24 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <ldk_profiler.h>
 
-extern void ldki_editor_profile_set(LDKEditorContext *editor, bool profile);
+static bool s_editor_profiler_path_get(
+    const LDKEditorContext *editor, XFSPath *path);
+
+void ldki_editor_profile_set(LDKEditorContext *editor, bool profile)
+{
+  if (profile == editor->profile)
+  {
+    return;
+  }
+  if (!ldki_editor_ini_bool_write(&editor->editor_config_path, "profile", profile))
+  {
+    ldki_editor_log_warning(editor, "Could not save the Profile preference.");
+    return;
+  }
+  editor->profile = profile;
+}
 
 typedef struct LDKEditorProfilerFrame
 {
@@ -1309,7 +1329,7 @@ void ldki_editor_profiler_update(void)
 static void s_editor_profiler_auto_load(LDKEditorContext *editor)
 {
   XFSPath path = {0};
-  ldki_editor_profiler_path_get(editor, &path);
+  s_editor_profiler_path_get(editor, &path);
   if (strcmp(path.buf, s_editor_profiler.automatic_path.buf) != 0)
   {
     s_editor_profiler.automatic_path = path;
@@ -1618,4 +1638,134 @@ void ldki_editor_profiler_terminate(void)
   free(s_editor_profiler.tree);
   memset(&s_editor_profiler, 0, sizeof(s_editor_profiler));
   s_editor_profiler.auto_load_pending = true;
+}
+
+static bool s_editor_profiler_path_get(
+    const LDKEditorContext *editor, XFSPath *path)
+{
+  if (!editor || !editor->project.loaded ||
+      !editor->project.game_dll_path.length ||
+      !x_fs_path_dirname(&editor->project.game_dll_path, path) ||
+      !x_fs_path_join(path, ".ldk/profiling/play.ldkp"))
+  {
+    return false;
+  }
+  x_fs_path_normalize(path);
+  return true;
+}
+
+void ldki_editor_profiler_stop(LDKEditorContext *editor)
+{
+  if (!editor->profiler_recording)
+  {
+    return;
+  }
+  if (editor->profiler_frame_open)
+  {
+    ldk_profiler_frame_end();
+    editor->profiler_frame_open = false;
+  }
+  ldk_profiler_capture_stop();
+  editor->profiler_recording = false;
+  editor->profiler_revision += 1u;
+}
+
+static bool s_editor_profiler_session_requested(LDKEditorContext *editor)
+{
+  return editor->profile && editor->project.loaded &&
+         editor->editor_state != LDK_EDITOR_STATE_STOPED;
+}
+
+void ldki_editor_profiler_frame_event(
+    LDKEditorContext *editor, const LDKEvent *event)
+{
+  static LDKProfilerSource update_source = {0};
+  static LDKProfilerSource submit_source = {0};
+  static LDKProfilerSource render_source = {0};
+
+  if (event->frame_event.type == LDK_FRAME_EVENT_UPDATE_BEFORE)
+  {
+    XFSPath path = {0};
+    bool requested = s_editor_profiler_session_requested(editor);
+    bool running = editor->editor_state == LDK_EDITOR_STATE_PLAYING ||
+                   editor->editor_state == LDK_EDITOR_STATE_STEPPING;
+    bool has_path = s_editor_profiler_path_get(editor, &path);
+    bool path_changed = strcmp(path.buf, editor->profiler_path.buf) != 0;
+
+    if (editor->profiler_recording && (!requested || !has_path || path_changed))
+    {
+      ldki_editor_profiler_stop(editor);
+    }
+    if (!requested || path_changed)
+    {
+      editor->profiler_failed = false;
+    }
+    editor->profiler_path = path;
+
+    if (requested && running && !editor->profiler_recording &&
+        !editor->profiler_failed)
+    {
+      XFSPath root = {0};
+      if (!has_path ||
+          !x_fs_path_dirname(&editor->project.game_dll_path, &root) ||
+          !x_fs_path_join(&root, ".ldk") ||
+          !ldk_profiler_initialize(root.buf) ||
+          !ldk_profiler_capture_start(path.buf))
+      {
+        editor->profiler_failed = true;
+        ldki_editor_log_error(editor, "Failed to start Play profiling.");
+      }
+      else
+      {
+        editor->profiler_recording = true;
+      }
+    }
+    if (editor->profiler_recording && running)
+    {
+      ldk_profiler_capture_collect(true);
+      ldk_profiler_frame_begin();
+      editor->profiler_frame_open = true;
+      ldk_profiler_zone_begin_source(&update_source, LDK_PROFILER_ZONE_PHASE,
+          "Update", __FILE__, __func__, __LINE__);
+    }
+    return;
+  }
+
+  if (!editor->profiler_frame_open)
+  {
+    if (editor->profiler_recording &&
+        !s_editor_profiler_session_requested(editor))
+    {
+      ldki_editor_profiler_stop(editor);
+    }
+    return;
+  }
+
+  switch (event->frame_event.type)
+  {
+  case LDK_FRAME_EVENT_UPDATE_AFTER:
+  case LDK_FRAME_EVENT_SUBMIT_AFTER:
+    ldk_profiler_zone_end_kind(LDK_PROFILER_ZONE_PHASE);
+    break;
+  case LDK_FRAME_EVENT_SUBMIT_BEFORE:
+    ldk_profiler_zone_begin_source(&submit_source, LDK_PROFILER_ZONE_PHASE,
+        "Submit", __FILE__, __func__, __LINE__);
+    break;
+  case LDK_FRAME_EVENT_RENDER_BEFORE:
+    ldk_profiler_zone_begin_source(&render_source, LDK_PROFILER_ZONE_PHASE,
+        "Render", __FILE__, __func__, __LINE__);
+    break;
+  case LDK_FRAME_EVENT_RENDER_AFTER:
+    ldk_profiler_zone_end_kind(LDK_PROFILER_ZONE_PHASE);
+    ldk_profiler_frame_end();
+    editor->profiler_frame_open = false;
+    ldk_profiler_capture_collect(false);
+    if (!s_editor_profiler_session_requested(editor))
+    {
+      ldki_editor_profiler_stop(editor);
+    }
+    break;
+  default:
+    break;
+  }
 }

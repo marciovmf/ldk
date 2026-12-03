@@ -1,6 +1,10 @@
 #include "ldk_editor_settings.h"
 #include "ldk_editor_color_picker.h"
 #include "ldk_editor_internal.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_font.h"
+#include "ldk_editor_inspector.h"
+#include "ldk_editor_scene_ops.h"
 #include "ldk_os.h"
 #include <module/ldk_ui.h>
 #include <stdx/stdx_ini.h>
@@ -182,8 +186,6 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
   XFSPath old_font_path;
   LDKAssetFont old_font;
   LDKFontInstance *old_font_instance;
-  LDKAssetFont new_font = ldk_asset_font_null();
-  LDKFontInstance *new_font_instance = NULL;
   i32 old_font_size;
   bool font_changed;
   bool ok;
@@ -222,14 +224,10 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
   font_changed = strcmp(editor->editor_font.buf, draft->font_path) != 0 ||
                  editor->editor_font_size != font_size;
 
-  if (font_changed)
+  if (font_changed &&
+      !ldki_editor_font_apply(editor, draft->font_path, font_size))
   {
-    if (!ldki_editor_font_apply(editor, draft->font_path, font_size))
-    {
-      return false;
-    }
-    new_font = editor->font;
-    new_font_instance = editor->font_instance;
+    return false;
   }
 
   if (!x_ini_load_file(editor->editor_config_path.buf, &ini, &error))
@@ -241,8 +239,6 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
       editor->ui.font = old_font_instance;
       editor->editor_font = old_font_path;
       editor->editor_font_size = old_font_size;
-      ldk_ui_windows_invalidate(&editor->ui);
-      ldki_editor_font_retire(editor, new_font, new_font_instance);
     }
     return false;
   }
@@ -318,15 +314,8 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
       editor->ui.font = old_font_instance;
       editor->editor_font = old_font_path;
       editor->editor_font_size = old_font_size;
-      ldk_ui_windows_invalidate(&editor->ui);
-      ldki_editor_font_retire(editor, new_font, new_font_instance);
     }
     return false;
-  }
-
-  if (font_changed)
-  {
-    ldki_editor_font_retire(editor, old_font, old_font_instance);
   }
 
   editor->restore_last_project = draft->restore_last_project;
@@ -823,4 +812,349 @@ void ldki_editor_settings_show(LDKEditor *opaque_editor, void *data)
     s_editor_settings_draft_reset(&draft, editor);
   }
   ldk_ui_end_horizontal(ui);
+}
+
+bool ldki_editor_ini_bool_write(
+    const XFSPath *path, const char *key, bool value)
+{
+  XIni ini = {0};
+  XIniError error = {0};
+  bool result;
+
+  if (path == NULL || key == NULL || !x_ini_load_file(path->buf, &ini, &error))
+  {
+    return false;
+  }
+
+  result = x_ini_set_bool(&ini, ".editor", key, value) &&
+           x_ini_write_file(path->buf, &ini, &error);
+  x_ini_free(&ini);
+  return result;
+}
+
+static bool s_editor_file_association_legacy_command_parse(
+    const char *command, LDKEditorFileAssociation *association)
+{
+  const char *cursor;
+  const char *begin;
+  const char *end;
+  size_t length;
+
+  if (command == NULL || association == NULL)
+  {
+    return false;
+  }
+
+  cursor = command;
+  while (*cursor != 0 && isspace((u8)*cursor))
+  {
+    ++cursor;
+  }
+
+  if (*cursor == 0)
+  {
+    return false;
+  }
+
+  if (*cursor == '"')
+  {
+    begin = ++cursor;
+    while (*cursor != 0 && *cursor != '"')
+    {
+      ++cursor;
+    }
+
+    if (*cursor != '"')
+    {
+      return false;
+    }
+
+    end = cursor++;
+  }
+  else
+  {
+    begin = cursor;
+    while (*cursor != 0 && !isspace((u8)*cursor))
+    {
+      ++cursor;
+    }
+    end = cursor;
+  }
+
+  length = (size_t)(end - begin);
+  if (length == 0 || length >= sizeof(association->program))
+  {
+    return false;
+  }
+
+  memcpy(association->program, begin, length);
+  association->program[length] = 0;
+
+  while (*cursor != 0 && isspace((u8)*cursor))
+  {
+    ++cursor;
+  }
+
+  snprintf(association->arguments, sizeof(association->arguments), "%s",
+      cursor);
+  return true;
+}
+
+bool ldki_editor_last_project_path_write(
+    LDKEditorContext *editor, const XFSPath *project_path)
+{
+  XIni ini = {0};
+  XIniError error = {0};
+  const char *value;
+  bool ok;
+
+  if (editor == NULL || editor->editor_config_path.length == 0)
+  {
+    return false;
+  }
+
+  value = project_path != NULL ? project_path->buf : "";
+  if (!x_ini_load_file(editor->editor_config_path.buf, &ini, &error))
+  {
+    return false;
+  }
+
+  ok = x_ini_set(&ini, ".editor", "last_project", value) &&
+       x_ini_set(&ini, ".editor", "last_scene",
+           project_path != NULL ? editor->last_scene_path.buf : "") &&
+       x_ini_write_file(editor->editor_config_path.buf, &ini, &error);
+  x_ini_free(&ini);
+  return ok;
+}
+
+void ldki_editor_last_project_path_update(LDKEditorContext *editor)
+{
+  if (editor == NULL || !editor->project.loaded)
+  {
+    return;
+  }
+
+  if (x_fs_path_compare(&editor->last_project_path,
+          &editor->project.project_file_path) != 0)
+  {
+    memset(&editor->last_scene_path, 0, sizeof(editor->last_scene_path));
+  }
+  editor->last_project_path = editor->project.project_file_path;
+  if (!ldki_editor_last_project_path_write(editor, &editor->last_project_path))
+  {
+    ldk_log_warning("Failed to persist the last opened project.\n");
+  }
+}
+
+void ldki_editor_last_scene_path_update(LDKEditorContext *editor)
+{
+  if (!editor || !editor->project.loaded ||
+      editor->current_scene_path.length == 0 ||
+      x_fs_path_compare(&editor->last_project_path,
+          &editor->project.project_file_path) != 0 ||
+      x_fs_path_compare(&editor->last_scene_path,
+          &editor->current_scene_path) == 0)
+  {
+    return;
+  }
+
+  editor->last_scene_path = editor->current_scene_path;
+  if (!ldki_editor_last_project_path_write(editor, &editor->last_project_path))
+  {
+    ldk_log_warning("Failed to persist the last opened scene.\n");
+  }
+}
+
+bool ldki_editor_config_load_from_ini(
+    LDKEditorContext *editor, XIni *ini)
+{
+  LDK_ASSERT(editor);
+  LDK_ASSERT(!editor->initialized);
+
+  // load .editor section
+  const char *EDITOR = ".editor";
+  const char *font_path;
+  const char *last_project;
+  const char *last_scene;
+  rgba32 legacy_selection_color;
+
+  editor->editor_font_size = x_ini_get_i32(ini, EDITOR, "font_size", 18);
+  if (editor->editor_font_size < 6 || editor->editor_font_size > 96)
+  {
+    ldk_log_warning("Invalid .editor font_size. Falling back to 18.\n");
+    editor->editor_font_size = 18;
+  }
+
+  editor->editor_ui_scale = x_ini_get_f32(ini, EDITOR, "ui_scale", 1.0f);
+  if (!isfinite(editor->editor_ui_scale) || editor->editor_ui_scale < 0.5f ||
+      editor->editor_ui_scale > 3.0f)
+  {
+    ldk_log_warning("Invalid .editor ui_scale. Falling back to 1.0.\n");
+    editor->editor_ui_scale = 1.0f;
+  }
+
+  editor->debug_color = x_ini_get_u32(
+      ini, EDITOR, "debug_color", LDK_EDITOR_DEBUG_COLOR_DEFAULT);
+
+  legacy_selection_color = x_ini_get_u32(
+      ini, EDITOR, "selection_color", LDK_EDITOR_SELECTION_COLOR_1_DEFAULT);
+  editor->selection_color_1 = x_ini_get_u32(
+      ini, EDITOR, "selection_color_1", legacy_selection_color);
+  editor->selection_color_2 = x_ini_get_u32(
+      ini, EDITOR, "selection_color_2", LDK_EDITOR_SELECTION_COLOR_2_DEFAULT);
+
+  editor->debug_line_width = x_ini_get_f32(ini, EDITOR,
+      "debug_line_width", LDK_EDITOR_DEBUG_LINE_WIDTH_DEFAULT);
+  if (!isfinite(editor->debug_line_width) ||
+      editor->debug_line_width < LDK_EDITOR_LINE_WIDTH_MIN ||
+      editor->debug_line_width > LDK_EDITOR_LINE_WIDTH_MAX)
+  {
+    ldk_log_warning(
+        "Invalid .editor debug_line_width. Falling back to 1.0.\n");
+    editor->debug_line_width = LDK_EDITOR_DEBUG_LINE_WIDTH_DEFAULT;
+  }
+
+  editor->selection_line_width = x_ini_get_f32(ini, EDITOR,
+      "selection_line_width", LDK_EDITOR_SELECTION_LINE_WIDTH_DEFAULT);
+  if (!isfinite(editor->selection_line_width) ||
+      editor->selection_line_width < LDK_EDITOR_LINE_WIDTH_MIN ||
+      editor->selection_line_width > LDK_EDITOR_LINE_WIDTH_MAX)
+  {
+    ldk_log_warning(
+        "Invalid .editor selection_line_width. Falling back to 1.0.\n");
+    editor->selection_line_width = LDK_EDITOR_SELECTION_LINE_WIDTH_DEFAULT;
+  }
+
+  editor->selection_pulse_seconds = x_ini_get_f32(ini, EDITOR,
+      "selection_pulse_seconds", LDK_EDITOR_SELECTION_PULSE_SECONDS_DEFAULT);
+  if (!isfinite(editor->selection_pulse_seconds) ||
+      editor->selection_pulse_seconds <
+          LDK_EDITOR_SELECTION_PULSE_SECONDS_MIN ||
+      editor->selection_pulse_seconds > LDK_EDITOR_SELECTION_PULSE_SECONDS_MAX)
+  {
+    ldk_log_warning(
+        "Invalid .editor selection_pulse_seconds. Falling back to 3.0.\n");
+    editor->selection_pulse_seconds =
+        LDK_EDITOR_SELECTION_PULSE_SECONDS_DEFAULT;
+  }
+
+  editor->restore_last_project =
+      x_ini_get_bool(ini, EDITOR, "restore_last_project", true);
+  last_project = x_ini_get(ini, EDITOR, "last_project", "");
+  if (last_project != NULL && last_project[0] != 0)
+  {
+    x_fs_path_set(&editor->last_project_path, last_project);
+    x_fs_path_normalize(&editor->last_project_path);
+  }
+  last_scene = x_ini_get(ini, EDITOR, "last_scene", "");
+  if (editor->last_project_path.length != 0 && last_scene && last_scene[0] &&
+      x_fs_path_set(&editor->last_scene_path, last_scene) &&
+      !x_fs_path_is_absolute(&editor->last_scene_path) &&
+      ldki_editor_scene_path_is_scene(&editor->last_scene_path))
+  {
+    x_fs_path_normalize(&editor->last_scene_path);
+  }
+  else
+  {
+    memset(&editor->last_scene_path, 0, sizeof(editor->last_scene_path));
+  }
+
+  x_smallstr_from_cstr(
+      &editor->editor_theme, x_ini_get(ini, EDITOR, "theme", "dark"));
+  font_path =
+      x_ini_get(ini, EDITOR, "font", "assets/InterDisplay-Regular.ttf");
+  if (font_path == NULL || font_path[0] == 0 ||
+      !x_fs_path_set(&editor->editor_font, font_path))
+  {
+    ldk_log_error("Invalid .editor font path.\n");
+    return false;
+  }
+
+  if (x_fs_path_is_absolute_cstr(editor->editor_font.buf))
+  {
+    x_fs_path_normalize(&editor->editor_font);
+  }
+
+  editor->editor_camera_fov =
+      x_ini_get_f32(ini, EDITOR, "camera_fov", 60.0f);
+  editor->editor_camera_near_clip =
+      x_ini_get_f32(ini, EDITOR, "camera_near_clip", 0.1f);
+  editor->editor_camera_far_clip =
+      x_ini_get_f32(ini, EDITOR, "camera_far_clip", 1000.0f);
+  editor->profile = x_ini_get_bool(ini, EDITOR, "profile", false);
+  editor->exclusive_mode =
+      x_ini_get_bool(ini, EDITOR, "expand_on_play", false);
+  editor->show_statistics =
+      x_ini_get_bool(ini, EDITOR, "show_statistics", false);
+  editor->file_explorer_open_folders_single_click = x_ini_get_bool(
+      ini, EDITOR, "file_explorer_open_folders_single_click", false);
+
+  ldki_editor_inspector_defaults_load(ini);
+
+  memset(editor->file_associations, 0, sizeof(editor->file_associations));
+  editor->file_association_count = 0;
+
+  const char *association_prefix = ".file_association.";
+  size_t association_prefix_length = strlen(association_prefix);
+  for (i32 section_i = 0; section_i < x_ini_section_count(ini) &&
+                            editor->file_association_count <
+                                LDK_EDITOR_FILE_ASSOCIATION_CAPACITY;
+       ++section_i)
+  {
+    const char *section = x_ini_section_name(ini, section_i);
+    if (section == NULL ||
+        strncmp(section, association_prefix, association_prefix_length) != 0)
+    {
+      continue;
+    }
+
+    LDKEditorFileAssociation *association =
+        &editor->file_associations[editor->file_association_count++];
+    const char *fallback_name = section + association_prefix_length;
+    const char *legacy_command;
+    const char *program;
+
+    snprintf(association->name, sizeof(association->name), "%s",
+        x_ini_get(ini, section, "name", fallback_name));
+    program = x_ini_get(ini, section, "program", "");
+    snprintf(association->program, sizeof(association->program), "%s",
+        program != NULL ? program : "");
+    snprintf(association->arguments, sizeof(association->arguments), "%s",
+        x_ini_get(ini, section, "arguments", ""));
+    snprintf(association->extensions, sizeof(association->extensions), "%s",
+        x_ini_get(ini, section, "extensions", ""));
+
+    legacy_command = x_ini_get(ini, section, "command", NULL);
+    if (association->program[0] == 0 && legacy_command != NULL)
+    {
+      s_editor_file_association_legacy_command_parse(
+          legacy_command, association);
+    }
+  }
+
+  if (editor->editor_camera_fov <= 1.0f ||
+      editor->editor_camera_fov >= 179.0f)
+  {
+    ldk_log_warning(
+        "Invalid .editor camera_fov. Falling back to 60 degrees.\n");
+    editor->editor_camera_fov = 60.0f;
+  }
+
+  if (editor->editor_camera_near_clip <= 0.0f)
+  {
+    ldk_log_warning(
+        "Invalid .editor camera_near_clip. Falling back to 0.1.\n");
+    editor->editor_camera_near_clip = 0.1f;
+  }
+
+  if (editor->editor_camera_far_clip <= editor->editor_camera_near_clip)
+  {
+    ldk_log_warning(
+        "Invalid .editor camera_far_clip. It must be greater than "
+        "camera_near_clip.\n");
+    editor->editor_camera_far_clip =
+        float_max(1000.0f, editor->editor_camera_near_clip * 1000.0f);
+  }
+
+  return true;
 }

@@ -1,5 +1,11 @@
 #include "../ldk_stdx.h"
 #include "ldk_editor_internal.h"
+#include "ldk_editor_animation.h"
+#include "ldk_editor_dock.h"
+#include "ldk_editor_file_explorer.h"
+#include "ldk_editor_scene_viewer.h"
+#include "ldk_editor_terrain.h"
+#include "ldk_editor_texture_atlas.h"
 #include "ldk_editor_settings.h"
 #include "ldk_editor_project_window.h"
 #include "module/ldk_ui.h"
@@ -426,14 +432,14 @@ static bool s_editor_dock_window_add(LDKEditorDockState *dock,
 /*
  * Registers an editor window with the dock system.
  *
- * This may be called before or after ldk_editor_dock_init(). Windows registered
+ * This may be called before or after ldki_editor_dock_init(). Windows registered
  * before initialization are preserved while the default dock tree is created.
  * Windows registered after initialization open as tabs in the focused dock.
  *
  * The supplied ID must be stable across runs so that a future serialized dock
  * layout can resolve the same window at startup.
  */
-bool ldk_editor_window_add(LDKEditor *editor, const LDKEditorWindow *window)
+bool ldki_editor_window_add(LDKEditor *editor, const LDKEditorWindow *window)
 {
   (void)editor;
 
@@ -1551,127 +1557,6 @@ static void s_editor_project_explorer_window(
   ldk_editor_file_explorer_show(opaque_editor, root_path);
 }
 
-static void s_editor_scene_window(LDKEditor *opaque_editor, void *data)
-{
-  LDKEditorContext *editor = (LDKEditorContext *)opaque_editor;
-  LDKUIContext *ui = &editor->ui;
-  LDKUIRect content_rect;
-  LDKUIRect image_rect;
-  LDKUITextureHandle texture;
-  (void)data;
-
-  ldki_editor_scene_view_toolbar_show(editor);
-  if (ui->current_layout == NULL)
-  {
-    return;
-  }
-
-  content_rect = ui->current_layout->content_rect;
-  float content_bottom = content_rect.y + content_rect.h;
-  content_rect.y = ui->current_layout->cursor.y;
-  content_rect.h = content_bottom - content_rect.y;
-  if (content_rect.w <= 0.0f || content_rect.h <= 0.0f)
-  {
-    return;
-  }
-
-  rgba32 panel_bg = ui->theme.colors[LDK_UI_COLOR_PANEL_BG];
-  ui->theme.colors[LDK_UI_COLOR_PANEL_BG] = 0x000000FFu;
-  ldk_ui_widget_panel(ui, 0x53434E42u, content_rect);
-  ui->theme.colors[LDK_UI_COLOR_PANEL_BG] = panel_bg;
-
-  image_rect = content_rect;
-  texture =
-      ldk_renderer_view_texture_get(editor->renderer, editor->scene_view);
-  if (texture != (LDKUITextureHandle)LDK_RHI_INVALID_RESOURCE)
-  {
-    ldk_ui_widget_image(ui, 0x53434E45u, texture,
-        ldk_renderer_view_texture_uv_get(editor->renderer), image_rect);
-    ldki_editor_gizmo_scene_view_set(editor, image_rect);
-
-    /* Rendered after the scene but composed after component icons. */
-    LDKUITextureHandle overlay = ldk_renderer_view_overlay_texture_request(
-        editor->renderer, editor->scene_view);
-    ldki_editor_terrain_view_update(editor, image_rect);
-    if (!editor->terrain_editor.enabled)
-      ldki_editor_gizmo_hover_update(editor);
-    LDKEntity icon_entity = x_handle_null();
-    bool icon_hovered = !editor->terrain_editor.enabled &&
-        ldki_editor_component_icons_show(editor, &icon_entity);
-    if (overlay != (LDKUITextureHandle)LDK_RHI_INVALID_RESOURCE)
-    {
-      ldk_ui_widget_image(&editor->ui, 0x47495A4Fu, overlay,
-          ldk_ui_rect(0.0f, 1.0f, 1.0f, -1.0f), image_rect);
-    }
-
-    /* One MouseUP decision for scene selection. An icon hit takes priority
-     * over mesh picking, so a second picker cannot overwrite its selection. */
-    if (ui->mouse && ui->current_window && ui->active_id == 0 &&
-        ui->hot_id == 0 &&
-        ui->hovered_window_id == ui->current_window->id &&
-        !editor->terrain_editor.enabled &&
-        !editor->gizmo.dragging &&
-        !editor->gizmo.drag_block_pick &&
-        editor->gizmo.hovered_axis == LDK_EDITOR_GIZMO_AXIS_NONE &&
-        ldk_os_mouse_button_up(
-            (LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT))
-    {
-      LDKPoint cursor = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
-      if (ldk_rectf_contains(
-              &image_rect, (float)cursor.x, (float)cursor.y) &&
-          ldk_rectf_contains(
-              &ui->clip_rect, (float)cursor.x, (float)cursor.y))
-      {
-        if (icon_hovered)
-        {
-          editor->selected_entity = icon_entity;
-        }
-        else
-        {
-          ldki_editor_scene_view_pick(editor, cursor);
-        }
-
-        if (!x_handle_is_null(editor->selected_entity))
-        {
-          editor->selected_system_id = 0;
-          editor->scene_properties_selected = false;
-        }
-      }
-    }
-  }
-
-  /*
-   * Keep the current render target while the user is dragging any resize
-   * handle. The image above simply stretches during the interaction. Once the
-   * mouse is released, request the final panel extent; the renderer applies it
-   * on the next view submission before the UI consumes the new texture handle.
-   */
-  bool resize_interaction =
-      ui->mouse &&
-      ldk_os_mouse_button_is_pressed(
-          (LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT);
-  if (!resize_interaction &&
-      editor->scene_view != LDK_RENDERER_VIEW_INVALID)
-  {
-    float scale = editor->ui_frame_scale > 0.0f
-        ? editor->ui_frame_scale
-        : 1.0f;
-    u32 width = (u32)lroundf(content_rect.w * scale);
-    u32 height = (u32)lroundf(content_rect.h * scale);
-    if (width == 0)
-    {
-      width = 1;
-    }
-    if (height == 0)
-    {
-      height = 1;
-    }
-
-    (void)ldk_renderer_view_extent_set(
-        editor->renderer, editor->scene_view, width, height);
-  }
-}
-
 static void s_editor_inspector_window(LDKEditor *opaque_editor, void *data)
 {
   LDKEditorContext *editor = (LDKEditorContext *)opaque_editor;
@@ -1715,7 +1600,7 @@ static bool s_editor_builtin_windows_add(
   {
     LDKEditorWindow window = {.id = LDK_EDITOR_WINDOW_SCENE,
         .title = "Scene",
-        .function = s_editor_scene_window,
+        .function = ldki_editor_scene_viewer_show,
         .data = NULL};
 
     if (!s_editor_dock_window_add(
@@ -1814,7 +1699,6 @@ static void s_editor_dock_window_profile_begin(LDKEditorWindowId window_id)
   static LDKProfilerSource profiler_source = {0};
   static LDKProfilerSource scene_catalog_source = {0};
   static LDKProfilerSource tag_catalog_source = {0};
-  static LDKProfilerSource grouping_catalog_source = {0};
   static LDKProfilerSource package_catalog_source = {0};
   static LDKProfilerSource settings_source = {0};
   static LDKProfilerSource project_source = {0};
@@ -1859,10 +1743,6 @@ static void s_editor_dock_window_profile_begin(LDKEditorWindowId window_id)
   case LDK_EDITOR_WINDOW_TAG_CATALOG:
     source = &tag_catalog_source;
     name = "Editor Window: Tag Catalog";
-    break;
-  case LDK_EDITOR_WINDOW_GROUPING_CATALOG:
-    source = &grouping_catalog_source;
-    name = "Editor Window: Grouping Catalog";
     break;
   case LDK_EDITOR_WINDOW_PACKAGE_CATALOG:
     source = &package_catalog_source;
@@ -4250,7 +4130,7 @@ static void s_editor_dock_layout_reset_preserving_windows(
   s_editor_dock_resize_reset(&dock->resize);
 }
 
-bool ldk_editor_dock_init(LDKEditorContext *editor)
+bool ldki_editor_dock_init(LDKEditorContext *editor)
 {
   if (editor == NULL)
   {
@@ -4325,7 +4205,7 @@ bool ldk_editor_dock_init(LDKEditorContext *editor)
   return true;
 }
 
-void ldk_editor_dock_update(LDKEditorContext *editor)
+void ldki_editor_dock_update(LDKEditorContext *editor)
 {
   LDKEditorDockState *dock = &s_editor_dock;
   if (editor == NULL || !dock->initialized)
@@ -4390,7 +4270,7 @@ void ldk_editor_dock_update(LDKEditorContext *editor)
   }
 }
 
-void ldk_editor_dock_terminate(LDKEditorContext *editor)
+void ldki_editor_dock_terminate(LDKEditorContext *editor)
 {
   (void)editor;
   ldki_editor_animation_terminate();

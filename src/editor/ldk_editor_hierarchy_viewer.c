@@ -1,6 +1,9 @@
 #include "ldk.h"
 #include <ldk_profiler.h>
 #include "ldk_editor_internal.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_hierarchy_viewer.h"
+#include "ldk_editor_scene_ops.h"
 #include <component/ldk_transform.h>
 #include <module/ldk_scenegraph.h>
 #include <module/ldk_scene_manager.h>
@@ -157,7 +160,7 @@ bool ldki_editor_selected_entity_get(
   return true;
 }
 
-void ldki_editor_entity_display_name(
+static void s_editor_entity_display_name(
     const LDKEntityInfo *info, LDKEntity entity, char *out, size_t out_size)
 {
   const char *name = NULL;
@@ -342,7 +345,7 @@ static void s_editor_hierarchy_entity_draw(LDKEditorContext *editor,
   icon.color = editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_OBJECT];
 
-  ldki_editor_entity_display_name(info, entity, label, sizeof(label));
+  s_editor_entity_display_name(info, entity, label, sizeof(label));
 
   if (*has_selection && ldki_editor_entity_equal(*selected_entity, entity))
   {

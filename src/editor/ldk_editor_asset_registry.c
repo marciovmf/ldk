@@ -1,5 +1,6 @@
 #include "ldk_editor_asset_registry.h"
 #include "ldk_editor_internal.h"
+#include "ldk_editor_console.h"
 
 #include <ldk_package.h>
 #include <module/ldk_asset_source.h>

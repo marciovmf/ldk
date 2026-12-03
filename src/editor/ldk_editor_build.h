@@ -1,0 +1,26 @@
+#ifndef LDK_EDITOR_BUILD_H
+#define LDK_EDITOR_BUILD_H
+
+#include "ldk_editor_internal.h"
+
+typedef struct LDKEditorProjectBuildResult
+{
+  LDKEditorProjectActionType action_type;
+  LDKEditorProjectBuildContinuation continuation;
+  LDKEditorJobStatus status;
+  XFSPath project_file_path;
+  XSmallstr project_name;
+} LDKEditorProjectBuildResult;
+
+const char *ldki_editor_cmake_native_arch_get(void);
+bool ldki_editor_package_build_request(
+    LDKEditorContext *editor, const char *arguments);
+bool ldki_editor_project_build_cancel_request(LDKEditorContext *editor);
+XFSPath ldki_editor_cmake_path_get(LDKWindow owner);
+void ldki_editor_project_build_state_clear(LDKEditorContext *editor);
+bool ldki_editor_project_build_update(LDKEditorContext *editor,
+    LDKEditorProjectBuildResult *completion);
+bool ldki_editor_project_build_begin(
+    LDKEditorContext *editor, const LDKEditorProjectAction *action);
+
+#endif // LDK_EDITOR_BUILD_H

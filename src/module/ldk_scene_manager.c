@@ -339,7 +339,7 @@ static const LDKScene *s_scene_load(LDKSceneManager *manager,
 
   if (ecs && !ldk_scene_systems_validate_bindings(&ecs->system, &systems))
   {
-    ldk_scene_result_set_error(result, "invalid scene system grouping binding");
+    ldk_scene_result_set_error(result, "invalid scene system configuration");
     ldk_scene_systems_clear(&systems);
     free(text);
     return NULL;

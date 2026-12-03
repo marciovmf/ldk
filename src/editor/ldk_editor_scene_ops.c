@@ -1,5 +1,8 @@
 #include "ldk_editor_scene_ops.h"
 #include "ldk_editor_internal.h"
+#include "ldk_editor_animation.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_settings.h"
 #include "ldk_os.h"
 #include <ldk_scene.h>
 #include <ldk_game.h>
@@ -16,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ldk_editor_asset_registry.h"
 
 typedef struct LDKEditorSceneEntityList
 {
@@ -2011,3 +2015,92 @@ bool ldki_editor_scene_add_primitive(
   return true;
 }
 
+bool ldki_editor_scene_is_dirty(const LDKEditorContext *editor)
+{
+  return editor && (editor->scene_dirty || editor->undo.position > 0);
+}
+
+void ldki_editor_set_title(LDKEditorContext *editor)
+{
+  XSmallstr title;
+  x_smallstr_format(&title, "LDK Engine v%d.%d.%d - %s", LDK_VERSION_MAJOR,
+      LDK_VERSION_MINOR, LDK_VERSION_PATCH,
+      editor->project.loaded ? editor->project.name.buf : "<NO PROJECT>");
+  if (ldki_editor_scene_is_dirty(editor))
+  {
+    x_smallstr_append_cstr(&title, " *");
+  }
+  ldk_os_window_title_set(editor->window, title.buf);
+}
+
+/* Track changes not represented by undo; the history tracks the rest. */
+void ldki_editor_scene_dirty_set(LDKEditorContext *editor, bool dirty)
+{
+  if (!editor)
+  {
+    return;
+  }
+  const bool was_dirty = ldki_editor_scene_is_dirty(editor);
+  if (dirty) ldki_editor_asset_registry_invalidate(editor);
+  editor->scene_dirty = dirty;
+  /* Brush samples may call this every frame. Refresh unconditionally when
+   * clearing dirty state because the undo history may already be cleared. */
+  if (!dirty || was_dirty != ldki_editor_scene_is_dirty(editor))
+    ldki_editor_set_title(editor);
+}
+
+bool ldki_editor_scene_discard_confirm(LDKEditorContext *editor)
+{
+  if (!ldki_editor_scene_is_dirty(editor))
+  {
+    return true;
+  }
+  return ldk_os_dialog_show_ok_cancel(editor->window,
+      "Unsaved scene changes",
+      "You have unsaved changes in the scene. Click OK to proceed and "
+      "discard these changes, or Cancel to return to editing.");
+}
+
+/* Restore the editor scene only when the game module has registered its
+ * components. Missing or damaged scenes do not prevent the project opening. */
+void ldki_editor_last_scene_restore(LDKEditorContext *editor)
+{
+  XFSPath path = {0};
+
+  if (!editor || !editor->restore_last_scene_pending ||
+      !editor->project.loaded || ldk_game_get() == NULL)
+  {
+    return;
+  }
+
+  editor->restore_last_scene_pending = false;
+  if (!editor->last_scene_path.length ||
+      editor->current_scene_path.length != 0)
+  {
+    return;
+  }
+
+  x_fs_path(&path, editor->project.run_root_path.buf,
+      editor->last_scene_path.buf);
+  x_fs_path_normalize(&path);
+  if (!x_fs_path_is_file(&path))
+  {
+    char message[512];
+    snprintf(message, sizeof(message),
+        "Last scene '%s' is missing; opening project without a scene.",
+        editor->last_scene_path.buf);
+    ldki_editor_log_warning(editor, message);
+    memset(&editor->last_scene_path, 0, sizeof(editor->last_scene_path));
+    if (!ldki_editor_last_project_path_write(editor, &editor->last_project_path))
+    {
+      ldk_log_warning("Failed to clear missing last scene.\n");
+    }
+    return;
+  }
+
+  if (!ldki_editor_scene_load(editor, &path))
+  {
+    ldki_editor_log_warning(editor,
+        "Could not restore the last scene; project remains open.");
+  }
+}

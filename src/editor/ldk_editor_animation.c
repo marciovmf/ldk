@@ -1,5 +1,9 @@
 /* Animation authoring window, compiled independently from Dock. */
 #include "ldk_editor_internal.h"
+#include "ldk_editor_animation.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_dock.h"
+#include "ldk_editor_hierarchy_viewer.h"
 #include <ctype.h>
 #include <ldk_keyframe_animation.h>
 #include <ldk_property.h>

@@ -122,4 +122,10 @@ LDKEditorUIRowSlotAction ldk_editor_ui_row_slot_texture_atlas(LDKEditorContext *
     const char *label, u32 group_depth, const LDKAssetInfo *info,
     bool readonly, bool has_value, XFSPath *path, const LDKEditorUIUndoProperty *undo_property);
 
+void ldki_editor_undo_frame_end(LDKEditorContext *editor);
+bool ldki_editor_view_texture_show(LDKEditorContext *editor,
+    LDKUITextureHandle texture, LDKUIId panel_id, LDKUIId image_id,
+    LDKUIRect *out_image_rect);
+u32 ldki_editor_input_window(LDKEditorContext *editor, const char *title);
+
 #endif

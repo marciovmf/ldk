@@ -2,6 +2,11 @@
  * owns the editable height data; imported source images are never modified. */
 #include "ldk_editor_atlas.h"
 #include "ldk_editor_internal.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_hierarchy_viewer.h"
+#include "ldk_editor_inspector.h"
+#include "ldk_editor_scene_ops.h"
+#include "ldk_editor_terrain.h"
 #include "ldk_editor_ui.h"
 
 #include <component/ldk_camera.h>

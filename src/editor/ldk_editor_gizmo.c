@@ -1,4 +1,9 @@
 #include "ldk_editor_internal.h"
+#include "ldk_editor_gizmo.h"
+#include "ldk_editor_hierarchy_viewer.h"
+#include "ldk_editor_input.h"
+#include "ldk_editor_inspector.h"
+#include "ldk_editor_scene_ops.h"
 
 #include <ldk.h>
 #include <ldk_mesh.h>

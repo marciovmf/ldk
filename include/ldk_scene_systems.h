@@ -18,7 +18,6 @@ extern "C" {
  * System associations belonging to the open scene, not to the scene catalog.
  * Initialize with {0}. The list owns its storage and must be cleared when the
  * scene is discarded. Unknown system IDs are retained.
- * grouping_ids is reserved compatibility storage, always zero.
  * Requirements belong to registered systems; scenes cannot override them.
  * data/data_sizes mirror ids by index.
  * Each non-NULL data pointer owns one zero-initialized struct whose address
@@ -28,7 +27,6 @@ extern "C" {
 typedef struct LDKSceneSystems
 {
   u64 *ids;
-  u64 *grouping_ids;
   void **data;
   u32 *data_sizes;
   u32 count;
@@ -56,15 +54,6 @@ LDK_API bool ldk_scene_systems_contains(const LDKSceneSystems *systems, u64 id);
  * @group ldk.scene_systems
  */
 LDK_API bool ldk_scene_systems_add(LDKSceneSystems *systems, u64 id);
-/** Deprecated: grouping_id is ignored.
- * @param systems Scene systems configuration being read or written.
- * @param id Identifier of the target object.
- * @param grouping_id Identifier of the grouping.
- * @return True if the operation succeeds; false otherwise.
- * @group ldk.scene_systems
- */
-LDK_API bool ldk_scene_systems_add_with_grouping(
-    LDKSceneSystems *systems, u64 id, u64 grouping_id);
 /**
  * @brief Remove the scene systems.
  * @param systems Scene systems configuration being read or written.
@@ -73,23 +62,6 @@ LDK_API bool ldk_scene_systems_add_with_grouping(
  * @group ldk.scene_systems
  */
 LDK_API bool ldk_scene_systems_remove(LDKSceneSystems *systems, u64 id);
-/** Deprecated: validates membership only; grouping_id is ignored.
- * @param systems Scene systems configuration being read or written.
- * @param system_id Identifier of the system.
- * @param grouping_id Identifier of the grouping.
- * @return True if the operation succeeds; false otherwise.
- * @group ldk.scene_systems
- */
-LDK_API bool ldk_scene_systems_grouping_set(
-    LDKSceneSystems *systems, u64 system_id, u64 grouping_id);
-/** Returns the registered system requirement hash, or zero if unavailable.
- * @param systems Scene systems configuration being read or written.
- * @param system_id Identifier of the system.
- * @return The resulting numeric value.
- * @group ldk.scene_systems
- */
-LDK_API u64 ldk_scene_systems_grouping_get(
-    const LDKSceneSystems *systems, u64 system_id);
 
 /** Allocate zero-initialized data for registered systems. No callbacks run.
  * Existing instances keep their values; a descriptor size change is rejected.
@@ -152,7 +124,8 @@ LDK_API bool ldk_scene_systems_load_tml_file(
  * stop_missing) before clearing entities or releasing the old instances.
  * start is idempotent for an already active instance; different data restarts it.
  */
-/** Validate registered system/grouping bindings without changing runtime state.
+/** Report unregistered scene system IDs without changing runtime state.
+ * Unknown IDs are retained and do not cause failure.
  * @param registry Registry on which the operation is performed.
  * @param systems Scene systems configuration being read or written.
  * @return True if the operation succeeds; false otherwise.

@@ -37,4 +37,10 @@ bool ldki_editor_scene_play_apply_component(
 bool ldki_editor_scene_play_apply_system(
     struct LDKEditorContext *editor, u64 system_id);
 
+void ldki_editor_scene_dirty_set(struct LDKEditorContext *editor, bool dirty);
+bool ldki_editor_scene_discard_confirm(struct LDKEditorContext *editor);
+bool ldki_editor_scene_is_dirty(const struct LDKEditorContext *editor);
+void ldki_editor_set_title(struct LDKEditorContext *editor);
+void ldki_editor_last_scene_restore(struct LDKEditorContext *editor);
+
 #endif // LDK_EDITOR_SCENE_OPS_H

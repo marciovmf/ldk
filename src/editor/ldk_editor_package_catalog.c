@@ -8,6 +8,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "ldk_editor_build.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_dock.h"
+#include "ldk_editor_project.h"
 
 typedef struct LDKEditorPackageRule
 {

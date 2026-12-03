@@ -1,5 +1,9 @@
 #include "ldk_editor_project_create.h"
 #include "ldk_editor_internal.h"
+#include "ldk_editor_build.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_dock.h"
+#include "ldk_editor_project.h"
 #include "ldk_editor_project_options.h"
 #include "ldk_os.h"
 #include <module/ldk_ui.h>
@@ -120,3 +124,53 @@ void ldki_editor_project_create_window(LDKEditor *opaque_editor, void *data)
   s_editor_project_create_show((LDKEditorContext *)opaque_editor);
 }
 
+bool ldki_editor_project_create_window_open(LDKEditorContext *editor)
+{
+  if (editor == NULL)
+  {
+    return false;
+  }
+
+  if (editor->create_project_window_show)
+  {
+    return ldki_editor_window_show(LDK_EDITOR_WINDOW_CREATE_PROJECT);
+  }
+
+  if (editor->create_project_window_open_requested)
+  {
+    return true;
+  }
+
+  editor->create_project_window_open_requested = true;
+  return true;
+}
+
+void ldki_editor_project_create_window_update(LDKEditorContext *editor)
+{
+  if (editor->create_project_window_close_requested)
+  {
+    ldki_editor_window_remove(LDK_EDITOR_WINDOW_CREATE_PROJECT);
+    editor->create_project_window_show = false;
+    editor->create_project_window_close_requested = false;
+  }
+
+  if (editor->create_project_window_open_requested &&
+      !editor->create_project_window_show)
+  {
+    LDKEditorWindow window = {.id = LDK_EDITOR_WINDOW_CREATE_PROJECT,
+        .title = "Create Project",
+        .function = ldki_editor_project_create_window,
+        .data = NULL};
+
+    if (ldki_editor_window_add((LDKEditor *)editor, &window))
+    {
+      editor->create_project_window_show = true;
+    }
+    else
+    {
+      ldki_editor_log_error(editor, "Failed to open Create Project window.");
+    }
+
+    editor->create_project_window_open_requested = false;
+  }
+}

@@ -1,4 +1,7 @@
 #include "ldk_editor_internal.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_dock.h"
+#include "ldk_editor_scene_catalog.h"
 #include "ldk_ui_drag_n_drop.h"
 #include "module/ldk_ui.h"
 #include <module/ldk_scene_manager.h>
@@ -375,14 +378,6 @@ static void s_tag_catalog_draft_load(LDKEditorContext *editor)
   s_tag_catalog.draft_loaded = true;
 }
 
-void ldki_editor_tag_catalog_open(LDKEditorContext *editor)
-{
-  if (!editor)
-    return;
-
-  ldki_editor_window_show(LDK_EDITOR_WINDOW_TAG_CATALOG);
-}
-
 const char *ldki_editor_tag_name_get(LDKEditorContext *editor, u32 bit)
 {
   static const char *fallback = "tag";
@@ -393,7 +388,7 @@ const char *ldki_editor_tag_name_get(LDKEditorContext *editor, u32 bit)
   return s_tag_catalog.names[bit];
 }
 
-void ldki_editor_tag_catalog_sync(LDKEditorContext *editor)
+static void s_editor_tag_catalog_sync(LDKEditorContext *editor)
 {
   if (!editor)
     return;
@@ -764,7 +759,7 @@ void ldki_editor_scene_catalog_open(LDKEditorContext *editor)
 
 void ldki_editor_scene_catalog_sync(LDKEditorContext *editor)
 {
-  ldki_editor_tag_catalog_sync(editor);
+  s_editor_tag_catalog_sync(editor);
 
   if (editor->scene_catalog.close_requested)
     ldki_editor_window_hide(LDK_EDITOR_WINDOW_SCENE_CATALOG);

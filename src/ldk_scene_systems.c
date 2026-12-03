@@ -188,7 +188,6 @@ static bool s_scene_systems_reserve(
     LDKSceneSystems *systems, u32 min_capacity)
 {
   u64 *ids;
-  u64 *grouping_ids;
   void **data;
   u32 *data_sizes;
   u32 capacity;
@@ -199,13 +198,13 @@ static bool s_scene_systems_reserve(
   }
 
   if (systems->capacity >= min_capacity && systems->ids &&
-      systems->grouping_ids && systems->data && systems->data_sizes)
+      systems->data && systems->data_sizes)
   {
     return true;
   }
 
   capacity = systems->capacity ? systems->capacity : 8u;
-  if (systems->ids && systems->grouping_ids && capacity < min_capacity &&
+  if (systems->ids && capacity < min_capacity &&
       capacity <= UINT32_MAX / 2u)
   {
     capacity *= 2u;
@@ -227,14 +226,12 @@ static bool s_scene_systems_reserve(
   }
 
   ids = (u64 *)malloc(sizeof(*ids) * (size_t)capacity);
-  grouping_ids = (u64 *)malloc(sizeof(*grouping_ids) * (size_t)capacity);
   data = (void **)calloc(capacity, sizeof(*data));
   data_sizes = (u32 *)calloc(capacity, sizeof(*data_sizes));
-  if (!ids || !grouping_ids || !data || !data_sizes)
+  if (!ids || !data || !data_sizes)
   {
     free(data_sizes);
     free(data);
-    free(grouping_ids);
     free(ids);
     return false;
   }
@@ -248,26 +245,14 @@ static bool s_scene_systems_reserve(
           sizeof(*data_sizes) * (size_t)systems->count);
     }
     memcpy(ids, systems->ids, sizeof(*ids) * (size_t)systems->count);
-    if (systems->grouping_ids)
-    {
-      memcpy(grouping_ids, systems->grouping_ids,
-          sizeof(*grouping_ids) * (size_t)systems->count);
-    }
-    else
-    {
-      memset(grouping_ids, 0,
-          sizeof(*grouping_ids) * (size_t)systems->count);
-    }
   }
 
   free(systems->ids);
-  free(systems->grouping_ids);
   free(systems->data);
   free(systems->data_sizes);
   systems->data = data;
   systems->data_sizes = data_sizes;
   systems->ids = ids;
-  systems->grouping_ids = grouping_ids;
   systems->capacity = capacity;
   return true;
 }
@@ -384,7 +369,6 @@ void ldk_scene_systems_clear(LDKSceneSystems *systems)
   free(systems->data);
   free(systems->data_sizes);
   free(systems->ids);
-  free(systems->grouping_ids);
   memset(systems, 0, sizeof(*systems));
 }
 
@@ -394,12 +378,6 @@ bool ldk_scene_systems_contains(const LDKSceneSystems *systems, u64 id)
 }
 
 bool ldk_scene_systems_add(LDKSceneSystems *systems, u64 id)
-{
-  return ldk_scene_systems_add_with_grouping(systems, id, 0);
-}
-
-bool ldk_scene_systems_add_with_grouping(
-    LDKSceneSystems *systems, u64 id, u64 grouping_id)
 {
   if (!systems || id == 0)
   {
@@ -418,8 +396,6 @@ bool ldk_scene_systems_add_with_grouping(
   }
 
   systems->ids[systems->count] = id;
-  (void)grouping_id;
-  systems->grouping_ids[systems->count] = 0;
   systems->data[systems->count] = NULL;
   systems->data_sizes[systems->count] = 0;
   systems->count += 1u;
@@ -467,55 +443,12 @@ bool ldk_scene_systems_remove(LDKSceneSystems *systems, u64 id)
       sizeof(*systems->data_sizes) * (size_t)(systems->count - index - 1u));
   memmove(&systems->ids[index], &systems->ids[index + 1u],
       sizeof(*systems->ids) * (size_t)(systems->count - index - 1u));
-  if (systems->grouping_ids)
-  {
-    memmove(&systems->grouping_ids[index],
-        &systems->grouping_ids[index + 1u],
-        sizeof(*systems->grouping_ids) *
-            (size_t)(systems->count - index - 1u));
-  }
   systems->count -= 1u;
   return true;
 }
 
-bool ldk_scene_systems_grouping_set(
-    LDKSceneSystems *systems, u64 system_id, u64 grouping_id)
-{
-  u32 index;
-
-  if (!s_scene_system_find_index(systems, system_id, &index))
-  {
-    return false;
-  }
-
-  if (!systems->grouping_ids &&
-      !s_scene_systems_reserve(systems, systems->count))
-  {
-    return false;
-  }
-
-  (void)grouping_id;
-  systems->grouping_ids[index] = 0;
-  return true;
-}
-
-u64 ldk_scene_systems_grouping_get(
-    const LDKSceneSystems *systems, u64 system_id)
-{
-  LDKSystemDesc desc = {0};
-  LDKSystemRegistry *registry = ldk_engine_is_initialized()
-      ? ldk_ecs_system_registry_get() : NULL;
-  if (!ldk_scene_systems_contains(systems, system_id) || !registry ||
-      !ldk_system_registry_find_by_id(registry, system_id, &desc))
-  {
-    return 0;
-  }
-  return ldk_ecs_grouping_id(desc.component_types, desc.component_count);
-}
-
-
 static bool s_scene_system_id_parse(
-    const TMLEntry *entry, bool allow_zero, u64 *out_id)
+    const TMLEntry *entry, u64 *out_id)
 {
   i64 integer;
   TMLString string;
@@ -529,7 +462,7 @@ static bool s_scene_system_id_parse(
 
   if (tml_entry_get_i64(entry, &integer))
   {
-    if (integer < 0 || (!allow_zero && integer == 0))
+    if (integer <= 0)
     {
       return false;
     }
@@ -547,7 +480,7 @@ static bool s_scene_system_id_parse(
   errno = 0;
   value = strtoull(string.data, &end, 0);
   if (errno == ERANGE || end == string.data || *end != 0 ||
-      (!allow_zero && value == 0))
+      value == 0)
   {
     return false;
   }
@@ -614,7 +547,6 @@ bool ldk_scene_systems_from_tml(
       const TMLNode *child = tml_node_child_at(parse.document, node, i);
       const TMLEntry *entry;
       u64 id;
-      u64 grouping_id = 0;
 
       if (!child)
       {
@@ -623,7 +555,7 @@ bool ldk_scene_systems_from_tml(
       }
 
       entry = tml_node_find_entry(parse.document, child, "id");
-      if (!s_scene_system_id_parse(entry, false, &id))
+      if (!s_scene_system_id_parse(entry, &id))
       {
         ldk_scene_result_set_error(result, "invalid scene system id");
         goto failed;
@@ -637,7 +569,7 @@ bool ldk_scene_systems_from_tml(
         goto failed;
       }
 
-      if (!ldk_scene_systems_add_with_grouping(&systems, id, grouping_id))
+      if (!ldk_scene_systems_add(&systems, id))
       {
         ldk_scene_result_set_error(result, "failed to allocate scene systems");
         goto failed;

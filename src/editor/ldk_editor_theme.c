@@ -1,4 +1,6 @@
 #include "ldk_editor_internal.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_dock.h"
 #include "ldk_editor_theme.h"
 #include "ldk_editor_color_picker.h"
 #include <ldk.h>
@@ -15,6 +17,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ldk_image.h>
+#include <module/ldk_rhi.h>
 
 #define LDK_EDITOR_CONFIG_FILE "editor.ini"
 #define LDK_EDITOR_THEME_METRIC_COUNT 10u
@@ -529,7 +533,7 @@ static void s_editor_theme_editor_register(LDKEditorContext *editor)
       .function = s_editor_theme_editor_window,
       .data = NULL};
 
-  if (!ldk_editor_window_add((LDKEditor *)editor, &window))
+  if (!ldki_editor_window_add((LDKEditor *)editor, &window))
   {
     ldki_editor_log_warning(
         editor, "Could not register the Theme Editor window.");
@@ -1507,4 +1511,70 @@ static void s_editor_theme_editor_show(LDKEditorContext *editor)
   }
 
   ldk_ui_end_horizontal(ui);
+}
+
+bool ldki_editor_icon_atlas_load(LDKEditorContext *editor)
+{
+  LDK_ASSERT(editor);
+  LDK_ASSERT(editor->renderer);
+
+  LDKImage *image_atlas = ldk_image_create_from_memory(
+      ldk_editor_icon_atlas_png, ldk_editor_icon_atlas_png_size);
+  if (image_atlas == NULL)
+  {
+    ldk_log_error("Failed to load the embedded editor icon atlas.\n");
+    return false;
+  }
+
+  LDKRendererTextureOptions options = {0};
+  ldk_renderer_texture_options_defaults(&options);
+  options.generate_mipmaps = true;
+  options.min_filter = LDK_RHI_FILTER_LINEAR;
+  options.mag_filter = LDK_RHI_FILTER_LINEAR;
+  options.mip_filter = LDK_RHI_FILTER_NONE;
+
+  options.wrap_u = LDK_RHI_WRAP_CLAMP_TO_EDGE;
+  options.wrap_v = LDK_RHI_WRAP_CLAMP_TO_EDGE;
+
+  LDKResourceTexture texture_atlas = ldk_renderer_texture_create_from_image(
+      editor->renderer, image_atlas, &options);
+
+  if (ldk_renderer_texture_null().id == texture_atlas.id)
+  {
+    ldk_log_error("Failed to create the editor icon atlas texture.\n");
+    return false;
+  }
+
+  editor->ui_atlas = texture_atlas;
+  return true;
+}
+
+void ldki_editor_theme_icons_set(LDKEditorContext *editor, LDKUITheme *theme)
+{
+  LDKUIIcon icon = {0};
+  icon.color = 0xFFFFFFFF;
+  icon.size = ldk_sizef(24, 24);
+  icon.texture =
+      ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
+
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_CHEV_RIGHT];
+  theme->icons[LDK_UI_THEME_ICON_TREE_NODE_COLLAPSED] = icon;
+
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_CHEV_DOWN];
+  theme->icons[LDK_UI_THEME_ICON_TREE_NODE_EXPANDED] = icon;
+
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_CHECKBOX_UNCHECKED];
+  theme->icons[LDK_UI_THEME_ICON_TOGGLE_UNCHECKED] = icon;
+
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_CHECKBOX_CHECKED];
+  theme->icons[LDK_UI_THEME_ICON_TOGGLE_CHECKED] = icon;
+
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_MORE_HORIZ];
+  theme->icons[LDK_UI_THEME_ICON_MORE_HORIZ] = icon;
+
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_MORE_VERT];
+  theme->icons[LDK_UI_THEME_ICON_MORE_VERT] = icon;
+
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_EJECT];
+  theme->icons[LDK_UI_THEME_ICON_EJECT] = icon;
 }

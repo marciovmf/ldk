@@ -1,4 +1,6 @@
 #include "ldk_editor_internal.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_dock.h"
 
 #include <float.h>
 #include <stddef.h>
@@ -7,6 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdx/stdx_thread.h>
+
+static void s_editor_console_append(LDKEditorContext *editor,
+    LDKEditorConsoleEntryType type, const char *message);
 
 
 //------------------------------------------------------------
@@ -765,7 +770,7 @@ void ldki_editor_console_update(LDKEditorContext *editor)
   while (pending)
   {
     LDKEditorConsolePendingLog *next = pending->next;
-    ldki_editor_console_append(editor, pending->type, pending->message);
+    s_editor_console_append(editor, pending->type, pending->message);
     free(pending);
     pending = next;
   }
@@ -774,7 +779,7 @@ void ldki_editor_console_update(LDKEditorContext *editor)
     char warning[128];
     snprintf(warning, sizeof(warning),
         "Console omitted %u log messages (pending queue full).", dropped);
-    ldki_editor_console_append(
+    s_editor_console_append(
         editor, LDK_EDITOR_CONSOLE_ENTRY_WARNING, warning);
   }
 
@@ -792,7 +797,7 @@ void ldki_editor_console_update(LDKEditorContext *editor)
   }
 }
 
-void ldki_editor_console_append(LDKEditorContext *editor,
+static void s_editor_console_append(LDKEditorContext *editor,
     LDKEditorConsoleEntryType type, const char *message)
 {
   size_t message_length;
@@ -860,7 +865,7 @@ static void s_editor_console(LDKEditorContext *editor)
   if (ldk_ui_input_box(ui, input.buf, X_SMALLSTR_MAX_LENGTH) &
       LDK_UI_INPUT_BOX_COMMITTED)
   {
-    ldki_editor_console_append(editor, LDK_EDITOR_CONSOLE_ENTRY_RAW, input.buf);
+    s_editor_console_append(editor, LDK_EDITOR_CONSOLE_ENTRY_RAW, input.buf);
     ldk_editor_command_run(editor, input.buf);
     x_smallstr_clear(&input);
   }
@@ -874,4 +879,22 @@ static void s_editor_console(LDKEditorContext *editor)
 void ldk_editor_console_show(LDKEditor *editor)
 {
   s_editor_console(editor);
+}
+
+void ldki_editor_log_error(LDKEditorContext *editor, const char *msg)
+{
+  (void)editor;
+  ldk_log_error("%s\n", msg ? msg : "<null error>");
+}
+
+void ldki_editor_log_warning(LDKEditorContext *editor, const char *msg)
+{
+  (void)editor;
+  ldk_log_warning("%s\n", msg ? msg : "<null warning>");
+}
+
+void ldki_editor_log_info(LDKEditorContext *editor, const char *msg)
+{
+  (void)editor;
+  ldk_log_info("%s\n", msg ? msg : "<null info>");
 }

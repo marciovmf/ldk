@@ -1,5 +1,8 @@
 #include "ldk_editor_project_window.h"
 #include "ldk_editor_internal.h"
+#include "ldk_editor_build.h"
+#include "ldk_editor_console.h"
+#include "ldk_editor_project.h"
 #include "ldk_editor_project_options.h"
 #include "ldk_os.h"
 #include <module/ldk_ui.h>
