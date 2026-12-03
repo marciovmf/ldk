@@ -53,9 +53,9 @@ scene:
                   min_slope_degrees: 0.0
                   slope_blend_degrees: 0.0
                   paint_mask: ""
-                - name: "sand"
-                  min_height: 0.622222245
-                  blend_width: 0.087500006
+                - name: "Sand"
+                  min_height: 0.540000021
+                  blend_width: 0.0316518098
                   color: 4293835007
                   noise_low_color: 1296843263
                   noise_high_color: 4294967295
@@ -101,14 +101,14 @@ scene:
                     use_noise_height: false
                     blade_width: 0.100000001
                     curvature: 0.0799999982
-                    wind_strength: 0.150000006
-                    interaction_recovery_time: 2.5
+                    wind_strength: 0.248024657
+                    interaction_recovery_time: 6.02373028
                     bottom_color: 894446335
                     top_color: 2309577983
-                    use_noise_color: false
-                    use_custom_noise_palette: false
-                    noise_color_stop_0_color: 3401742847
-                    noise_color_stop_1_color: 2797234943
+                    use_noise_color: true
+                    use_custom_noise_palette: true
+                    noise_color_stop_0_color: 1601913855
+                    noise_color_stop_1_color: 3401742847
                     noise_color_stop_2_color: 1890277119
                     noise_color_stop_3_color: 1115506943
                   density_encoding: "u8-base64"
@@ -339,7 +339,7 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: 9.20695019, 13.7444210, 13.8110409
+            local_position: 9.20695019, 13.7444210, 14.3930149
             local_scale: 1.00000000, 1.00000000, 1.00000000
             local_rotation: -0.488704830, 0.199410096, 0.115819179, 0.841420889
         - type: 4294967289 # LDKDirectionalLight
@@ -349,37 +349,6 @@ scene:
             enabled: true
             casts_shadows: true
     - entity: 3
-      parent: -1
-      flags: 0
-      name: "Rock"
-      name_hash: "0xcaa6172bef74e234"
-      components:
-        - type: 4294967294 # LDKTransform
-          fields:
-            local_position: 0.00000000, 0.00000000, 0.00000000
-            local_scale: 1.00000000, 1.00000000, 1.00000000
-            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
-        - type: 4294967288 # LDKInstancedMeshSource
-          fields:
-            source_asset: "guid:00a84ebf69d54da0b882fe1f89a8a5f3"
-            mesh_index: 0
-            casts_shadows: true
-            billboard: false
-            materials:
-              - slot: 0
-                material_type: 4
-                material_color: 0xffffffff
-                material_specular: 0
-                material_shininess: 32
-                material_emission: 0
-              - slot: 1
-                material_type: 4
-                material_color: 0xffffffff
-                material_specular: 0
-                material_shininess: 32
-                material_emission: 0
-            instances:
-    - entity: 4
       parent: -1
       flags: 0
       name: "Text"
@@ -406,7 +375,7 @@ scene:
             volume: 0.895678103
             loop: true
             play_on_start: true
-    - entity: 5
+    - entity: 4
       parent: -1
       flags: 0
       name: "Sprite_character"
@@ -497,7 +466,7 @@ scene:
         wind_direction_degrees: 0.00000000
         wind_force: 0.515662670
         wind_speed: 0.313253045
-        color_noise_texture: -1
+        color_noise_texture: "guid:8863044ac8f24ca0b584624d154d9429"
         color_noise_scale: 0.0199999996
         color_stop_1_position: 0.300000012
         color_stop_2_position: 0.720000029
