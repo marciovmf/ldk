@@ -26,7 +26,7 @@ fullscreen=false
 icon_path=assets/ldk.ico
 
 [.editor]
-play_current_scene=true
+play_current_scene=false
 build_on_play=false
 
 [.flags]
@@ -103,7 +103,7 @@ a145aa9c5cfe4b97a685f413a27bac49=assets/materials/concrete.material
 a3b18e7d5f4f492091bf63bb493905bf=assets/textures/concrete_seamless.png
 b3270e4074934ad693aa2c6a9c47f1af=assets/dungeon/textures/passage_arch_alpha.png
 b981ad736c8348f2801c853bb478da1f=assets/textures/container2_specular.png
-c27814d2491f43e996afd7852db83567=material/tree_leavs.material
+c27814d2491f43e996afd7852db83567=material/tree_leaves.material
 d0d925a271be42a19505d1cb28acbfe0=assets/textures/water/voronoise_3.png
 d66384e3cacf4e929156bd8d9dd640e4=assets/textures/particle/transparent/light_03.png
 db3f16c2382e4163bd76a631819cdaa0=assets/textures/dungeon/floor_normal.png
@@ -111,5 +111,5 @@ dd5e3a6c3f3046a4b468097e0b29bf4f=assets/skybox/sky_07.skybox
 de2c7bfe1fa44a2fa0aba6c3e877dfcb=assets/textures/water/water_normal.png
 e07508a6d8434a9f9ba6ca897c009067=assets/textures/dev_L_water2.jpg
 e9a49bdec7df454f9761473ebe4c74e9=scenes/island_test.scene
-ebdef13e91a94ca7bf7c6e4ef0b8bf95=assets/materials/tftf_projectile.tml
+ebdef13e91a94ca7bf7c6e4ef0b8bf95=assets/materials/tftf_projectile.material
 fb68aa3a6809438b941e8b6b16067e0a=assets/megaman.atlas
