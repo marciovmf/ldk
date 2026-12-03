@@ -1612,6 +1612,36 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_GIZMO_CAMERA];
       icon.color = flat_color;
     }
+    else if (component_type == LDK_COMPONENT_TYPE_PARTICLE_EMITTER)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PARTICLE];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_KEYFRAME_ANIMATION_SOURCE)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_FILE_TYPE_ANIMATION];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_DIRECTIONAL_LIGHT)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_DIRECTIONAL];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_SPOT_LIGHT)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_SPOT];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_POINT_LIGHT)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_POINT];
+      icon.color = flat_color;
+    }
+    else if (component_type == LDK_COMPONENT_TYPE_MATERIAL_INSTANCE)
+    {
+      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_FILE_TYPE_MATERIAL];
+      icon.color = flat_color;
+    }
     else if (component_type == LDK_COMPONENT_TYPE_POST_PROCESSING)
     {
       icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_POSTFX];
