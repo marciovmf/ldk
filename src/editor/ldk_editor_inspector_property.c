@@ -1522,11 +1522,6 @@ static void s_editor_inspector_field_or_array_draw(LDKEditorContext *editor,
     LDKEntity entity, u32 component_type, const LDKComponentMeta *meta,
     const LDKComponentFieldMeta *field, void *component)
 {
-  if (component_type == LDK_COMPONENT_TYPE_POST_PROCESSING &&
-      field->group == NULL && field->type == LDK_FIELD_BOOL &&
-      field->offset == offsetof(LDKPostProcessing, enabled))
-    return;
-
   if (field->type == LDK_FIELD_ARRAY && field->array_meta)
   {
     if (field >= meta->fields && field < meta->fields + meta->field_count)

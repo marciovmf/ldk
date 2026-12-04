@@ -2095,7 +2095,7 @@ void ldk_engine_frame(void)
           ldk_ecs_component_is_enabled(
               *entity, LDK_COMPONENT_TYPE_POST_PROCESSING))
       {
-        renderer_post_processing.enabled = post_processing->enabled;
+        renderer_post_processing.enabled = true;
         renderer_post_processing.tonemapping_enabled =
             post_processing->tonemapping_enabled;
         renderer_post_processing.exposure = post_processing->exposure;

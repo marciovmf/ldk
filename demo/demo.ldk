@@ -26,7 +26,7 @@ fullscreen=false
 icon_path=assets/ldk.ico
 
 [.editor]
-play_current_scene=false
+play_current_scene=true
 build_on_play=false
 
 [.flags]
@@ -55,7 +55,7 @@ count=2
 1.name=base
 
 [.box]
-dummy.box=assets/tftf_island.material|assets/ldk.ico
+game.box=**/**
 
 [.box_imports]
 @package/ldk_prototype_textures.box=1
@@ -72,6 +72,7 @@ dummy.box=assets/tftf_island.material|assets/ldk.ico
 06dea35107f5484391dbe6c17ee8872d=assets/dungeon/material/passage.material
 0ac8656a9e2b4b5cb8f1bb0834ccdfae=assets/textures/foliage/shaded/sprite_0074.png
 0ddbdd95522b426990307fbd0c622849=assets/tftf_island.material
+10d6865870bf452fa8a8acf278271116=assets/skybox/sky_010.skybox
 1172ea3fbd294fe0a06fe7995cc28517=assets/textures/particle/transparent/smoke_01.png
 12ff9bad0d5f41f99d853a8fd7786dc4=assets/textures/particle/transparent/muzzle_05.png
 161248d0e2a84e069ea9e14e3a9ae392=assets/textures/dungeon/passage.png
@@ -81,6 +82,7 @@ dummy.box=assets/tftf_island.material|assets/ldk.ico
 2a2274f7b4ae4c419b028b5925470057=assets/textures/megaman.png
 30bcaee3fc744120ae001e584974345e=scenes/base.scene
 39713355207d44508b72346a6d9b9d9a=material/tree_leaves_02.material
+39de2932aa644e8f93861d1e6742ca89=assets/textures/water/water_caustics.png
 3c31893a7ead4f38a91f0d8089d2e152=assets/textures/tree/T_Leaf_02.png
 48eb3ae88f28460cad9fd0b4de4ee77b=material/tree_trunk.material
 4d6c5980ff694520919876ae812628a7=assets/textures/crosshair.png
@@ -98,12 +100,15 @@ dummy.box=assets/tftf_island.material|assets/ldk.ico
 8c971596f2f4427f9d000b8841780955=assets/textures/water/clouds_2.png
 95e645cbd47e44808a6a479adeba99b1=assets/mesh/brutalist_hub.mesh
 988f0bd6d9d44cda96f6ccd51d5a0a4f=assets/InterDisplay-Regular.ttf
+9bf6617de5d2414a8c26ffd31263c15b=assets/skybox/sky_09.skybox
 9f24677fee9a48e987dc392962545a6b=assets/dungeon/textures/wall_brick_alpha.png
 a145aa9c5cfe4b97a685f413a27bac49=assets/materials/concrete.material
 a3b18e7d5f4f492091bf63bb493905bf=assets/textures/concrete_seamless.png
+b12f4b6293824357963d2c42c3971e4e=assets/skybox/sky_06.skybox
 b3270e4074934ad693aa2c6a9c47f1af=assets/dungeon/textures/passage_arch_alpha.png
 b981ad736c8348f2801c853bb478da1f=assets/textures/container2_specular.png
 c27814d2491f43e996afd7852db83567=material/tree_leaves.material
+c3c7030459b44521a1d7246a3b64d653=assets/textures/water/water_noise.png
 d0d925a271be42a19505d1cb28acbfe0=assets/textures/water/voronoise_3.png
 d66384e3cacf4e929156bd8d9dd640e4=assets/textures/particle/transparent/light_03.png
 db3f16c2382e4163bd76a631819cdaa0=assets/textures/dungeon/floor_normal.png

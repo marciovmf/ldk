@@ -15,7 +15,6 @@
 static LDKPostProcessing s_post_processing_make_default(void)
 {
   LDKPostProcessing post_processing = {0};
-  post_processing.enabled = true;
   post_processing.tonemapping_enabled = false;
   post_processing.exposure = 0.0f;
   post_processing.bloom_enabled = false;

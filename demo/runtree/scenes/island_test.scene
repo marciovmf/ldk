@@ -34,7 +34,6 @@ scene:
             skybox_asset: -1
         - type: 4294967286 # LDKPostProcessing
           fields:
-            enabled: true
             tonemapping_enabled: false
             exposure: 0.00000000
             bloom_enabled: false

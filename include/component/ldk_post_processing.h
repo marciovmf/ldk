@@ -51,8 +51,6 @@ extern "C" {
   //@component
   typedef struct LDKPostProcessing
   {
-    bool enabled;
-
     //@begin_group "Tonemapping"
     //@inspect header_toggle
     bool tonemapping_enabled;

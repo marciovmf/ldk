@@ -18,7 +18,6 @@
 #include <module/ldk_ecs.h>
 #include <module/ldk_scene_manager.h>
 #include <component/ldk_transform.h>
-#include <component/ldk_post_processing.h>
 #include <component/ldk_material_instance.h>
 #include <ctype.h>
 #include <inttypes.h>
@@ -1730,35 +1729,6 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       if (editor->editor_state != LDK_EDITOR_STATE_STOPED)
       {
         enabled_rect.x -= 24.0f + LDK_UI_DEFAULT_SPACING;
-      }
-      if (component_type == LDK_COMPONENT_TYPE_POST_PROCESSING && meta &&
-          component)
-      {
-        for (u32 i = 0; i < meta->field_count; ++i)
-        {
-          const LDKComponentFieldMeta *field = &meta->fields[i];
-          if (field->group || field->type != LDK_FIELD_BOOL ||
-              field->offset != offsetof(LDKPostProcessing, enabled) ||
-              meta->size < sizeof(bool) ||
-              field->offset > meta->size - sizeof(bool))
-            continue;
-
-          LDKUIRect effect_rect = enabled_rect;
-          effect_rect.x -= 24.0f + LDK_UI_DEFAULT_SPACING;
-          LDKUIId effect_id = 2166136261u;
-          effect_id = (effect_id ^ 0x504F5354u) * 16777619u;
-          effect_id = (effect_id ^ entity.index) * 16777619u;
-          effect_id = (effect_id ^ entity.version) * 16777619u;
-          if (effect_id == 0u) effect_id = 1u;
-          bool value = ((LDKPostProcessing *)component)->enabled;
-          ldk_ui_begin_disabled(ui,
-              (field->flags & LDK_FIELD_FLAG_READONLY) != 0);
-          bool next = ldk_ui_widget_toggle(ui, effect_id, value, effect_rect);
-          ldk_ui_end_disabled(ui);
-          ldki_editor_inspector_header_toggle_write(editor, entity,
-              component_type, meta, field, component, next);
-          break;
-        }
       }
       bool enabled = ldk_ecs_component_is_enabled(entity, component_type);
       // Explicit-rectangle widgets use the supplied ID directly: unlike
