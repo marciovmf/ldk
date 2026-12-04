@@ -590,6 +590,8 @@ bool ldk_meta_write_header(LDKMetaState* state, const char* output_path)
   }
   fprintf(out, "    default: return NULL;\n  }\n}\n#endif\n\n");
 
+  ldk_meta_write_functions(out, state);
+
   fprintf(out, "#endif // LDK_COMPONENT_METADATA_IMPLEMENTATION \n");
   fprintf(out, "#endif // LDK_COMPONENTS_GENERATED_H\n");
 

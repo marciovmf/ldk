@@ -66,12 +66,14 @@ LDK_API void ldk_ecs_terminate(void);
  * @return The requested value.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API LDKEntity ldk_ecs_entity_create(void);
 /**
  * @brief Destroy the ECS entity.
  * @param entity Entity to inspect or modify.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API void ldk_ecs_entity_destroy(LDKEntity entity);
 
 /** @brief Instantiate a prefab as ordinary ECS entities.
@@ -83,6 +85,7 @@ LDK_API void ldk_ecs_entity_destroy(LDKEntity entity);
  * @return Root entity on success; null on a structural failure.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API LDKEntity ldk_ecs_prefab_instantiate(LDKAssetPrefab prefab);
 
 // ---------------------------------------------------------------------------
@@ -122,6 +125,7 @@ LDK_API const void *ldk_ecs_component_get_const(
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API bool ldk_ecs_component_remove(
     LDKEntity entity, u32 component_type);
 /**
@@ -151,6 +155,7 @@ LDK_API u64 ldk_ecs_grouping_id(
  * @return True when the queried condition holds; false otherwise.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API bool ldk_ecs_component_is_enabled(LDKEntity entity, u32 component_type);
 /**
  * @brief Enable or disable one component instance.
@@ -160,6 +165,7 @@ LDK_API bool ldk_ecs_component_is_enabled(LDKEntity entity, u32 component_type);
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API bool ldk_ecs_component_enabled_set(
     LDKEntity entity, u32 component_type, bool enabled);
 /**
@@ -232,6 +238,7 @@ LDK_API bool ldk_ecs_system_unregister(u64 id);
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API bool ldk_ecs_system_start(u64 id);
 /**
  * @brief Stop the ECS system.
@@ -239,6 +246,7 @@ LDK_API bool ldk_ecs_system_start(u64 id);
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API bool ldk_ecs_system_stop(u64 id);
 /**
  * @brief Check whether the ECS system is started.
@@ -246,7 +254,20 @@ LDK_API bool ldk_ecs_system_stop(u64 id);
  * @return True when the queried condition holds; false otherwise.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API bool ldk_ecs_system_is_started(u64 id);
+
+/** Find the first registered system with an exact name, or zero. */
+//@function string=name
+LDK_API u64 ldk_ecs_system_find_by_name(const char *name);
+
+/** Pause or resume an individual registered system without destroying its state. */
+//@function
+LDK_API bool ldk_ecs_system_pause_set(u64 id, bool paused);
+
+/** Return the individual system pause flag (not the registry pause flag). */
+//@function
+LDK_API bool ldk_ecs_system_is_paused_by_id(u64 id);
 
 /** Suspend/resume execution without destroying individual system state.
  * @return True if the operation succeeds; false otherwise.
@@ -264,6 +285,7 @@ LDK_API bool ldk_ecs_system_resume(void);
  * @return True when the queried condition holds; false otherwise.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API bool ldk_ecs_system_is_paused(void);
 
 // ---------------------------------------------------------------------------
@@ -292,6 +314,7 @@ LDK_API bool ldk_ecs_entity_foreach(LDKECSEntityIterFn fn, void *user);
  * @return Number of matching entries.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API u32 ldk_ecs_entity_component_count(LDKEntity entity);
 /**
  * @brief Read the type ID of an entity component by index.
@@ -301,6 +324,7 @@ LDK_API u32 ldk_ecs_entity_component_count(LDKEntity entity);
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.module.ecs
  */
+//@function out
 LDK_API bool ldk_ecs_entity_component_type_at(
     LDKEntity entity, u32 component_index, u32 *out_component_type);
 /**
@@ -317,6 +341,7 @@ LDK_API const char *ldk_ecs_entity_name_get(LDKEntity entity);
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.module.ecs
  */
+//@function string=name
 LDK_API bool ldk_ecs_entity_name_set(LDKEntity entity, const char *name);
 /**
  * @brief Get the stored hash of an entity name.
@@ -324,7 +349,29 @@ LDK_API bool ldk_ecs_entity_name_set(LDKEntity entity, const char *name);
  * @return Computed identifier or hash.
  * @group ldk.module.ecs
  */
+//@function
 LDK_API u64 ldk_ecs_entity_name_hash_get(LDKEntity entity);
+
+/** Test whether the entity handle is alive in the active ECS. */
+//@function
+LDK_API bool ldk_ecs_entity_is_alive(LDKEntity entity);
+
+/** Find the first non-editor, non-pending-delete entity with this name hash.
+ * Returns a null handle for zero, no match or an unavailable registry.
+ * Duplicate names resolve in entity registry iteration order.
+ */
+//@function
+LDK_API LDKEntity ldk_ecs_entity_find_by_name_hash(u64 hash);
+
+/** Find by authoring name, including in builds that retain only name hashes. */
+//@function string=name
+LDK_API LDKEntity ldk_ecs_entity_find_by_name(const char *name);
+
+/** Find the first non-editor, non-pending-delete entity with a component.
+ * Includes disabled component instances; returns a null handle if absent.
+ */
+//@function
+LDK_API LDKEntity ldk_ecs_entity_find_by_component(u32 component_type);
 /**
  * @brief Assign the stored hash of an entity name.
  * @param entity Entity to inspect or modify.

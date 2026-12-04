@@ -90,7 +90,7 @@ static bool s_scene_entity_is_editor_only(LDKEntity entity)
 static LDKSceneDiagnosticFn s_scene_diagnostic_handler;
 static void *s_scene_diagnostic_user;
 static LDKSceneProperties s_scene_properties = {
-    0xc4dcffffu, 0x786c60ffu, 0.3f, false, 0xb0c4d8ffu, 0.01f, 10.0f};
+    0xc4dcffffu, 0x786c60ffu, 0.3f, false, 0xb0c4d8ffu, 0.01f, 10.0f, {0}};
 
 void ldk_scene_diagnostic_handler_set(
     LDKSceneDiagnosticFn handler, void *user)
@@ -113,6 +113,7 @@ void ldk_scene_properties_defaults(LDKSceneProperties *properties)
   properties->fog_color = 0xb0c4d8ffu;
   properties->fog_density = 0.01f;
   properties->fog_start = 10.0f;
+  memset(&properties->script, 0, sizeof(properties->script));
 }
 
 const LDKSceneProperties *ldk_scene_properties_get(void)
@@ -130,7 +131,16 @@ bool ldk_scene_properties_set(const LDKSceneProperties *properties)
     return false;
   }
 
+  LDKAssetPath script = {0};
+  if (properties->script.length &&
+      (properties->script.length > LDK_ASSET_PATH_MAX_LENGTH ||
+          properties->script.buf[properties->script.length] != 0 ||
+          !ldk_asset_path_set(&script, properties->script.buf) ||
+          script.length != properties->script.length))
+    return false;
+
   s_scene_properties = *properties;
+  s_scene_properties.script = script;
   return true;
 }
 
@@ -704,6 +714,18 @@ static bool s_read_scene_properties(const TMLDocument *doc,
   if (!node)
   {
     return true;
+  }
+
+  entry = s_node_find_entry(doc, node, "script");
+  if (entry)
+  {
+    TMLString script;
+    if (!tml_node_get_string(doc, node, "script", &script) ||
+        (script.size && !ldk_asset_path_set(&out_properties->script, script.data)))
+    {
+      s_result_error(result, "invalid scene script reference");
+      return false;
+    }
   }
 
   entry = s_node_find_entry(doc, node, "ambient_sky_color");
@@ -4345,6 +4367,12 @@ static bool s_scene_to_tml(XStrBuilder *out,
       (double)properties->fog_density);
   x_strbuilder_append_format(out, "    fog_start: %#.9g\n",
       (double)properties->fog_start);
+  if (properties->script.length)
+  {
+    x_strbuilder_append(out, "    script: ");
+    s_append_asset_reference(out, properties->script.buf);
+    x_strbuilder_append(out, "\n");
+  }
   x_strbuilder_append(out, "  entities:\n");
 
   if (!ldk_ecs_entity_foreach(s_write_entity_callback, &context))

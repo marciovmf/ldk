@@ -1,6 +1,7 @@
 #include "../ldk_stdx.h"
 #include "ldk_editor_dock_private.h"
 #include "ldk_editor_animation.h"
+#include "ldk_editor_graph.h"
 #include "ldk_editor_file_explorer.h"
 #include "ldk_editor_game_viewer.h"
 #include "ldk_editor_inspector.h"
@@ -93,6 +94,17 @@ bool ldki_editor_dock_windows_register(LDKEditorContext *editor)
     return false;
   }
   ldki_editor_window_hide(LDK_EDITOR_WINDOW_ANIMATION);
+
+  LDKEditorWindow graph_window = {.id = LDK_EDITOR_WINDOW_GRAPH,
+      .title = "Graph Editor",
+      .function = ldki_editor_graph_window_show,
+      .data = NULL};
+  if (!ldki_editor_window_add((LDKEditor *)editor, &graph_window))
+  {
+    ldk_log_error("Failed to register the Graph Editor window.\n");
+    return false;
+  }
+  ldki_editor_window_hide(LDK_EDITOR_WINDOW_GRAPH);
 
   LDKEditorWindow atlas_window = {.id = LDK_EDITOR_WINDOW_TEXTURE_ATLAS,
       .title = "Texture Atlas",

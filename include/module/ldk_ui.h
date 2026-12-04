@@ -414,6 +414,7 @@ extern "C"
     LDK_UI_ITEM_TAB_BAR = 17,
     LDK_UI_ITEM_RESIZE_HANDLE = 18,
     LDK_UI_ITEM_SLIDER_INPUT = 19,
+    LDK_UI_ITEM_GRAPH = 20,
   } LDKUIItemType;
 
   /** @group ldk.module.ui */

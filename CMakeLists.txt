@@ -386,7 +386,10 @@ function(ldk_game_build)
   ldk_collect_headers_from_dir(GAME_NATIVE_COMPONENT_HEADERS "${INCLUDE_DIR}/component")
   set(GAME_NATIVE_METADATA_INPUTS
     ${GAME_NATIVE_COMPONENT_HEADERS} ${GAME_NATIVE_SYSTEM_HEADERS}
-    "${INCLUDE_DIR}/module/ldk_audio.h")
+    "${INCLUDE_DIR}/module/ldk_audio.h"
+    "${INCLUDE_DIR}/module/ldk_ecs.h"
+    "${INCLUDE_DIR}/module/ldk_asset_manager.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ldk_script_math.h")
 
   # Track the complete metadata input set, including .c/.cpp function-system
   # sources. When an input is removed, the remaining files can all be older
@@ -591,6 +594,9 @@ list(APPEND LDK_SOURCE
   ${INCLUDE_DIR}/ldk_project.h      src/ldk_project.c
   ${INCLUDE_DIR}/ldk_package.h      src/ldk_package.c
   ${INCLUDE_DIR}/ldk_scene.h        src/ldk_scene.c src/ldk_scene_internal.h
+  ${INCLUDE_DIR}/ldk_script.h       src/ldk_script.c
+  ${INCLUDE_DIR}/ldk_function.h     src/ldk_function.c
+  src/ldk_script_math.h
   ${INCLUDE_DIR}/ldk_scene_systems.h src/ldk_scene_systems.c
   ${INCLUDE_DIR}/ldk_raycast.h      src/ldk_raycast.c
   ${INCLUDE_DIR}/ldk_debug_draw.h   src/ldk_debug_draw.c
@@ -615,6 +621,8 @@ list(APPEND LDK_SOURCE
   ${INCLUDE_DIR}/module/ldk_rhi.h             src/module/ldk_rhi.c
   ${INCLUDE_DIR}/module/ldk_system.h          src/module/ldk_system.c
   ${INCLUDE_DIR}/module/ldk_ui.h              src/module/ldk_ui.c src/module/ldk_ui_theme_io.c
+  ${INCLUDE_DIR}/module/ldk_ui_graph.h
+  src/module/ui/ldk_ui_graph.inl
   ${INCLUDE_DIR}/module/ldk_scenegraph.h      src/module/ldk_scenegraph.c
   ${INCLUDE_DIR}/module/ldk_scene_manager.h   src/module/ldk_scene_manager.c
 
@@ -788,6 +796,7 @@ set(LDK_COMET_SOURCES
   src/tool/comet/ldk_comet_component.c
   src/tool/comet/ldk_comet_system.c
   src/tool/comet/ldk_comet_callback.c
+  src/tool/comet/ldk_comet_function.c
   src/tool/comet/ldk_comet_parse.c
   src/tool/comet/ldk_comet_emit.c
   src/tool/comet/ldk_comet_validate.c
@@ -822,6 +831,9 @@ if (NOT OPTION_LDK_USE_PREBUILT OR OPTION_BUILD_GAME_LAUNCHER)
     ${LDK_ENGINE_COMPONENT_HEADERS}
     ${LDK_ENGINE_SYSTEM_HEADERS}
     ${INCLUDE_DIR}/module/ldk_audio.h
+    ${INCLUDE_DIR}/module/ldk_ecs.h
+    ${INCLUDE_DIR}/module/ldk_asset_manager.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ldk_script_math.h
   )
 
   set(LDK_ENGINE_METADATA_INPUTS_STAMP
@@ -961,6 +973,8 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_editor_dock_windows.c
     src/editor/ldk_editor_animation.h
     src/editor/ldk_editor_animation.c
+    src/editor/ldk_editor_graph.h
+    src/editor/ldk_editor_graph.c
     src/editor/ldk_editor_texture_atlas.h
     src/editor/ldk_editor_texture_atlas.c
     src/editor/ldk_editor_terrain.h
@@ -1138,6 +1152,8 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
   ldk_test_build(TARGET test_module_entity SOURCES src/tests/test_ldk_entity.c)
   ldk_test_build(TARGET test_module_component SOURCES src/tests/test_ldk_component.c)
   ldk_test_build(TARGET test_module_system SOURCES src/tests/test_ldk_system.c)
+  ldk_test_build(TARGET test_ldk_script SOURCES src/tests/test_ldk_script.c)
+  target_compile_definitions(test_ldk_script PRIVATE LDK_EDITOR)
   ldk_test_build(TARGET test_ldk_comet SOURCES src/tests/test_ldk_comet.c ${LDK_COMET_SOURCES})
   target_compile_definitions(test_ldk_comet PRIVATE
     LDK_COMET_TEST_FIXTURE=\"${CMAKE_CURRENT_SOURCE_DIR}/src/tests/comet_fixture.h\"

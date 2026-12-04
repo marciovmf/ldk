@@ -1,0 +1,182 @@
+/**
+ * # Scene scripts
+ * Minimal serializable graph and native runtime for scene scripts.
+ */
+#ifndef LDK_SCRIPT_H
+#define LDK_SCRIPT_H
+
+#include <ldk_common.h>
+#include <ldk_asset.h>
+#include <ldk_function.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define LDK_SCRIPT_TML_VERSION 3u
+#define LDK_SCRIPT_VARIABLE_CAPACITY 32u
+#define LDK_SCRIPT_VARIABLE_NAME_CAPACITY 64u
+#define LDK_SCRIPT_NODE_CAPACITY 64u
+#define LDK_SCRIPT_LINK_CAPACITY 128u
+#define LDK_SCRIPT_LITERAL_CAPACITY 96u
+
+typedef enum LDKScriptNodeKind
+{
+  LDK_SCRIPT_NODE_SCENE_START,
+  LDK_SCRIPT_NODE_FLOAT,
+  LDK_SCRIPT_NODE_ADD,
+  LDK_SCRIPT_NODE_PRINT,
+  LDK_SCRIPT_NODE_FUNCTION,
+  LDK_SCRIPT_NODE_STRING,
+  LDK_SCRIPT_NODE_SUBTRACT,
+  LDK_SCRIPT_NODE_MULTIPLY,
+  LDK_SCRIPT_NODE_DIVIDE,
+  LDK_SCRIPT_NODE_MODULO,
+  LDK_SCRIPT_NODE_NEGATE,
+  LDK_SCRIPT_NODE_I32_ADD,
+  LDK_SCRIPT_NODE_I32_SUBTRACT,
+  LDK_SCRIPT_NODE_I32_MULTIPLY,
+  LDK_SCRIPT_NODE_I32_DIVIDE,
+  LDK_SCRIPT_NODE_I32_MODULO,
+  LDK_SCRIPT_NODE_U32_ADD,
+  LDK_SCRIPT_NODE_U32_SUBTRACT,
+  LDK_SCRIPT_NODE_U32_MULTIPLY,
+  LDK_SCRIPT_NODE_U32_DIVIDE,
+  LDK_SCRIPT_NODE_U32_MODULO,
+  LDK_SCRIPT_NODE_U64_ADD,
+  LDK_SCRIPT_NODE_U64_SUBTRACT,
+  LDK_SCRIPT_NODE_U64_MULTIPLY,
+  LDK_SCRIPT_NODE_U64_DIVIDE,
+  LDK_SCRIPT_NODE_U64_MODULO,
+  LDK_SCRIPT_NODE_FLOAT_EQUAL,
+  LDK_SCRIPT_NODE_FLOAT_NOT_EQUAL,
+  LDK_SCRIPT_NODE_FLOAT_LESS,
+  LDK_SCRIPT_NODE_FLOAT_LESS_EQUAL,
+  LDK_SCRIPT_NODE_FLOAT_GREATER,
+  LDK_SCRIPT_NODE_FLOAT_GREATER_EQUAL,
+  LDK_SCRIPT_NODE_I32_EQUAL,
+  LDK_SCRIPT_NODE_I32_NOT_EQUAL,
+  LDK_SCRIPT_NODE_I32_LESS,
+  LDK_SCRIPT_NODE_I32_LESS_EQUAL,
+  LDK_SCRIPT_NODE_I32_GREATER,
+  LDK_SCRIPT_NODE_I32_GREATER_EQUAL,
+  LDK_SCRIPT_NODE_U32_EQUAL,
+  LDK_SCRIPT_NODE_U32_NOT_EQUAL,
+  LDK_SCRIPT_NODE_U32_LESS,
+  LDK_SCRIPT_NODE_U32_LESS_EQUAL,
+  LDK_SCRIPT_NODE_U32_GREATER,
+  LDK_SCRIPT_NODE_U32_GREATER_EQUAL,
+  LDK_SCRIPT_NODE_U64_EQUAL,
+  LDK_SCRIPT_NODE_U64_NOT_EQUAL,
+  LDK_SCRIPT_NODE_U64_LESS,
+  LDK_SCRIPT_NODE_U64_LESS_EQUAL,
+  LDK_SCRIPT_NODE_U64_GREATER,
+  LDK_SCRIPT_NODE_U64_GREATER_EQUAL,
+  LDK_SCRIPT_NODE_AND,
+  LDK_SCRIPT_NODE_OR,
+  LDK_SCRIPT_NODE_XOR,
+  LDK_SCRIPT_NODE_BOOL_EQUAL,
+  LDK_SCRIPT_NODE_NOT,
+  LDK_SCRIPT_NODE_ENTITY_EQUAL,
+  LDK_SCRIPT_NODE_I32_TO_FLOAT,
+  LDK_SCRIPT_NODE_U32_TO_FLOAT,
+  LDK_SCRIPT_NODE_U64_TO_FLOAT,
+  LDK_SCRIPT_NODE_BRANCH,
+  LDK_SCRIPT_NODE_FOR_RANGE,
+  LDK_SCRIPT_NODE_FOR_EACH_ENTITY,
+  LDK_SCRIPT_NODE_FOR_EACH_COMPONENT,
+  LDK_SCRIPT_NODE_VARIABLE_GET,
+  LDK_SCRIPT_NODE_VARIABLE_SET,
+  LDK_SCRIPT_NODE_COUNT
+} LDKScriptNodeKind;
+
+typedef enum LDKScriptPin
+{
+  LDK_SCRIPT_PIN_EXEC_IN = 1,
+  LDK_SCRIPT_PIN_EXEC_OUT,
+  LDK_SCRIPT_PIN_FLOAT_A,
+  LDK_SCRIPT_PIN_FLOAT_B,
+  LDK_SCRIPT_PIN_FLOAT_OUT,
+  LDK_SCRIPT_PIN_STRING_OUT = 6,
+  LDK_SCRIPT_PIN_EXEC_BODY = 7,
+  LDK_SCRIPT_PIN_EXEC_FALSE = 8,
+  LDK_SCRIPT_PIN_FUNCTION_ARGUMENT = 16,
+  LDK_SCRIPT_PIN_FUNCTION_RESULT = 32
+} LDKScriptPin;
+
+typedef struct LDKScriptNode
+{
+  u32 id;
+  LDKScriptNodeKind kind;
+  float x, y;
+  float value;
+  char function[LDK_FUNCTION_NAME_CAPACITY];
+  u32 signature;
+  char string[LDK_FUNCTION_STRING_CAPACITY]; /* string node or the single reflected string argument */
+  char literals[LDK_FUNCTION_PARAMETER_CAPACITY][LDK_SCRIPT_LITERAL_CAPACITY];
+  char float_array[LDK_FUNCTION_STRING_CAPACITY];
+  char quat_array[LDK_FUNCTION_STRING_CAPACITY];
+  u32 variable_id;
+  LDKFunctionType variable_type;
+} LDKScriptNode;
+
+typedef struct LDKScriptLink
+{
+  u32 id;
+  u32 from_node, from_pin;
+  u32 to_node, to_pin;
+} LDKScriptLink;
+
+typedef struct LDKScriptVariable
+{
+  u32 id;
+  LDKFunctionType type;
+  char name[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
+  char initial[LDK_FUNCTION_STRING_CAPACITY];
+} LDKScriptVariable;
+
+typedef struct LDKScript
+{
+  LDKScriptNode nodes[LDK_SCRIPT_NODE_CAPACITY];
+  LDKScriptLink links[LDK_SCRIPT_LINK_CAPACITY];
+  u32 node_count, link_count;
+  LDKScriptVariable variables[LDK_SCRIPT_VARIABLE_CAPACITY];
+  u32 variable_count;
+} LDKScript;
+
+typedef struct LDKScriptResult
+{
+  char error[256];
+} LDKScriptResult;
+
+/** Resolve a reflected function by name and verify its saved signature. */
+LDK_API const LDKFunctionMeta *ldk_script_node_function(const LDKScriptNode *node);
+/** Execution pins have type LDK_FUNCTION_VOID; false means unknown pin. */
+LDK_API bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
+    bool output, LDKFunctionType *type);
+/** Names and pins of additional intrinsic nodes; NULL for legacy/native nodes. */
+LDK_API const char *ldk_script_builtin_name(LDKScriptNodeKind kind);
+LDK_API const char *ldk_script_builtin_pin_name(LDKScriptNodeKind kind, u32 pin, bool output);
+/** Default text for inline-editable scalar/vector types; NULL for link-only types. */
+LDK_API const char *ldk_script_literal_default(LDKFunctionType type);
+/** Parse a scalar/vector literal, or a string, without exposing pointers. */
+LDK_API bool ldk_script_literal_parse(LDKFunctionType type, const char *text, LDKFunctionValue *out);
+/** Validate structure, pin directions/types, single input sources and cycles. */
+LDK_API bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result);
+/** Parse TML into a graph. On failure, out is unchanged. */
+LDK_API bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *result);
+/** Load through the engine Asset Source, including packaged assets. */
+LDK_API bool ldk_script_load(const char *path, LDKScript *out, LDKScriptResult *result);
+#ifdef LDK_EDITOR
+/** Save a validated graph to a loose file. */
+LDK_API bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptResult *result);
+#endif
+/** Execute all Scene Start entry points in deterministic graph order. */
+LDK_API bool ldk_script_scene_start(const LDKScript *script, LDKScriptResult *result);
+/** Start the script referenced by the active scene; empty reference is valid. */
+LDK_API bool ldk_script_current_scene_start(void);
+
+#ifdef __cplusplus
+}
+#endif
+#endif // LDK_SCRIPT_H

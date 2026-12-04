@@ -58,6 +58,7 @@ typedef struct LDKSceneProperties
   rgba32 fog_color;
   float fog_density;
   float fog_start;
+  LDKAssetPath script; // Optional script asset reference.
 } LDKSceneProperties;
 
 /** @group ldk.scene */

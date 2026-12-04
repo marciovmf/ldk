@@ -2,7 +2,8 @@
 
 Comet is LDK's build-time metadata generator. It scans annotated C headers and
 source files and generates a C header containing component registration,
-system descriptors, reflected fields, enum values and editor callback metadata.
+system descriptors, reflected fields, enum values, editor callback metadata and
+native function metadata and invocation wrappers.
 
 C does not provide built-in reflection. Comet keeps C declarations as the single
 source of truth for the ECS, scene serialization and editor Inspector, avoiding
@@ -49,6 +50,7 @@ to customize their metadata. Unsupported unannotated fields are skipped.
 | `//@component systems=A,B` | Associates systems with the scene when the editor adds the component. This is not a runtime dependency. |
 | `//@enum` | Reflects a typedef enum for use in fields and Inspector selection. |
 | `//@system` | Registers a stateful system struct or a function-based system. |
+| `//@function` | Exposes an externally linked native function to scripting. |
 | `//@editor_callback` | Exposes a function as a component or system editor callback. |
 | `//@inspect ...` | Customizes the following field. |
 | `//@begin_group "Name"` | Opens an Inspector property group. Groups may be nested. |
@@ -96,6 +98,65 @@ Required signatures:
 
 - Component: `void fn(LDKEntity entity, float dt)`
 - System: `void fn(u64 system_id, void *data, float dt)`
+
+### Native functions
+
+```c
+//@function pure
+X_MATH_API float float_lerp(float a, float b, float t);
+```
+
+Place the annotation on a named function prototype in a header included in the
+Comet metadata input set. Comet generates a typed C invocation wrapper and a
+reflected signature. The editor discovers functions and their pins through the
+runtime catalog. Names and signature hashes identify function nodes in scripts.
+
+Supported values are `float`, `bool`, `int` / `int32_t` / `i32`, `u32`, `u64`,
+`Vec2`, `Vec3`, `Vec4`, `Quat`, `QuatDual`, `Mat2`, `Mat3`, `Mat4`,
+`LDKEntity`, `LDKAssetPrefab`, and `void` (return only). Functions have at most
+16 reflected input arguments. Options:
+
+- `category=Name`: explicit editor group (letters, digits, `_`, `-`, up to
+  63 characters). Overrides the group inferred from the module context or
+  known native name prefix. Category changes do not change the signature hash.
+- `pure`: no side effects or external mutable state; evaluated on demand.
+  Pure functions must have a return value or an output parameter. Other
+  functions have execution pins.
+- `context=audio` or `context=asset_manager`: resolve the matching first
+  module pointer at invocation time, without an input pin.
+- `string=parameter_name`: pass a script-owned, null-terminated string as
+  a `const char *` argument. The function must not retain this pointer.
+- `out`: explicitly declares that trailing mutable pointer parameters are
+  single-value outputs (up to three). They must not be retained by the native
+  function. For example, `//@function pure out` on `mat4_decompose` produces
+  three output pins. Return slot 0 is reserved for the C return type, including
+  `void`; output parameters occupy subsequent slots. The invocation initializes
+  outputs to zero; callers must check any native success return before using
+  them. Use `ldk_function_invoke_outputs` for functions with extra outputs.
+- `array_count=count`: exposes `const float *` and/or `const Quat *` inputs as
+  bounded typed lists, one of each type, and derives the final `int count`
+  argument. Generated wrappers reject empty, oversized or unequal-length lists.
+  The lists hold at most `LDK_FUNCTION_ARRAY_CAPACITY` (8) entries and their
+  pointers must not be retained. Example: `quat_interpolate`.
+
+Other pointer parameters, pointer returns, variadic functions and unsupported
+types are rejected. `src/ldk_script_math.h` redeclares the public STDX math
+functions, including the inline scalar helpers, with annotations. No math
+implementation is duplicated.
+
+Script graphs saved as TML version 3 retain inline values in `input_N` fields,
+where N is the zero-based reflected input index. Strings and bounded lists use
+`input_string`, `input_float_array`, and `input_quat_array`. Versions 1, 2 and 3
+can be loaded. A link overrides its inline value without deleting it. Unlinked
+scalar and vector inputs use zero, quaternions use identity, strings use empty
+text, and lists default to one identity quaternion / weight 1. Matrices, dual
+quaternions and handles must be connected. Vector and quaternion literals use
+comma-separated components; quaternion lists use semicolons between quaternions.
+
+Version 3 also stores script-local variables by stable ID, name, type, and
+initial literal. GetVariable and SetVariable nodes reference the ID and type.
+Variables are initialized once per scene-start run, shared by its entry points,
+and reset on the next scene start. Runtime assignments are not serialized.
 
 ## Inspector options
 

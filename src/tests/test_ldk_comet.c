@@ -27,6 +27,7 @@ static void test_comet_clear(LDKMetaState *state)
   free(state->systems);
   free(state->enums);
   free(state->editor_callbacks);
+  free(state->functions);
   memset(state, 0, sizeof(*state));
 }
 
@@ -359,6 +360,88 @@ static int test_comet_array_element_fields_reallocation(void)
   return 0;
 }
 
+static int test_comet_function_annotations(void)
+{
+  const char *source = "//@function pure\nfloat blend(float a, float b);\n";
+  LDKMetaState state = {.source_path = "functions.h", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  ASSERT_EQ(state.function_count, 1u);
+  ASSERT_TRUE(state.functions[0].pure);
+  ASSERT_EQ(state.functions[0].parameter_count, 2u);
+  ASSERT_TRUE(strcmp(state.functions[0].parameters[0].name, "a") == 0);
+  u32 signature = state.functions[0].signature;
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  ASSERT_EQ(signature, state.functions[1].signature);
+  ASSERT_FALSE(ldk_meta_validate_functions(&state, NULL));
+  test_comet_clear(&state);
+
+  source = "//@function pure category=Gameplay\nfloat float_blend(float a, float b);";
+  state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  ASSERT_TRUE(strcmp(state.functions[0].category, "Gameplay") == 0);
+  u32 categorized_signature = state.functions[0].signature;
+  test_comet_clear(&state);
+  source = "//@function pure\nfloat float_blend(float a, float b);";
+  state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  ASSERT_TRUE(strcmp(state.functions[0].category, "Math") == 0);
+  ASSERT_EQ(categorized_signature, state.functions[0].signature);
+  test_comet_clear(&state);
+
+  source = "//@function context=asset_manager string=path\n"
+      "LDKAssetPrefab load(LDKAssetManager *manager, const char *path);\n";
+  state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  ASSERT_EQ(state.functions[0].parameter_count, 1u);
+  ASSERT_TRUE(strcmp(state.functions[0].parameters[0].type, "const char *") == 0);
+  ASSERT_TRUE(strcmp(state.functions[0].context, "asset_manager") == 0);
+  ASSERT_TRUE(strcmp(state.functions[0].category, "Assets") == 0);
+  test_comet_clear(&state);
+
+  source = "//@function pure out\nvoid decompose(Mat4 m, Vec3 *t, Quat *r, Vec3 *s);";
+  state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  ASSERT_EQ(state.functions[0].parameter_count, 1u);
+  ASSERT_EQ(state.functions[0].output_count, 3u);
+  ASSERT_TRUE(strcmp(state.functions[0].outputs[1].type, "Quat") == 0);
+  test_comet_clear(&state);
+
+  source = "//@function pure array_count=count\nQuat interpolate(const Quat *qs, const float *ws, int count);";
+  state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  ASSERT_EQ(state.functions[0].parameter_count, 2u);
+  ASSERT_TRUE(strcmp(state.functions[0].array_count_parameter, "count") == 0);
+  test_comet_clear(&state);
+
+  const char *invalid[] = {
+      "//@function category=\nfloat f(float x);",
+      "//@function category=A category=B\nfloat f(float x);",
+      "//@function category=A/B\nfloat f(float x);",
+      "//@function\nfloat f(float *x);",
+      "//@function out\nfloat f(float x);",
+      "//@function out\nfloat f(float *x, float y);",
+      "//@function pure array_count=count\nQuat f(const Quat *q, float count);",
+      "//@function pure array_count=count\nQuat f(const Quat *q, const Quat *r, int count);",
+      "//@function pure array_count=count\nQuat f(const Quat *q, int count, float x);",
+      "//@function\nfloat *f(void);",
+      "//@function\nvoid f(const char *text);",
+      "//@function string=text\nvoid f(float text);",
+      "//@function pure context=audio\nfloat f(LDKAudio *audio);",
+      "//@function context=audio\nfloat f(float x);",
+      "//@function\nstatic float f(float x);",
+      "//@function\nfloat f(float a[]);",
+      "//@function\nfloat f();",
+  };
+  for (u32 i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i)
+  {
+    state = (LDKMetaState){.source_path = "functions.h", .source_text = invalid[i]};
+    ASSERT_FALSE(ldk_meta_parse_function_at(&state, invalid[i]));
+    ASSERT_TRUE(state.error[0] != 0);
+    test_comet_clear(&state);
+  }
+  return 0;
+}
+
 static int test_comet_generator_fixture(void)
 {
   const char *inputs[] = {LDK_COMET_TEST_FIXTURE};
@@ -375,6 +458,7 @@ static int test_comet_generator_fixture(void)
   ASSERT_TRUE(strstr(buffer, "ldk_array_element_TestCometElement") != NULL);
   ASSERT_TRUE(strstr(buffer, "ldk_enum_TestCometMode") != NULL);
   ASSERT_TRUE(strstr(buffer, "test_comet_editor_callback") != NULL);
+  ASSERT_TRUE(strstr(buffer, "out->f32 = test_comet_blend(args[0].f32, args[1].f32)") != NULL);
   remove(LDK_COMET_TEST_OUTPUT);
   return 0;
 }
@@ -395,6 +479,7 @@ int main(void)
     X_TEST(test_comet_component_system_annotation_failures),
     X_TEST(test_comet_editor_callback_validation),
     X_TEST(test_comet_generator_fixture),
+    X_TEST(test_comet_function_annotations),
     X_TEST(test_comet_array_element_fields_reallocation),
   };
   return x_tests_run(tests, (i32)(sizeof(tests) / sizeof(tests[0])), NULL);

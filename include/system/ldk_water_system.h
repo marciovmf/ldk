@@ -186,6 +186,7 @@ extern "C"
    * @return True when the queried condition holds; false otherwise.
    * @group ldk.system.water_system
    */
+  //@function
   LDK_API bool ldk_water_system_is_active(void);
   /** Query the animated surface inside the configured rectangle.
    * @param world_x World-space X coordinate.
@@ -194,6 +195,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.system.water_system
    */
+  //@function out
   LDK_API bool ldk_water_height_at_world(
       float world_x, float world_z, float *out_height);
 

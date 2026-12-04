@@ -8,6 +8,7 @@
 #include <ldk_os.h>
 #include <ldk_mesh_asset.h>
 #include <ldk_scene.h>
+#include <ldk_script.h>
 #include <ldk_skybox_asset.h>
 
 #include <ldk_event.h>
@@ -776,6 +777,8 @@ void s_game_instance_init_default(LDKGame *game)
   game->metadata_get = NULL;
   game->system_metadata_count = NULL;
   game->system_metadata_get = NULL;
+  game->function_metadata_count = NULL;
+  game->function_metadata_get = NULL;
 }
 
 #ifdef LDK_MONOLITHIC
@@ -808,6 +811,8 @@ bool ldk_game_instance_load_static(void)
   game->metadata_get = game_component_metadata_get;
   game->system_metadata_count = game_system_metadata_count;
   game->system_metadata_get = game_system_metadata_get;
+  game->function_metadata_count = game_function_metadata_count;
+  game->function_metadata_get = game_function_metadata_get;
 
   return true;
 }
@@ -929,8 +934,18 @@ bool ldk_game_instance_load_from_shared_lib(const char *path)
         "Game module is missing system metadata. Rebuild the game.\n");
   }
 
+  game->function_metadata_count =
+      (LDKGameFunctionMetadataCountFunc)ldk_os_library_fuction_ptr_get(
+          lib, LDK_GAME_FUNCTION_METADATA_COUNT_NAME);
+  game->function_metadata_get =
+      (LDKGameFunctionMetadataGetFunc)ldk_os_library_fuction_ptr_get(
+          lib, LDK_GAME_FUNCTION_METADATA_GET_NAME);
+  if (!game->function_metadata_count || !game->function_metadata_get)
+    ldk_log_error("Game module is missing function metadata. Rebuild the game.\n");
+
   if (!game->metadata_get || !game->metadata_count ||
-      !game->system_metadata_count || !game->system_metadata_get)
+      !game->system_metadata_count || !game->system_metadata_get ||
+      !game->function_metadata_count || !game->function_metadata_get)
   {
     if (!ldk_os_library_unload(lib))
     {
@@ -1358,6 +1373,12 @@ bool ldk_game_instance_start(void)
   e->game_updating = false;
   e->game_paused = false;
   if (!ldk_system_registry_resume(&e->ecs.system))
+  {
+    ldk_game_instance_stop();
+    return false;
+  }
+
+  if (!ldk_script_current_scene_start())
   {
     ldk_game_instance_stop();
     return false;

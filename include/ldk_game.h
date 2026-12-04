@@ -14,6 +14,7 @@
 #include <ldk_common.h>
 #include <ldk_argparse.h>
 #include <ldk_event.h>
+#include <ldk_function.h>
 #include <ldk_mesh.h>
 #include <ldk_os.h>
 #include <ldk_profiler.h>
@@ -52,7 +53,7 @@
 
 /* Increment when shared engine/game layouts or calling contracts change. */
 /** @group ldk.game */
-#define LDK_GAME_ABI_VERSION 9u
+#define LDK_GAME_ABI_VERSION 14u
 /** @group ldk.game */
 #define LDK_GAME_ABI_VERSION_NAME "game_abi_version" 
 /**
@@ -199,6 +200,13 @@ typedef const LDKComponentMeta* (*LDKGameComponentMetadataGetFunc)(u32 index);
 #endif
 
 /** @group ldk.game */
+typedef u32 (*LDKGameFunctionMetadataCountFunc)(void);
+typedef const LDKFunctionMeta *(*LDKGameFunctionMetadataGetFunc)(u32 index);
+#define LDK_GAME_FUNCTION_METADATA_COUNT_NAME "game_function_metadata_count"
+#define LDK_GAME_FUNCTION_METADATA_GET_NAME "game_function_metadata_get"
+LDK_GAME_API u32 game_function_metadata_count(void);
+LDK_GAME_API const LDKFunctionMeta *game_function_metadata_get(u32 index);
+
 typedef struct LDKGame
 {
   bool initialized;
@@ -214,6 +222,8 @@ typedef struct LDKGame
   LDKGameComponentMetadataGetFunc metadata_get;
   LDKGameSystemMetadataCountFunc system_metadata_count;
   LDKGameSystemMetadataGetFunc system_metadata_get;
+  LDKGameFunctionMetadataCountFunc function_metadata_count;
+  LDKGameFunctionMetadataGetFunc function_metadata_get;
 
 } LDKGame;
 

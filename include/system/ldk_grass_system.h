@@ -563,6 +563,7 @@ LDK_API void ldk_grass_clear(void);
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.system.grass_system
  */
+//@function
 LDK_API bool ldk_grass_interact(
     Vec3 from, Vec3 to, float radius, float strength);
 

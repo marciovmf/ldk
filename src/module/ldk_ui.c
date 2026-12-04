@@ -5,6 +5,7 @@
 #include <ldk_ttf.h>
 #include <ldk_text.h>
 #include <module/ldk_ui.h>
+#include <module/ldk_ui_graph.h>
 #include <stdx/stdx_math.h>
 #include <stdx/stdx_array.h>
 #include <stdx/stdx_string.h>
@@ -2815,4 +2816,5 @@ static bool s_ui_widget_box_can_skip(
 #include "ui/ldk_ui_scrollview.inl"
 #include "ui/ldk_ui_treenode.inl"
 #include "ui/ldk_ui_popup.inl"
+#include "ui/ldk_ui_graph.inl"
 

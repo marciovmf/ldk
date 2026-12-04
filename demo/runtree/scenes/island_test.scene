@@ -8,6 +8,7 @@ scene:
     fog_color: 3755991039
     fog_density: 0.00999999978
     fog_start: 3.00000000
+    script: "guid:d03ab81bb3d742308b2101a7f64bf1d1"
   entities:
     - entity: 0
       parent: 2

@@ -45,4 +45,7 @@ typedef struct TestCometSystem
 //@editor_callback component=TestCometComponent flags=Manual label=Refresh
 void test_comet_editor_callback(LDKEntity entity, float dt);
 
+//@function pure
+float test_comet_blend(float a, float b);
+
 #endif // LDK_COMET_TEST_FIXTURE_H

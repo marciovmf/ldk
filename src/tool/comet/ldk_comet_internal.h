@@ -105,6 +105,33 @@ typedef struct LDKMetaEnum
   u32 count;
 } LDKMetaEnum;
 
+#define LDK_META_FUNCTION_PARAMETER_CAPACITY 16u
+#define LDK_META_FUNCTION_OUTPUT_CAPACITY 3u
+
+typedef struct LDKMetaFunctionParameter
+{
+  char type[32];
+  char name[128];
+} LDKMetaFunctionParameter;
+
+typedef struct LDKMetaFunction
+{
+  char name[128];
+  char return_type[32];
+  LDKMetaFunctionParameter parameters[LDK_META_FUNCTION_PARAMETER_CAPACITY];
+  u32 parameter_count;
+  LDKMetaFunctionParameter outputs[LDK_META_FUNCTION_OUTPUT_CAPACITY];
+  u32 output_count;
+  u32 signature;
+  bool pure;
+  char context[32];
+  char category[64];
+  char string_parameter[128];
+  char array_count_parameter[128];
+  const char *source_path;
+  u32 source_line;
+} LDKMetaFunction;
+
 typedef struct LDKMetaState
 {
   LDKMetaComponent* structures;
@@ -129,6 +156,9 @@ typedef struct LDKMetaState
   LDKMetaEditorCallback *editor_callbacks;
   u32 editor_callback_count;
   u32 editor_callback_capacity;
+
+  LDKMetaFunction *functions;
+  u32 function_count;
 
   LDKMetaEnum *enums;
   u32 enum_count;
@@ -213,6 +243,10 @@ bool ldk_meta_parse_editor_callback_at(
     LDKMetaState *state, const char *marker);
 
 bool ldk_meta_validate_editor_callbacks(LDKMetaState *state);
+
+bool ldk_meta_parse_function_at(LDKMetaState *state, const char *marker);
+bool ldk_meta_validate_functions(LDKMetaState *state, const LDKMetaState *external);
+void ldk_meta_write_functions(FILE *out, const LDKMetaState *state);
 
 bool ldk_meta_parse_file(LDKMetaState* state, const char* path);
 

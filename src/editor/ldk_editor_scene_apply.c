@@ -1465,12 +1465,17 @@ bool ldki_editor_scene_play_apply_restore(LDKEditorContext *editor)
     }
   }
 
-  if (s_editor_play_scene.scene_properties_applied &&
-      !ldk_scene_properties_set(&s_editor_play_scene.applied_scene_properties))
+  if (s_editor_play_scene.scene_properties_applied)
   {
-    ldki_editor_log_error(editor,
-        "Failed to apply Scene Properties changes.");
-    ok = false;
+    // Apply lighting and fog, not the script of a runtime scene.
+    LDKSceneProperties properties = s_editor_play_scene.applied_scene_properties;
+    properties.script = ldk_scene_properties_get()->script;
+    if (!ldk_scene_properties_set(&properties))
+    {
+      ldki_editor_log_error(editor,
+          "Failed to apply Scene Properties changes.");
+      ok = false;
+    }
   }
 
 cleanup:

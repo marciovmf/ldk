@@ -1,6 +1,7 @@
 #include <module/ldk_scene_manager.h>
 #include <module/ldk_ecs.h>
 #include <module/ldk_asset_source.h>
+#include <ldk_script.h>
 #include <ldk.h>
 #include <ldk_scene.h>
 #include <ldk_scene_systems.h>
@@ -393,6 +394,16 @@ static const LDKScene *s_scene_load(LDKSceneManager *manager,
       !ldk_scene_systems_start(&ecs->system, &manager->current_systems))
   {
     ldk_scene_result_set_error(result, "failed to initialize scene systems");
+    ldk_game_instance_stop();
+    s_ecs_clear();
+    ldk_scene_systems_clear(&manager->current_systems);
+    manager->current_scene = NULL;
+    return NULL;
+  }
+
+  if (session_started && !ldk_script_current_scene_start())
+  {
+    ldk_scene_result_set_error(result, "failed to start scene script");
     ldk_game_instance_stop();
     s_ecs_clear();
     ldk_scene_systems_clear(&manager->current_systems);

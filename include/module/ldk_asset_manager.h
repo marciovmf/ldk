@@ -304,6 +304,7 @@ extern "C" {
    * @return Shared manager-owned handle, or null on failure.
    * @group ldk.module.asset_manager
    */
+  //@function context=asset_manager string=path
   LDK_API LDKAssetPrefab ldk_asset_manager_prefab_load_shared(
       LDKAssetManager *manager, const char *path);
   /** @brief Refresh the source of a cached shared prefab in place.

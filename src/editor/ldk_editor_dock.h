@@ -44,6 +44,7 @@ typedef struct LDKEditorWindow
 #define LDK_EDITOR_WINDOW_THEME_EDITOR ((LDKEditorWindowId)0x4C444B0Fu)
 #define LDK_EDITOR_WINDOW_ANIMATION ((LDKEditorWindowId)0x4C444B10u)
 #define LDK_EDITOR_WINDOW_TEXTURE_ATLAS ((LDKEditorWindowId)0x4C444B11u)
+#define LDK_EDITOR_WINDOW_GRAPH ((LDKEditorWindowId)0x4C444B12u)
 
 u32 ldki_editor_dock_layout_count(void);
 const char *ldki_editor_dock_layout_name_get(u32 index);

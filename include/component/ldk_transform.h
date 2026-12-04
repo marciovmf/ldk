@@ -65,6 +65,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
+  //@function
   LDK_API bool ldk_transform_set_local_position(
       LDKEntity entity, Vec3 position);
   /**
@@ -74,6 +75,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
+  //@function
   LDK_API bool ldk_transform_set_local_rotation(
       LDKEntity entity, Quat rotation);
   /**
@@ -83,6 +85,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
+  //@function
   LDK_API bool ldk_transform_set_local_scale(LDKEntity entity, Vec3 scale);
   /**
    * @brief Get transform local position.
@@ -91,6 +94,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
+  //@function out
   LDK_API bool ldk_transform_get_local_position(
       LDKEntity entity, Vec3 *out_position);
   /**
@@ -100,6 +104,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
+  //@function out
   LDK_API bool ldk_transform_get_local_rotation(
       LDKEntity entity, Quat *out_rotation);
   /**
@@ -109,6 +114,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
+  //@function out
   LDK_API bool ldk_transform_get_local_scale(LDKEntity entity, Vec3 *out_scale);
   /**
    * @brief Get transform world matrix.
@@ -117,6 +123,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
+  //@function out
   LDK_API bool ldk_transform_get_world_matrix(
       LDKEntity entity, Mat4 *out_world_matrix);
   /**
@@ -126,6 +133,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
+  //@function
   LDK_API bool ldk_transform_set_parent(
       LDKEntity child_entity, LDKEntity parent_entity);
   /**
@@ -134,6 +142,7 @@ extern "C"
    * @return The requested value.
    * @group ldk.component.transform
    */
+  //@function
   LDK_API LDKEntity ldk_transform_get_parent(LDKEntity entity);
   /**
    * @brief Mark an entity transform dirty so its world state can be recalculated.
@@ -141,6 +150,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
+  //@function
   LDK_API bool ldk_transform_mark_dirty(LDKEntity entity);
 
 #ifdef LDK_ENGINE
