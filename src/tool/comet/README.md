@@ -1,0 +1,171 @@
+# Comet
+
+Comet is LDK's build-time metadata generator. It scans annotated C headers and
+source files and generates a C header containing component registration,
+system descriptors, reflected fields, enum values and editor callback metadata.
+
+C does not provide built-in reflection. Comet keeps C declarations as the single
+source of truth for the ECS, scene serialization and editor Inspector, avoiding
+manual registration and duplicated property descriptions. It is a lightweight
+source parser, not a full C compiler.
+
+## Annotation syntax
+
+Annotations are ordinary C line comments beginning with `//@`. Place them
+before the declaration they describe. Options are separated by whitespace and
+use either a standalone keyword or `key=value`. Comma-separated lists must not
+contain spaces. Inspector labels and group names support quoted strings.
+
+```c
+//@enum
+typedef enum MovementMode
+{
+  MOVEMENT_WALK,
+  MOVEMENT_RUN
+} MovementMode;
+
+//@component
+typedef struct Movement
+{
+  //@begin_group "Movement Settings"
+  //@inspect slider min=0 max=100 label="Movement Speed"
+  float speed;
+  MovementMode mode;
+  //@end_group
+
+  //@inspect hidden runtime
+  bool dirty;
+} Movement;
+```
+
+Supported field types are reflected automatically; `//@inspect` is only needed
+to customize their metadata. Unsupported unannotated fields are skipped.
+
+## Declaration annotations
+
+| Annotation | Purpose |
+| --- | --- |
+| `//@component` | Registers a component struct and generates field metadata. |
+| `//@component systems=A,B` | Associates systems with the scene when the editor adds the component. This is not a runtime dependency. |
+| `//@enum` | Reflects a typedef enum for use in fields and Inspector selection. |
+| `//@system` | Registers a stateful system struct or a function-based system. |
+| `//@editor_callback` | Exposes a function as a component or system editor callback. |
+| `//@inspect ...` | Customizes the following field. |
+| `//@begin_group "Name"` | Opens an Inspector property group. Groups may be nested. |
+| `//@end_group` | Closes the current property group. |
+
+### Systems
+
+```c
+void test_comet_system_update(
+    void *data, const LDKEntityGroup *group, float dt);
+
+//@system name=TestCometSystem update=test_comet_system_update
+typedef struct TestCometSystem
+{
+  float rate;
+} TestCometSystem;
+```
+
+System options:
+
+- `name=Name`: system name (defaults to the typedef or function name).
+- `initialize=fn` (or `init=fn`), `update=fn`, `terminate=fn`: lifecycle callbacks.
+- `components=ID,ID`: required component type identifiers (up to 16).
+- `flags=EXPR`: system flags (default `LDK_SYSTEM_FLAG_ENABLED`).
+- `bucket=EXPR`: execution bucket (default `LDK_SYSTEM_BUCKET_UPDATE`).
+- `order=EXPR`: execution order (default `0`).
+
+A stateful system needs at least one lifecycle callback. For a function-based
+system, annotate the update function directly and omit `update=`. Expressions
+in options must not contain whitespace.
+
+### Editor callbacks
+
+```c
+//@editor_callback component=Movement flags=Manual label=Reset_Movement
+void movement_reset(LDKEntity entity, float dt);
+```
+
+Specify exactly one owner (`component=Type` or `system=Name`) and one or both
+flags: `Manual` (Inspector action) and `OnEditorUpdate` (editor update callback).
+Combine flags using a comma: `flags=Manual,OnEditorUpdate`. The optional `label=`
+uses underscores for spaces and defaults to the function name.
+
+Required signatures:
+
+- Component: `void fn(LDKEntity entity, float dt)`
+- System: `void fn(u64 system_id, void *data, float dt)`
+
+## Inspector options
+
+Multiple options can be combined in a single `//@inspect` annotation.
+
+| Option | Meaning |
+| --- | --- |
+| `readonly` | Prevent editing in the Inspector. |
+| `runtime` | Exclude the field from scene serialization. |
+| `hidden` | Omit the field from generated field metadata entirely. |
+| `headline` | Use the field value as the collapsed group or array element title. |
+| `header_toggle` | Display a boolean in its group header. |
+| `slider` | Use a slider widget. |
+| `enum` | Explicitly select a reflected enum field. |
+| `min=N`, `max=N` | Set numeric bounds. |
+| `label=Name`, `label="Display Name"` | Override the display name. |
+| `widget=NAME` | Override the inferred Inspector widget. |
+| `source=field` | Reference the atlas field used by an `ATLAS_REGION` widget. |
+
+Recognized `widget=` values (case-sensitive):
+
+```text
+DEFAULT CHECKBOX I32 U32 FLOAT SLIDER VEC2 VEC3 VEC4 QUAT MAT4
+ENUM ENTITY EULER COLOR STRING RESOURCE_MESH ATLAS_REGION
+ASSET_MESH ASSET_FONT ASSET_IMAGE ASSET_MATERIAL ASSET_SKYBOX
+ASSET_AUDIO ASSET_KEYFRAME_ANIMATION ASSET_TEXTURE_ATLAS ASSET_PREFAB
+```
+
+Automatically recognized field types include `bool`, `int`, `i32`, `u32`,
+`u64`, `float`, `XSmallstr`, `Vec2`, `Vec3`, `Vec4`, `Quat`, `Mat4`,
+`LDKEntity`, supported LDK asset handles, `LDKResourceMesh` and annotated enums.
+
+### Dynamic arrays
+
+STDX `XArray` and `XArray_T` pointer fields require `element_type=T` to be
+reflected. The element type must be supported or a resolvable struct.
+
+```c
+//@inspect element_type=TestCometElement max_count=8 stable
+XArray_TestCometElement *elements;
+```
+
+Additional array options:
+
+| Option | Meaning |
+| --- | --- |
+| `element_type=T` | Declares the array element type. |
+| `initializer=fn` | Initializes newly added elements. |
+| `on_change=fn` | Callback for array changes. |
+| `max_count=N` | Sets the maximum element count. |
+| `limit_field=field` | Uses a reflected `u32` field in the same struct as the count limit. |
+| `stable` | Preserves index identity: append and remove-last only, no reordering. |
+
+## Running Comet
+
+Comet runs automatically through LDK's CMake build. It can also be invoked directly:
+
+```sh
+comet output.h input1.h input2.c
+comet output.h game.h --external-systems native.h
+```
+
+`--external-systems` makes native system declarations available for resolving
+component associations without emitting their metadata again.
+
+Keep annotated declarations simple: explicitly inspected fields must use
+supported single-line declarations; ordinary C arrays and arbitrary pointers
+are not supported. Comet reports invalid annotations and unresolved metadata
+references as generation errors. Edit the source declarations rather than the
+generated header.
+
+See `src/tests/comet_fixture.h` and `src/tests/test_ldk_comet.c` for working
+examples and parser tests.

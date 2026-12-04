@@ -1,6 +1,5 @@
 /* Test the real Comet parser and generator, without a second parser. */
-#define LDK_COMET_NO_MAIN
-#include "../tools/ldk_tool_comet.c"
+#include "../tool/comet/ldk_comet_internal.h"
 
 #define X_IMPL_TEST
 #include <stdx/stdx_test.h>

@@ -765,7 +765,7 @@ endif()
 # --- BOX TOOL -----------------------------------------------------------------
 
 add_executable(ldk_box
-  src/tools/ldk_tool_box.c
+  src/tool/box/ldk_box.c
   src/ldk_package.c
 )
 ldk_target_defaults(ldk_box)
@@ -780,7 +780,23 @@ ldk_target_output_dirs(ldk_box
 # --- COMET TOOL ---------------------------------------------------------------
 
 # component meta generator tool
-add_executable(comet src/tools/ldk_tool_comet.c)
+set(LDK_COMET_SOURCES
+  src/tool/comet/ldk_comet_common.c
+  src/tool/comet/ldk_comet_inspect.c
+  src/tool/comet/ldk_comet_enum.c
+  src/tool/comet/ldk_comet_fields.c
+  src/tool/comet/ldk_comet_component.c
+  src/tool/comet/ldk_comet_system.c
+  src/tool/comet/ldk_comet_callback.c
+  src/tool/comet/ldk_comet_parse.c
+  src/tool/comet/ldk_comet_emit.c
+  src/tool/comet/ldk_comet_validate.c
+  src/tool/comet/ldk_comet_generate.c
+)
+add_executable(comet
+  src/tool/comet/ldk_comet_main.c
+  ${LDK_COMET_SOURCES}
+)
 ldk_target_defaults(comet)
 target_include_directories(comet PRIVATE ${INCLUDE_DIR})
 ldk_target_output_dirs(comet
@@ -1122,7 +1138,7 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
   ldk_test_build(TARGET test_module_entity SOURCES src/tests/test_ldk_entity.c)
   ldk_test_build(TARGET test_module_component SOURCES src/tests/test_ldk_component.c)
   ldk_test_build(TARGET test_module_system SOURCES src/tests/test_ldk_system.c)
-  ldk_test_build(TARGET test_ldk_comet SOURCES src/tests/test_ldk_comet.c)
+  ldk_test_build(TARGET test_ldk_comet SOURCES src/tests/test_ldk_comet.c ${LDK_COMET_SOURCES})
   target_compile_definitions(test_ldk_comet PRIVATE
     LDK_COMET_TEST_FIXTURE=\"${CMAKE_CURRENT_SOURCE_DIR}/src/tests/comet_fixture.h\"
     LDK_COMET_TEST_OUTPUT=\"${CMAKE_CURRENT_BINARY_DIR}/comet_test_generated_$<CONFIG>.h\")
