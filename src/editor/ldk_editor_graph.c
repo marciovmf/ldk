@@ -2309,6 +2309,10 @@ static void s_editor_graph_quick_add_show(LDKEditorContext *editor,
   {
     bool idle = !readonly && canvas_id && graph->view.interaction == LDK_UI_GRAPH_IDLE &&
         (!ui->open_popups || x_array_ldk_ui_id_is_empty(ui->open_popups));
+    bool click_idle = !readonly && canvas_id &&
+        (graph->view.interaction == LDK_UI_GRAPH_IDLE ||
+            graph->view.interaction == LDK_UI_GRAPH_PAN) &&
+        (!ui->open_popups || x_array_ldk_ui_id_is_empty(ui->open_popups));
     LDKUIPoint cursor = {canvas.x + canvas.w * 0.5f, canvas.y + canvas.h * 0.5f};
     bool over = false;
     if (mouse)
@@ -2327,14 +2331,16 @@ static void s_editor_graph_quick_add_show(LDKEditorContext *editor,
         !ldk_os_keyboard_key_is_pressed(keyboard, LDK_KEYCODE_SHIFT) &&
         ldk_os_keyboard_key_down(keyboard, LDK_KEYCODE_N);
     bool double_click = false;
-    if (!idle || (mouse && ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_MIDDLE)))
+    if (!click_idle)
       quick->last_click_ticks = 0;
     if (mouse && ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_LEFT))
     {
       /* The graph has already processed this click and identified its target.
        * A pin, link, node or inline widget must not count as a canvas click. */
-      if (idle && over && ui->hot_id == canvas_id && ui->focused_id == canvas_id &&
-          !ui->active_id && !graph->view.selected_node && !graph->view.selected_link)
+      if (click_idle && over && ui->hot_id == canvas_id && ui->focused_id == canvas_id &&
+          (!ui->active_id || (graph->view.interaction == LDK_UI_GRAPH_PAN &&
+              ui->active_id == canvas_id)) &&
+          !graph->view.selected_node && !graph->view.selected_link)
         double_click = s_editor_graph_quick_add_double_click(quick, cursor, ldk_os_time_ticks_get());
       else quick->last_click_ticks = 0;
     }

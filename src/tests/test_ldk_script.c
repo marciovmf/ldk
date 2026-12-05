@@ -324,7 +324,10 @@ static int test_script_inline_literals(void)
   logger->listener_user = &prints;
   bool ok = ldk_script_scene_start(&loaded, &result);
   /* A linked input overrides its stored literal; removing it restores the literal. */
-  loaded.nodes[3] = (LDKScriptNode){6, LDK_SCRIPT_NODE_FLOAT, 0, 0, 43};
+  ASSERT_TRUE(ldk_script_reserve(&loaded, loaded.node_count + 1u,
+      loaded.link_count, loaded.variable_count));
+  loaded.nodes[loaded.node_count] = (LDKScriptNode){
+      6, LDK_SCRIPT_NODE_FLOAT, 0, 0, 43};
   loaded.node_count++;
   loaded.links[1] = (LDKScriptLink){7, 6, LDK_SCRIPT_PIN_FLOAT_OUT, 2, LDK_SCRIPT_PIN_FLOAT_A};
   strcpy(loaded.nodes[1].literals[0], "42");
@@ -576,7 +579,11 @@ static int test_script_range_branch(void)
   ASSERT_EQ(prints.count, 1u);
   ASSERT_TRUE(prints.values[0] == 42);
   /* Iterator outputs are not valid on the Completed path. */
-  loaded->links[loaded->link_count++] = (LDKScriptLink){20, 5, LDK_SCRIPT_PIN_FLOAT_OUT, 8, LDK_SCRIPT_PIN_FLOAT_A};
+  ASSERT_TRUE(ldk_script_reserve(loaded, loaded->node_count,
+      loaded->link_count + 1u, loaded->variable_count));
+  loaded->links[loaded->link_count] = (LDKScriptLink){
+      20, 5, LDK_SCRIPT_PIN_FLOAT_OUT, 8, LDK_SCRIPT_PIN_FLOAT_A};
+  loaded->link_count++;
   ASSERT_FALSE(s_run_loop(loaded, &result, &prints));
   ASSERT_TRUE(strstr(result.error, "outside its Body") != NULL);
   s_fixture_destroy(loaded);
