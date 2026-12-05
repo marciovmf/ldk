@@ -1,4 +1,5 @@
 #include <ldk.h>
+#include "../ldk_engine_internal.h"
 #include <module/ldk_eventqueue.h>
 #include <stdx/stdx_log.h>
 #include <stdlib.h>
@@ -8,6 +9,7 @@ typedef struct LDKQueuedEvent
 {
   LDKEvent event;
   void *owned_payload;
+  bool discarded;
 } LDKQueuedEvent;
 
 typedef struct LDKEventRegistration
@@ -79,7 +81,7 @@ static bool s_event_push(LDKEventQueue *queue, const LDKEvent *event,
   if (!queue || !queue->events || !event ||
       x_array_count(queue->events) == UINT32_MAX)
     return false;
-  LDKQueuedEvent entry = {*event, owned_payload};
+  LDKQueuedEvent entry = {*event, owned_payload, false};
   return x_array_add_range(queue->events, &entry, 1u) == XARRAY_OK;
 }
 
@@ -95,7 +97,8 @@ bool ldk_event_queue_push_typed(LDKEventQueue *queue, const char *name,
     u32 signature, const LDKFunctionValue *args, u32 count)
 {
   if (!queue || !queue->events || !name || !name[0] || strlen(name) >= LDK_FUNCTION_NAME_CAPACITY ||
-      !signature || count > LDK_FUNCTION_PARAMETER_CAPACITY || (count && !args))
+      !signature || count > LDK_FUNCTION_PARAMETER_CAPACITY || (count && !args) ||
+      ldki_event_lifecycle_metadata_find(name))
     return false;
   for (u32 i = 0; i < count; ++i)
     if (args[i].type == LDK_FIELD_STRING &&
@@ -127,7 +130,7 @@ bool ldk_event_emit(const char *name, u32 signature,
   if (ldk_game_instance_is_paused() && !ldk_game_instance_is_updating())
     return false;
   const LDKFunctionMeta *meta = ldk_event_metadata_find(name);
-  if (!meta || meta->signature != signature || meta->parameter_count != count ||
+  if (!ldk_event_metadata_can_emit(meta) || meta->signature != signature || meta->parameter_count != count ||
       count > LDK_FUNCTION_PARAMETER_CAPACITY || (count && !args)) return false;
   for (u32 i = 0; i < count; ++i)
     if (args[i].type != meta->parameters[i].type) return false;
@@ -244,35 +247,34 @@ static void s_event_broadcast(LDKEventQueue *queue, bool typed, bool deliver)
     return;
   queue->broadcasting = true;
   u32 count = x_array_count(queue->events);
-  u32 write = 0;
   for (u32 i = 0; i < count; ++i)
   {
     /* A callback may grow either array. Keep the current event by value;
      * its independently allocated typed payload remains valid. */
     LDKQueuedEvent entry = *(LDKQueuedEvent *)x_array_get(queue->events, i);
-    if (s_event_is_typed(&entry.event) != typed)
-    {
-      *(LDKQueuedEvent *)x_array_get(queue->events, write++) = entry;
+    if (entry.discarded || s_event_is_typed(&entry.event) != typed)
       continue;
-    }
     if (deliver) s_event_deliver(queue, &entry.event, typed);
-    free(entry.owned_payload);
+    /* Keep indices stable until all callbacks have returned. */
+    ((LDKQueuedEvent *)x_array_get(queue->events, i))->discarded = true;
   }
-  /* Preserve events of the other kind and events appended during dispatch,
-   * in their original order. No allocation is required to compact. */
+  /* Compact once, freeing processed events and entries explicitly discarded
+   * by a callback. Events appended after a discard request are preserved. */
   u32 end = x_array_count(queue->events);
   LDKQueuedEvent *entries = x_array_data(queue->events);
-  for (u32 i = count; i < end; ++i)
-    entries[write++] = entries[i];
+  u32 write = 0;
+  for (u32 i = 0; i < end; ++i)
+  {
+    if (entries[i].discarded)
+      free(entries[i].owned_payload);
+    else
+      entries[write++] = entries[i];
+  }
   if (write < end)
     x_array_delete_range(queue->events, write, end - 1u);
   s_event_handlers_compact(queue);
+  queue->discard_typed = false;
   queue->broadcasting = false;
-  if (queue->discard_typed)
-  {
-    queue->discard_typed = false;
-    s_event_broadcast(queue, true, false);
-  }
 }
 
 void ldk_event_queue_broadcast(LDKEventQueue *queue)
@@ -284,7 +286,17 @@ void ldk_event_queue_broadcast_typed(LDKEventQueue *queue, bool deliver)
 {
   if (queue && queue->broadcasting && !deliver)
   {
+    /* Discard only the events present at this request. PLAY can be entered
+     * inside an editor frame callback: its new Scene Start events must not
+     * be discarded together with notifications from the previous session.
+     * Defer freeing the payloads until the active broadcast returns. */
     queue->discard_typed = true;
+    u32 count = ldk_event_queue_count(queue);
+    for (u32 i = 0; i < count; ++i)
+    {
+      LDKQueuedEvent *entry = x_array_get(queue->events, i);
+      if (s_event_is_typed(&entry->event)) entry->discarded = true;
+    }
     return;
   }
   s_event_broadcast(queue, true, deliver);

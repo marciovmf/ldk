@@ -33,7 +33,7 @@ static const char *s_kinds[] = {
     "U32NotEqual", "U32Less", "U32LessEqual", "U32Greater", "U32GreaterEqual", "U64Equal",
     "U64NotEqual", "U64Less", "U64LessEqual", "U64Greater", "U64GreaterEqual", "And", "Or",
     "Xor", "BoolEqual", "Not", "EntityEqual", "I32ToFloat", "U32ToFloat", "U64ToFloat",
-    "Branch", "ForRange", "ForEachEntity", "ForEachComponent", "GetVariable", "SetVariable", "OnEvent",
+    "Branch", "ForRange", "ForEachEntity", "ForEachComponent", "GetVariable", "SetVariable", "OnEvent", "TriggerEvent",
 };
 
 typedef char LDKScriptNodeKindCoverage[
@@ -62,11 +62,13 @@ const LDKFunctionMeta *ldk_script_node_function(const LDKScriptNode *node)
 
 const LDKFunctionMeta *ldk_script_node_event(const LDKScriptNode *node)
 {
-  if (!node || node->kind != LDK_SCRIPT_NODE_ON_EVENT ||
+  if (!node || (node->kind != LDK_SCRIPT_NODE_ON_EVENT &&
+          node->kind != LDK_SCRIPT_NODE_TRIGGER_EVENT) ||
       !memchr(node->function, 0, sizeof(node->function))) return NULL;
   const LDKFunctionMeta *meta = ldk_event_metadata_find(node->function);
   return meta && meta->signature == node->signature &&
-      meta->parameter_count <= LDK_FUNCTION_PARAMETER_CAPACITY ? meta : NULL;
+      meta->parameter_count <= LDK_FUNCTION_PARAMETER_CAPACITY &&
+      (node->kind != LDK_SCRIPT_NODE_TRIGGER_EVENT || ldk_event_metadata_can_emit(meta)) ? meta : NULL;
 }
 
 typedef struct LDKScriptOperator
@@ -265,6 +267,25 @@ bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
     if (pin < LDK_SCRIPT_PIN_EVENT_ARGUMENT ||
         pin - LDK_SCRIPT_PIN_EVENT_ARGUMENT >= event->parameter_count) return false;
     *type = event->parameters[pin - LDK_SCRIPT_PIN_EVENT_ARGUMENT].type;
+    return true;
+  }
+  case LDK_SCRIPT_NODE_TRIGGER_EVENT:
+  {
+    const LDKFunctionMeta *event = ldk_script_node_event(node);
+    if (!event) return false;
+    if (pin == LDK_SCRIPT_PIN_EXEC_IN || pin == LDK_SCRIPT_PIN_EXEC_OUT)
+    {
+      *type = LDK_FIELD_VOID;
+      return output ? pin == LDK_SCRIPT_PIN_EXEC_OUT : pin == LDK_SCRIPT_PIN_EXEC_IN;
+    }
+    if (output && pin == LDK_SCRIPT_PIN_FUNCTION_RESULT)
+    {
+      *type = LDK_FIELD_BOOL;
+      return true;
+    }
+    if (output || pin < LDK_SCRIPT_PIN_FUNCTION_ARGUMENT ||
+        pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT >= event->parameter_count) return false;
+    *type = event->parameters[pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT].type;
     return true;
   }
   case LDK_SCRIPT_NODE_SCENE_START:
@@ -510,7 +531,7 @@ bool ldk_script_literal_parse(LDKTypeRef type, const char *text,
 
 static bool s_literal_pin(const LDKScriptNode *node, u32 index, LDKTypeRef *type)
 {
-  if (node->kind == LDK_SCRIPT_NODE_FUNCTION)
+  if (node->kind == LDK_SCRIPT_NODE_FUNCTION || node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
     return ldk_script_node_pin_type(node, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + index, false, type);
   if (index >= 2u)
     return ldk_script_node_pin_type(node, ldk_script_variadic_pin(index), false, type);
@@ -741,13 +762,15 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
       snprintf(error, sizeof(error), "Unknown function or changed signature: %.127s", n->function);
       return s_error(result, error);
     }
-    if (n->kind == LDK_SCRIPT_NODE_ON_EVENT && !ldk_script_node_event(n))
+    if ((n->kind == LDK_SCRIPT_NODE_ON_EVENT || n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) &&
+        !ldk_script_node_event(n))
     {
       char error[256];
       snprintf(error, sizeof(error), "Unknown event or changed signature: %.127s", n->function);
       return s_error(result, error);
     }
-    const LDKFunctionMeta *meta = ldk_script_node_function(n);
+    const LDKFunctionMeta *meta = n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT ?
+        ldk_script_node_event(n) : ldk_script_node_function(n);
     LDKFunctionValue array_value;
     if (!memchr(n->float_array, 0, sizeof(n->float_array)) ||
         !memchr(n->quat_array, 0, sizeof(n->quat_array)))
@@ -951,7 +974,7 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
   bool ok = root && doc->root_node_count == 1 &&
       strcmp(root->name.data, "script") == 0 &&
       tml_node_get_i64(doc, root, "version", &version) &&
-      (version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == LDK_SCRIPT_TML_VERSION);
+      (version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == LDK_SCRIPT_TML_VERSION);
   XStrBuilder *builder = ok && version >= 4 ? x_strbuilder_create() : NULL;
   if (ok && version >= 4 && !builder) ok = false;
   const TMLNode *nodes = ok ? tml_node_find_child(doc, root, "nodes") : NULL;
@@ -995,8 +1018,17 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
       ok = ldki_tml_read_string(tml_node_find_entry(doc, child, "value"), sizeof(n->string) - 1u, &string);
       if (ok) snprintf(n->string, sizeof(n->string), "%s", string.data);
     }
-    if (ok && k == LDK_SCRIPT_NODE_ON_EVENT && version < 6u) ok = false;
-    if (ok && (k == LDK_SCRIPT_NODE_FUNCTION || k == LDK_SCRIPT_NODE_ON_EVENT))
+    if (ok && k == LDK_SCRIPT_NODE_SCENE_START)
+    {
+      const LDKFunctionMeta *meta = ldki_event_lifecycle_metadata_find(LDK_EVENT_SCENE_START_NAME);
+      n->kind = LDK_SCRIPT_NODE_ON_EVENT;
+      snprintf(n->function, sizeof(n->function), "%s", meta->name);
+      n->signature = meta->signature;
+    }
+    if (ok && k == LDK_SCRIPT_NODE_ON_EVENT && version < 6) ok = false;
+    if (ok && k == LDK_SCRIPT_NODE_TRIGGER_EVENT && version < 7) ok = false;
+    if (ok && (k == LDK_SCRIPT_NODE_FUNCTION || k == LDK_SCRIPT_NODE_ON_EVENT ||
+        k == LDK_SCRIPT_NODE_TRIGGER_EVENT))
     {
       TMLString function;
       ok = tml_node_get_string(doc, child, "function", &function) &&
@@ -1025,7 +1057,8 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
             s_read_literal(doc, entry, type, version, builder, n->literals[p], sizeof(n->literals[p]));
       }
     }
-    if (ok && (k == LDK_SCRIPT_NODE_FUNCTION || k == LDK_SCRIPT_NODE_VARIABLE_SET))
+    if (ok && (k == LDK_SCRIPT_NODE_FUNCTION || k == LDK_SCRIPT_NODE_VARIABLE_SET ||
+        k == LDK_SCRIPT_NODE_TRIGGER_EVENT))
     {
       TMLString literal;
       if (tml_node_find_entry(doc, child, "input_string"))
@@ -1136,13 +1169,24 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
   for (u32 i = 0; ok && i < script->node_count; ++i)
   {
     const LDKScriptNode *n = &script->nodes[i];
+    LDKScriptNode migrated;
+    if (n->kind == LDK_SCRIPT_NODE_SCENE_START)
+    {
+      const LDKFunctionMeta *meta = ldki_event_lifecycle_metadata_find(LDK_EVENT_SCENE_START_NAME);
+      migrated = *n;
+      migrated.kind = LDK_SCRIPT_NODE_ON_EVENT;
+      snprintf(migrated.function, sizeof(migrated.function), "%s", meta->name);
+      migrated.signature = meta->signature;
+      n = &migrated;
+    }
     ok = fprintf(file, "    - id: %u\n      kind: \"%s\"\n      x: %#.9g\n      y: %#.9g\n",
         n->id, s_kinds[n->kind], (double)n->x, (double)n->y) >= 0;
     if (ok && n->kind == LDK_SCRIPT_NODE_FLOAT)
       ok = fprintf(file, "      value: %#.9g\n", (double)n->value) >= 0;
     if (ok && n->kind == LDK_SCRIPT_NODE_STRING)
       ok = fputs("      value: ", file) != EOF && s_write_string(file, builder, n->string) && fputc('\n', file) != EOF;
-    if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_ON_EVENT))
+    if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_ON_EVENT ||
+        n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT))
       ok = fprintf(file, "      function: \"%s\"\n      signature: %u\n",
           n->function, n->signature) >= 0;
     if (ok && (n->kind == LDK_SCRIPT_NODE_VARIABLE_GET || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET))
@@ -1157,13 +1201,16 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
         ok = s_literal_pin(n, p, &type) && fprintf(file, "      input_%u: ", p) >= 0 &&
             s_write_literal(file, builder, type, n->literals[p]) && fputc('\n', file) != EOF;
       }
-    if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET) && n->string[0])
+    if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET ||
+        n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) && n->string[0])
       ok = fputs("      input_string: ", file) != EOF &&
           s_write_string(file, builder, n->string) && fputc('\n', file) != EOF;
-    if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET) && n->float_array[0])
+    if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET ||
+        n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) && n->float_array[0])
       ok = fputs("      input_float_array: ", file) != EOF &&
           s_write_string(file, builder, n->float_array) && fputc('\n', file) != EOF;
-    if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET) && n->quat_array[0])
+    if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET ||
+        n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) && n->quat_array[0])
       ok = fputs("      input_quat_array: ", file) != EOF &&
           s_write_string(file, builder, n->quat_array) && fputc('\n', file) != EOF;
   }
@@ -1226,7 +1273,8 @@ static bool s_input(LDKScriptExecution *execution, const LDKScriptNode *node,
     if (l->to_node == node->id && l->to_pin == pin)
       return s_value(execution, s_index(script, l->from_node), l->from_pin, out);
   }
-  u32 index = node->kind == LDK_SCRIPT_NODE_FUNCTION ?
+  u32 index = (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
+      node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) ?
       pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT : pin >= LDK_SCRIPT_PIN_EXTRA_ARGUMENT ?
       pin - LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 2u : pin == LDK_SCRIPT_PIN_FLOAT_B ? 1u : 0u;
   LDKTypeRef type;
@@ -1241,13 +1289,20 @@ static bool s_input(LDKScriptExecution *execution, const LDKScriptNode *node,
   return true;
 }
 
+static bool s_arguments(LDKScriptExecution *execution, const LDKScriptNode *node,
+    const LDKFunctionMeta *meta, LDKFunctionValue *args)
+{
+  for (u32 i = 0; i < meta->parameter_count; ++i)
+    if (!s_input(execution, node, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + i, &args[i]))
+      return false;
+  return true;
+}
+
 static bool s_invoke(LDKScriptExecution *execution, const LDKScriptNode *node,
     const LDKFunctionMeta *meta, LDKFunctionValue *out)
 {
   LDKFunctionValue *args = execution->arguments[s_index(execution->script, node->id)];
-  for (u32 i = 0; i < meta->parameter_count; ++i)
-    if (!s_input(execution, node, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + i, &args[i]))
-      return false;
+  if (!s_arguments(execution, node, meta, args)) return false;
   if (!ldki_script_callable_invoke(meta, args, out))
     return s_node_error(execution, node, "native invocation failed");
   return true;
@@ -1430,6 +1485,13 @@ static bool s_value(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunctionVa
         pin - LDK_SCRIPT_PIN_EVENT_ARGUMENT >= execution->event->count)
       return s_node_error(execution, node, "event parameter read outside its handler");
     *out = execution->event->args[pin - LDK_SCRIPT_PIN_EVENT_ARGUMENT];
+    return true;
+  }
+  if (node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
+  {
+    if (!execution->executed[i])
+      return s_node_error(execution, node, "Success read before event emission");
+    *out = execution->values[i][0];
     return true;
   }
   u32 slot = node->kind == LDK_SCRIPT_NODE_FUNCTION ? pin - LDK_SCRIPT_PIN_FUNCTION_RESULT : 0u;
@@ -1644,6 +1706,18 @@ static bool s_execute(LDKScriptExecution *execution, u32 i)
     if (!s_for_each_entity(execution, i)) return false;
     s_clear_body(execution, i);
   }
+  else if (node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
+  {
+    const LDKFunctionMeta *meta = ldk_script_node_event(node);
+    if (!meta) return s_node_error(execution, node, "unknown event or changed signature");
+    LDKFunctionValue *args = execution->arguments[i];
+    if (!s_arguments(execution, node, meta, args)) return false;
+    /* Success means queued, not delivered. The Event System owns the copy
+     * and dispatches it at the next safe simulation boundary. */
+    bool success = ldk_event_emit(meta->name, meta->signature, args, meta->parameter_count);
+    execution->values[i][0] = (LDKFunctionValue){.type = LDK_FIELD_BOOL, .boolean = success};
+    execution->executed[i] = true;
+  }
   else if (node->kind == LDK_SCRIPT_NODE_FUNCTION)
   {
     const LDKFunctionMeta *meta = ldk_script_node_function(node);
@@ -1688,15 +1762,16 @@ static bool s_instance_dispatch(LDKScriptInstance *instance,
   if (!instance || instance->executing)
     return s_error(result, "Invalid or reentrant script instance execution.");
   instance->executing = true;
+  bool starting = !strcmp(event->name, LDK_EVENT_SCENE_START_NAME);
   u32 steps = 0;
   bool ok = true;
   const LDKScript *script = &instance->script;
   for (u32 i = 0; i < script->node_count; ++i)
   {
     const LDKScriptNode *node = &script->nodes[i];
-    if (event ? (node->kind != LDK_SCRIPT_NODE_ON_EVENT ||
-            node->signature != event->signature || strcmp(node->function, event->name)) :
-        node->kind != LDK_SCRIPT_NODE_SCENE_START) continue;
+    bool legacy_start = starting && node->kind == LDK_SCRIPT_NODE_SCENE_START;
+    if (!legacy_start && (node->kind != LDK_SCRIPT_NODE_ON_EVENT ||
+            node->signature != event->signature || strcmp(node->function, event->name))) continue;
     LDKScriptExecution *execution = calloc(1, sizeof(*execution));
     if (!execution)
     {
@@ -1718,10 +1793,35 @@ static bool s_instance_dispatch(LDKScriptInstance *instance,
     {
       if (ok && result) *result = entry_result;
       ok = false;
-      if (!event || steps >= S_SCRIPT_EXECUTION_BUDGET) break;
+      if (starting || steps >= S_SCRIPT_EXECUTION_BUDGET) break;
     }
   }
   instance->executing = false;
+  return ok;
+}
+
+/* Lifecycle hooks are engine-owned boundaries, not queued gameplay events.
+ * The same interpreter dispatches their OnEvent entry points. */
+static bool s_lifecycle_executing;
+
+bool ldki_script_lifecycle_is_executing(void)
+{
+  return s_lifecycle_executing;
+}
+
+static bool s_instance_lifecycle(LDKScriptInstance *instance,
+    const char *name, float delta_time, LDKScriptResult *result)
+{
+  const LDKFunctionMeta *meta = ldki_event_lifecycle_metadata_find(name);
+  if (!instance || !meta || s_lifecycle_executing)
+    return s_error(result, "Invalid or reentrant scene lifecycle event.");
+  LDKTypedEvent event = {.signature = meta->signature, .count = meta->parameter_count};
+  snprintf(event.name, sizeof(event.name), "%s", meta->name);
+  if (event.count)
+    event.args[0] = (LDKFunctionValue){.type = LDK_FIELD_FLOAT, .f32 = delta_time};
+  s_lifecycle_executing = true;
+  bool ok = s_instance_dispatch(instance, &event, result);
+  s_lifecycle_executing = false;
   return ok;
 }
 
@@ -1729,7 +1829,7 @@ bool ldk_script_instance_start(LDKScriptInstance *instance, LDKScriptResult *res
 {
   if (!instance || instance->started)
     return s_error(result, "Script instance already started or invalid.");
-  instance->started = s_instance_dispatch(instance, NULL, result);
+  instance->started = s_instance_lifecycle(instance, LDK_EVENT_SCENE_START_NAME, 0.0f, result);
   return instance->started;
 }
 
@@ -1741,8 +1841,9 @@ bool ldk_script_instance_event(LDKScriptInstance *instance,
       event->count > LDK_FUNCTION_PARAMETER_CAPACITY)
     return s_error(result, "Invalid event or inactive script instance.");
   const LDKFunctionMeta *meta = ldk_event_metadata_find(event->name);
-  if (!meta || meta->signature != event->signature || meta->parameter_count != event->count)
-    return s_error(result, "Unknown event or changed event signature.");
+  if (!ldk_event_metadata_can_emit(meta) || meta->signature != event->signature ||
+      meta->parameter_count != event->count)
+    return s_error(result, "Unknown, receive-only event or changed event signature.");
   for (u32 i = 0; i < event->count; ++i)
     if (event->args[i].type != meta->parameters[i].type ||
         (event->args[i].type == LDK_FIELD_STRING &&
@@ -1814,17 +1915,30 @@ static bool s_scene_script_event(const LDKEvent *event, void *user)
   return false;
 }
 
-void ldk_script_current_scene_stop(void)
+void ldki_script_current_scene_update(float delta_time)
 {
   if (!s_scene_script) return;
+  LDKScriptResult result = {0};
+  if (!s_instance_lifecycle(s_scene_script, LDK_EVENT_SCENE_UPDATE_NAME, delta_time, &result))
+    ldk_log_error("[Script] Scene.Update: %s\n", result.error);
+}
+
+void ldk_script_current_scene_stop(void)
+{
+  if (!s_scene_script || s_scene_script->executing) return;
+  LDKScriptInstance *instance = s_scene_script;
+  s_scene_script = NULL;
   LDKEventQueue *queue = ldk_module_get(LDK_MODULE_EVENT);
   ldk_event_handler_remove(queue, s_scene_script_event);
-  ldk_script_instance_destroy(s_scene_script);
-  s_scene_script = NULL;
+  LDKScriptResult result = {0};
+  if (!s_instance_lifecycle(instance, LDK_EVENT_SCENE_STOP_NAME, 0.0f, &result))
+    ldk_log_error("[Script] Scene.Stop: %s\n", result.error);
+  ldk_script_instance_destroy(instance);
 }
 
 bool ldk_script_current_scene_start(void)
 {
+  if (s_lifecycle_executing || (s_scene_script && s_scene_script->executing)) return false;
   ldk_script_current_scene_stop();
   const LDKSceneProperties *properties = ldk_scene_properties_get();
   if (!properties || !properties->script.length) return true;

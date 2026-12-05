@@ -189,12 +189,23 @@ static bool s_editor_graph_add(LDKEditorGraphDemo *graph,
   return true;
 }
 
+static bool s_editor_graph_add_scene_start(LDKEditorGraphDemo *graph)
+{
+  const LDKFunctionMeta *meta = ldk_event_metadata_find(LDK_EVENT_SCENE_START_NAME);
+  if (!meta || !s_editor_graph_add(graph, LDK_SCRIPT_NODE_ON_EVENT, (LDKUIPoint){20, 20}))
+    return false;
+  LDKScriptNode *definition = &graph->definitions[graph->node_count - 1u];
+  snprintf(definition->function, sizeof(definition->function), "%s", meta->name);
+  definition->signature = meta->signature;
+  return true;
+}
+
 static void s_editor_graph_reset(LDKEditorGraphDemo *graph)
 {
   memset(graph, 0, sizeof(*graph));
   graph->view.zoom = 1.0f;
   graph->initialized = true;
-  s_editor_graph_add(graph, LDK_SCRIPT_NODE_SCENE_START, (LDKUIPoint){20, 20});
+  s_editor_graph_add_scene_start(graph);
   s_editor_graph_add(graph, LDK_SCRIPT_NODE_FLOAT, (LDKUIPoint){20, 145});
   s_editor_graph_add(graph, LDK_SCRIPT_NODE_ADD, (LDKUIPoint){270, 145});
   s_editor_graph_add(graph, LDK_SCRIPT_NODE_PRINT, (LDKUIPoint){520, 20});
@@ -388,22 +399,25 @@ static void s_editor_graph_apply_configuration(LDKEditorGraphDemo *graph)
     LDKScriptNode *next = &graph->configure_definition;
     /* Reset only literals whose type or semantic target changed; never keep
      * stale enum values or removed inputs. Links and stable IDs stay intact. */
-    bool property_changed = old->kind == LDK_SCRIPT_NODE_FUNCTION &&
-        strcmp(old->function, next->function) != 0;
+    bool target_changed = (old->kind == LDK_SCRIPT_NODE_FUNCTION ||
+        old->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) &&
+        (strcmp(old->function, next->function) != 0 ||
+            (old->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT && old->signature != next->signature));
     for (u32 p = 0; p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
     {
-      u32 pin = old->kind == LDK_SCRIPT_NODE_FUNCTION ? LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + p :
+      u32 pin = (old->kind == LDK_SCRIPT_NODE_FUNCTION ||
+          old->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) ? LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + p :
           ldk_script_variadic_pin(p);
       LDKTypeRef a, b;
       if (!ldk_script_node_pin_type(old, pin, false, &a) ||
-          !ldk_script_node_pin_type(next, pin, false, &b) || a != b || property_changed)
+          !ldk_script_node_pin_type(next, pin, false, &b) || a != b || target_changed)
       {
         next->literals[p][0] = 0;
-        if (property_changed || (ldk_script_node_pin_type(old, pin, false, &a) && a == LDK_FIELD_STRING))
+        if (target_changed || (ldk_script_node_pin_type(old, pin, false, &a) && a == LDK_FIELD_STRING))
           next->string[0] = 0;
-        if (property_changed || (ldk_script_node_pin_type(old, pin, false, &a) && a == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT)))
+        if (target_changed || (ldk_script_node_pin_type(old, pin, false, &a) && a == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT)))
           next->float_array[0] = 0;
-        if (property_changed || (ldk_script_node_pin_type(old, pin, false, &a) && a == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT)))
+        if (target_changed || (ldk_script_node_pin_type(old, pin, false, &a) && a == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT)))
           next->quat_array[0] = 0;
       }
     }
@@ -513,20 +527,35 @@ static void s_editor_graph_functions_refresh(LDKEditorGraphDemo *graph)
       }
       continue;
     }
-    if (definition->kind == LDK_SCRIPT_NODE_ON_EVENT)
+    if (definition->kind == LDK_SCRIPT_NODE_ON_EVENT ||
+        definition->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
     {
+      bool trigger = definition->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT;
       const LDKFunctionMeta *meta = ldk_script_node_event(definition);
       node->width = 320.0f;
-      node->title = "OnEvent";
+      node->title = trigger ? "Trigger Event" : "OnEvent";
       node->body_height = 30.0f;
       node->pins = graph->function_pins[i];
       node->pin_count = 0;
       if (meta)
       {
-        s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_EXEC_OUT, "Exec", LDK_FIELD_VOID, true);
+        if (trigger)
+          s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_EXEC_IN, "Exec", LDK_FIELD_VOID, false);
+        s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_EXEC_OUT,
+            trigger ? "Then" : "Exec", LDK_FIELD_VOID, true);
         for (u32 p = 0; p < meta->parameter_count; ++p)
-          s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_EVENT_ARGUMENT + p,
-              meta->parameters[p].name, meta->parameters[p].type, true);
+        {
+          LDKTypeRef type = meta->parameters[p].type;
+          s_editor_graph_function_pin(graph, i,
+              (trigger ? LDK_SCRIPT_PIN_FUNCTION_ARGUMENT : LDK_SCRIPT_PIN_EVENT_ARGUMENT) + p,
+              meta->parameters[p].name, type, !trigger);
+          float width = trigger ? s_editor_graph_widget_width(type) : 0.0f;
+          if (width > 0.0f && node->width < 280.0f + width)
+            node->width = 280.0f + width;
+        }
+        if (trigger)
+          s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_FUNCTION_RESULT,
+              "Success", LDK_FIELD_BOOL, true);
       }
       continue;
     }
@@ -867,7 +896,7 @@ static void s_editor_graph_configure_builtin(LDKUIContext *ui, LDKUIId id,
 {
   const LDKScriptNode *node = &graph->definitions[index];
   LDKScriptNode candidate = *node;
-  if (node->kind == LDK_SCRIPT_NODE_ON_EVENT)
+  if (node->kind == LDK_SCRIPT_NODE_ON_EVENT || node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
   {
     u32 available = ldk_event_metadata_count();
     const char **labels = available ? x_arena_alloc(ui->frame_arena, available * sizeof(*labels)) : NULL;
@@ -877,7 +906,8 @@ static void s_editor_graph_configure_builtin(LDKUIContext *ui, LDKUIId id,
     for (u32 v = 0; v < available; ++v)
     {
       const LDKFunctionMeta *meta = ldk_event_metadata_get(v);
-      if (!meta) continue;
+      if (!meta || (node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT &&
+          !ldk_event_metadata_can_emit(meta))) continue;
       snprintf(candidate.function, sizeof(candidate.function), "%s", meta->name);
       candidate.signature = meta->signature;
       if (!s_editor_graph_configuration_compatible(graph, index, &candidate)) continue;
@@ -1008,7 +1038,8 @@ static void s_editor_graph_pin_widget(LDKUIContext *ui, LDKUIId id,
   LDKTypeRef type;
   if (i >= graph->node_count || !s_editor_graph_pin_type(graph, ref, false, &type)) return;
   LDKScriptNode *node = &graph->definitions[i];
-  u32 p = node->kind == LDK_SCRIPT_NODE_FUNCTION ? ref.pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT :
+  u32 p = (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
+      node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) ? ref.pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT :
       ref.pin >= LDK_SCRIPT_PIN_EXTRA_ARGUMENT ? ref.pin - LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 2u :
       ref.pin == LDK_SCRIPT_PIN_FLOAT_B ? 1u : 0u;
   if (p >= LDK_FUNCTION_PARAMETER_CAPACITY) return;
@@ -1822,8 +1853,9 @@ static const char *s_editor_graph_builtin_label(LDKScriptNodeKind kind)
   if (operator_label) return operator_label;
   switch (kind)
   {
-  case LDK_SCRIPT_NODE_SCENE_START: return "On Scene Start";
+  case LDK_SCRIPT_NODE_SCENE_START: return NULL; /* Legacy file kind only. */
   case LDK_SCRIPT_NODE_ON_EVENT: return "OnEvent";
+  case LDK_SCRIPT_NODE_TRIGGER_EVENT: return "Trigger Event";
   case LDK_SCRIPT_NODE_FLOAT: return "Float";
   case LDK_SCRIPT_NODE_STRING: return "String";
   case LDK_SCRIPT_NODE_ADD: return "Add";
@@ -1835,7 +1867,8 @@ static const char *s_editor_graph_builtin_label(LDKScriptNodeKind kind)
 
 static const char *s_editor_graph_builtin_category(LDKScriptNodeKind kind)
 {
-  if (kind == LDK_SCRIPT_NODE_SCENE_START || kind == LDK_SCRIPT_NODE_ON_EVENT) return "Events";
+  if (kind == LDK_SCRIPT_NODE_SCENE_START || kind == LDK_SCRIPT_NODE_ON_EVENT ||
+      kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) return "Events";
   if (kind == LDK_SCRIPT_NODE_FLOAT || kind == LDK_SCRIPT_NODE_STRING) return "Constants";
   if (kind == LDK_SCRIPT_NODE_PRINT) return "Debug";
   if (kind == LDK_SCRIPT_NODE_VARIABLE_GET || kind == LDK_SCRIPT_NODE_VARIABLE_SET) return "Variable Nodes";
@@ -1899,17 +1932,30 @@ static void s_editor_graph_catalog_nodes_show(LDKEditorGraphDemo *graph,
             (!category_match && !s_editor_graph_filter_matches(name, filter))) continue;
         ldk_ui_push_id_u32(ui, k);
         bool variable = k == LDK_SCRIPT_NODE_VARIABLE_GET || k == LDK_SCRIPT_NODE_VARIABLE_SET;
-        const LDKFunctionMeta *event = k == LDK_SCRIPT_NODE_ON_EVENT ? ldk_event_metadata_get(0u) : NULL;
+        bool event_node = k == LDK_SCRIPT_NODE_ON_EVENT || k == LDK_SCRIPT_NODE_TRIGGER_EVENT;
+        const LDKFunctionMeta *event = NULL;
+        if (k == LDK_SCRIPT_NODE_ON_EVENT)
+          event = ldk_event_metadata_find(LDK_EVENT_SCENE_START_NAME);
+        else if (k == LDK_SCRIPT_NODE_TRIGGER_EVENT)
+          for (u32 i = 0, count = ldk_event_metadata_count(); i < count; ++i)
+          {
+            const LDKFunctionMeta *meta = ldk_event_metadata_get(i);
+            if (ldk_event_metadata_can_emit(meta))
+            {
+              event = meta;
+              break;
+            }
+          }
         ldk_ui_begin_disabled(ui, (variable && !graph->variable_count) ||
-            (k == LDK_SCRIPT_NODE_ON_EVENT && !event));
+            (event_node && !event));
         if (ldk_ui_tree_node_ex(ui, name, (LDKUIIcon){0}, false, 1,
                 LDK_UI_TREE_NODE_LEAF) & LDK_UI_TREE_NODE_RESULT_CLICKED)
         {
           if (variable && graph->variable_count)
             s_editor_graph_spawn_variable(graph, &graph->variables[0], k == LDK_SCRIPT_NODE_VARIABLE_SET);
-          else if (k == LDK_SCRIPT_NODE_ON_EVENT)
+          else if (event_node)
           {
-            if (event && s_editor_graph_spawn(graph, LDK_SCRIPT_NODE_ON_EVENT))
+            if (event && s_editor_graph_spawn(graph, (LDKScriptNodeKind)k))
             {
               LDKScriptNode *definition = &graph->definitions[graph->node_count - 1u];
               snprintf(definition->function, sizeof(definition->function), "%s", event->name);
@@ -2237,7 +2283,7 @@ static void s_editor_graph_sidebar_show(LDKEditorContext *editor,
     memset(graph, 0, sizeof(*graph));
     graph->initialized = true;
     graph->view.zoom = 1.0f;
-    s_editor_graph_add(graph, LDK_SCRIPT_NODE_SCENE_START, (LDKUIPoint){20, 20});
+    s_editor_graph_add_scene_start(graph);
   }
   ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
   if (ldk_ui_button(ui, "Open"))

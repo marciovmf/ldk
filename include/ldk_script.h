@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define LDK_SCRIPT_TML_VERSION 6u
+#define LDK_SCRIPT_TML_VERSION 7u
 #define LDK_SCRIPT_VARIABLE_CAPACITY 32u
 #define LDK_SCRIPT_VARIABLE_NAME_CAPACITY 64u
 #define LDK_SCRIPT_NODE_CAPACITY 64u
@@ -89,6 +89,7 @@ typedef enum LDKScriptNodeKind
   LDK_SCRIPT_NODE_VARIABLE_GET,
   LDK_SCRIPT_NODE_VARIABLE_SET,
   LDK_SCRIPT_NODE_ON_EVENT,
+  LDK_SCRIPT_NODE_TRIGGER_EVENT,
   LDK_SCRIPT_NODE_COUNT
 } LDKScriptNodeKind;
 
@@ -183,7 +184,7 @@ LDK_API const LDKFunctionMeta *ldk_script_callable_find(const char *name);
 LDK_API const LDKEnumMeta *ldk_script_callable_input_enum(const LDKFunctionMeta *meta, u32 parameter);
 /** Resolve a reflected function by name and verify its saved signature. */
 LDK_API const LDKFunctionMeta *ldk_script_node_function(const LDKScriptNode *node);
-/** Resolve the reflected event selected in an OnEvent node. */
+/** Resolve the reflected event selected in an OnEvent or Trigger Event node. */
 LDK_API const LDKFunctionMeta *ldk_script_node_event(const LDKScriptNode *node);
 /** Execution pins have type LDK_FIELD_VOID; false means unknown pin. */
 LDK_API bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
@@ -262,10 +263,11 @@ LDK_API LDKScriptInstance *ldk_script_instance_create(const LDKScript *script,
     LDKScriptResult *result);
 LDK_API void ldk_script_instance_destroy(LDKScriptInstance *instance);
 LDK_API bool ldk_script_instance_start(LDKScriptInstance *instance, LDKScriptResult *result);
+/** Deliver a queued, emittable event. Lifecycle hooks are engine-owned. */
 LDK_API bool ldk_script_instance_event(LDKScriptInstance *instance,
     const struct LDKTypedEvent *event, LDKScriptResult *result);
 
-/** Execute all Scene Start entry points in deterministic graph order. */
+/** Execute all Scene.Start entry points in deterministic graph order. */
 LDK_API bool ldk_script_scene_start(const LDKScript *script, LDKScriptResult *result);
 /** Install a private graph snapshot for a Play session, identified by asset
  * reference. Matching scene starts use this snapshot instead of Asset Source.

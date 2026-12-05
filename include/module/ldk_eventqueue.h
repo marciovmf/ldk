@@ -122,7 +122,8 @@ typedef struct LDKTypedEvent
   LDKFunctionValue args[LDK_FUNCTION_PARAMETER_CAPACITY];
 } LDKTypedEvent;
 
-/** Queue a copied event payload. The caller retains ownership of args. */
+/** Queue a copied event payload. The caller retains ownership of args.
+ * Engine-owned lifecycle names are reserved and cannot be queued here. */
 LDK_API bool ldk_event_queue_push_typed(LDKEventQueue *queue, const char *name,
     u32 signature, const LDKFunctionValue *args, u32 count);
 /** Emit a reflected custom event on the engine thread. Used by generated emitters. */

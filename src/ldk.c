@@ -1522,7 +1522,7 @@ bool ldk_game_instance_is_stepping(void)
 bool ldk_game_instance_is_updating(void)
 {
   return g_engine_initialized &&
-         (g_engine.game_updating ||
+         (g_engine.game_updating || ldki_script_lifecycle_is_executing() ||
           ldk_system_registry_is_busy(&g_engine.ecs.system));
 }
 
@@ -1960,6 +1960,10 @@ void ldk_engine_frame(void)
     /* Deliver gameplay notifications outside ECS iteration and UI drawing.
      * During PAUSE/STOP, discard the batch instead of replaying old clicks. */
     ldk_event_queue_broadcast_typed(&e->event_queue, tick && !e->game_stop_requested);
+    if (tick && !e->game_stop_requested)
+    {
+      ldki_script_current_scene_update(delta_time);
+    }
 
     /* No gameplay bucket runs outside a session. The scenegraph and renderer
      * remain available to the editor independently of gameplay systems. */

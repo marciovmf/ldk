@@ -7,6 +7,12 @@
 /* Valid after engine state construction, including before game.initialized. */
 const LDKGame *ldki_engine_game_metadata_get(void);
 
+const LDKFunctionMeta *ldki_event_lifecycle_metadata_find(const char *name);
+/* Lifecycle entry points execute outside ECS iteration, but may request game
+ * stop or a scene change. Defer those requests until the callback returns. */
+bool ldki_script_lifecycle_is_executing(void);
+void ldki_script_current_scene_update(float delta_time);
+
 void ldki_script_property_catalog_clear(void);
 bool ldki_script_callable_invoke(const LDKFunctionMeta *meta, const LDKFunctionValue *args,
     LDKFunctionValue *out);

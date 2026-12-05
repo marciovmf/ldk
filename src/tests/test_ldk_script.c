@@ -51,7 +51,13 @@ static int test_script_roundtrip(void)
   for (u32 i = 0; i < graph.node_count; ++i)
   {
     ASSERT_EQ(loaded.nodes[i].id, graph.nodes[i].id);
-    ASSERT_EQ(loaded.nodes[i].kind, graph.nodes[i].kind);
+    ASSERT_EQ(loaded.nodes[i].kind, graph.nodes[i].kind == LDK_SCRIPT_NODE_SCENE_START ?
+        LDK_SCRIPT_NODE_ON_EVENT : graph.nodes[i].kind);
+    if (graph.nodes[i].kind == LDK_SCRIPT_NODE_SCENE_START)
+    {
+      const LDKFunctionMeta *meta = ldk_script_node_event(&loaded.nodes[i]);
+      ASSERT_TRUE(meta && !strcmp(meta->name, LDK_EVENT_SCENE_START_NAME));
+    }
     ASSERT_TRUE(loaded.nodes[i].x == graph.nodes[i].x);
     ASSERT_TRUE(loaded.nodes[i].y == graph.nodes[i].y);
     ASSERT_TRUE(loaded.nodes[i].value == graph.nodes[i].value);
@@ -823,7 +829,7 @@ static int test_script_type_migration(void)
     fclose(file);
     remove(path);
     text[size] = 0;
-    ASSERT_TRUE(strstr(text, "version: 6") != NULL);
+    ASSERT_TRUE(strstr(text, "version: 7") != NULL);
     if (legacy[i].type == LDK_FIELD_BOOL)
     {
       ASSERT_TRUE(strstr(text, "type: 0\n") != NULL);
@@ -1122,6 +1128,28 @@ static bool s_typed_event_second(const LDKEvent *event, void *user)
   return false;
 }
 
+/* Events must resolve through the event catalog, not the native callable
+ * catalog. Keep accepting the previous format after adding TriggerEvent. */
+static int test_script_trigger_event_metadata_required(void)
+{
+  static LDKScript graph;
+  LDKScriptResult result;
+  ASSERT_TRUE(ldk_script_from_tml(
+      "script:\n  version: 6\n  nodes:\n  links:\n", &graph, &result));
+  ASSERT_TRUE(s_native_node(&graph.nodes[0], 1, "ldk_script_scene_ambient_set"));
+  graph.node_count = 1;
+  ASSERT_TRUE(ldk_script_validate(&graph, &result));
+  graph.nodes[0].kind = LDK_SCRIPT_NODE_TRIGGER_EVENT;
+  ASSERT_TRUE(ldk_script_node_event(&graph.nodes[0]) == NULL);
+  LDKTypeRef type;
+  ASSERT_FALSE(ldk_script_node_pin_type(&graph.nodes[0],
+      LDK_SCRIPT_PIN_FUNCTION_RESULT, true, &type));
+  ASSERT_FALSE(ldk_script_validate(&graph, &result));
+  ASSERT_TRUE(strstr(result.error, "Unknown event") != NULL);
+  ASSERT_FALSE(ldk_script_scene_start(&graph, &result));
+  return 0;
+}
+
 static int test_script_typed_event_queue(void)
 {
   static LDKEventQueue queue;
@@ -1353,6 +1381,114 @@ static int test_event_queue_deferred_discard(void)
   return 0;
 }
 
+typedef struct EventDiscardBoundaryTest
+{
+  LDKEventQueue *queue;
+  u32 calls;
+  bool valid;
+} EventDiscardBoundaryTest;
+
+static bool s_event_discard_boundary(const LDKEvent *event, void *user)
+{
+  EventDiscardBoundaryTest *state = user;
+  if (event->type == LDK_EVENT_TYPE_FRAME)
+  {
+    /* Model PLAY entered from an editor frame callback: clear old
+     * gameplay events, then emit the new scene's startup notifications. */
+    ldk_event_queue_broadcast_typed(state->queue, false);
+    state->valid = ldk_event_queue_push_typed(
+        state->queue, "start_a", 1u, NULL, 0u);
+    state->valid = ldk_event_queue_push_typed(
+        state->queue, "start_b", 1u, NULL, 0u) && state->valid;
+  }
+  else
+  {
+    const LDKTypedEvent *payload = ldk_event_typed_get(event);
+    if (payload)
+    {
+      const char *expected = state->calls == 0u ? "start_a" : "start_b";
+      state->valid = state->valid && state->calls < 2u &&
+          strcmp(payload->name, expected) == 0;
+      ++state->calls;
+    }
+  }
+  return false;
+}
+
+static int test_event_queue_discard_boundary(void)
+{
+  LDKEventQueue queue;
+  EventDiscardBoundaryTest state = {.queue = &queue};
+  LDKEvent frame = {.type = LDK_EVENT_TYPE_FRAME,
+      .frame_event.type = LDK_FRAME_EVENT_SUBMIT_AFTER};
+  ASSERT_TRUE(ldk_event_queue_initialize(&queue));
+  ASSERT_TRUE(ldk_event_handler_try_add(&queue, s_event_discard_boundary,
+      LDK_EVENT_TYPE_FRAME | LDK_EVENT_TYPE_CUSTOM, &state));
+  ASSERT_TRUE(ldk_event_queue_push_typed(&queue, "old_a", 1u, NULL, 0u));
+  ldk_event_push(&queue, &frame);
+  ASSERT_TRUE(ldk_event_queue_push_typed(&queue, "old_b", 1u, NULL, 0u));
+  ldk_event_queue_broadcast(&queue);
+  ASSERT_TRUE(state.valid);
+  ASSERT_EQ(state.calls, 0u);
+  ASSERT_EQ(ldk_event_queue_count(&queue), 2u);
+  ldk_event_queue_broadcast_typed(&queue, true);
+  ASSERT_TRUE(state.valid);
+  ASSERT_EQ(state.calls, 2u);
+  ASSERT_EQ(ldk_event_queue_count(&queue), 0u);
+  ldk_event_queue_terminate(&queue);
+  return 0;
+}
+
+static int test_script_lifecycle_events(void)
+{
+  const LDKFunctionMeta *start = ldk_event_metadata_find(LDK_EVENT_SCENE_START_NAME);
+  const LDKFunctionMeta *update = ldk_event_metadata_find(LDK_EVENT_SCENE_UPDATE_NAME);
+  const LDKFunctionMeta *stop = ldk_event_metadata_find(LDK_EVENT_SCENE_STOP_NAME);
+  ASSERT_TRUE(start && update && stop);
+  ASSERT_FALSE(ldk_event_metadata_can_emit(start));
+  ASSERT_FALSE(ldk_event_metadata_can_emit(update));
+  ASSERT_FALSE(ldk_event_metadata_can_emit(stop));
+  ASSERT_EQ(start->parameter_count, 0u);
+  ASSERT_EQ(update->parameter_count, 1u);
+  ASSERT_EQ(update->parameters[0].type, LDK_FIELD_FLOAT);
+  ASSERT_EQ(stop->parameter_count, 0u);
+
+  static LDKScript graph;
+  LDKScriptResult result;
+  /* The legacy file kind migrates without changing node or execution pin IDs. */
+  const char *legacy = "script:\n  version: 1\n  nodes:\n"
+      "    - id: 1\n      kind: \"OnSceneStart\"\n      x: 20.0\n      y: 30.0\n"
+      "    - id: 2\n      kind: \"Print\"\n      x: 100.0\n      y: 30.0\n"
+      "  links:\n    - id: 3\n      from_node: 1\n      from_pin: 2\n      to_node: 2\n      to_pin: 1\n";
+  ASSERT_TRUE(ldk_script_from_tml(legacy, &graph, &result));
+  ASSERT_EQ(graph.nodes[0].kind, LDK_SCRIPT_NODE_ON_EVENT);
+  ASSERT_TRUE(ldk_script_node_event(&graph.nodes[0]) == start);
+  ASSERT_EQ(graph.links[0].from_node, 1u);
+  ASSERT_EQ(graph.links[0].from_pin, LDK_SCRIPT_PIN_EXEC_OUT);
+  ASSERT_TRUE(ldk_script_scene_start(&graph, &result));
+
+  /* Changing the event on a generic OnEvent changes its pins. */
+  graph.nodes[0].signature = update->signature;
+  snprintf(graph.nodes[0].function, sizeof(graph.nodes[0].function), "%s", update->name);
+  LDKTypeRef type;
+  ASSERT_TRUE(ldk_script_node_pin_type(&graph.nodes[0], LDK_SCRIPT_PIN_EVENT_ARGUMENT, true, &type));
+  ASSERT_EQ(type, LDK_FIELD_FLOAT);
+  ASSERT_FALSE(ldk_script_node_pin_type(&graph.nodes[0], LDK_SCRIPT_PIN_EVENT_ARGUMENT, false, &type));
+  ASSERT_TRUE(ldk_script_validate(&graph, &result));
+  graph.nodes[0].kind = LDK_SCRIPT_NODE_TRIGGER_EVENT;
+  ASSERT_FALSE(ldk_script_validate(&graph, &result));
+
+  LDKEventQueue queue;
+  ASSERT_TRUE(ldk_event_queue_initialize(&queue));
+  ASSERT_FALSE(ldk_event_queue_push_typed(&queue, start->name, start->signature, NULL, 0u));
+  ASSERT_FALSE(ldk_event_queue_push_typed(&queue, stop->name, stop->signature, NULL, 0u));
+  LDKFunctionValue dt = {.type = LDK_FIELD_FLOAT, .f32 = 0.25f};
+  ASSERT_FALSE(ldk_event_queue_push_typed(&queue, update->name, update->signature, &dt, 1u));
+  ASSERT_EQ(ldk_event_queue_count(&queue), 0u);
+  ldk_event_queue_terminate(&queue);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
@@ -1376,11 +1512,14 @@ int main(void)
       X_TEST(test_script_asset_variables),
       X_TEST(test_script_property_catalog),
       X_TEST(test_script_scene_mutation),
+      X_TEST(test_script_trigger_event_metadata_required),
+      X_TEST(test_script_lifecycle_events),
       X_TEST(test_script_typed_event_queue),
       X_TEST(test_event_queue_growth),
       X_TEST(test_event_queue_mutation),
       X_TEST(test_event_queue_mask_and_consumption),
       X_TEST(test_event_queue_deferred_discard),
+      X_TEST(test_event_queue_discard_boundary),
   };
   return x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
 }
