@@ -8,6 +8,7 @@
 #include <ldk_keyframe_animation.h>
 #include <ldk_texture_atlas.h>
 #include <ldk_scene.h>
+#include <ldk_script.h>
 #include <module/ldk_asset_manager.h>
 #include <module/ldk_scene_manager.h>
 #include <stdx/stdx_io.h>
@@ -793,6 +794,26 @@ bool ldki_editor_file_explorer_material_create(LDKEditorContext *editor,
     {
       ldki_editor_log_error(editor, result.error);
     }
+    return false;
+  }
+  return true;
+}
+
+bool ldki_editor_file_explorer_script_create(LDKEditorContext *editor,
+    const XFSPath *parent, XFSPath *created)
+{
+  LDKScript script = {0};
+  LDKScriptResult result = {0};
+
+  if (!s_project_explorer_unique_child_path(
+          parent, "New Script", ".script", created))
+  {
+    return false;
+  }
+
+  if (!ldk_script_save_file(created->buf, &script, &result))
+  {
+    ldki_editor_log_error(editor, result.error);
     return false;
   }
   return true;

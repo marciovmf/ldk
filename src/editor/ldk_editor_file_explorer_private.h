@@ -92,6 +92,8 @@ bool ldki_editor_file_explorer_scene_create(LDKEditorContext *editor,
     const XFSPath *parent, XFSPath *created);
 bool ldki_editor_file_explorer_material_create(LDKEditorContext *editor,
     const XFSPath *parent, XFSPath *created);
+bool ldki_editor_file_explorer_script_create(LDKEditorContext *editor,
+    const XFSPath *parent, XFSPath *created);
 bool ldki_editor_file_explorer_animation_create(
     const XFSPath *parent, XFSPath *created);
 bool ldki_editor_file_explorer_atlas_create(

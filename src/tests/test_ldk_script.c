@@ -57,6 +57,29 @@ static bool s_example(LDKScript *script)
   return true;
 }
 
+static int test_script_empty_roundtrip(void)
+{
+  LDKScript graph = {0};
+  LDKScript loaded = {0};
+  LDKScriptResult result = {0};
+  const char *path = "ldk_script_empty_roundtrip_test.script";
+  char text[1024];
+
+  ASSERT_TRUE(ldk_script_save_file(path, &graph, &result));
+  FILE *file = fopen(path, "rb");
+  ASSERT_TRUE(file != NULL);
+  size_t size = fread(text, 1, sizeof(text) - 1u, file);
+  fclose(file);
+  remove(path);
+  text[size] = 0;
+  ASSERT_TRUE(ldk_script_from_tml(text, &loaded, &result));
+  ASSERT_EQ(loaded.node_count, 0u);
+  ASSERT_EQ(loaded.link_count, 0u);
+  ASSERT_EQ(loaded.variable_count, 0u);
+  ldk_script_clear(&loaded);
+  return 0;
+}
+
 static int test_script_roundtrip(void)
 {
   static LDKScript graph, loaded;
@@ -1974,6 +1997,7 @@ static int test_event_queue_budget(void)
 int main(void)
 {
   STDXTestCase tests[] = {
+      X_TEST(test_script_empty_roundtrip),
       X_TEST(test_script_roundtrip),
       X_TEST(test_script_execute),
       X_TEST(test_script_invalid),

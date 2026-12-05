@@ -73,5 +73,11 @@ bool ldki_editor_dock_windows_register(LDKEditorContext *editor);
 bool ldki_editor_dock_init(LDKEditorContext *editor);
 void ldki_editor_dock_update(LDKEditorContext *editor);
 void ldki_editor_dock_terminate(LDKEditorContext *editor);
+bool ldki_editor_dock_switcher_key(
+    LDKEditorContext *editor, const LDKKeyboardEvent *key);
+void ldki_editor_dock_switcher_cancel(LDKEditorContext *editor);
+void ldki_editor_dock_switcher_filter_input(LDKEditorContext *editor,
+    LDKKeyboardState *keyboard, LDKMouseState *mouse);
+void ldki_editor_dock_switcher_draw(LDKEditorContext *editor);
 
 #endif // LDK_EDITOR_DOCK_H

@@ -2,6 +2,8 @@
 #include "ldk_editor_file_explorer_private.h"
 #include "ldk_editor_console.h"
 #include "ldk_editor_dock.h"
+#include "ldk_editor_graph.h"
+#include "ldk_editor_asset_field.h"
 #include "ldk_editor_entity_ops.h"
 #include "ldk_editor_texture_atlas.h"
 #include "ldk_editor_scene_ops.h"
@@ -1144,6 +1146,24 @@ static void s_project_explorer_on_file_double_click(
   {
     ldki_editor_scene_load(editor, &entry->path);
   }
+  else if (x_slice_eq_ci(extension, x_slice("script")))
+  {
+    LDKAssetPath path = {0};
+    if (!editor->project.loaded)
+    {
+      ldki_editor_log_error(editor, "Open a project to edit scripts.");
+    }
+    else if (entry->package_backed)
+    {
+      if (entry->asset_path.length)
+        ldki_editor_graph_open(editor, entry->asset_path.buf);
+    }
+    else if (ldki_editor_asset_path_validate(editor, &entry->path, "Script",
+                 "Choose a .script inside the project runtree.", &path))
+    {
+      ldki_editor_graph_open(editor, path.buf);
+    }
+  }
   else if (x_slice_eq_ci(extension, x_slice("prefab")))
   {
     XFSPath relative = {0};
@@ -1714,6 +1734,32 @@ static bool s_project_explorer_create_atlas(
   return true;
 }
 
+static bool s_project_explorer_create_script(
+    LDKEditorContext *editor, ProjectExplorerState *state)
+{
+  XFSPath parent;
+  XFSPath created = {0};
+
+  if (!editor || !state || !state->context_target.is_directory)
+  {
+    return false;
+  }
+  parent = state->context_target.path;
+  if (!ldki_editor_file_explorer_script_create(editor, &parent, &created))
+  {
+    return false;
+  }
+
+  s_project_explorer_directory_select(state, &parent, true);
+  ldki_editor_file_explorer_directory_cache_dirty(&state->directory_cache);
+  state->selected_file = created;
+  state->context_target.path = created;
+  state->context_target.is_directory = false;
+  state->context_target.surface = PROJECT_EXPLORER_SURFACE_FILES;
+  s_project_explorer_rename_begin(state);
+  return true;
+}
+
 static void s_project_explorer_context_menu_draw(
     LDKEditorContext *editor, ProjectExplorerState *state, LDKUIContext *ui)
 {
@@ -1895,6 +1941,15 @@ static void s_project_explorer_context_menu_draw(
         if (!s_project_explorer_create_atlas(editor, state))
         {
           ldki_editor_log_error(editor, "Failed to create texture atlas.");
+        }
+        ldk_ui_close_current_popup(ui);
+      }
+
+      if (ldk_ui_button_flat(ui, "Create Script"))
+      {
+        if (!s_project_explorer_create_script(editor, state))
+        {
+          ldki_editor_log_error(editor, "Failed to create script.");
         }
         ldk_ui_close_current_popup(ui);
       }

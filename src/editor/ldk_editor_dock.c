@@ -1,6 +1,7 @@
 #include "../ldk_stdx.h"
 #include "ldk_editor_internal.h"
 #include "ldk_editor_dock_private.h"
+#include "ldk_editor_graph.h"
 #include "module/ldk_ui.h"
 #include <ldk.h>
 #include <ldk_profiler.h>
@@ -35,6 +36,15 @@
 #endif
 
 static LDKEditorDockState s_editor_dock;
+
+static struct
+{
+  LDKEditorWindowId selected;
+  LDKUIId overlay_id;
+  bool active;
+  bool key_consumed;
+  bool close_key_consumed;
+} s_editor_window_switcher;
 
 LDKEditorDockState *ldki_editor_dock_state_get(void)
 {
@@ -841,6 +851,11 @@ void ldki_editor_dock_window_closed_event_push(
 {
   LDKEventQueue *events;
   LDKEvent event;
+
+  if (window_id == LDK_EDITOR_WINDOW_GRAPH)
+  {
+    ldki_editor_graph_window_closed();
+  }
 
   if (!s_editor_dock.initialized ||
       window_id == LDK_EDITOR_WINDOW_ID_INVALID)
@@ -2075,6 +2090,369 @@ bool ldki_editor_window_is_focused(
 }
 
 //----------------------------------------------------------
+// Global dock shortcuts and window switcher
+//----------------------------------------------------------
+
+static void s_editor_dock_close_focused_window(LDKEditorContext *editor)
+{
+  // A Ctrl+Tab selection may be awaiting the next UI frame.
+  const LDKEditorDockWindow *pending = ldki_editor_dock_window_get_const(
+      &s_editor_dock, s_editor_dock.pending_focus_window);
+  if (pending != NULL && pending->open)
+  {
+    ldki_editor_window_hide(pending->window.id);
+    return;
+  }
+
+  i32 leaf = s_editor_dock_focused_leaf(&s_editor_dock);
+  if (leaf != LDK_EDITOR_DOCK_INVALID_NODE)
+  {
+    LDKEditorWindowId window =
+        s_editor_dock.nodes[leaf].data.leaf.active_window;
+    if (ldki_editor_window_is_open(window))
+    {
+      ldki_editor_window_hide(window);
+    }
+    return;
+  }
+
+  for (u32 i = 0; i < s_editor_dock.window_count; ++i)
+  {
+    const LDKEditorDockWindow *window = &s_editor_dock.windows[i];
+    if (ldki_editor_window_is_focused(editor, window->window.id))
+    {
+      ldki_editor_window_hide(window->window.id);
+      return;
+    }
+  }
+}
+
+static u32 s_editor_window_switcher_collect(
+    LDKEditorWindowId *windows, u32 *open_count)
+{
+  u32 count = 0;
+  for (u32 i = 0; i < s_editor_dock.window_count; ++i)
+  {
+    const LDKEditorDockWindow *window = &s_editor_dock.windows[i];
+    if (window->open)
+    {
+      windows[count++] = window->window.id;
+    }
+  }
+  if (open_count != NULL)
+  {
+    *open_count = count;
+  }
+  for (u32 i = 0; i < s_editor_dock.window_count; ++i)
+  {
+    const LDKEditorDockWindow *window = &s_editor_dock.windows[i];
+    if (!window->open)
+    {
+      windows[count++] = window->window.id;
+    }
+  }
+  return count;
+}
+
+static void s_editor_window_switcher_overlay_hide(LDKUIContext *ui)
+{
+  if (s_editor_window_switcher.overlay_id != 0 && ui->windows != NULL)
+  {
+    for (u32 i = 0; i < x_array_ldk_ui_window_count(ui->windows); ++i)
+    {
+      LDKUIWindow *window = x_array_ldk_ui_window_get(ui->windows, i);
+      if (window != NULL && window->id == s_editor_window_switcher.overlay_id)
+      {
+        // UI windows remain cached for a few frames after they stop drawing.
+        // Remove the old rectangle from hit testing immediately.
+        window->rect = (LDKUIRect){0};
+        window->title_bar_rect = (LDKUIRect){0};
+        window->content_rect = (LDKUIRect){0};
+        break;
+      }
+    }
+  }
+  s_editor_window_switcher.overlay_id = 0;
+}
+
+void ldki_editor_dock_switcher_cancel(LDKEditorContext *editor)
+{
+  if (editor != NULL)
+  {
+    s_editor_window_switcher_overlay_hide(&editor->ui);
+  }
+  s_editor_window_switcher.active = false;
+  s_editor_window_switcher.selected = LDK_EDITOR_WINDOW_ID_INVALID;
+}
+
+bool ldki_editor_dock_switcher_key(
+    LDKEditorContext *editor, const LDKKeyboardEvent *key)
+{
+  if (editor == NULL || key == NULL || !s_editor_dock.initialized)
+  {
+    return false;
+  }
+
+  if (s_editor_window_switcher.active)
+  {
+    s_editor_window_switcher.key_consumed = true;
+    if (!key->ctrl_is_down)
+    {
+      LDKEditorWindowId selected = s_editor_window_switcher.selected;
+      ldki_editor_dock_switcher_cancel(editor);
+      ldki_editor_window_show(selected);
+      return true;
+    }
+    if (key->type == LDK_KEYBOARD_EVENT_KEY_DOWN &&
+        key->keyCode == LDK_KEYCODE_ESCAPE)
+    {
+      ldki_editor_dock_switcher_cancel(editor);
+      return true;
+    }
+    if (key->type != LDK_KEYBOARD_EVENT_KEY_DOWN ||
+        key->keyCode != LDK_KEYCODE_TAB)
+    {
+      return true;
+    }
+  }
+  else if (key->ctrl_is_down && !key->shift_is_down && !key->alt_is_down &&
+      key->keyCode == LDK_KEYCODE_W && !editor->game_only_active)
+  {
+    s_editor_window_switcher.close_key_consumed = true;
+    // Do not close successive windows when W is held down.
+    if (key->type == LDK_KEYBOARD_EVENT_KEY_DOWN)
+    {
+      s_editor_dock_close_focused_window(editor);
+    }
+    return true;
+  }
+  else if (!key->ctrl_is_down || key->alt_is_down ||
+      key->type != LDK_KEYBOARD_EVENT_KEY_DOWN ||
+      key->keyCode != LDK_KEYCODE_TAB)
+  {
+    return false;
+  }
+
+  LDKEditorWindowId windows[LDK_EDITOR_WINDOW_CAPACITY];
+  u32 count = s_editor_window_switcher_collect(windows, NULL);
+  s_editor_window_switcher.key_consumed = true;
+  if (count == 0)
+  {
+    ldki_editor_dock_switcher_cancel(editor);
+    return true;
+  }
+
+  if (!s_editor_window_switcher.active)
+  {
+    s_editor_window_switcher.selected = LDK_EDITOR_WINDOW_ID_INVALID;
+    for (u32 i = 0; i < count; ++i)
+    {
+      if (ldki_editor_window_is_focused(editor, windows[i]))
+      {
+        s_editor_window_switcher.selected = windows[i];
+        break;
+      }
+    }
+    ldk_ui_close_all_popups(&editor->ui);
+    // The overlay owns input until Ctrl is released. Do not retain a
+    // mouse capture whose release may be masked by the switcher.
+    editor->ui.active_id = 0;
+    s_editor_window_switcher.active = true;
+  }
+
+  // Use registry order within each group and stable editor window IDs.
+  // Inactive dock tabs share the UI window of the active tab.
+  u32 index = 0;
+  for (; index < count; ++index)
+  {
+    if (windows[index] == s_editor_window_switcher.selected)
+    {
+      break;
+    }
+  }
+  if (index < count)
+  {
+    index = (index + 1u) % count;
+  }
+  else
+  {
+    index = 0;
+  }
+  s_editor_window_switcher.selected = windows[index];
+  return true;
+}
+
+void ldki_editor_dock_switcher_filter_input(LDKEditorContext *editor,
+    LDKKeyboardState *keyboard, LDKMouseState *mouse)
+{
+  if (s_editor_window_switcher.active)
+  {
+    memset(keyboard->key, 0, sizeof(keyboard->key));
+    memset(mouse->button, 0, sizeof(mouse->button));
+    mouse->wheel_delta = 0;
+    editor->text_input_state.codepoint_count = 0;
+  }
+  else if (s_editor_window_switcher.key_consumed)
+  {
+    // Ctrl and Tab can both be released before the next UI frame.
+    // Do not let the normal UI tab traversal run in that frame.
+    keyboard->key[LDK_KEYCODE_TAB] = 0;
+    keyboard->key[LDK_KEYCODE_ESCAPE] = 0;
+  }
+  if (s_editor_window_switcher.close_key_consumed)
+  {
+    keyboard->key[LDK_KEYCODE_W] = 0;
+  }
+  s_editor_window_switcher.close_key_consumed = false;
+  s_editor_window_switcher.key_consumed = false;
+}
+
+void ldki_editor_dock_switcher_draw(LDKEditorContext *editor)
+{
+  if (!s_editor_window_switcher.active)
+  {
+    return;
+  }
+
+  LDKUIContext *ui = &editor->ui;
+  LDKEditorWindowId windows[LDK_EDITOR_WINDOW_CAPACITY];
+  u32 open_count = 0;
+  u32 count = s_editor_window_switcher_collect(windows, &open_count);
+  if (count == 0)
+  {
+    ldki_editor_dock_switcher_cancel(editor);
+    return;
+  }
+
+  u32 selected = 0;
+  for (u32 i = 0; i < count; ++i)
+  {
+    if (windows[i] == s_editor_window_switcher.selected)
+    {
+      selected = i;
+      break;
+    }
+  }
+  s_editor_window_switcher.selected = windows[selected];
+
+  const float padding = 12.0f;
+  const float row_height = ldki_editor_bar_control_height(ui) + 4.0f;
+  const float available_width = ui->viewport.w - 2.0f * padding;
+  const float available_height = ui->viewport.h - 2.0f * padding;
+  const float overhead = 2.0f * padding + 2.0f * row_height;
+  if (available_width <= 4.0f * padding ||
+      available_height < overhead + row_height)
+  {
+    s_editor_window_switcher_overlay_hide(ui);
+    return;
+  }
+
+  // Reserve space for the group separator when both groups are present.
+  const float separator_height = open_count > 0 && open_count < count &&
+          available_height >= overhead + row_height + 9.0f
+      ? 9.0f
+      : 0.0f;
+  u32 visible = count;
+  if (overhead + separator_height + (float)visible * row_height >
+      available_height)
+  {
+    visible = (u32)((available_height - overhead - separator_height) /
+        row_height);
+  }
+  u32 first = selected >= visible ? selected - visible + 1u : 0u;
+  bool separator_visible = separator_height > 0.0f &&
+      first <= open_count && open_count < first + visible;
+
+  float width = 300.0f;
+  for (u32 i = 0; i < count; ++i)
+  {
+    const LDKEditorDockWindow *window =
+        ldki_editor_dock_window_get_const(&s_editor_dock, windows[i]);
+    float name_width = ldk_ttf_measure_text_cstr(ui->font,
+        window->window.title).w + 4.0f * padding;
+    if (name_width > width)
+    {
+      width = name_width;
+    }
+  }
+  width = fminf(width, available_width);
+  float height = overhead + (float)visible * row_height +
+      (separator_visible ? separator_height : 0.0f);
+  LDKUIRect rect = {ui->viewport.x + (ui->viewport.w - width) * 0.5f,
+      ui->viewport.y + (ui->viewport.h - height) * 0.5f, width, height};
+
+  // The overlay is not a dock window and must not steal keyboard focus.
+  LDKUIId focused_window = ui->focused_window_id;
+  LDKUIId focused_item = ui->focused_id;
+  LDKUIId active_window = ui->active_window_id;
+  s_editor_window_switcher_overlay_hide(ui);
+  ldk_ui_begin_window_fixed(ui, "LDK Window Switcher", rect,
+      LDK_UI_WINDOW_BORDER | LDK_UI_WINDOW_NO_PADDING);
+  if (ui->current_window == NULL)
+  {
+    return;
+  }
+  s_editor_window_switcher.overlay_id = ui->current_window->id;
+
+  LDKUIRect row = {rect.x + padding, rect.y + padding,
+      rect.w - 2.0f * padding, row_height};
+  ldk_ui_widget_label(ui, 0x53574900u, "Switch Window", row);
+  row.y += row_height;
+  for (u32 i = first; i < first + visible; ++i)
+  {
+    if (separator_visible && i == open_count)
+    {
+      rgba32 previous_bg = ui->theme.colors[LDK_UI_COLOR_PANEL_BG];
+      float previous_border_size = ui->theme.control_border_size;
+      ui->theme.colors[LDK_UI_COLOR_PANEL_BG] =
+          ui->theme.colors[LDK_UI_COLOR_SEPARATOR];
+      ui->theme.control_border_size = 0.0f;
+      LDKUIRect line = row;
+      line.y += (separator_height - 1.0f) * 0.5f;
+      line.h = 1.0f;
+      ldk_ui_widget_panel(ui, 0x53574d00u, line);
+      ui->theme.colors[LDK_UI_COLOR_PANEL_BG] = previous_bg;
+      ui->theme.control_border_size = previous_border_size;
+      row.y += separator_height;
+    }
+    const LDKEditorDockWindow *window =
+        ldki_editor_dock_window_get_const(&s_editor_dock, windows[i]);
+    LDKUIRect label = row;
+    label.x += padding;
+    label.w -= 2.0f * padding;
+    if (i == selected)
+    {
+      rgba32 previous_bg = ui->theme.colors[LDK_UI_COLOR_PANEL_BG];
+      rgba32 previous_text = ui->theme.colors[LDK_UI_COLOR_TEXT];
+      ui->theme.colors[LDK_UI_COLOR_PANEL_BG] =
+          ui->theme.colors[LDK_UI_COLOR_CONTROL_BG_ACTIVE];
+      ui->theme.colors[LDK_UI_COLOR_TEXT] =
+          ui->theme.colors[LDK_UI_COLOR_CONTROL_TEXT_ACTIVE];
+      ldk_ui_widget_panel(ui, 0x53574a00u + i, row);
+      ldk_ui_widget_label(ui, 0x53574b00u + i, window->window.title, label);
+      ui->theme.colors[LDK_UI_COLOR_PANEL_BG] = previous_bg;
+      ui->theme.colors[LDK_UI_COLOR_TEXT] = previous_text;
+    }
+    else
+    {
+      ldk_ui_widget_label(ui, 0x53574b00u + i, window->window.title, label);
+    }
+    row.y += row_height;
+  }
+
+  char hint[64];
+  snprintf(hint, sizeof(hint), "%u / %u   |   Release Ctrl to %s",
+      selected + 1u, count, selected < open_count ? "focus" : "open");
+  ldk_ui_widget_label(ui, 0x53574c00u, hint, row);
+  ldk_ui_end_window(ui);
+  s_editor_dock_ui_window_bring_to_front(ui,
+      s_editor_window_switcher.overlay_id);
+  ui->focused_window_id = focused_window;
+  ui->focused_id = focused_item;
+  ui->active_window_id = active_window;
+}
+
+//----------------------------------------------------------
 // Lifecycle
 //----------------------------------------------------------
 
@@ -2196,6 +2574,9 @@ void ldki_editor_dock_update(LDKEditorContext *editor)
 
 void ldki_editor_dock_terminate(LDKEditorContext *editor)
 {
+  ldki_editor_dock_switcher_cancel(editor);
+  s_editor_window_switcher.key_consumed = false;
+  s_editor_window_switcher.close_key_consumed = false;
   ldki_editor_dock_windows_terminate(editor);
   s_editor_dock = (LDKEditorDockState){.root = LDK_EDITOR_DOCK_INVALID_NODE};
   ldki_editor_dock_layout_terminate();

@@ -111,6 +111,7 @@ typedef struct LDKEditorGraphDemo
 } LDKEditorGraphDemo;
 
 static LDKEditorGraphDemo s_graph;
+static bool s_graph_window_ready;
 static float s_graph_sidebar_width;
 static float s_graph_variable_type_width = 100.0f;
 
@@ -137,6 +138,12 @@ static void s_editor_graph_clear(LDKEditorGraphDemo *graph)
 void ldki_editor_graph_terminate(void)
 {
   s_editor_graph_clear(&s_graph);
+  s_graph_window_ready = false;
+}
+
+void ldki_editor_graph_window_closed(void)
+{
+  s_graph_window_ready = false;
 }
 
 static u32 s_editor_graph_grow_capacity(u32 capacity, u32 required)
@@ -331,28 +338,11 @@ static bool s_editor_graph_add(LDKEditorGraphDemo *graph,
   return true;
 }
 
-static bool s_editor_graph_add_scene_start(LDKEditorGraphDemo *graph)
-{
-  const LDKFunctionMeta *meta = ldk_event_metadata_find(LDK_EVENT_SCENE_START_NAME);
-  if (!meta || !s_editor_graph_add(graph, LDK_SCRIPT_NODE_ON_EVENT, (LDKUIPoint){20, 20}))
-    return false;
-  LDKScriptNode *definition = &graph->definitions[graph->node_count - 1u];
-  snprintf(definition->function, sizeof(definition->function), "%s", meta->name);
-  definition->signature = meta->signature;
-  return true;
-}
-
 static void s_editor_graph_reset(LDKEditorGraphDemo *graph)
 {
   s_editor_graph_clear(graph);
   graph->view.zoom = 1.0f;
   graph->initialized = true;
-  s_editor_graph_add_scene_start(graph);
-  s_editor_graph_add(graph, LDK_SCRIPT_NODE_FLOAT, (LDKUIPoint){20, 145});
-  s_editor_graph_add(graph, LDK_SCRIPT_NODE_ADD, (LDKUIPoint){270, 145});
-  s_editor_graph_add(graph, LDK_SCRIPT_NODE_PRINT, (LDKUIPoint){520, 20});
-  graph->view.selected_node = 0;
-  graph->dirty = false;
 }
 
 static rgba32 s_editor_graph_type_color(LDKTypeRef type)
@@ -1440,6 +1430,7 @@ static void s_editor_graph_project_sync(LDKEditorContext *editor)
       x_fs_path_compare(&s_project_root, &editor->project.run_root_path) != 0)
   {
     s_editor_graph_clear(&s_graph);
+    s_graph_window_ready = false;
     s_project_root = editor->project.loaded ? editor->project.run_root_path : (XFSPath){0};
   }
   if (editor->project.loaded && !s_graph.initialized) s_editor_graph_reset(&s_graph);
@@ -1577,7 +1568,7 @@ static bool s_editor_graph_import(LDKEditorGraphDemo *graph,
 static bool s_editor_graph_extension(const char *path)
 {
   size_t len = strlen(path);
-  return len >= 7 && strcmp(path + len - 7, ".script") == 0;
+  return len >= 7 && x_slice_eq_ci(x_slice(path + len - 7), x_slice(".script"));
 }
 
 static bool s_editor_graph_path(LDKEditorContext *editor, const XFSPath *path,
@@ -1592,7 +1583,8 @@ static bool s_editor_graph_path(LDKEditorContext *editor, const XFSPath *path,
       "Choose a .script inside the project runtree.", out);
 }
 
-static bool s_editor_graph_open(LDKEditorContext *editor, const char *reference)
+static bool s_editor_graph_open(LDKEditorContext *editor, const char *reference,
+    bool reuse_current)
 {
   LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
   LDKAssetPath path = {0};
@@ -1605,6 +1597,9 @@ static bool s_editor_graph_open(LDKEditorContext *editor, const char *reference)
     ldki_editor_log_error(editor, "Cannot resolve script asset.");
     return false;
   }
+  /* Selecting the current script must preserve its unsaved changes. */
+  if (reuse_current && s_graph.path.length && strcmp(s_graph.path.buf, path.buf) == 0)
+    return true;
   if (!s_editor_graph_discard(editor)) return false;
   if (!ldk_script_load(path.buf, &script, &result))
   {
@@ -1722,34 +1717,40 @@ bool ldki_editor_graph_scene_detach(LDKEditorContext *editor)
          s_editor_graph_attach(editor, (LDKAssetPath){0});
 }
 
+bool ldki_editor_graph_open(LDKEditorContext *editor, const char *reference)
+{
+  if (!editor || !editor->project.loaded || !reference || !reference[0] ||
+      !s_editor_graph_open(editor, reference, true))
+  {
+    return false;
+  }
+
+  /* An explicit asset selection takes precedence over the scene default. */
+  if (!ldki_editor_window_show(LDK_EDITOR_WINDOW_GRAPH))
+    return false;
+  s_graph_window_ready = true;
+  return true;
+}
+
 bool ldki_editor_graph_scene_open(LDKEditorContext *editor)
 {
   if (!s_editor_graph_scene_can_edit(editor))
-  {
     return false;
-  }
 
-  LDKAssetPath reference = ldk_scene_properties_get()->script;
-  LDKAssetPath path = {0};
-  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
-  if (!reference.length)
-  {
-    return false;
-  }
+  return ldki_editor_graph_open(editor, ldk_scene_properties_get()->script.buf);
+}
 
-  s_editor_graph_project_sync(editor);
-  // Reopening the graph already being edited must not discard unsaved changes.
-  if (!source ||
-      !ldk_asset_source_reference_resolve(source, reference.buf, &path) ||
-      !s_graph.path.length || strcmp(path.buf, s_graph.path.buf) != 0)
-  {
-    if (!s_editor_graph_open(editor, reference.buf))
-    {
-      return false;
-    }
-  }
+static void s_editor_graph_window_prepare(LDKEditorContext *editor)
+{
+  if (s_graph_window_ready)
+    return;
 
-  return ldki_editor_window_show(LDK_EDITOR_WINDOW_GRAPH);
+  /* Do this once per opening, not on every draw or tab activation. A failed
+   * load or a cancelled discard must not keep prompting every frame. */
+  s_graph_window_ready = true;
+  const LDKSceneProperties *properties = ldk_scene_properties_get();
+  if (properties && properties->script.length)
+    s_editor_graph_open(editor, properties->script.buf, true);
 }
 
 static float s_editor_graph_remaining_height(const LDKUIContext *ui)
@@ -2537,17 +2538,14 @@ static void s_editor_graph_sidebar_show(LDKEditorContext *editor,
   ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
   if (ldk_ui_button(ui, "New") && s_editor_graph_discard(editor))
   {
-    s_editor_graph_clear(graph);
-    graph->initialized = true;
-    graph->view.zoom = 1.0f;
-    s_editor_graph_add_scene_start(graph);
+    s_editor_graph_reset(graph);
   }
   ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
   if (ldk_ui_button(ui, "Open"))
   {
     LDKAssetPath path;
     if (s_editor_graph_choose(editor, &path))
-      s_editor_graph_open(editor, path.buf);
+      s_editor_graph_open(editor, path.buf, false);
   }
   ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
   if (ldk_ui_button(ui, "Save"))
@@ -2631,6 +2629,7 @@ void ldki_editor_graph_window_show(LDKEditor *opaque_editor, void *data)
   if (!ui->current_layout)
     return;
 
+  s_editor_graph_window_prepare(editor);
   bool readonly = editor->editor_state != LDK_EDITOR_STATE_STOPED;
   graph->editor = editor;
   graph->readonly = readonly;

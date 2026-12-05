@@ -173,6 +173,7 @@ static bool on_event_frame(const LDKEvent *event, void *state)
   ldki_editor_game_only_update(editor);
   if (editor->game_only_active)
   {
+    ldki_editor_dock_switcher_cancel(editor);
     if (editor->show_statistics)
     {
       ldki_editor_statistics_only(
@@ -211,6 +212,7 @@ static bool on_event_window(const LDKEvent *event, void *state)
       event->window_event.type == LDK_WINDOW_EVENT_CLOSE)
   {
     ldki_editor_camera_navigation_stop(editor);
+    ldki_editor_dock_switcher_cancel(editor);
   }
 
   if (event->window_event.type == LDK_WINDOW_EVENT_CLOSE)
@@ -273,6 +275,7 @@ static void s_draw_editor_ui(LDKEditorContext *editor, float delta_time)
   LDK_PROFILE_END();
 
   ldki_editor_graph_library_show(editor);
+  ldki_editor_dock_switcher_draw(editor);
 }
 
 static void s_editor_update(LDKEditorContext *editor, i32 window_width,
@@ -299,6 +302,7 @@ static void s_editor_update(LDKEditorContext *editor, i32 window_width,
     kbd_state.key[LDK_KEYCODE_TAB] = 0;
     editor->camera_navigation_tab_consumed = false;
   }
+  ldki_editor_dock_switcher_filter_input(editor, &kbd_state, &mouse_state);
   ldk_input_game_view_clear();
   ldki_editor_gizmo_begin_ui_frame(editor);
 

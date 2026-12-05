@@ -60,6 +60,11 @@ bool ldki_editor_event_keyboard(const LDKEvent *event, void *state)
     }
     return false;
   }
+  if (ldki_editor_dock_switcher_key(editor, &event->keyboard_event))
+  {
+    ldki_editor_camera_navigation_stop(editor);
+    return true;
+  }
   if (event->keyboard_event.type == LDK_KEYBOARD_EVENT_KEY_DOWN)
   {
     bool entity_window_focused =
