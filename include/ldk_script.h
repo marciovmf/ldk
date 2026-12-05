@@ -15,10 +15,7 @@ extern "C" {
 #endif
 
 #define LDK_SCRIPT_TML_VERSION 7u
-#define LDK_SCRIPT_VARIABLE_CAPACITY 32u
 #define LDK_SCRIPT_VARIABLE_NAME_CAPACITY 64u
-#define LDK_SCRIPT_NODE_CAPACITY 64u
-#define LDK_SCRIPT_LINK_CAPACITY 128u
 #define LDK_SCRIPT_LITERAL_CAPACITY 96u
 
 typedef enum LDKScriptNodeKind
@@ -141,13 +138,15 @@ typedef struct LDKScriptVariable
   char initial[LDK_FUNCTION_STRING_CAPACITY];
 } LDKScriptVariable;
 
+/** Owning graph. Zero-initialize before use; clear when finished.
+ * Do not shallow-copy. Reserve before writing elements, then update counts. */
 typedef struct LDKScript
 {
-  LDKScriptNode nodes[LDK_SCRIPT_NODE_CAPACITY];
-  LDKScriptLink links[LDK_SCRIPT_LINK_CAPACITY];
-  u32 node_count, link_count;
-  LDKScriptVariable variables[LDK_SCRIPT_VARIABLE_CAPACITY];
-  u32 variable_count;
+  LDKScriptNode *nodes;
+  LDKScriptLink *links;
+  LDKScriptVariable *variables;
+  u32 node_count, link_count, variable_count;
+  u32 node_capacity, link_capacity, variable_capacity;
 } LDKScript;
 
 typedef struct LDKScriptResult
@@ -246,17 +245,26 @@ LDK_API bool ldk_script_particle_emit_for(LDKEntity entity, float seconds);
 //@function category=Particles
 LDK_API bool ldk_script_particle_clear(LDKEntity entity);
 
+/** Grow storage without changing counts. Existing elements remain valid by
+ * index, not by address. On failure the graph still owns all allocated storage. */
+LDK_API bool ldk_script_reserve(LDKScript *script, u32 nodes, u32 links, u32 variables);
+/** Free owned storage and zero the graph. */
+LDK_API void ldk_script_clear(LDKScript *script);
+/** Replace a zero-initialized or owned destination with an independent copy.
+ * On failure the destination is unchanged. */
+LDK_API bool ldk_script_copy(LDKScript *out, const LDKScript *script);
 /** Validate structure, pin directions/types, single input sources and cycles. */
 LDK_API bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result);
-/** Parse TML into a graph. On failure, out is unchanged. */
+/** Parse TML into a zero-initialized or owned graph. On failure, out is unchanged. */
 LDK_API bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *result);
-/** Load through the engine Asset Source, including packaged assets. */
+/** Load through the engine Asset Source, including packaged assets. Out must be zero-initialized or owned. */
 LDK_API bool ldk_script_load(const char *path, LDKScript *out, LDKScriptResult *result);
 #ifdef LDK_EDITOR
 /** Save a validated graph to a loose file. */
 LDK_API bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptResult *result);
 #endif
-/** Persistent scene instance. Owns the graph and its current variables. */
+/** Persistent scene instance. Owns the graph and its current variables.
+ * Borrowed metadata must remain valid until instance destruction. */
 typedef struct LDKScriptInstance LDKScriptInstance;
 struct LDKTypedEvent;
 LDK_API LDKScriptInstance *ldk_script_instance_create(const LDKScript *script,
@@ -279,6 +287,18 @@ LDK_API void ldk_script_play_override_clear(void);
 /** Start the script referenced by the active scene; empty reference is valid. */
 LDK_API bool ldk_script_current_scene_start(void);
 LDK_API void ldk_script_current_scene_stop(void);
+#ifdef LDK_EDITOR
+/** Runtime feedback is read-only and available for the active script asset.
+ * State is sticky for errors, and recent execution is measured in ticks. */
+typedef enum LDKScriptDebugState
+{
+  LDK_SCRIPT_DEBUG_NONE,
+  LDK_SCRIPT_DEBUG_EXECUTED,
+  LDK_SCRIPT_DEBUG_ERROR,
+} LDKScriptDebugState;
+LDK_API bool ldk_script_scene_debug_info(const char *reference, bool *from_snapshot);
+LDK_API LDKScriptDebugState ldk_script_scene_debug_node(u32 node_id);
+#endif
 
 #ifdef __cplusplus
 }

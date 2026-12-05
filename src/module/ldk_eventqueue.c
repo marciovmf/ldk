@@ -103,6 +103,13 @@ bool ldk_event_queue_push_typed(LDKEventQueue *queue, const char *name,
   for (u32 i = 0; i < count; ++i)
     if (args[i].type == LDK_FIELD_STRING &&
         !memchr(args[i].string, 0, sizeof(args[i].string))) return false;
+  if (queue->typed_pending_limit && queue->typed_pending >= queue->typed_pending_limit)
+  {
+    if (!queue->typed_overload_reported)
+      ldk_log_error("[Event] Typed event backlog limit reached; new events rejected.\n");
+    queue->typed_overload_reported = true;
+    return false;
+  }
   LDKTypedEvent *payload = calloc(1, sizeof(*payload));
   if (!payload) return false;
   memcpy(payload->name, name, strlen(name) + 1u);
@@ -118,6 +125,7 @@ bool ldk_event_queue_push_typed(LDKEventQueue *queue, const char *name,
     free(payload);
     return false;
   }
+  ++queue->typed_pending;
   return true;
 }
 
@@ -134,10 +142,11 @@ bool ldk_event_emit(const char *name, u32 signature,
       count > LDK_FUNCTION_PARAMETER_CAPACITY || (count && !args)) return false;
   for (u32 i = 0; i < count; ++i)
     if (args[i].type != meta->parameters[i].type) return false;
-  if (!ldk_event_queue_push_typed(ldk_module_get(LDK_MODULE_EVENT),
-          name, signature, args, count))
+  LDKEventQueue *queue = ldk_module_get(LDK_MODULE_EVENT);
+  if (!ldk_event_queue_push_typed(queue, name, signature, args, count))
   {
-    ldk_log_error("[Event] '%s' rejected: cannot queue payload.\n", name);
+    if (!queue || !queue->typed_overload_reported)
+      ldk_log_error("[Event] '%s' rejected: cannot queue payload.\n", name);
     return false;
   }
   return true;
@@ -152,6 +161,8 @@ void ldk_event_queue_clear(LDKEventQueue *queue)
     free(entry->owned_payload);
   }
   x_array_clear(queue->events);
+  queue->typed_pending = 0;
+  queue->typed_overload_reported = false;
 }
 
 bool ldk_event_handler_try_add(LDKEventQueue *queue, LDKEventHandler handler,
@@ -241,11 +252,14 @@ static void s_event_deliver(LDKEventQueue *queue, const LDKEvent *event,
   }
 }
 
-static void s_event_broadcast(LDKEventQueue *queue, bool typed, bool deliver)
+static bool s_event_broadcast(LDKEventQueue *queue, bool typed, bool deliver,
+    u32 max_events, LDKEventDispatchContinue can_continue, void *user)
 {
   if (!queue || !queue->events || !queue->handlers || queue->broadcasting)
-    return;
+    return false;
   queue->broadcasting = true;
+  bool completed = true;
+  u32 delivered = 0;
   u32 count = x_array_count(queue->events);
   for (u32 i = 0; i < count; ++i)
   {
@@ -254,9 +268,21 @@ static void s_event_broadcast(LDKEventQueue *queue, bool typed, bool deliver)
     LDKQueuedEvent entry = *(LDKQueuedEvent *)x_array_get(queue->events, i);
     if (entry.discarded || s_event_is_typed(&entry.event) != typed)
       continue;
-    if (deliver) s_event_deliver(queue, &entry.event, typed);
-    /* Keep indices stable until all callbacks have returned. */
+    if (deliver && typed && (delivered >= max_events ||
+            (can_continue && !can_continue(user))))
+    {
+      completed = false;
+      break;
+    }
+    /* Mark before callbacks: a callback can request a discard or grow the
+     * array. Keep the payload alive until compaction. */
     ((LDKQueuedEvent *)x_array_get(queue->events, i))->discarded = true;
+    if (typed) --queue->typed_pending;
+    if (deliver)
+    {
+      ++delivered;
+      s_event_deliver(queue, &entry.event, typed);
+    }
   }
   /* Compact once, freeing processed events and entries explicitly discarded
    * by a callback. Events appended after a discard request are preserved. */
@@ -275,11 +301,14 @@ static void s_event_broadcast(LDKEventQueue *queue, bool typed, bool deliver)
   s_event_handlers_compact(queue);
   queue->discard_typed = false;
   queue->broadcasting = false;
+  if (!queue->typed_pending_limit || queue->typed_pending <= queue->typed_pending_limit / 2u)
+    queue->typed_overload_reported = false;
+  return completed;
 }
 
 void ldk_event_queue_broadcast(LDKEventQueue *queue)
 {
-  s_event_broadcast(queue, false, true);
+  s_event_broadcast(queue, false, true, UINT32_MAX, NULL, NULL);
 }
 
 void ldk_event_queue_broadcast_typed(LDKEventQueue *queue, bool deliver)
@@ -295,9 +324,26 @@ void ldk_event_queue_broadcast_typed(LDKEventQueue *queue, bool deliver)
     for (u32 i = 0; i < count; ++i)
     {
       LDKQueuedEvent *entry = x_array_get(queue->events, i);
-      if (s_event_is_typed(&entry->event)) entry->discarded = true;
+      if (!entry->discarded && s_event_is_typed(&entry->event))
+      {
+        entry->discarded = true;
+        --queue->typed_pending;
+      }
     }
     return;
   }
-  s_event_broadcast(queue, true, deliver);
+  s_event_broadcast(queue, true, deliver, UINT32_MAX, NULL, NULL);
+}
+
+void ldk_event_queue_typed_pending_limit_set(LDKEventQueue *queue, u32 limit)
+{
+  if (!queue) return;
+  queue->typed_pending_limit = limit;
+  queue->typed_overload_reported = false;
+}
+
+bool ldk_event_queue_broadcast_typed_limited(LDKEventQueue *queue,
+    u32 max_events, LDKEventDispatchContinue can_continue, void *user)
+{
+  return s_event_broadcast(queue, true, true, max_events, can_continue, user);
 }

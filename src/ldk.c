@@ -60,6 +60,7 @@ struct LDKRoot
   LDKECS ecs;
   LDKConfig config;
   LDKEventQueue event_queue;
+  bool typed_backlog_reported;
   LDKGame game;
   LDKUIContext game_ui;
   LDKFontInstance *game_ui_font_instance;
@@ -1373,6 +1374,8 @@ bool ldk_game_instance_start(void)
     ldk_scene_systems_stop_missing(&e->ecs.system, NULL);
     ldk_system_registry_pause(&e->ecs.system);
     ldk_scene_manager_pending_clear(&e->scene_manager);
+    ldk_event_queue_broadcast_typed(&e->event_queue, false);
+    ldk_script_play_override_clear();
     e->game_stop_requested = false;
     return false;
   }
@@ -1391,13 +1394,24 @@ bool ldk_game_instance_start(void)
     return false;
   }
 
-  /* Scene requests made by game_start are applied after its callback. */
+  if (e->game_stop_requested)
+  {
+    ldk_game_instance_stop();
+    return false;
+  }
+
+  /* Scene requests made by game_start and Scene.Start are applied after their callbacks. */
   if (!ldk_scene_manager_process_pending(&e->scene_manager) &&
       !e->game_started)
   {
     return false;
   }
 
+  if (e->game_stop_requested)
+  {
+    ldk_game_instance_stop();
+    return false;
+  }
   return e->game_started;
 }
 
@@ -1444,6 +1458,7 @@ bool ldk_game_instance_stop(void)
 
   ldk_scene_manager_pending_clear(&e->scene_manager);
   ldk_keyframe_animation_source_reset_all();
+  ldk_event_queue_broadcast_typed(&e->event_queue, false);
   e->game_paused = false;
   e->game_stop_requested = false;
   return ok;
@@ -1760,6 +1775,8 @@ bool ldk_engine_initialize_with_config(const LDKConfig *config)
     engine_init_failed = true;
   }
 
+  ldk_event_queue_typed_pending_limit_set(&e->event_queue, 4096u);
+
   if (!ldk_jobs_initialize(&e->jobs, LDK_JOBS_DEFAULT_WORKER_COUNT))
   {
     ldk_log_error("Failed to initialize module: Jobs.");
@@ -1889,6 +1906,12 @@ static bool s_engine_render_resolution_apply(LDKRoot *e)
   return ldk_renderer_game_resolution_set(&e->renderer, width, height);
 }
 
+static bool s_typed_dispatch_continue(void *user)
+{
+  struct LDKRoot *engine = user;
+  return !engine->game_stop_requested && ldki_script_current_scene_tick_can_dispatch();
+}
+
 void ldk_engine_frame(void)
 {
   LDKRoot *e = &g_engine;
@@ -1959,7 +1982,21 @@ void ldk_engine_frame(void)
 
     /* Deliver gameplay notifications outside ECS iteration and UI drawing.
      * During PAUSE/STOP, discard the batch instead of replaying old clicks. */
-    ldk_event_queue_broadcast_typed(&e->event_queue, tick && !e->game_stop_requested);
+    if (tick && !e->game_stop_requested)
+    {
+      ldki_script_current_scene_tick_begin();
+      bool complete = ldk_event_queue_broadcast_typed_limited(&e->event_queue,
+          1024u, s_typed_dispatch_continue, e);
+      ldki_script_current_scene_tick_end();
+      if (!complete && !e->typed_backlog_reported && !e->game_stop_requested)
+        ldk_log_warning("[Event] Tick budget exhausted; pending typed events deferred.\n");
+      e->typed_backlog_reported = !complete;
+    }
+    else
+    {
+      ldk_event_queue_broadcast_typed(&e->event_queue, false);
+      e->typed_backlog_reported = false;
+    }
     if (tick && !e->game_stop_requested)
     {
       ldki_script_current_scene_update(delta_time);

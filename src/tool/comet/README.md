@@ -231,6 +231,16 @@ replacement or STOP destroys the instance. Runtime assignments are not
 serialized. During editor PLAY the matching unsaved graph can be used as a
 private snapshot, leaving the authoring graph and asset file unchanged.
 
+`LDKScript` owns dynamically allocated node, link and variable storage. C callers
+zero-initialize it, use `ldk_script_reserve` before adding entries, use
+`ldk_script_copy` for independent snapshots (not assignment), and call
+`ldk_script_clear` when finished. Loading replaces an initialized destination
+only on success. A runtime instance owns its copy and resolves metadata,
+variable indices and link adjacency at creation. Its execution storage is reused
+between entry points and sized by the actual graph. Metadata must remain valid
+until instances are destroyed. The prepared graph is not a bytecode VM; the
+serialized format remains version 7.
+
 ## Inspector options
 
 Multiple options can be combined in a single `//@inspect` annotation.
@@ -359,11 +369,19 @@ entries present at that request, not events emitted by the new scene afterward.
 The existing untyped custom-event API retains its borrowed-pointer contract.
 
 The queue and handler registry use dynamic STDX arrays; the previous fixed
-255-event and 32-handler limits no longer apply. Deferred dispatch prevents a
-recursive event loop from monopolizing a single dispatch, but does not detect
-logical cycles between ticks or prevent exponential queue growth. Script
-execution has a per-dispatch step limit; a global per-frame budget is not yet
-implemented.
+255-event and 32-handler storage limits no longer apply. The engine applies a
+separate typed-event admission policy (4096 pending events) and delivers at most
+1024 events from the initial batch per simulation tick. The active scene script
+shares a 100000-step budget across custom events in that batch. Lifecycle hooks
+retain independent 100000-step budgets, so a custom event flood cannot consume
+the entire Scene.Update allowance. An event interrupted by a script error is not
+replayed; remaining queued events stay FIFO for a later tick. New events rejected
+by the admission policy return false and produce an overload diagnostic. The
+low-level queue limit is configurable through
+`ldk_event_queue_typed_pending_limit_set` (zero disables the limit). Native
+function calls are not time-limited, and these safeguards do not detect logical
+cycles. The editor highlights recently executed/evaluated nodes and sticky node
+errors, and identifies whether PLAY uses a saved asset or an in-memory snapshot.
 
 ### Engine-owned scene lifecycle events
 
@@ -373,7 +391,7 @@ The same event metadata catalog includes three receive-only events:
 | --- | --- | --- |
 | `Scene.Start` | None | Once when the scene script instance starts, after variable initialization and scene-system initialization. |
 | `Scene.Update` | `delta_time` (float, seconds) | Once per eligible simulation tick, after queued typed events are delivered and before gameplay systems and game update. Not during ordinary PAUSE; STEP executes it once. |
-| `Scene.Stop` | None | Once when the active scene script instance is stopped, before its variables and graph are released and before the old ECS scene is cleared. On scene replacement, old scene systems may already have stopped. |
+| `Scene.Stop` | None | Once when the active scene script instance is stopped, before its variables and graph are released and before old scene systems are stopped and before the old ECS scene is cleared. |
 
 These are engine-owned lifecycle hooks, not generated C emitters. Their
 metadata has `event=true` and `return_type=LDK_FIELD_VOID`; generated custom

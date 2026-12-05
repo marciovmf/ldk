@@ -18,8 +18,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define S_GRAPH_NODE_CAPACITY LDK_SCRIPT_NODE_CAPACITY
-#define S_GRAPH_LINK_CAPACITY LDK_SCRIPT_LINK_CAPACITY
 #define S_GRAPH_EXEC_COLOR 0xD6D6D6FFu
 #define S_GRAPH_FLOAT_COLOR 0x75B5DBFFu
 #define S_GRAPH_FUNCTION_PIN_CAPACITY (LDK_FUNCTION_PARAMETER_CAPACITY + LDK_FUNCTION_OUTPUT_CAPACITY + 2u)
@@ -84,21 +82,22 @@ typedef struct LDKEditorGraphDemo
   LDKUIGraphState view;
   LDKEditorGraphValueInput value_input;
   LDKEditorGraphQuickAdd quick_add;
-  LDKUIGraphNode nodes[S_GRAPH_NODE_CAPACITY];
-  LDKScriptNode definitions[S_GRAPH_NODE_CAPACITY];
-  LDKUIGraphPin function_pins[S_GRAPH_NODE_CAPACITY][S_GRAPH_FUNCTION_PIN_CAPACITY];
-  char function_labels[S_GRAPH_NODE_CAPACITY][S_GRAPH_FUNCTION_PIN_CAPACITY][160];
-  LDKUIGraphLink links[S_GRAPH_LINK_CAPACITY];
-  char values[S_GRAPH_NODE_CAPACITY][LDK_FUNCTION_STRING_CAPACITY];
-  LDKScriptVariable variables[LDK_SCRIPT_VARIABLE_CAPACITY];
-  bool variable_collapsed[LDK_SCRIPT_VARIABLE_CAPACITY];
+  LDKUIGraphNode *nodes;
+  LDKScriptNode *definitions;
+  LDKUIGraphPin (*function_pins)[S_GRAPH_FUNCTION_PIN_CAPACITY];
+  char (*function_labels)[S_GRAPH_FUNCTION_PIN_CAPACITY][160];
+  LDKUIGraphLink *links;
+  char (*values)[LDK_FUNCTION_STRING_CAPACITY];
+  LDKScriptVariable *variables;
+  bool *variable_collapsed;
   u32 variable_menu_id;
   u32 variable_count;
-  char variable_titles[S_GRAPH_NODE_CAPACITY][LDK_FUNCTION_NAME_CAPACITY + 32u];
+  char (*variable_titles)[LDK_FUNCTION_NAME_CAPACITY + 32u];
   u32 configure_node;
   LDKScriptNode configure_definition;
   u32 node_count;
   u32 link_count;
+  u32 node_capacity, link_capacity, variable_capacity;
   u32 next_id;
   bool initialized;
   bool dirty;
@@ -111,6 +110,138 @@ static float s_graph_variable_type_width = 100.0f;
 
 #define S_GRAPH_VARIABLE_POPUP_ID 0x47525641u
 #define S_GRAPH_VARIABLE_CREATE_POPUP_ID 0x47525642u
+
+/* Presentation arrays are owned by the editor. Grow them together so that
+ * allocation failure cannot leave parallel arrays with different capacities.
+ * Pins and labels are rebuilt immediately before each graph draw. */
+static void s_editor_graph_clear(LDKEditorGraphDemo *graph)
+{
+  free(graph->nodes);
+  free(graph->definitions);
+  free(graph->function_pins);
+  free(graph->function_labels);
+  free(graph->links);
+  free(graph->values);
+  free(graph->variables);
+  free(graph->variable_collapsed);
+  free(graph->variable_titles);
+  memset(graph, 0, sizeof(*graph));
+}
+
+void ldki_editor_graph_terminate(void)
+{
+  s_editor_graph_clear(&s_graph);
+}
+
+static u32 s_editor_graph_grow_capacity(u32 capacity, u32 required)
+{
+  if (capacity >= required) return capacity;
+  u32 next = capacity < 16u ? 16u : capacity;
+  while (next < required)
+  {
+    if (next > UINT32_MAX / 2u) return required;
+    next *= 2u;
+  }
+  return next;
+}
+
+static void *s_editor_graph_allocate(u32 count, size_t stride)
+{
+  return count && (size_t)count <= SIZE_MAX / stride ? calloc(count, stride) : NULL;
+}
+
+static bool s_editor_graph_reserve_nodes(LDKEditorGraphDemo *graph, u32 required)
+{
+  if (required <= graph->node_capacity) return true;
+  u32 capacity = s_editor_graph_grow_capacity(graph->node_capacity, required);
+  LDKEditorGraphDemo next = {0};
+  next.nodes = s_editor_graph_allocate(capacity, sizeof(*next.nodes));
+  next.definitions = s_editor_graph_allocate(capacity, sizeof(*next.definitions));
+  next.function_pins = s_editor_graph_allocate(capacity, sizeof(*next.function_pins));
+  next.function_labels = s_editor_graph_allocate(capacity, sizeof(*next.function_labels));
+  next.values = s_editor_graph_allocate(capacity, sizeof(*next.values));
+  next.variable_titles = s_editor_graph_allocate(capacity, sizeof(*next.variable_titles));
+  if (!next.nodes || !next.definitions || !next.function_pins ||
+      !next.function_labels || !next.values || !next.variable_titles)
+  {
+    s_editor_graph_clear(&next);
+    return false;
+  }
+  if (graph->node_count)
+  {
+    memcpy(next.nodes, graph->nodes, (size_t)graph->node_count * sizeof(*next.nodes));
+    memcpy(next.definitions, graph->definitions, (size_t)graph->node_count * sizeof(*next.definitions));
+    memcpy(next.values, graph->values, (size_t)graph->node_count * sizeof(*next.values));
+  }
+  free(graph->nodes);
+  free(graph->definitions);
+  free(graph->function_pins);
+  free(graph->function_labels);
+  free(graph->values);
+  free(graph->variable_titles);
+  graph->nodes = next.nodes;
+  graph->definitions = next.definitions;
+  graph->function_pins = next.function_pins;
+  graph->function_labels = next.function_labels;
+  graph->values = next.values;
+  graph->variable_titles = next.variable_titles;
+  graph->node_capacity = capacity;
+  /* Dynamic pins/titles borrow the old buffers until the next refresh. Do
+   * not keep dangling pointers in the moved presentation records. */
+  for (u32 i = 0; i < graph->node_count; ++i)
+  {
+    switch (graph->definitions[i].kind)
+    {
+    case LDK_SCRIPT_NODE_SCENE_START:
+    case LDK_SCRIPT_NODE_FLOAT:
+    case LDK_SCRIPT_NODE_STRING:
+      break; /* Static pins and labels. */
+    default:
+      graph->nodes[i].pins = NULL;
+      graph->nodes[i].pin_count = 0;
+      graph->nodes[i].title = graph->definitions[i].kind == LDK_SCRIPT_NODE_PRINT ? "Print" : "";
+      break;
+    }
+  }
+  return true;
+}
+
+static bool s_editor_graph_reserve_links(LDKEditorGraphDemo *graph, u32 required)
+{
+  if (required <= graph->link_capacity) return true;
+  u32 capacity = s_editor_graph_grow_capacity(graph->link_capacity, required);
+  if ((size_t)capacity > SIZE_MAX / sizeof(*graph->links)) return false;
+  LDKUIGraphLink *links = realloc(graph->links, (size_t)capacity * sizeof(*links));
+  if (!links) return false;
+  graph->links = links;
+  graph->link_capacity = capacity;
+  return true;
+}
+
+static bool s_editor_graph_reserve_variables(LDKEditorGraphDemo *graph, u32 required)
+{
+  if (required <= graph->variable_capacity) return true;
+  u32 capacity = s_editor_graph_grow_capacity(graph->variable_capacity, required);
+  LDKScriptVariable *variables = s_editor_graph_allocate(capacity, sizeof(*variables));
+  bool *collapsed = s_editor_graph_allocate(capacity, sizeof(*collapsed));
+  if (!variables || !collapsed)
+  {
+    free(variables);
+    free(collapsed);
+    return false;
+  }
+  if (graph->variable_count)
+  {
+    memcpy(variables, graph->variables, (size_t)graph->variable_count * sizeof(*variables));
+    memcpy(collapsed, graph->variable_collapsed, (size_t)graph->variable_count * sizeof(*collapsed));
+  }
+  free(graph->variables);
+  free(graph->variable_collapsed);
+  graph->variables = variables;
+  graph->variable_collapsed = collapsed;
+  graph->variable_capacity = capacity;
+  return true;
+}
 
 static u32 s_editor_graph_index(LDKEditorGraphDemo *graph, u32 node_id)
 {
@@ -139,8 +270,13 @@ static bool s_editor_graph_variable_referenced(const LDKEditorGraphDemo *graph, 
 static bool s_editor_graph_add(LDKEditorGraphDemo *graph,
     LDKScriptNodeKind kind, LDKUIPoint position)
 {
-  if ((u32)kind >= LDK_SCRIPT_NODE_COUNT || graph->node_count >= S_GRAPH_NODE_CAPACITY || graph->next_id >= UINT32_MAX - 1u)
+  if ((u32)kind >= LDK_SCRIPT_NODE_COUNT || graph->node_count == UINT32_MAX || graph->next_id >= UINT32_MAX - 1u)
     return false;
+  if (!s_editor_graph_reserve_nodes(graph, graph->node_count + 1u))
+  {
+    ldk_log_error("[Graph] Cannot allocate node storage.\n");
+    return false;
+  }
   u32 index = graph->node_count++;
   LDKUIGraphNode *node = &graph->nodes[index];
   *node = (LDKUIGraphNode){.id = ++graph->next_id,
@@ -202,7 +338,7 @@ static bool s_editor_graph_add_scene_start(LDKEditorGraphDemo *graph)
 
 static void s_editor_graph_reset(LDKEditorGraphDemo *graph)
 {
-  memset(graph, 0, sizeof(*graph));
+  s_editor_graph_clear(graph);
   graph->view.zoom = 1.0f;
   graph->initialized = true;
   s_editor_graph_add_scene_start(graph);
@@ -508,6 +644,7 @@ static void s_editor_graph_functions_refresh(LDKEditorGraphDemo *graph)
     if (definition->kind == LDK_SCRIPT_NODE_ADD || definition->kind == LDK_SCRIPT_NODE_PRINT)
     {
       const LDKUIGraphPin *pins = definition->kind == LDK_SCRIPT_NODE_ADD ? s_add_pins : s_print_pins;
+      node->title = definition->kind == LDK_SCRIPT_NODE_ADD ? "Add (+)" : "Print";
       node->width = 320.0f;
       node->pin_count = 0;
       node->pins = graph->function_pins[i];
@@ -664,7 +801,7 @@ static bool s_editor_graph_can_connect(
 {
   LDKEditorGraphDemo *graph = user;
   LDKTypeRef from_type, to_type;
-  if (graph->link_count >= S_GRAPH_LINK_CAPACITY || graph->next_id >= UINT32_MAX - 1u || from.node == to.node ||
+  if (graph->link_count == UINT32_MAX || graph->next_id >= UINT32_MAX - 1u || from.node == to.node ||
       !s_editor_graph_pin_type(graph, from, true, &from_type) ||
       !s_editor_graph_pin_type(graph, to, false, &to_type) || from_type != to_type)
     return false;
@@ -927,8 +1064,11 @@ static void s_editor_graph_configure_builtin(LDKUIContext *ui, LDKUIId id,
   }
   if (node->kind == LDK_SCRIPT_NODE_VARIABLE_GET || node->kind == LDK_SCRIPT_NODE_VARIABLE_SET)
   {
-    const char *labels[LDK_SCRIPT_VARIABLE_CAPACITY];
-    u32 variables[LDK_SCRIPT_VARIABLE_CAPACITY], count = 0, selected = 0;
+    if (!graph->variable_count) return;
+    const char **labels = x_arena_alloc(ui->frame_arena, (size_t)graph->variable_count * sizeof(*labels));
+    u32 *variables = x_arena_alloc(ui->frame_arena, (size_t)graph->variable_count * sizeof(*variables));
+    if (!labels || !variables) return;
+    u32 count = 0, selected = 0;
     for (u32 v = 0; v < graph->variable_count; ++v)
     {
       candidate.variable_id = graph->variables[v].id;
@@ -1151,10 +1291,10 @@ static void s_editor_graph_project_sync(LDKEditorContext *editor)
   if (!editor->project.loaded ||
       x_fs_path_compare(&s_project_root, &editor->project.run_root_path) != 0)
   {
-    memset(&s_graph, 0, sizeof(s_graph));
+    s_editor_graph_clear(&s_graph);
     s_project_root = editor->project.loaded ? editor->project.run_root_path : (XFSPath){0};
   }
-  if (!s_graph.initialized) s_editor_graph_reset(&s_graph);
+  if (editor->project.loaded && !s_graph.initialized) s_editor_graph_reset(&s_graph);
 }
 
 static bool s_editor_graph_discard(LDKEditorContext *editor)
@@ -1165,11 +1305,13 @@ static bool s_editor_graph_discard(LDKEditorContext *editor)
 
 static bool s_editor_graph_export(const LDKEditorGraphDemo *graph, LDKScript *script)
 {
-  memset(script, 0, sizeof(*script));
+  if (!ldk_script_reserve(script, graph->node_count, graph->link_count, graph->variable_count))
+    return false;
   script->node_count = graph->node_count;
   script->link_count = graph->link_count;
   script->variable_count = graph->variable_count;
-  memcpy(script->variables, graph->variables, graph->variable_count * sizeof(graph->variables[0]));
+  if (graph->variable_count)
+    memcpy(script->variables, graph->variables, (size_t)graph->variable_count * sizeof(graph->variables[0]));
   for (u32 i = 0; i < graph->node_count; ++i)
   {
     const LDKUIGraphNode *n = &graph->nodes[i];
@@ -1210,7 +1352,7 @@ bool ldki_editor_graph_prepare_play(LDKEditorContext *editor)
       strcmp(path.buf, s_graph.path.buf) != 0)
     return true;
 
-  LDKScript *script = malloc(sizeof(*script));
+  LDKScript *script = calloc(1, sizeof(*script));
   if (!script)
   {
     ldki_editor_log_error(editor, "Cannot allocate Play script snapshot.");
@@ -1219,32 +1361,47 @@ bool ldki_editor_graph_prepare_play(LDKEditorContext *editor)
   LDKScriptResult result = {0};
   bool ok = s_editor_graph_export(&s_graph, script);
   if (!ok)
-    ldki_editor_log_error(editor, "Invalid Float constant in script.");
+    ldki_editor_log_error(editor, "Cannot export graph (invalid literal or allocation failure).");
   else
   {
     ok = ldk_script_play_override_set(path.buf, script, &result);
     if (!ok) ldki_editor_log_error(editor, result.error);
   }
+  ldk_script_clear(script);
   free(script);
   return ok;
 }
 
-static void s_editor_graph_import(LDKEditorGraphDemo *graph,
+static bool s_editor_graph_import(LDKEditorGraphDemo *graph,
     const LDKScript *script, LDKAssetPath path)
 {
-  memset(graph, 0, sizeof(*graph));
+  LDKEditorGraphDemo *destination = graph;
+  LDKEditorGraphDemo imported = {0};
+  graph = &imported;
+  if (!s_editor_graph_reserve_nodes(graph, script->node_count) ||
+      !s_editor_graph_reserve_links(graph, script->link_count) ||
+      !s_editor_graph_reserve_variables(graph, script->variable_count))
+  {
+    s_editor_graph_clear(graph);
+    return false;
+  }
   graph->initialized = true;
   graph->view.zoom = 1.0f;
   graph->path = path;
   u32 max_id = 0;
   graph->variable_count = script->variable_count;
-  memcpy(graph->variables, script->variables, script->variable_count * sizeof(script->variables[0]));
+  if (script->variable_count)
+    memcpy(graph->variables, script->variables, (size_t)script->variable_count * sizeof(script->variables[0]));
   for (u32 i = 0; i < graph->variable_count; ++i)
     if (graph->variables[i].id > max_id) max_id = graph->variables[i].id;
   for (u32 i = 0; i < script->node_count; ++i)
   {
     const LDKScriptNode *n = &script->nodes[i];
-    s_editor_graph_add(graph, n->kind, (LDKUIPoint){n->x, n->y});
+    if (!s_editor_graph_add(graph, n->kind, (LDKUIPoint){n->x, n->y}))
+    {
+      s_editor_graph_clear(graph);
+      return false;
+    }
     graph->nodes[i].id = n->id;
     graph->definitions[i] = *n;
     if (n->id > max_id) max_id = n->id;
@@ -1264,6 +1421,9 @@ static void s_editor_graph_import(LDKEditorGraphDemo *graph,
   graph->next_id = max_id;
   graph->view.selected_node = 0;
   graph->dirty = false;
+  s_editor_graph_clear(destination);
+  *destination = imported;
+  return true;
 }
 
 static bool s_editor_graph_extension(const char *path)
@@ -1288,7 +1448,7 @@ static bool s_editor_graph_open(LDKEditorContext *editor, const char *reference)
 {
   LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
   LDKAssetPath path = {0};
-  LDKScript script;
+  LDKScript script = {0};
   LDKScriptResult result = {0};
   s_editor_graph_project_sync(editor);
   if (!source || !ldk_asset_source_reference_resolve(source, reference, &path) ||
@@ -1303,8 +1463,10 @@ static bool s_editor_graph_open(LDKEditorContext *editor, const char *reference)
     ldki_editor_log_error(editor, result.error);
     return false;
   }
-  s_editor_graph_import(&s_graph, &script, path);
-  return true;
+  bool ok = s_editor_graph_import(&s_graph, &script, path);
+  ldk_script_clear(&script);
+  if (!ok) ldki_editor_log_error(editor, "Cannot allocate editor graph storage.");
+  return ok;
 }
 
 static bool s_editor_graph_choose(LDKEditorContext *editor, LDKAssetPath *path)
@@ -1318,13 +1480,8 @@ static bool s_editor_graph_save(LDKEditorContext *editor, bool save_as)
 {
   LDKAssetPath path = s_graph.path;
   XFSPath file = {0};
-  LDKScript script;
+  LDKScript script = {0};
   LDKScriptResult result = {0};
-  if (!s_editor_graph_export(&s_graph, &script))
-  {
-    ldki_editor_log_error(editor, "Invalid Float constant in script.");
-    return false;
-  }
   if (save_as || !path.length)
   {
     if (!ldk_os_dialog_show_save_file_at(editor->window, "Save Script",
@@ -1341,8 +1498,16 @@ static bool s_editor_graph_save(LDKEditorContext *editor, bool save_as)
     ldki_editor_log_error(editor, "Cannot overwrite a packaged script. Save As another path.");
     return false;
   }
-  if (!x_fs_path(&file, editor->project.run_root_path.buf, path.buf) ||
-      !ldk_script_save_file(file.buf, &script, &result))
+  if (!s_editor_graph_export(&s_graph, &script))
+  {
+    ldk_script_clear(&script);
+    ldki_editor_log_error(editor, "Cannot export graph (invalid literal or allocation failure).");
+    return false;
+  }
+  bool ok = x_fs_path(&file, editor->project.run_root_path.buf, path.buf) &&
+      ldk_script_save_file(file.buf, &script, &result);
+  ldk_script_clear(&script);
+  if (!ok)
   {
     ldki_editor_log_error(editor, result.error[0] ? result.error : "Invalid script path.");
     return false;
@@ -1382,7 +1547,7 @@ static bool s_editor_graph_attach(LDKEditorContext *editor, LDKAssetPath path)
 bool ldki_editor_graph_scene_attach(LDKEditorContext *editor)
 {
   LDKAssetPath path = {0};
-  LDKScript script;
+  LDKScript script = {0};
   LDKScriptResult result = {0};
 
   if (!s_editor_graph_scene_can_edit(editor) ||
@@ -1398,6 +1563,7 @@ bool ldki_editor_graph_scene_attach(LDKEditorContext *editor)
     return false;
   }
 
+  ldk_script_clear(&script);
   return s_editor_graph_attach(editor, path);
 }
 
@@ -1487,13 +1653,18 @@ static void s_editor_graph_variable_default_name(const LDKEditorGraphDemo *graph
 static bool s_editor_graph_variable_add(LDKEditorGraphDemo *graph,
     LDKTypeRef type, const char *name)
 {
-  if (graph->variable_count >= LDK_SCRIPT_VARIABLE_CAPACITY ||
+  if (graph->variable_count == UINT32_MAX ||
       graph->next_id >= UINT32_MAX - 1u ||
       !s_editor_graph_variable_name_available(graph, name)) return false;
   bool supported = false;
   for (u32 i = 0; i < ldk_script_variable_type_count(); ++i)
     if (ldk_script_variable_type_get(i) == type) supported = true;
   if (!supported) return false;
+  if (!s_editor_graph_reserve_variables(graph, graph->variable_count + 1u))
+  {
+    ldk_log_error("[Graph] Cannot allocate variable storage.\n");
+    return false;
+  }
   LDKScriptVariable *v = &graph->variables[graph->variable_count];
   *v = (LDKScriptVariable){.id = ++graph->next_id, .type = type};
   snprintf(v->name, sizeof(v->name), "%s", name);
@@ -1548,7 +1719,7 @@ static void s_editor_graph_variable_menu(LDKEditorGraphDemo *graph,
   if (ldk_ui_input_box(ui, v->name, sizeof(v->name)) & LDK_UI_INPUT_BOX_CHANGED)
     graph->dirty = true;
   ldk_ui_horizontal_line(ui);
-  ldk_ui_begin_disabled(ui, graph->node_count >= S_GRAPH_NODE_CAPACITY);
+  ldk_ui_begin_disabled(ui, graph->next_id >= UINT32_MAX - 1u);
   if (ldk_ui_button_flat(ui, "Get"))
   {
     s_editor_graph_spawn_variable(graph, v, false);
@@ -1707,7 +1878,7 @@ static void s_editor_graph_variables_show(LDKEditorContext *editor,
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PLUS_BUTTON];
   s_editor_graph_variable_header_begin(ui);
   expanded = ldk_ui_tree_node(ui, "Variables", expanded, 0, 0);
-  ldk_ui_begin_disabled(ui, readonly || graph->variable_count >= LDK_SCRIPT_VARIABLE_CAPACITY);
+  ldk_ui_begin_disabled(ui, readonly || graph->next_id >= UINT32_MAX - 1u);
   ldk_ui_set_next_size(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT),
       ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
   if (ldk_ui_icon_button(ui, icon, NULL))
@@ -1743,7 +1914,7 @@ static void s_editor_graph_variables_show(LDKEditorContext *editor,
     ldk_ui_set_next_width(ui, ldk_ui_px(200.0f));
     selected_type = ldk_ui_combo_box(ui, types, count, selected_type);
     bool can_create = !readonly && selected_type < count &&
-        graph->variable_count < LDK_SCRIPT_VARIABLE_CAPACITY &&
+        graph->next_id < UINT32_MAX - 1u &&
         s_editor_graph_variable_name_available(graph, new_name);
     ldk_ui_begin_disabled(ui, !can_create);
     if (ldk_ui_button(ui, "Create") && can_create)
@@ -1924,7 +2095,7 @@ static void s_editor_graph_catalog_nodes_show(LDKEditorGraphDemo *graph,
     ldk_ui_push_id_cstr(ui, category);
     if (s_editor_graph_group_open(catalog, ui, category, filter[0] != 0))
     {
-      ldk_ui_begin_disabled(ui, readonly || graph->node_count >= S_GRAPH_NODE_CAPACITY);
+      ldk_ui_begin_disabled(ui, readonly || graph->next_id >= UINT32_MAX - 1u);
       for (u32 k = 0; k < LDK_SCRIPT_NODE_COUNT; ++k)
       {
         const char *name = s_editor_graph_builtin_label((LDKScriptNodeKind)k);
@@ -2032,7 +2203,7 @@ static void s_editor_graph_catalog_nodes_show(LDKEditorGraphDemo *graph,
       ldk_ui_push_id_cstr(ui, category);
       if (s_editor_graph_group_open(catalog, ui, category, filter[0] != 0))
       {
-        ldk_ui_begin_disabled(ui, readonly || graph->node_count >= S_GRAPH_NODE_CAPACITY);
+        ldk_ui_begin_disabled(ui, readonly || graph->next_id >= UINT32_MAX - 1u);
         for (u32 j = groups[g].first; j != UINT32_MAX; j = items[j].next)
         {
           const LDKFunctionMeta *meta = items[j].meta;
@@ -2280,7 +2451,7 @@ static void s_editor_graph_sidebar_show(LDKEditorContext *editor,
   ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
   if (ldk_ui_button(ui, "New") && s_editor_graph_discard(editor))
   {
-    memset(graph, 0, sizeof(*graph));
+    s_editor_graph_clear(graph);
     graph->initialized = true;
     graph->view.zoom = 1.0f;
     s_editor_graph_add_scene_start(graph);
@@ -2319,9 +2490,13 @@ static void s_editor_graph_toolbar_show(LDKEditorContext *editor,
   float width = ui->current_layout->content_rect.w;
   float spacing = LDK_UI_DEFAULT_SPACING;
   float height = LDK_UI_DEFAULT_CONTROL_HEIGHT;
-  char title[sizeof(graph->path.buf) + 4];
-  snprintf(title, sizeof(title), "%s%s", graph->path.length ? graph->path.buf : "Untitled.script",
-      graph->dirty ? " *" : "");
+  bool snapshot = false;
+  bool active = readonly && ldk_script_scene_debug_info(graph->path.buf, &snapshot);
+  const char *status = active ? (snapshot ? " [PLAY: snapshot]" : " [PLAY: saved asset]") :
+      readonly ? " [Not active]" : "";
+  char title[sizeof(graph->path.buf) + 32];
+  snprintf(title, sizeof(title), "%s%s%s", graph->path.length ? graph->path.buf : "Untitled.script",
+      graph->dirty ? " *" : "", status);
 
   /* Keep the same controls on narrow docks, using a second row for actions. */
   bool separate_title = width < 330.0f;
@@ -2420,6 +2595,15 @@ void ldki_editor_graph_window_show(LDKEditor *opaque_editor, void *data)
   {
     ldk_ui_begin_disabled(ui, readonly);
     s_editor_graph_functions_refresh(graph);
+    bool snapshot = false;
+    bool active = readonly && ldk_script_scene_debug_info(graph->path.buf, &snapshot) &&
+        (!graph->dirty || snapshot);
+    for (u32 i = 0; i < graph->node_count; ++i)
+    {
+      LDKScriptDebugState state = active ? ldk_script_scene_debug_node(graph->nodes[i].id) : LDK_SCRIPT_DEBUG_NONE;
+      graph->nodes[i].highlight = state == LDK_SCRIPT_DEBUG_ERROR ? ui->theme.colors[LDK_UI_COLOR_ICON_ERROR] :
+          state == LDK_SCRIPT_DEBUG_EXECUTED ? ui->theme.colors[LDK_UI_COLOR_ICON_SUCCESS] : 0;
+    }
     ldk_ui_set_next_height(ui, ldk_ui_px(canvas_height));
     LDKUIGraphResult result = ldk_ui_graph_ex(ui, &graph->view, graph->nodes,
         graph->node_count, graph->links, graph->link_count, s_editor_graph_body,
@@ -2432,10 +2616,14 @@ void ldki_editor_graph_window_show(LDKEditor *opaque_editor, void *data)
     if (result.link_requested &&
         s_editor_graph_can_connect(result.from, result.to, graph))
     {
-      graph->dirty = true;
-      graph->links[graph->link_count++] = (LDKUIGraphLink){
-          .id = ++graph->next_id, .from = result.from, .to = result.to,
-          .color = s_editor_graph_link_color(graph, result.from)};
+      if (s_editor_graph_reserve_links(graph, graph->link_count + 1u))
+      {
+        graph->dirty = true;
+        graph->links[graph->link_count++] = (LDKUIGraphLink){
+            .id = ++graph->next_id, .from = result.from, .to = result.to,
+            .color = s_editor_graph_link_color(graph, result.from)};
+      }
+      else ldk_log_error("[Graph] Cannot allocate link storage.\n");
     }
     ldk_ui_end_disabled(ui);
     if (graph->view.last_frame == ui->frame_index)

@@ -36,6 +36,9 @@ typedef struct
   XArray* handlers;
   bool broadcasting;
   bool discard_typed;
+  u32 typed_pending;
+  u32 typed_pending_limit;
+  bool typed_overload_reported;
 } LDKEventQueue;
 
 /**
@@ -133,6 +136,14 @@ LDK_API const LDKTypedEvent *ldk_event_typed_get(const LDKEvent *event);
 /** Deliver (or discard) the current batch of typed events at a safe simulation point.
  * Events emitted by handlers are deferred to the next tick. */
 LDK_API void ldk_event_queue_broadcast_typed(LDKEventQueue *queue, bool deliver);
+/** Set a gameplay admission policy, independent of allocated capacity.
+ * Zero disables the limit. Existing queued events are not discarded. */
+LDK_API void ldk_event_queue_typed_pending_limit_set(LDKEventQueue *queue, u32 limit);
+typedef bool (*LDKEventDispatchContinue)(void *user);
+/** Deliver at most max_events from the initial typed batch. Return false
+ * when work is deferred. Unprocessed events retain FIFO order. */
+LDK_API bool ldk_event_queue_broadcast_typed_limited(LDKEventQueue *queue,
+    u32 max_events, LDKEventDispatchContinue can_continue, void *user);
 
 #ifdef __cplusplus
 }

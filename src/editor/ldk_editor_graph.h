@@ -7,6 +7,7 @@ bool ldki_editor_graph_scene_attach(LDKEditorContext *editor);
 bool ldki_editor_graph_scene_detach(LDKEditorContext *editor);
 bool ldki_editor_graph_scene_open(LDKEditorContext *editor);
 bool ldki_editor_graph_prepare_play(LDKEditorContext *editor);
+void ldki_editor_graph_terminate(void);
 void ldki_editor_graph_window_show(LDKEditor *editor, void *data);
 void ldki_editor_graph_library_show(LDKEditorContext *editor);
 

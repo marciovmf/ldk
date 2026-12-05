@@ -405,6 +405,7 @@ static void s_editor_terminate(LDKEditorContext *editor)
   ldk_event_handler_remove(eq, on_event_window);
   ldki_editor_gizmo_terminate(editor);
   ldki_editor_theme_terminate(editor);
+  ldki_editor_graph_terminate();
   ldki_editor_dock_terminate(editor);
   ldk_editor_undo_terminate(&editor->undo);
   ldki_editor_retired_fonts_release(editor);

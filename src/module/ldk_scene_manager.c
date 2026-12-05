@@ -347,18 +347,26 @@ static const LDKScene *s_scene_load(LDKSceneManager *manager,
     return NULL;
   }
 
+  /* The outgoing script must still see the old systems and entities. */
+  if (session_started)
+  {
+    ldk_script_current_scene_stop();
+  }
+
   if (ecs && ecs->system.is_started &&
       !ldk_scene_systems_stop_missing(&ecs->system, NULL))
   {
     ldk_scene_result_set_error(result, "failed to stop previous scene systems");
     ldk_scene_systems_clear(&systems);
+    if (session_started) ldk_game_instance_stop();
     free(text);
     return NULL;
   }
 
   if (session_started)
   {
-    ldk_script_current_scene_stop();
+    /* Discard notifications from both the old script and system teardown,
+     * before creating anything that belongs to the new scene. */
     ldk_event_queue_broadcast_typed(ldk_module_get(LDK_MODULE_EVENT), false);
   }
 
@@ -865,6 +873,10 @@ bool ldk_scene_manager_unload(LDKSceneManager *manager)
   {
     return false;
   }
+
+  /* Unloading the active scene ends its session, unlike a transition. */
+  if (ldk_game_instance_is_started() && !ldk_game_instance_stop())
+    return false;
 
   ecs = ldk_engine_is_initialized() ? ldk_module_get(LDK_MODULE_ECS) : NULL;
   if (ecs && ecs->system.is_started &&

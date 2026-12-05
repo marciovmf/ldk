@@ -40,6 +40,7 @@ extern "C"
     const LDKUIGraphPin *pins;
     u32 pin_count;
     bool body_before_pins; /* Optional configuration area above the pins. */
+    rgba32 highlight; /* Optional header accent. Zero means no highlight. */
   } LDKUIGraphNode;
 
   typedef struct LDKUIGraphLink

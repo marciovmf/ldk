@@ -266,6 +266,9 @@ static void s_ui_graph_draw_node(LDKUIContext *ctx, LDKUIId id,
   s_ui_render_quad(ctx, header, ctx->theme.colors[LDK_UI_COLOR_TITLE_BAR], clip, 0);
   s_ui_render_border(ctx, rect, state->selected_node == node->id ? 2.0f : 1.0f,
       ctx->theme.colors[state->selected_node == node->id ? LDK_UI_COLOR_FOCUS : LDK_UI_COLOR_BORDER], clip);
+  if (node->highlight)
+    s_ui_render_quad(ctx, (LDKUIRect){header.x, header.y, header.w, s_ui_maxf(2.0f, 3.0f * z)},
+        node->highlight, clip, 0);
   s_ui_graph_text(ctx, node->title, (LDKUIRect){header.x + S_GRAPH_PAD * z,
       header.y, header.w - S_GRAPH_PAD * 2.0f * z, header.h}, z, false, clip);
   for (u32 p = 0; p < node->pin_count; ++p)
