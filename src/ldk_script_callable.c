@@ -387,9 +387,41 @@ bool ldki_script_callable_invoke(const LDKFunctionMeta *meta, const LDKFunctionV
   return ok && s_property_to_result(entry->field, &value, out);
 }
 
+/* Input adapters take persistent identifiers as strings, just like reflected
+ * enum properties. The key list comes from ldk_os.h, not platform literals. */
+static const LDKEnumOption s_script_key_options[] = {
+#define X(key, label, value) {#key, label, key},
+  LDK_KEYBOARD_KEYCODES
+#undef X
+};
+static const LDKEnumOption s_script_button_options[] = {
+  {"LDK_MOUSE_BUTTON_LEFT", "Left", LDK_MOUSE_BUTTON_LEFT},
+  {"LDK_MOUSE_BUTTON_RIGHT", "Right", LDK_MOUSE_BUTTON_RIGHT},
+  {"LDK_MOUSE_BUTTON_MIDDLE", "Middle", LDK_MOUSE_BUTTON_MIDDLE},
+  {"LDK_MOUSE_BUTTON_EXTRA_0", "Extra 0", LDK_MOUSE_BUTTON_EXTRA_0},
+  {"LDK_MOUSE_BUTTON_EXTRA_1", "Extra 1", LDK_MOUSE_BUTTON_EXTRA_1},
+};
+static const LDKEnumMeta s_script_key_enum = {.name = "LDKKeycode",
+    .options = s_script_key_options + 1u, /* Skip INVALID and the final sentinel. */
+    .count = sizeof(s_script_key_options) / sizeof(s_script_key_options[0]) - 2u};
+static const LDKEnumMeta s_script_button_enum = {.name = "LDKMouseButton",
+    .options = s_script_button_options,
+    .count = sizeof(s_script_button_options) / sizeof(s_script_button_options[0])};
+
 const LDKEnumMeta *ldk_script_callable_input_enum(const LDKFunctionMeta *meta, u32 parameter)
 {
-  if (!meta || meta->invoke || !s_property_catalog_build()) return NULL;
+  if (!meta) return NULL;
+  if (meta->invoke && parameter == 0u && meta->parameter_count == 1u &&
+      meta->parameters[0].type == LDK_FIELD_STRING)
+  {
+    if (!strcmp(meta->name, "ldk_script_key_is_pressed") ||
+        !strcmp(meta->name, "ldk_script_key_down") || !strcmp(meta->name, "ldk_script_key_up"))
+      return &s_script_key_enum;
+    if (!strcmp(meta->name, "ldk_script_mouse_is_pressed") ||
+        !strcmp(meta->name, "ldk_script_mouse_down") || !strcmp(meta->name, "ldk_script_mouse_up"))
+      return &s_script_button_enum;
+  }
+  if (meta->invoke || !s_property_catalog_build()) return NULL;
   for (u32 i = 0; i < s_property_catalog_count; ++i)
   {
     const LDKScriptPropertyCallable *entry = &s_property_catalog[i];

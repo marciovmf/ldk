@@ -96,7 +96,13 @@ bool ldk_meta_parse_function_at(LDKMetaState *state, const char *marker)
   if (!strcmp(word, "LDK_API") || !strcmp(word, "LDK_GAME_API") ||
       !strcmp(word, "X_MATH_API") || !strcmp(word, "extern"))
     if (!s_word(&p, word, sizeof(word))) return s_error(state, "missing function return type");
-  if (!s_type(word) || !strcmp(word, "const char *"))
+  if (!strcmp(word, "const"))
+  {
+    if (!s_word(&p, word, sizeof(word)) || strcmp(word, "char") || !s_take(&p, '*'))
+      return s_error(state, "unsupported reflected function return type");
+    strcpy(word, "const char *");
+  }
+  if (!s_type(word))
     return s_error(state, "unsupported reflected function return type");
   strcpy(f.return_type, word);
   if (!s_word(&p, f.name, sizeof(f.name)) || !s_take(&p, '('))
@@ -314,7 +320,9 @@ void ldk_meta_write_functions(FILE *out, const LDKMetaState *state)
       }
     }
     fprintf(out, "  out->type = %s;\n  ", result->kind);
-    if (result->member[0]) fprintf(out, "out->%s = ", result->member);
+    bool string_result = !strcmp(f->return_type, "const char *");
+    if (string_result) fprintf(out, "const char *returned = ");
+    else if (result->member[0]) fprintf(out, "out->%s = ", result->member);
     fprintf(out, "%s(", f->name);
     if (f->context[0]) fprintf(out, "context");
     for (u32 j = 0; j < f->parameter_count; ++j)
@@ -326,6 +334,11 @@ void ldk_meta_write_functions(FILE *out, const LDKMetaState *state)
       fprintf(out, "%s&out[%u].%s", j || f->parameter_count || f->context[0] ? ", " : "", j + 1u,
           s_type(f->outputs[j].type)->member);
     fprintf(out, ");\n");
+    if (string_result)
+      fprintf(out, "  if (!returned) returned = \"\";\n"
+          "  size_t length = strlen(returned);\n"
+          "  if (length >= sizeof(out->string)) return false;\n"
+          "  memcpy(out->string, returned, length + 1u);\n");
     for (u32 j = 0; j < f->output_count; ++j)
       fprintf(out, "  out[%u].type = %s;\n", j + 1u, s_type(f->outputs[j].type)->kind);
     fprintf(out, "  return true;\n}\n\n");

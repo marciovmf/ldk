@@ -5,12 +5,14 @@
 #include <ldk_script.h>
 #include <ldk_scene.h>
 #include <ldk_property.h>
+#include <ldk_mesh.h>
 #include <ldk.h>
 #include <module/ldk_eventqueue.h>
 #define X_IMPL_TEST
 #include <stdx/stdx_test.h>
 #include <stdio.h>
 #include <float.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -1119,6 +1121,263 @@ static int test_script_asset_variables(void)
   return 0;
 }
 
+static int test_script_gameplay_catalog(void)
+{
+  const char *names[] = {
+      "ldk_script_scene_count", "ldk_script_scene_current", "ldk_script_scene_current_path",
+      "ldk_script_scene_name", "ldk_script_scene_path", "ldk_script_scene_find",
+      "ldk_script_scene_load_index", "ldk_script_scene_load", "ldk_script_scene_load_next",
+      "ldk_script_scene_reload", "ldk_script_key_is_pressed", "ldk_script_key_down",
+      "ldk_script_key_up", "ldk_script_mouse_is_pressed", "ldk_script_mouse_down",
+      "ldk_script_mouse_up", "ldk_script_mouse_wheel_delta", "ldk_script_mouse_position",
+      "ldk_script_mouse_delta", "ldk_script_component_add", "ldk_script_component_has",
+      "ldk_script_entity_name_hash", "ldk_script_first_child", "ldk_script_next_sibling",
+      "ldk_script_child_count", "ldk_script_child_at", "ldk_script_child_find",
+      "ldk_script_entity_reference_resolve", "ldk_script_world_position_get",
+      "ldk_script_world_position_set", "ldk_script_world_rotation_get",
+      "ldk_script_world_rotation_set", "ldk_scenegraph_set_parent", "ldk_scenegraph_detach",
+  };
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+  {
+    const LDKFunctionMeta *meta = ldk_function_metadata_find(names[i]);
+    ASSERT_TRUE(meta && meta->invoke && !meta->pure);
+  }
+  const LDKFunctionMeta *scene = ldk_function_metadata_find("ldk_script_scene_path");
+  ASSERT_EQ(scene->return_type, LDK_FIELD_STRING);
+  ASSERT_EQ(scene->parameters[0].type, LDK_FIELD_U32);
+  const LDKFunctionMeta *key = ldk_function_metadata_find("ldk_script_key_down");
+  const LDKEnumMeta *keys = ldk_script_callable_input_enum(key, 0u);
+  ASSERT_TRUE(keys && keys->count > 0u && !strcmp(keys->name, "LDKKeycode"));
+  bool found = false;
+  for (u32 i = 0; i < keys->count; ++i)
+    if (!strcmp(keys->options[i].name, "LDK_KEYCODE_SPACE")) found = true;
+  ASSERT_TRUE(found);
+  const LDKFunctionMeta *mouse = ldk_function_metadata_find("ldk_script_mouse_down");
+  const LDKEnumMeta *buttons = ldk_script_callable_input_enum(mouse, 0u);
+  ASSERT_TRUE(buttons && buttons->count == 5u);
+  ASSERT_TRUE(ldk_script_callable_input_enum(mouse, 1u) == NULL);
+  const LDKFunctionMeta *world = ldk_function_metadata_find("ldk_script_world_rotation_get");
+  ASSERT_EQ(world->output_count, 1u);
+  ASSERT_EQ(world->outputs[0].type, LDK_FIELD_QUAT);
+  return 0;
+}
+
+static int test_script_rendering_catalog(void)
+{
+  const char *names[] = {
+      "ldk_script_mesh_set", "ldk_script_mesh_index_set", "ldk_script_mesh_material_count",
+      "ldk_script_mesh_cube_get",
+      "ldk_script_mesh_cone_get",
+      "ldk_script_mesh_sphere_get",
+      "ldk_script_mesh_capsule_get",
+      "ldk_script_mesh_plane_get",
+      "ldk_script_mesh_quad_get",
+      "ldk_asset_manager_mesh_name", "ldk_asset_manager_mesh_material_slot_name",
+      "ldk_asset_manager_mesh_submesh_count", "ldk_asset_manager_mesh_node_count",
+      "ldk_script_raycast_plane", "ldk_script_raycast_triangle", "ldk_script_raycast_mesh",
+      "ldk_script_raycast_mesh_transformed", "ldk_script_raycast_entity",
+      "ldk_script_raycast_scene_meshes", "ldk_script_screen_ray",
+      "ldk_script_line_add", "ldk_script_line_set", "ldk_script_line_positions_get",
+      "ldk_script_line_colors_get", "ldk_script_line_widths_get", "ldk_script_line_alphas_get",
+      "ldk_script_line_remove", "ldk_script_line_count", "ldk_script_line_clear",
+      "ldk_script_line_max_segments_set", "ldk_script_trail_clear",
+      "ldk_script_rhi_backend_name", "ldk_script_rhi_buffer_activity",
+      "ldk_script_rhi_texture_activity", "ldk_script_rhi_framebuffer_activity",
+      "ldk_script_rhi_buffer_upload_bytes", "ldk_script_rhi_geometry_upload_bytes",
+      "ldk_script_rhi_other_upload_bytes",
+  };
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+  {
+    const LDKFunctionMeta *meta = ldk_script_callable_find(names[i]);
+    ASSERT_TRUE(meta && meta->invoke && !meta->event);
+  }
+  const LDKFunctionMeta *cube = ldk_script_callable_find("ldk_script_mesh_cube_get");
+  ASSERT_EQ(cube->return_type, LDK_FIELD_ASSET_MESH);
+  ASSERT_EQ(cube->parameter_count, 0u);
+  ASSERT_FALSE(cube->pure);
+  const LDKFunctionMeta *integer = ldk_event_metadata_find("ldk_animation_event_integer");
+  const LDKFunctionMeta *string = ldk_event_metadata_find("ldk_animation_event_string");
+  ASSERT_TRUE(integer && string);
+  ASSERT_EQ(integer->parameter_count, 3u);
+  ASSERT_EQ(string->parameter_count, 3u);
+  ASSERT_EQ(integer->parameters[0].type, LDK_FIELD_ENTITY);
+  ASSERT_EQ(integer->parameters[1].type, LDK_FIELD_FLOAT);
+  ASSERT_EQ(integer->parameters[2].type, LDK_FIELD_I32);
+  ASSERT_EQ(string->parameters[2].type, LDK_FIELD_STRING);
+  const LDKFunctionMeta *scene = ldk_script_callable_find("ldk_script_raycast_scene_meshes");
+  ASSERT_EQ(scene->return_type, LDK_FIELD_ENTITY);
+  ASSERT_EQ(scene->output_count, 3u);
+  const LDKFunctionMeta *bytes = ldk_script_callable_find("ldk_script_rhi_geometry_upload_bytes");
+  ASSERT_EQ(bytes->output_count, 3u);
+  for (u32 i = 0; i < bytes->output_count; ++i)
+    ASSERT_EQ(bytes->outputs[i].type, LDK_FIELD_U64);
+  return 0;
+}
+
+static int test_script_raycast_outputs(void)
+{
+  const LDKFunctionMeta *plane = ldk_script_callable_find("ldk_script_raycast_plane");
+  ASSERT_TRUE(plane && plane->pure);
+  LDKFunctionValue args[] = {
+      {.type = LDK_FIELD_VEC3, .vec3 = {0, 0, 2}},
+      {.type = LDK_FIELD_VEC3, .vec3 = {0, 0, -4}},
+      {.type = LDK_FIELD_VEC3, .vec3 = {0, 0, 0}},
+      {.type = LDK_FIELD_VEC3, .vec3 = {0, 0, 1}},
+  };
+  LDKFunctionValue out[LDK_FUNCTION_OUTPUT_CAPACITY];
+  ASSERT_TRUE(ldk_function_invoke_outputs(plane, args, 4u, out, LDK_FUNCTION_OUTPUT_CAPACITY));
+  ASSERT_TRUE(out[0].boolean);
+  ASSERT_TRUE(fabsf(out[1].vec3.z) <= STDXM_EPS);
+  ASSERT_TRUE(fabsf(out[2].vec3.z - 1.0f) <= STDXM_EPS);
+  ASSERT_TRUE(fabsf(out[3].f32 - 2.0f) <= STDXM_EPS);
+  args[1].vec3 = (Vec3){1, 0, 0};
+  ASSERT_TRUE(ldk_function_invoke_outputs(plane, args, 4u, out, LDK_FUNCTION_OUTPUT_CAPACITY));
+  ASSERT_FALSE(out[0].boolean);
+  ASSERT_TRUE(out[1].vec3.x == 0.0f && out[1].vec3.y == 0.0f &&
+      out[1].vec3.z == 0.0f);
+  ASSERT_TRUE(out[2].vec3.x == 0.0f && out[2].vec3.y == 0.0f &&
+      out[2].vec3.z == 0.0f);
+  ASSERT_TRUE(out[3].f32 == 0.0f);
+  return 0;
+}
+
+static int test_script_mesh_primitives(void)
+{
+  for (u32 primitive = 0; primitive < LDK_MESH_PRIMITIVE_COUNT; ++primitive)
+  {
+    LDKMeshData mesh = {0};
+    ASSERT_TRUE(ldk_mesh_primitive_create((LDKMeshPrimitive)primitive, &mesh));
+    ASSERT_TRUE(mesh.vertices && mesh.indices);
+    ASSERT_TRUE(mesh.vertex_count > 0u && mesh.index_count > 0u);
+    ASSERT_EQ(mesh.index_count % 3u, 0u);
+    for (u32 i = 0; i < mesh.index_count; ++i)
+      ASSERT_TRUE(mesh.indices[i] < mesh.vertex_count);
+    ldk_mesh_data_destroy(&mesh);
+  }
+  ASSERT_FALSE(ldk_engine_is_initialized());
+  const LDKFunctionMeta *cube = ldk_script_callable_find("ldk_script_mesh_cube_get");
+  LDKFunctionValue out = {0};
+  ASSERT_TRUE(ldk_function_invoke(cube, NULL, 0u, &out));
+  ASSERT_EQ(out.mesh.h.index, X_HPOOL_NULL_INDEX);
+  return 0;
+}
+
+static int test_script_rhi_without_engine(void)
+{
+  ASSERT_FALSE(ldk_engine_is_initialized());
+  const LDKFunctionMeta *activity = ldk_script_callable_find("ldk_script_rhi_buffer_activity");
+  LDKFunctionValue out[LDK_FUNCTION_OUTPUT_CAPACITY];
+  ASSERT_TRUE(ldk_function_invoke_outputs(activity, NULL, 0u, out, LDK_FUNCTION_OUTPUT_CAPACITY));
+  ASSERT_FALSE(out[0].boolean);
+  for (u32 i = 1u; i < 4u; ++i) ASSERT_EQ(out[i].uint32, 0u);
+  const LDKFunctionMeta *backend = ldk_script_callable_find("ldk_script_rhi_backend_name");
+  ASSERT_TRUE(ldk_function_invoke(backend, NULL, 0u, out));
+  ASSERT_TRUE(!strcmp(out[0].string, "None"));
+  return 0;
+}
+
+static int test_script_entity_audio_nodes(void)
+{
+  const LDKFunctionMeta *entity = ldk_script_callable_find("ldk_script_entity_get");
+  const LDKFunctionMeta *play = ldk_script_callable_find("ldk_script_audio_play");
+  const LDKFunctionMeta *source = ldk_script_callable_find("ldk_audio_source_play");
+  const LDKFunctionMeta *audio = ldk_script_callable_find("Get LDKAudioSource.audio (Component)");
+  ASSERT_TRUE(entity && play && source && audio);
+  ASSERT_TRUE(entity->pure && entity->invoke);
+  ASSERT_EQ(entity->parameter_count, 1u);
+  ASSERT_EQ(entity->parameters[0].type, LDK_FIELD_ENTITY);
+  ASSERT_EQ(entity->return_type, LDK_FIELD_ENTITY);
+  ASSERT_EQ(play->parameter_count, 1u);
+  ASSERT_EQ(play->parameters[0].type, LDK_FIELD_ASSET_AUDIO);
+  ASSERT_EQ(source->parameter_count, 1u);
+  ASSERT_EQ(source->parameters[0].type, LDK_FIELD_ENTITY);
+  ASSERT_EQ(audio->return_type, LDK_FIELD_ASSET_AUDIO);
+  LDKFunctionValue arg = {.type = LDK_FIELD_ENTITY, .entity = {.index = 7u, .version = 2u}};
+  LDKFunctionValue out;
+  ASSERT_TRUE(ldk_function_invoke(entity, &arg, 1u, &out));
+  ASSERT_EQ(out.entity.index, arg.entity.index);
+  ASSERT_EQ(out.entity.version, arg.entity.version);
+
+  static LDKScript graph, loaded;
+  ASSERT_TRUE(s_fixture_reset(&graph));
+  graph.nodes[0] = (LDKScriptNode){1, LDK_SCRIPT_NODE_SCENE_START};
+  ASSERT_TRUE(s_native_node(&graph.nodes[1], 2u, entity->name));
+  strcpy(graph.nodes[1].literals[0], "MusicSource");
+  ASSERT_TRUE(s_native_node(&graph.nodes[2], 3u, audio->name));
+  ASSERT_TRUE(s_native_node(&graph.nodes[3], 4u, play->name));
+  strcpy(graph.nodes[3].literals[0], "guid:0123456789abcdef0123456789abcdef");
+  graph.node_count = 4u;
+  LDKTypeRef type;
+  ASSERT_FALSE(ldk_script_node_pin_type(&graph.nodes[1], LDK_SCRIPT_PIN_EXEC_IN, false, &type));
+  ASSERT_FALSE(ldk_script_node_pin_type(&graph.nodes[1], LDK_SCRIPT_PIN_EXEC_OUT, true, &type));
+  ASSERT_TRUE(ldk_script_node_pin_type(&graph.nodes[1], LDK_SCRIPT_PIN_FUNCTION_RESULT, true, &type));
+  ASSERT_EQ(type, LDK_FIELD_ENTITY);
+  graph.links[0] = (LDKScriptLink){5u, 1u, LDK_SCRIPT_PIN_EXEC_OUT, 3u, LDK_SCRIPT_PIN_EXEC_IN};
+  graph.links[1] = (LDKScriptLink){6u, 3u, LDK_SCRIPT_PIN_EXEC_OUT, 4u, LDK_SCRIPT_PIN_EXEC_IN};
+  graph.links[2] = (LDKScriptLink){7u, 2u, LDK_SCRIPT_PIN_FUNCTION_RESULT, 3u, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT};
+  graph.link_count = 3u;
+  LDKScriptResult result;
+  ASSERT_TRUE(ldk_script_validate(&graph, &result));
+  graph.links[3] = (LDKScriptLink){8u, 2u, LDK_SCRIPT_PIN_FUNCTION_RESULT, 4u, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT};
+  graph.link_count = 4u;
+  ASSERT_FALSE(ldk_script_validate(&graph, &result));
+  graph.links[3].from_node = 3u;
+  ASSERT_TRUE(ldk_script_validate(&graph, &result));
+  const char *path = "ldk_script_entity_audio_test.script";
+  ASSERT_TRUE(ldk_script_save_file(path, &graph, &result));
+  char text[8192];
+  FILE *file = fopen(path, "rb");
+  ASSERT_TRUE(file != NULL);
+  size_t size = fread(text, 1, sizeof(text) - 1u, file);
+  fclose(file);
+  remove(path);
+  text[size] = 0;
+  ASSERT_TRUE(ldk_script_from_tml(text, &loaded, &result));
+  ASSERT_EQ(loaded.link_count, 4u);
+  ASSERT_TRUE(!strcmp(loaded.nodes[1].literals[0], "MusicSource"));
+  ASSERT_TRUE(!strcmp(loaded.nodes[3].literals[0], graph.nodes[3].literals[0]));
+  ldk_script_clear(&graph);
+  ldk_script_clear(&loaded);
+  return 0;
+}
+
+static int test_script_reference_literals(void)
+{
+  static LDKScript graph, loaded;
+  ASSERT_TRUE(s_fixture_reset(&graph));
+  graph.variables[0] = (LDKScriptVariable){.id = 1u, .type = LDK_FIELD_ENTITY};
+  strcpy(graph.variables[0].name, "door");
+  strcpy(graph.variables[0].initial, "MainDoor");
+  graph.variable_count = 1u;
+  ASSERT_TRUE(s_native_node(&graph.nodes[0], 1u, "ldk_script_mesh_material_set"));
+  strcpy(graph.nodes[0].literals[0], "MainDoor");
+  strcpy(graph.nodes[0].literals[1], "0");
+  strcpy(graph.nodes[0].literals[2], "guid:0123456789abcdef0123456789abcdef");
+  graph.node_count = 1u;
+  LDKScriptResult result;
+  ASSERT_TRUE(ldk_script_validate(&graph, &result));
+  const char *path = "ldk_script_reference_literals_test.script";
+  ASSERT_TRUE(ldk_script_save_file(path, &graph, &result));
+  char text[8192];
+  FILE *file = fopen(path, "rb");
+  ASSERT_TRUE(file != NULL);
+  size_t size = fread(text, 1, sizeof(text) - 1u, file);
+  fclose(file);
+  remove(path);
+  text[size] = 0;
+  ASSERT_TRUE(ldk_script_from_tml(text, &loaded, &result));
+  ASSERT_EQ(loaded.variable_count, 1u);
+  ASSERT_EQ(loaded.variables[0].type, LDK_FIELD_ENTITY);
+  ASSERT_TRUE(!strcmp(loaded.variables[0].initial, "MainDoor"));
+  ASSERT_TRUE(!strcmp(loaded.nodes[0].literals[0], "MainDoor"));
+  ASSERT_TRUE(!strcmp(loaded.nodes[0].literals[2], graph.nodes[0].literals[2]));
+  strcpy(loaded.nodes[0].literals[2], "../invalid.tml");
+  ASSERT_FALSE(ldk_script_validate(&loaded, &result));
+  ldk_script_clear(&graph);
+  ldk_script_clear(&loaded);
+  return 0;
+}
+
 static int test_script_property_catalog(void)
 {
   const LDKFunctionMeta *set = ldk_script_callable_find("Set LDKCamera.skybox_asset (Component)");
@@ -1724,6 +1983,13 @@ int main(void)
       X_TEST(test_script_multiple_outputs),
       X_TEST(test_script_array_inputs),
       X_TEST(test_script_ecs_catalog),
+      X_TEST(test_script_gameplay_catalog),
+      X_TEST(test_script_rendering_catalog),
+      X_TEST(test_script_raycast_outputs),
+      X_TEST(test_script_mesh_primitives),
+      X_TEST(test_script_rhi_without_engine),
+      X_TEST(test_script_reference_literals),
+      X_TEST(test_script_entity_audio_nodes),
       X_TEST(test_script_range_branch),
       X_TEST(test_script_prepared_inputs),
       X_TEST(test_script_operators),

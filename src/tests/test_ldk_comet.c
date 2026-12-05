@@ -413,6 +413,24 @@ static int test_comet_function_annotations(void)
   ASSERT_TRUE(strcmp(state.functions[0].array_count_parameter, "count") == 0);
   test_comet_clear(&state);
 
+  source = "//@function category=Scene\nconst char *scene_name(u32 index);";
+  state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  ASSERT_TRUE(!strcmp(state.functions[0].return_type, "const char *"));
+  FILE *generated = tmpfile();
+  ASSERT_TRUE(generated != NULL);
+  ldk_meta_write_functions(generated, &state);
+  rewind(generated);
+  char generated_text[4096];
+  size_t generated_size = fread(generated_text, 1, sizeof(generated_text) - 1u, generated);
+  fclose(generated);
+  generated_text[generated_size] = 0;
+  ASSERT_TRUE(strstr(generated_text, "const char *returned = scene_name(") != NULL);
+  ASSERT_TRUE(strstr(generated_text, "if (length >= sizeof(out->string)) return false;") != NULL);
+  ASSERT_TRUE(strstr(generated_text, "memcpy(out->string, returned, length + 1u);") != NULL);
+  ASSERT_TRUE(strstr(generated_text, "LDK_FIELD_STRING") != NULL);
+  test_comet_clear(&state);
+
   const char *invalid[] = {
       "//@function category=\nfloat f(float x);",
       "//@function category=A category=B\nfloat f(float x);",
@@ -424,6 +442,7 @@ static int test_comet_function_annotations(void)
       "//@function pure array_count=count\nQuat f(const Quat *q, const Quat *r, int count);",
       "//@function pure array_count=count\nQuat f(const Quat *q, int count, float x);",
       "//@function\nfloat *f(void);",
+      "//@function\nconst int *f(void);",
       "//@function\nvoid f(const char *text);",
       "//@function string=text\nvoid f(float text);",
       "//@function pure context=audio\nfloat f(LDKAudio *audio);",

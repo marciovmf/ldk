@@ -4,15 +4,23 @@
 #include <ldk.h>
 #include <ldk_scene.h>
 #include <component/ldk_particle_emitter.h>
+#include <component/ldk_camera.h>
+#include <component/ldk_line.h>
+#include <component/ldk_trail.h>
+#include <ldk_raycast.h>
 #include <component/ldk_mesh_source.h>
 #include <component/ldk_instanced_mesh_source.h>
 #include <ldk_mesh_asset.h>
 #include <ldk_image.h>
 #include <module/ldk_audio.h>
+#include <module/ldk_renderer.h>
 #include <ldk_material_asset.h>
 #include <ldk_skybox_asset.h>
 #include <module/ldk_asset_manager.h>
 #include <module/ldk_ecs.h>
+#include <module/ldk_scene_manager.h>
+#include <module/ldk_scenegraph.h>
+#include <component/ldk_transform.h>
 #include <module/ldk_eventqueue.h>
 #include <module/ldk_asset_source.h>
 #include <stdx/stdx_tml.h>
@@ -558,35 +566,49 @@ static u32 s_variable_index(const LDKScript *script, u32 id)
   return script->variable_count;
 }
 
+static bool s_reference_type(LDKTypeRef type)
+{
+  return type == LDK_FIELD_ENTITY || ldk_script_type_is_asset(type);
+}
+
+static bool s_reference_initial(LDKTypeRef type, const char *reference,
+    LDKFunctionValue *out)
+{
+  if (type == LDK_FIELD_ENTITY)
+  {
+    if (strlen(reference) >= LDK_ENTITY_NAME_MAX_LEN) return false;
+    *out = (LDKFunctionValue){.type = type, .entity = x_handle_null()};
+    return true;
+  }
+  LDKAssetPath path;
+  if (reference[0] && !ldk_asset_path_set(&path, reference)) return false;
+  *out = (LDKFunctionValue){.type = type};
+  switch (type)
+  {
+  case LDK_FIELD_ASSET_PREFAB: out->prefab.h = x_handle_null(); return true;
+  case LDK_FIELD_ASSET_FONT: out->font.h = x_handle_null(); return true;
+  case LDK_FIELD_ASSET_TEXTURE_ATLAS: out->atlas.h = x_handle_null(); return true;
+  case LDK_FIELD_ASSET_IMAGE: out->image.h = x_handle_null(); return true;
+  case LDK_FIELD_ASSET_AUDIO: out->audio.h = x_handle_null(); return true;
+  case LDK_FIELD_ASSET_KEYFRAME_ANIMATION: out->animation.h = x_handle_null(); return true;
+  case LDK_FIELD_ASSET_MESH: out->mesh.h = x_handle_null(); return true;
+  case LDK_FIELD_ASSET_MATERIAL: out->material.h = x_handle_null(); return true;
+  case LDK_FIELD_ASSET_SKYBOX: out->skybox.h = x_handle_null(); return true;
+  default: return false;
+  }
+}
+
 static bool s_variable_initial(const LDKScriptVariable *variable, LDKFunctionValue *out)
 {
   if (!memchr(variable->initial, 0, sizeof(variable->initial))) return false;
   if (ldk_script_literal_default(variable->type))
     return ldk_script_literal_parse(variable->type, variable->initial, out);
-  if (ldk_script_type_is_asset(variable->type))
-  {
-    LDKAssetPath path;
-    if (variable->initial[0] && !ldk_asset_path_set(&path, variable->initial)) return false;
-    *out = (LDKFunctionValue){.type = variable->type};
-    switch (variable->type)
-    {
-    case LDK_FIELD_ASSET_PREFAB: out->prefab.h = x_handle_null(); return true;
-    case LDK_FIELD_ASSET_FONT: out->font.h = x_handle_null(); return true;
-    case LDK_FIELD_ASSET_TEXTURE_ATLAS: out->atlas.h = x_handle_null(); return true;
-    case LDK_FIELD_ASSET_IMAGE: out->image.h = x_handle_null(); return true;
-    case LDK_FIELD_ASSET_AUDIO: out->audio.h = x_handle_null(); return true;
-    case LDK_FIELD_ASSET_KEYFRAME_ANIMATION: out->animation.h = x_handle_null(); return true;
-    case LDK_FIELD_ASSET_MESH: out->mesh.h = x_handle_null(); return true;
-    case LDK_FIELD_ASSET_MATERIAL: out->material.h = x_handle_null(); return true;
-    case LDK_FIELD_ASSET_SKYBOX: out->skybox.h = x_handle_null(); return true;
-    default: return false;
-    }
-  }
+  if (s_reference_type(variable->type))
+    return s_reference_initial(variable->type, variable->initial, out);
   if (variable->initial[0]) return false;
   *out = (LDKFunctionValue){.type = variable->type};
   switch (variable->type)
   {
-  case LDK_FIELD_ENTITY: out->entity = x_handle_null(); return true;
   case LDK_FIELD_MAT2: out->mat2 = mat2_identity(); return true;
   case LDK_FIELD_MAT3: out->mat3 = mat3_identity(); return true;
   case LDK_FIELD_MAT4: out->mat4 = mat4_identity(); return true;
@@ -663,17 +685,22 @@ LDKAssetImage ldk_script_atlas_image(LDKAssetTextureAtlas asset)
 }
 
 /* Validation and editing do not acquire assets. Resolve only at execution. */
-static bool s_variable_runtime_initial(const LDKScriptVariable *variable,
+static bool s_reference_runtime_initial(LDKTypeRef type, const char *reference,
     LDKFunctionValue *out)
 {
-  if (!s_variable_initial(variable, out)) return false;
-  if (!ldk_script_type_is_asset(variable->type) || !variable->initial[0]) return true;
+  if (!s_reference_initial(type, reference, out)) return false;
+  if (!reference[0]) return true;
+  if (type == LDK_FIELD_ENTITY)
+  {
+    out->entity = ldk_script_entity_reference_resolve(reference);
+    return !x_handle_is_null(out->entity);
+  }
   LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
   LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
   LDKAssetPath path;
   if (!assets || !source || !ldk_asset_source_reference_resolve(source,
-          variable->initial, &path)) return false;
-  switch (variable->type)
+          reference, &path)) return false;
+  switch (type)
   {
   case LDK_FIELD_ASSET_PREFAB:
     out->prefab = ldk_asset_manager_prefab_load_shared(assets, path.buf);
@@ -704,6 +731,14 @@ static bool s_variable_runtime_initial(const LDKScriptVariable *variable,
     return !x_handle_is_null(out->skybox.h);
   default: return false;
   }
+}
+
+static bool s_variable_runtime_initial(const LDKScriptVariable *variable,
+    LDKFunctionValue *out)
+{
+  if (s_reference_type(variable->type))
+    return s_reference_runtime_initial(variable->type, variable->initial, out);
+  return s_variable_initial(variable, out);
 }
 
 static bool s_graph_storage_valid(const LDKScript *script)
@@ -896,7 +931,8 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
       LDKFunctionValue value;
       if (!s_literal_pin(n, p, &type) || type == LDK_FIELD_STRING ||
           type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) || type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ||
-          !ldk_script_literal_parse(type, n->literals[p], &value))
+          !(s_reference_type(type) ? s_reference_initial(type, n->literals[p], &value) :
+              ldk_script_literal_parse(type, n->literals[p], &value)))
         return s_error(result, "Invalid node input literal.");
     }
   }
@@ -1399,7 +1435,9 @@ static bool s_prepare_literals(const LDKScript *script,
       LDKTypeRef type;
       if (callable) type = resolved->meta->parameters[p].type;
       else if (!s_literal_pin(node, p, &type)) continue;
-      if (!ldk_script_literal_default(type)) continue;
+      /* Preserve the error for an unconnected reference without a selection. */
+      if (!ldk_script_literal_default(type) &&
+          !(s_reference_type(type) && node->literals[p][0])) continue;
       resolved->literal_mask |= 1u << p;
       const char *literal = type == LDK_FIELD_STRING ? node->string :
           type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ? node->float_array :
@@ -1407,7 +1445,8 @@ static bool s_prepare_literals(const LDKScript *script,
           node->literals[p];
       LDKFunctionValue value;
       /* As before, report an invalid literal only if its input is read. */
-      if (!ldk_script_literal_parse(type, literal, &value)) continue;
+      if (!(s_reference_type(type) ? s_reference_runtime_initial(type, literal, &value) :
+          ldk_script_literal_parse(type, literal, &value))) continue;
       if (prepared->literal_count == UINT32_MAX) return false;
       if (prepared->literal_count == capacity)
       {
@@ -1614,7 +1653,7 @@ static bool s_input(LDKScriptExecution *execution, const LDKScriptNode *node,
   u32 input = resolved->inputs[index];
   if (resolved->literal_mask & (1u << index))
   {
-    if (!input) return s_node_error(execution, node, "invalid input literal");
+    if (!input) return s_node_error(execution, node, "invalid input literal or unresolved reference");
     *out = prepared->literals[input - 1u];
     return true;
   }
@@ -2179,7 +2218,7 @@ LDKScriptInstance *ldk_script_instance_create(const LDKScript *script,
     if (!s_variable_runtime_initial(&script->variables[i], &instance->variables[i]))
     {
       if (result) snprintf(result->error, sizeof(result->error),
-          "Cannot initialize variable '%s'. Check its asset reference or initial value.",
+          "Cannot initialize variable '%s'. Check its entity/asset reference or initial value.",
           script->variables[i].name);
       ldk_script_instance_destroy(instance);
       return NULL;
@@ -2323,6 +2362,19 @@ bool ldk_script_scene_start(const LDKScript *script, LDKScriptResult *result)
 static LDKScriptInstance *s_scene_script;
 static LDKScript *s_play_override;
 static LDKAssetPath s_play_override_path;
+static LDKAssetPath s_play_scene_path;
+
+bool ldk_script_play_scene_path_set(const char *path)
+{
+  s_play_scene_path = (LDKAssetPath){0};
+  if (!path) return true;
+  size_t length = strlen(path);
+  char logical[LDK_ASSET_PATH_MAX_LENGTH + 1u];
+  if (length >= sizeof(logical)) return false;
+  for (size_t i = 0; i <= length; ++i)
+    logical[i] = path[i] == '\\' ? '/' : path[i];
+  return ldk_asset_path_set(&s_play_scene_path, logical);
+}
 
 void ldk_script_play_override_clear(void)
 {
@@ -2330,6 +2382,7 @@ void ldk_script_play_override_clear(void)
   free(s_play_override);
   s_play_override = NULL;
   s_play_override_path = (LDKAssetPath){0};
+  s_play_scene_path = (LDKAssetPath){0};
 }
 
 bool ldk_script_play_override_set(const char *reference,
@@ -2423,6 +2476,8 @@ bool ldk_script_current_scene_start(void)
 {
   if (s_lifecycle_executing || (s_scene_script && s_scene_script->executing)) return false;
   ldk_script_current_scene_stop();
+  if (ldk_scene_manager_current(ldk_module_get(LDK_MODULE_SCENE_MANAGER)))
+    s_play_scene_path = (LDKAssetPath){0};
   const LDKSceneProperties *properties = ldk_scene_properties_get();
   if (!properties || !properties->script.length) return true;
   LDKScriptResult result = {0};
@@ -2517,6 +2572,315 @@ u32 ldk_script_component_type_find(const char *name)
   return 0;
 }
 
+static LDKSceneManager *s_script_scene_manager(void)
+{
+  return ldk_module_get(LDK_MODULE_SCENE_MANAGER);
+}
+
+u32 ldk_script_scene_count(void)
+{
+  return ldk_scene_manager_count(s_script_scene_manager());
+}
+
+u32 ldk_script_scene_current(void)
+{
+  LDKSceneManager *manager = s_script_scene_manager();
+  const LDKScene *scene = ldk_scene_manager_current(manager);
+  if (!scene && s_play_scene_path.length)
+    scene = ldk_scene_manager_find(manager, s_play_scene_path.buf);
+  return scene ? scene->index : UINT32_MAX;
+}
+
+const char *ldk_script_scene_current_path(void)
+{
+  const LDKScene *scene = ldk_scene_manager_current(s_script_scene_manager());
+  return scene ? scene->path.buf : s_play_scene_path.buf;
+}
+
+const char *ldk_script_scene_name(u32 index)
+{
+  const LDKScene *scene = ldk_scene_manager_at(s_script_scene_manager(), index);
+  return scene ? scene->name.buf : "";
+}
+
+const char *ldk_script_scene_path(u32 index)
+{
+  const LDKScene *scene = ldk_scene_manager_at(s_script_scene_manager(), index);
+  return scene ? scene->path.buf : "";
+}
+
+u32 ldk_script_scene_find(const char *path)
+{
+  const LDKScene *scene = ldk_scene_manager_find(s_script_scene_manager(), path);
+  return scene ? scene->index : UINT32_MAX;
+}
+
+bool ldk_script_scene_load_index(u32 index)
+{
+  return ldk_scene_manager_load(s_script_scene_manager(), index, NULL) != NULL;
+}
+
+bool ldk_script_scene_load(const char *path)
+{
+  return ldk_scene_manager_load_path(s_script_scene_manager(), path, NULL) != NULL;
+}
+
+bool ldk_script_scene_load_next(void)
+{
+  LDKSceneManager *manager = s_script_scene_manager();
+  if (manager && !manager->current_scene && !manager->has_pending_scene)
+  {
+    u32 index = ldk_script_scene_current();
+    return index != UINT32_MAX && ldk_script_scene_load_index(index + 1u);
+  }
+  return ldk_scene_manager_load_next(manager, NULL) != NULL;
+}
+
+bool ldk_script_scene_reload(void)
+{
+  u32 index = ldk_script_scene_current();
+  return index != UINT32_MAX && ldk_script_scene_load_index(index);
+}
+
+/* The canonical keycode list is also used by the editor's enum selector. */
+static bool s_script_keycode(const char *name, LDKKeycode *out)
+{
+  if (!name || !out) return false;
+#define X(key, label, value) \
+  if ((value) != 0 && (value) < LDK_NUM_KEYCODES && !strcmp(name, #key)) \
+  { *out = key; return true; }
+  LDK_KEYBOARD_KEYCODES
+#undef X
+  return false;
+}
+
+static bool s_script_mouse_button(const char *name, LDKMouseButton *out)
+{
+  static const char *names[] = {"LDK_MOUSE_BUTTON_LEFT", "LDK_MOUSE_BUTTON_RIGHT",
+      "LDK_MOUSE_BUTTON_MIDDLE", "LDK_MOUSE_BUTTON_EXTRA_0", "LDK_MOUSE_BUTTON_EXTRA_1"};
+  if (!name || !out) return false;
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+    if (!strcmp(name, names[i])) { *out = (LDKMouseButton)i; return true; }
+  return false;
+}
+
+#define S_SCRIPT_KEY(name, query) \
+  bool name(const char *key) \
+  { \
+    LDKKeycode code; \
+    if (!s_script_keycode(key, &code)) return false; \
+    LDKKeyboardState state; \
+    ldk_input_keyboard_state_get(&state); \
+    return query(&state, code); \
+  }
+S_SCRIPT_KEY(ldk_script_key_is_pressed, ldk_input_keyboard_key_is_pressed)
+S_SCRIPT_KEY(ldk_script_key_down, ldk_input_keyboard_key_down)
+S_SCRIPT_KEY(ldk_script_key_up, ldk_input_keyboard_key_up)
+#undef S_SCRIPT_KEY
+
+#define S_SCRIPT_MOUSE(name, query) \
+  bool name(const char *button) \
+  { \
+    LDKMouseButton code; \
+    if (!s_script_mouse_button(button, &code)) return false; \
+    LDKMouseState state; \
+    ldk_input_mouse_state_get(&state); \
+    return query(&state, code); \
+  }
+S_SCRIPT_MOUSE(ldk_script_mouse_is_pressed, ldk_input_mouse_button_is_pressed)
+S_SCRIPT_MOUSE(ldk_script_mouse_down, ldk_input_mouse_button_down)
+S_SCRIPT_MOUSE(ldk_script_mouse_up, ldk_input_mouse_button_up)
+#undef S_SCRIPT_MOUSE
+
+i32 ldk_script_mouse_wheel_delta(void)
+{
+  LDKMouseState state;
+  ldk_input_mouse_state_get(&state);
+  return ldk_input_mouse_wheel_delta(&state);
+}
+
+Vec2 ldk_script_mouse_position(void)
+{
+  LDKMouseState state;
+  ldk_input_mouse_state_get(&state);
+  LDKPoint point = ldk_input_mouse_cursor(&state);
+  return (Vec2){(float)point.x, (float)point.y};
+}
+
+Vec2 ldk_script_mouse_delta(void)
+{
+  LDKMouseState state;
+  ldk_input_mouse_state_get(&state);
+  LDKPoint point = ldk_input_mouse_cursor_relative(&state);
+  return (Vec2){(float)point.x, (float)point.y};
+}
+
+bool ldk_script_component_add(LDKEntity entity, u32 component_type)
+{
+  return ldk_ecs_component_add(entity, component_type, NULL) != NULL;
+}
+
+bool ldk_script_component_has(LDKEntity entity, u32 component_type)
+{
+  LDKEntityRegistry *registry = ldk_ecs_entity_registry_get();
+  return registry && ldk_entity_component_has(registry, entity, component_type);
+}
+
+u64 ldk_script_entity_name_hash(LDKEntity entity)
+{
+  LDKEntityRegistry *registry = ldk_ecs_entity_registry_get();
+  return registry ? ldk_entity_name_hash_get(registry, entity) : 0u;
+}
+
+static const LDKTransform *s_script_transform(LDKEntity entity)
+{
+  return ldk_ecs_component_get_const(entity, LDK_COMPONENT_TYPE_TRANSFORM);
+}
+
+LDKEntity ldk_script_first_child(LDKEntity entity)
+{
+  const LDKTransform *transform = s_script_transform(entity);
+  return transform ? transform->first_child : x_handle_null();
+}
+
+LDKEntity ldk_script_next_sibling(LDKEntity entity)
+{
+  const LDKTransform *transform = s_script_transform(entity);
+  return transform ? transform->next_sibling : x_handle_null();
+}
+
+u32 ldk_script_child_count(LDKEntity entity)
+{
+  u32 count = 0;
+  for (LDKEntity child = ldk_script_first_child(entity); !x_handle_is_null(child);
+      child = ldk_script_next_sibling(child)) ++count;
+  return count;
+}
+
+LDKEntity ldk_script_child_at(LDKEntity entity, u32 index)
+{
+  LDKEntity child = ldk_script_first_child(entity);
+  while (index && !x_handle_is_null(child))
+  {
+    child = ldk_script_next_sibling(child);
+    --index;
+  }
+  return child;
+}
+
+static bool s_script_entity_matches(const LDKEntityInfo *info, u64 hash)
+{
+  return info && hash && info->name_hash == hash &&
+      !(info->internal_flags & (LDK_ENTITY_INTERNAL_EDITOR | LDK_ENTITY_INTERNAL_PENDING_DELETE));
+}
+
+typedef struct LDKScriptEntityReference
+{
+  u64 hash;
+  LDKEntity entity;
+  bool ambiguous;
+} LDKScriptEntityReference;
+
+static bool s_script_entity_reference_visit(LDKEntity entity, LDKEntityInfo *info, void *user)
+{
+  LDKScriptEntityReference *reference = user;
+  if (!s_script_entity_matches(info, reference->hash)) return true;
+  if (!x_handle_is_null(reference->entity))
+  {
+    reference->ambiguous = true;
+    return false;
+  }
+  reference->entity = entity;
+  return true;
+}
+
+LDKEntity ldk_script_entity_get(LDKEntity entity)
+{
+  return entity;
+}
+
+LDKEntity ldk_script_entity_reference_resolve(const char *name)
+{
+  LDKEntityRegistry *registry = ldk_ecs_entity_registry_get();
+  LDKScriptEntityReference reference = {.hash = ldk_entity_name_hash(name),
+      .entity = x_handle_null()};
+  if (registry && reference.hash)
+    ldk_entity_foreach(registry, s_script_entity_reference_visit, &reference);
+  return reference.ambiguous ? x_handle_null() : reference.entity;
+}
+
+LDKEntity ldk_script_child_find(LDKEntity entity, const char *name)
+{
+  LDKEntityRegistry *registry = ldk_ecs_entity_registry_get();
+  u64 hash = ldk_entity_name_hash(name);
+  LDKEntity found = x_handle_null();
+  if (!registry || !hash) return found;
+  for (LDKEntity child = ldk_script_first_child(entity); !x_handle_is_null(child);
+      child = ldk_script_next_sibling(child))
+  {
+    if (!s_script_entity_matches(ldk_entity_info_get(registry, child), hash)) continue;
+    if (!x_handle_is_null(found)) return x_handle_null();
+    found = child;
+  }
+  return found;
+}
+
+bool ldk_script_world_position_get(LDKEntity entity, Vec3 *position)
+{
+  Mat4 world;
+  if (!position || !ldk_scenegraph_update_entity(entity) ||
+      !ldk_transform_get_world_matrix(entity, &world)) return false;
+  *position = mat4_mul_point(world, (Vec3){0});
+  return true;
+}
+
+bool ldk_script_world_rotation_get(LDKEntity entity, Quat *rotation)
+{
+  if (!rotation || x_handle_is_null(entity)) return false;
+  Quat world = quat_id();
+  /* Compose the hierarchy's orientations, not a decomposition of a
+   * potentially sheared world matrix. This matches the setter. */
+  while (!x_handle_is_null(entity))
+  {
+    const LDKTransform *transform = s_script_transform(entity);
+    if (!transform) return false;
+    world = quat_mul(transform->local_rotation, world);
+    entity = transform->parent;
+  }
+  *rotation = quat_norm(world);
+  return true;
+}
+
+bool ldk_script_world_rotation_set(LDKEntity entity, Quat rotation)
+{
+  const LDKTransform *transform = s_script_transform(entity);
+  if (!transform) return false;
+  if (!x_handle_is_null(transform->parent))
+  {
+    Quat parent_rotation;
+    if (!ldk_script_world_rotation_get(transform->parent, &parent_rotation)) return false;
+    rotation = quat_mul(quat_unit_inverse(parent_rotation), rotation);
+  }
+  return ldk_transform_set_local_rotation(entity, quat_norm(rotation));
+}
+
+bool ldk_script_world_position_set(LDKEntity entity, Vec3 position)
+{
+  const LDKTransform *transform = s_script_transform(entity);
+  if (!transform) return false;
+  if (!x_handle_is_null(transform->parent))
+  {
+    Mat4 world;
+    bool ok = false;
+    if (!ldk_scenegraph_update_entity(transform->parent) ||
+        !ldk_transform_get_world_matrix(transform->parent, &world)) return false;
+    Mat4 inverse = mat4_inverse_full(world, &ok);
+    if (!ok) return false;
+    position = mat4_mul_point(inverse, position);
+  }
+  return ldk_transform_set_local_position(entity, position);
+}
+
 bool ldk_script_scene_ambient_set(u32 sky_color, u32 ground_color, float intensity)
 {
   LDKSceneProperties properties = *ldk_scene_properties_get();
@@ -2536,16 +2900,415 @@ bool ldk_script_scene_fog_set(bool enabled, u32 color, float density, float star
   return ldk_scene_properties_set(&properties);
 }
 
-bool ldk_script_mesh_material_set(LDKEntity entity, u32 slot, LDKAssetMaterial asset)
+static LDKMeshSource *s_script_mesh_source(LDKEntity entity)
 {
-  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
   LDKMeshSource *mesh = ldk_ecs_component_get(entity, LDK_COMPONENT_TYPE_MESH_SOURCE);
   if (!mesh)
   {
     LDKInstancedMeshSource *source = ldk_ecs_component_get(entity, LDK_COMPONENT_TYPE_INSTANCED_MESH_SOURCE);
     if (source) mesh = &source->source;
   }
+  return mesh;
+}
+
+bool ldk_script_mesh_material_set(LDKEntity entity, u32 slot, LDKAssetMaterial asset)
+{
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  LDKMeshSource *mesh = s_script_mesh_source(entity);
   return assets && mesh && ldk_mesh_source_set_material_asset_at(mesh, assets, slot, asset);
+}
+
+bool ldk_script_mesh_set(LDKEntity entity, LDKAssetMesh asset)
+{
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  LDKMeshSource *mesh = s_script_mesh_source(entity);
+  if (!assets || !mesh || !ldk_asset_manager_mesh_data_at(assets, asset, 0u)) return false;
+  return ldk_mesh_source_set_data(mesh, asset) && ldk_mesh_source_materials_sync(mesh, assets);
+}
+
+bool ldk_script_mesh_index_set(LDKEntity entity, u32 index)
+{
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  LDKMeshSource *mesh = s_script_mesh_source(entity);
+  return assets && mesh && ldk_mesh_source_set_mesh_index(mesh, assets, index);
+}
+
+u32 ldk_script_mesh_material_count(LDKEntity entity)
+{
+  return ldk_mesh_source_material_count(s_script_mesh_source(entity));
+}
+
+static LDKAssetMesh s_script_mesh_primitive_get(LDKMeshPrimitive primitive)
+{
+  LDKAssetManager *assets = ldk_engine_is_initialized() ?
+      ldk_module_get(LDK_MODULE_ASSET_MANAGER) : NULL;
+  return ldk_mesh_primitive_asset_get(assets, primitive);
+}
+
+LDKAssetMesh ldk_script_mesh_cube_get(void)
+{
+  return s_script_mesh_primitive_get(LDK_MESH_PRIMITIVE_CUBE);
+}
+
+LDKAssetMesh ldk_script_mesh_cone_get(void)
+{
+  return s_script_mesh_primitive_get(LDK_MESH_PRIMITIVE_CONE);
+}
+
+LDKAssetMesh ldk_script_mesh_sphere_get(void)
+{
+  return s_script_mesh_primitive_get(LDK_MESH_PRIMITIVE_SPHERE);
+}
+
+LDKAssetMesh ldk_script_mesh_capsule_get(void)
+{
+  return s_script_mesh_primitive_get(LDK_MESH_PRIMITIVE_CAPSULE);
+}
+
+LDKAssetMesh ldk_script_mesh_plane_get(void)
+{
+  return s_script_mesh_primitive_get(LDK_MESH_PRIMITIVE_PLANE);
+}
+
+LDKAssetMesh ldk_script_mesh_quad_get(void)
+{
+  return s_script_mesh_primitive_get(LDK_MESH_PRIMITIVE_QUAD);
+}
+
+static bool s_script_vec3_finite(Vec3 value)
+{
+  return isfinite(value.x) && isfinite(value.y) && isfinite(value.z);
+}
+
+static bool s_script_ray_make(Vec3 origin, Vec3 direction, LDKRay *ray)
+{
+  return s_script_vec3_finite(origin) && s_script_vec3_finite(direction) &&
+      isfinite(vec3_len2(direction)) && ldk_ray_make(origin, direction, ray);
+}
+
+static bool s_script_ray_hit_valid(const LDKRaycastHit *hit)
+{
+  return s_script_vec3_finite(hit->position) && s_script_vec3_finite(hit->normal) &&
+      isfinite(hit->distance) && hit->distance >= 0.0f;
+}
+
+static bool s_script_ray_outputs(bool found, const LDKRaycastHit *hit,
+    Vec3 *position, Vec3 *normal, float *distance)
+{
+  found = found && s_script_ray_hit_valid(hit);
+  if (position) *position = found ? hit->position : (Vec3){0};
+  if (normal) *normal = found ? hit->normal : (Vec3){0};
+  if (distance) *distance = found ? hit->distance : 0.0f;
+  return found;
+}
+
+bool ldk_script_raycast_plane(Vec3 origin, Vec3 direction, Vec3 plane_point,
+    Vec3 plane_normal, Vec3 *position, Vec3 *normal, float *distance)
+{
+  LDKRay ray;
+  LDKRaycastHit hit = {0};
+  bool found = s_script_ray_make(origin, direction, &ray) &&
+      s_script_vec3_finite(plane_point) && s_script_vec3_finite(plane_normal) &&
+      isfinite(vec3_len2(plane_normal)) && ldk_raycast_plane(ray, plane_point, plane_normal, &hit);
+  return s_script_ray_outputs(found, &hit, position, normal, distance);
+}
+
+bool ldk_script_raycast_triangle(Vec3 origin, Vec3 direction, Vec3 a, Vec3 b,
+    Vec3 c, Vec3 *position, Vec3 *normal, float *distance)
+{
+  LDKRay ray;
+  LDKRaycastHit hit = {0};
+  bool found = s_script_ray_make(origin, direction, &ray) && s_script_vec3_finite(a) &&
+      s_script_vec3_finite(b) && s_script_vec3_finite(c) && ldk_raycast_triangle(ray, a, b, c, &hit);
+  return s_script_ray_outputs(found, &hit, position, normal, distance);
+}
+
+bool ldk_script_raycast_mesh(Vec3 origin, Vec3 direction, LDKAssetMesh asset,
+    u32 mesh_index, Vec3 *position, Vec3 *normal, float *distance)
+{
+  LDKRay ray;
+  LDKRaycastHit hit = {0};
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  const LDKMeshData *mesh = assets ? ldk_asset_manager_mesh_data_at(assets, asset, mesh_index) : NULL;
+  bool found = mesh && s_script_ray_make(origin, direction, &ray) && ldk_raycast_mesh(ray, mesh, &hit);
+  return s_script_ray_outputs(found, &hit, position, normal, distance);
+}
+
+bool ldk_script_raycast_mesh_transformed(Vec3 origin, Vec3 direction, LDKAssetMesh asset,
+    u32 mesh_index, Mat4 world, Vec3 *position, Vec3 *normal, float *distance)
+{
+  LDKRay ray;
+  LDKRaycastHit hit = {0};
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  const LDKMeshData *mesh = assets ? ldk_asset_manager_mesh_data_at(assets, asset, mesh_index) : NULL;
+  bool found = mesh && s_script_ray_make(origin, direction, &ray) &&
+      ldk_raycast_mesh_transformed(ray, mesh, world, &hit);
+  return s_script_ray_outputs(found, &hit, position, normal, distance);
+}
+
+static bool s_script_raycast_entity(LDKAssetManager *assets, LDKRay ray,
+    LDKEntity entity, LDKRaycastHit *hit)
+{
+  const LDKMeshSource *source = ldk_ecs_component_get_const(entity, LDK_COMPONENT_TYPE_MESH_SOURCE);
+  if (!source || !ldk_ecs_component_is_enabled(entity, LDK_COMPONENT_TYPE_MESH_SOURCE)) return false;
+  const LDKMeshData *mesh = ldk_asset_manager_mesh_data_at(assets, source->source_asset, source->mesh_index);
+  Mat4 world;
+  return mesh && ldk_scenegraph_update_entity(entity) && ldk_transform_get_world_matrix(entity, &world) &&
+      ldk_raycast_mesh_transformed(ray, mesh, world, hit) && s_script_ray_hit_valid(hit);
+}
+
+bool ldk_script_raycast_entity(Vec3 origin, Vec3 direction, LDKEntity entity,
+    Vec3 *position, Vec3 *normal, float *distance)
+{
+  LDKRay ray;
+  LDKRaycastHit hit = {0};
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  bool found = assets && s_script_ray_make(origin, direction, &ray) && s_script_raycast_entity(assets, ray, entity, &hit);
+  return s_script_ray_outputs(found, &hit, position, normal, distance);
+}
+
+typedef struct LDKScriptRaycastScene
+{
+  LDKAssetManager *assets;
+  LDKRay ray;
+  float max_distance;
+  LDKEntity entity;
+  LDKRaycastHit hit;
+} LDKScriptRaycastScene;
+
+static bool s_script_raycast_scene_visit(LDKEntity entity, LDKEntityInfo *info, void *user)
+{
+  LDKScriptRaycastScene *query = user;
+  if (info->internal_flags & (LDK_ENTITY_INTERNAL_EDITOR | LDK_ENTITY_INTERNAL_PENDING_DELETE)) return true;
+  LDKRaycastHit hit;
+  if (s_script_raycast_entity(query->assets, query->ray, entity, &hit) &&
+      hit.distance <= query->max_distance &&
+      (x_handle_is_null(query->entity) || hit.distance < query->hit.distance))
+  {
+    query->entity = entity;
+    query->hit = hit;
+  }
+  return true;
+}
+
+LDKEntity ldk_script_raycast_scene_meshes(Vec3 origin, Vec3 direction, float max_distance,
+    Vec3 *position, Vec3 *normal, float *distance)
+{
+  LDKEntityRegistry *registry = ldk_ecs_entity_registry_get();
+  LDKScriptRaycastScene query = {.assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER),
+      .max_distance = max_distance, .entity = x_handle_null()};
+  if (registry && query.assets && isfinite(max_distance) && max_distance >= 0.0f &&
+      s_script_ray_make(origin, direction, &query.ray))
+    ldk_entity_foreach(registry, s_script_raycast_scene_visit, &query);
+  s_script_ray_outputs(!x_handle_is_null(query.entity), &query.hit, position, normal, distance);
+  return query.entity;
+}
+
+bool ldk_script_screen_ray(LDKEntity camera, Vec2 screen_position, Vec2 viewport_size,
+    Vec3 *origin, Vec3 *direction)
+{
+  if (origin) *origin = (Vec3){0};
+  if (direction) *direction = (Vec3){0};
+  if (!isfinite(screen_position.x) || !isfinite(screen_position.y) ||
+      !isfinite(viewport_size.x) || !isfinite(viewport_size.y) ||
+      viewport_size.x <= 0.0f || viewport_size.y <= 0.0f) return false;
+  Mat4 view, projection;
+  float aspect = viewport_size.x / viewport_size.y;
+  if (!isfinite(aspect) || aspect <= 0.0f || !ldk_scenegraph_update_entity(camera) ||
+      !ldk_camera_get_view_matrix(camera, &view) ||
+      !ldk_camera_get_projection_matrix(camera, aspect, &projection)) return false;
+  bool ok = false;
+  Mat4 inverse = mat4_inverse_full(mat4_mul(projection, view), &ok);
+  if (!ok) return false;
+  float x = 2.0f * screen_position.x / viewport_size.x - 1.0f;
+  float y = 1.0f - 2.0f * screen_position.y / viewport_size.y;
+  Vec3 near_point = mat4_mul_point(inverse, vec3_make(x, y, -1.0f));
+  Vec3 far_point = mat4_mul_point(inverse, vec3_make(x, y, 1.0f));
+  LDKRay ray;
+  if (!s_script_ray_make(near_point, vec3_sub(far_point, near_point), &ray)) return false;
+  if (origin) *origin = ray.origin;
+  if (direction) *direction = ray.direction;
+  return true;
+}
+
+static const LDKRenderer *s_script_rhi_renderer(void)
+{
+  const LDKRenderer *renderer = ldk_engine_is_initialized() ?
+      ldk_module_get(LDK_MODULE_RENDERER) : NULL;
+  return renderer && renderer->rhi &&
+      renderer->rhi->backend_type != LDK_RHI_BACKEND_NONE ? renderer : NULL;
+}
+
+const char *ldk_script_rhi_backend_name(void)
+{
+  const LDKRenderer *renderer = s_script_rhi_renderer();
+  if (!renderer) return "None";
+  switch (renderer->rhi->backend_type)
+  {
+  case LDK_RHI_BACKEND_OPENGL33: return "OpenGL 3.3";
+  default: return "Unknown";
+  }
+}
+
+static bool s_script_rhi_stats(LDKRHIFrameStats *stats)
+{
+  const LDKRenderer *renderer = s_script_rhi_renderer();
+  *stats = (LDKRHIFrameStats){0};
+  if (!renderer) return false;
+  *stats = ldk_renderer_last_frame_stats_get(renderer).rhi;
+  return true;
+}
+
+bool ldk_script_rhi_buffer_activity(u32 *created, u32 *destroyed, u32 *updated)
+{
+  LDKRHIFrameStats stats;
+  bool ok = s_script_rhi_stats(&stats);
+  if (created) *created = stats.buffer_create_count;
+  if (destroyed) *destroyed = stats.buffer_destroy_count;
+  if (updated) *updated = stats.buffer_update_count;
+  return ok;
+}
+
+bool ldk_script_rhi_texture_activity(u32 *created, u32 *destroyed)
+{
+  LDKRHIFrameStats stats;
+  bool ok = s_script_rhi_stats(&stats);
+  if (created) *created = stats.texture_create_count;
+  if (destroyed) *destroyed = stats.texture_destroy_count;
+  return ok;
+}
+
+bool ldk_script_rhi_framebuffer_activity(u32 *created, u32 *destroyed)
+{
+  LDKRHIFrameStats stats;
+  bool ok = s_script_rhi_stats(&stats);
+  if (created) *created = stats.framebuffer_create_count;
+  if (destroyed) *destroyed = stats.framebuffer_destroy_count;
+  return ok;
+}
+
+u64 ldk_script_rhi_buffer_upload_bytes(void)
+{
+  LDKRHIFrameStats stats;
+  s_script_rhi_stats(&stats);
+  return stats.buffer_update_bytes;
+}
+
+bool ldk_script_rhi_geometry_upload_bytes(u64 *vertex, u64 *index, u64 *instance)
+{
+  LDKRHIFrameStats stats;
+  bool ok = s_script_rhi_stats(&stats);
+  if (vertex) *vertex = stats.vertex_buffer_update_bytes;
+  if (index) *index = stats.index_buffer_update_bytes;
+  if (instance) *instance = stats.instance_buffer_update_bytes;
+  return ok;
+}
+
+bool ldk_script_rhi_other_upload_bytes(u64 *uniform, u64 *other)
+{
+  LDKRHIFrameStats stats;
+  bool ok = s_script_rhi_stats(&stats);
+  if (uniform) *uniform = stats.uniform_buffer_update_bytes;
+  if (other) *other = stats.other_buffer_update_bytes;
+  return ok;
+}
+
+static LDKLineComponent *s_script_line(LDKEntity entity)
+{
+  return ldk_ecs_component_get(entity, LDK_COMPONENT_TYPE_LINE);
+}
+
+static LDKLineSegment s_script_line_segment(Vec3 start, Vec3 end,
+    u32 start_color, u32 end_color, float start_width, float end_width,
+    float start_alpha, float end_alpha)
+{
+  return (LDKLineSegment){.pos_start = start, .pos_end = end,
+      .initial_color = start_color, .final_color = end_color,
+      .initial_width = start_width, .final_width = end_width,
+      .initial_alpha = start_alpha, .final_alpha = end_alpha};
+}
+
+bool ldk_script_line_add(LDKEntity entity, Vec3 start, Vec3 end,
+    u32 start_color, u32 end_color, float start_width, float end_width,
+    float start_alpha, float end_alpha, u32 *index)
+{
+  if (index) *index = UINT32_MAX;
+  LDKLineSegment segment = s_script_line_segment(start, end, start_color, end_color,
+      start_width, end_width, start_alpha, end_alpha);
+  return ldk_line_segment_add(s_script_line(entity), &segment, index);
+}
+
+bool ldk_script_line_set(LDKEntity entity, u32 index, Vec3 start, Vec3 end,
+    u32 start_color, u32 end_color, float start_width, float end_width,
+    float start_alpha, float end_alpha)
+{
+  LDKLineSegment segment = s_script_line_segment(start, end, start_color, end_color,
+      start_width, end_width, start_alpha, end_alpha);
+  return ldk_line_segment_set(s_script_line(entity), index, &segment);
+}
+
+bool ldk_script_line_positions_get(LDKEntity entity, u32 index, Vec3 *start, Vec3 *end)
+{
+  const LDKLineSegment *segment = ldk_line_segment_get(s_script_line(entity), index);
+  if (start) *start = segment ? segment->pos_start : (Vec3){0};
+  if (end) *end = segment ? segment->pos_end : (Vec3){0};
+  return segment != NULL;
+}
+
+bool ldk_script_line_colors_get(LDKEntity entity, u32 index, u32 *start_color, u32 *end_color)
+{
+  const LDKLineSegment *segment = ldk_line_segment_get(s_script_line(entity), index);
+  if (start_color) *start_color = segment ? segment->initial_color : 0u;
+  if (end_color) *end_color = segment ? segment->final_color : 0u;
+  return segment != NULL;
+}
+
+bool ldk_script_line_widths_get(LDKEntity entity, u32 index, float *start_width, float *end_width)
+{
+  const LDKLineSegment *segment = ldk_line_segment_get(s_script_line(entity), index);
+  if (start_width) *start_width = segment ? segment->initial_width : 0.0f;
+  if (end_width) *end_width = segment ? segment->final_width : 0.0f;
+  return segment != NULL;
+}
+
+bool ldk_script_line_alphas_get(LDKEntity entity, u32 index, float *start_alpha, float *end_alpha)
+{
+  const LDKLineSegment *segment = ldk_line_segment_get(s_script_line(entity), index);
+  if (start_alpha) *start_alpha = segment ? segment->initial_alpha : 0.0f;
+  if (end_alpha) *end_alpha = segment ? segment->final_alpha : 0.0f;
+  return segment != NULL;
+}
+
+bool ldk_script_line_remove(LDKEntity entity, u32 index)
+{
+  return ldk_line_segment_remove(s_script_line(entity), index);
+}
+
+u32 ldk_script_line_count(LDKEntity entity)
+{
+  return ldk_line_segment_count(s_script_line(entity));
+}
+
+bool ldk_script_line_clear(LDKEntity entity)
+{
+  LDKLineComponent *line = s_script_line(entity);
+  if (!line) return false;
+  ldk_line_clear(line);
+  return true;
+}
+
+bool ldk_script_line_max_segments_set(LDKEntity entity, u32 maximum)
+{
+  return ldk_line_max_segments_set(s_script_line(entity), maximum);
+}
+
+bool ldk_script_trail_clear(LDKEntity entity)
+{
+  LDKTrailComponent *trail = ldk_ecs_component_get(entity, LDK_COMPONENT_TYPE_TRAIL);
+  LDKLineComponent *line = s_script_line(entity);
+  if (!trail || !line) return false;
+  ldk_trail_clear(trail, line);
+  return true;
 }
 
 static LDKParticleEmitter *s_script_emitter(LDKEntity entity)

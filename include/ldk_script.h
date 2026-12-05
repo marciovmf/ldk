@@ -226,12 +226,183 @@ LDK_API LDKAssetImage ldk_script_atlas_image(LDKAssetTextureAtlas asset);
 /* Entity-based adapters preserve component-specific native setters. */
 //@function category=ECS string=name
 LDK_API u32 ldk_script_component_type_find(const char *name);
+/* Catalog queries return UINT32_MAX or an empty string when unavailable.
+ * Scene load results report acceptance of the deferred request. */
+//@function category=Scene
+LDK_API u32 ldk_script_scene_count(void);
+//@function category=Scene
+LDK_API u32 ldk_script_scene_current(void);
+//@function category=Scene
+LDK_API const char *ldk_script_scene_current_path(void);
+//@function category=Scene
+LDK_API const char *ldk_script_scene_name(u32 index);
+//@function category=Scene
+LDK_API const char *ldk_script_scene_path(u32 index);
+//@function category=Scene string=path
+LDK_API u32 ldk_script_scene_find(const char *path);
+//@function category=Scene
+LDK_API bool ldk_script_scene_load_index(u32 index);
+//@function category=Scene string=path
+LDK_API bool ldk_script_scene_load(const char *path);
+//@function category=Scene
+LDK_API bool ldk_script_scene_load_next(void);
+//@function category=Scene
+LDK_API bool ldk_script_scene_reload(void);
+
+/* Input names use the existing keyboard/mouse identifiers, not platform codes. */
+//@function category=Input string=key
+LDK_API bool ldk_script_key_is_pressed(const char *key);
+//@function category=Input string=key
+LDK_API bool ldk_script_key_down(const char *key);
+//@function category=Input string=key
+LDK_API bool ldk_script_key_up(const char *key);
+//@function category=Input string=button
+LDK_API bool ldk_script_mouse_is_pressed(const char *button);
+//@function category=Input string=button
+LDK_API bool ldk_script_mouse_down(const char *button);
+//@function category=Input string=button
+LDK_API bool ldk_script_mouse_up(const char *button);
+//@function category=Input
+LDK_API i32 ldk_script_mouse_wheel_delta(void);
+//@function category=Input
+LDK_API Vec2 ldk_script_mouse_position(void);
+//@function category=Input
+LDK_API Vec2 ldk_script_mouse_delta(void);
+
+//@function category=ECS
+LDK_API bool ldk_script_component_add(LDKEntity entity, u32 component_type);
+//@function category=ECS
+LDK_API bool ldk_script_component_has(LDKEntity entity, u32 component_type);
+//@function category=ECS
+LDK_API u64 ldk_script_entity_name_hash(LDKEntity entity);
+
+//@function category=Hierarchy
+LDK_API LDKEntity ldk_script_first_child(LDKEntity entity);
+//@function category=Hierarchy
+LDK_API LDKEntity ldk_script_next_sibling(LDKEntity entity);
+//@function category=Hierarchy
+LDK_API u32 ldk_script_child_count(LDKEntity entity);
+//@function category=Hierarchy
+LDK_API LDKEntity ldk_script_child_at(LDKEntity entity, u32 index);
+//@function category=Hierarchy string=name
+LDK_API LDKEntity ldk_script_child_find(LDKEntity entity, const char *name);
+/* Expose a prepared entity reference as a data-only node. */
+//@function category=ECS pure
+LDK_API LDKEntity ldk_script_entity_get(LDKEntity entity);
+/* Resolve a unique authoring name among live non-editor entities. */
+//@function category=ECS string=name
+LDK_API LDKEntity ldk_script_entity_reference_resolve(const char *name);
+//@function category=Transform out
+LDK_API bool ldk_script_world_position_get(LDKEntity entity, Vec3 *position);
+//@function category=Transform out
+LDK_API bool ldk_script_world_rotation_get(LDKEntity entity, Quat *rotation);
+/* World orientation composes local rotations, independently of scale/shear. */
+//@function category=Transform
+LDK_API bool ldk_script_world_rotation_set(LDKEntity entity, Quat rotation);
+//@function category=Transform
+LDK_API bool ldk_script_world_position_set(LDKEntity entity, Vec3 position);
+
 //@function category=Scene
 LDK_API bool ldk_script_scene_ambient_set(u32 sky_color, u32 ground_color, float intensity);
 //@function category=Scene
 LDK_API bool ldk_script_scene_fog_set(bool enabled, u32 color, float density, float start);
 //@function category=Mesh
 LDK_API bool ldk_script_mesh_material_set(LDKEntity entity, u32 slot, LDKAssetMaterial asset);
+/* MeshSource setters also support the embedded source in InstancedMeshSource. */
+//@function category=Mesh
+LDK_API bool ldk_script_mesh_set(LDKEntity entity, LDKAssetMesh asset);
+//@function category=Mesh
+LDK_API bool ldk_script_mesh_index_set(LDKEntity entity, u32 index);
+//@function category=Mesh
+LDK_API u32 ldk_script_mesh_material_count(LDKEntity entity);
+
+/* Shared built-in geometry, owned by the asset manager. */
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_cube_get(void);
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_cone_get(void);
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_sphere_get(void);
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_capsule_get(void);
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_plane_get(void);
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_quad_get(void);
+
+/* Raycast distances are in the coordinate space of the normalized ray.
+ * On failure, output values are zero. Mesh queries use indexed triangles,
+ * not physics colliders. Entity queries use enabled ordinary MeshSources. */
+//@function category=Raycast pure out
+LDK_API bool ldk_script_raycast_plane(Vec3 origin, Vec3 direction,
+    Vec3 plane_point, Vec3 plane_normal, Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Raycast pure out
+LDK_API bool ldk_script_raycast_triangle(Vec3 origin, Vec3 direction,
+    Vec3 a, Vec3 b, Vec3 c, Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Raycast out
+LDK_API bool ldk_script_raycast_mesh(Vec3 origin, Vec3 direction,
+    LDKAssetMesh asset, u32 mesh_index, Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Raycast out
+LDK_API bool ldk_script_raycast_mesh_transformed(Vec3 origin, Vec3 direction,
+    LDKAssetMesh asset, u32 mesh_index, Mat4 world, Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Raycast out
+LDK_API bool ldk_script_raycast_entity(Vec3 origin, Vec3 direction,
+    LDKEntity entity, Vec3 *position, Vec3 *normal, float *distance);
+/* Brute-force closest hit against enabled non-editor ordinary MeshSources.
+ * Null entity indicates no hit within max_distance. */
+//@function category=Raycast out
+LDK_API LDKEntity ldk_script_raycast_scene_meshes(Vec3 origin, Vec3 direction,
+    float max_distance, Vec3 *position, Vec3 *normal, float *distance);
+/* Pixel coordinates relative to the supplied viewport, origin at top left.
+ * Ray starts at the camera near plane; supports perspective and orthographic. */
+//@function category=Raycast out
+LDK_API bool ldk_script_screen_ray(LDKEntity camera, Vec2 screen_position,
+    Vec2 viewport_size, Vec3 *origin, Vec3 *direction);
+
+/* RHI diagnostics use the last completed renderer frame, not the current pass. */
+//@function category=RHI
+LDK_API const char *ldk_script_rhi_backend_name(void);
+//@function category=RHI out
+LDK_API bool ldk_script_rhi_buffer_activity(u32 *created, u32 *destroyed, u32 *updated);
+//@function category=RHI out
+LDK_API bool ldk_script_rhi_texture_activity(u32 *created, u32 *destroyed);
+//@function category=RHI out
+LDK_API bool ldk_script_rhi_framebuffer_activity(u32 *created, u32 *destroyed);
+//@function category=RHI
+LDK_API u64 ldk_script_rhi_buffer_upload_bytes(void);
+//@function category=RHI out
+LDK_API bool ldk_script_rhi_geometry_upload_bytes(u64 *vertex, u64 *index, u64 *instance);
+//@function category=RHI out
+LDK_API bool ldk_script_rhi_other_upload_bytes(u64 *uniform, u64 *other);
+
+/* Line segments are local to the entity. Colors use 0xRRGGBBAA. */
+//@function category=Line out
+LDK_API bool ldk_script_line_add(LDKEntity entity, Vec3 start, Vec3 end,
+    u32 start_color, u32 end_color, float start_width, float end_width,
+    float start_alpha, float end_alpha, u32 *index);
+//@function category=Line
+LDK_API bool ldk_script_line_set(LDKEntity entity, u32 index, Vec3 start, Vec3 end,
+    u32 start_color, u32 end_color, float start_width, float end_width,
+    float start_alpha, float end_alpha);
+//@function category=Line out
+LDK_API bool ldk_script_line_positions_get(LDKEntity entity, u32 index, Vec3 *start, Vec3 *end);
+//@function category=Line out
+LDK_API bool ldk_script_line_colors_get(LDKEntity entity, u32 index, u32 *start_color, u32 *end_color);
+//@function category=Line out
+LDK_API bool ldk_script_line_widths_get(LDKEntity entity, u32 index, float *start_width, float *end_width);
+//@function category=Line out
+LDK_API bool ldk_script_line_alphas_get(LDKEntity entity, u32 index, float *start_alpha, float *end_alpha);
+//@function category=Line
+LDK_API bool ldk_script_line_remove(LDKEntity entity, u32 index);
+//@function category=Line
+LDK_API u32 ldk_script_line_count(LDKEntity entity);
+//@function category=Line
+LDK_API bool ldk_script_line_clear(LDKEntity entity);
+//@function category=Line
+LDK_API bool ldk_script_line_max_segments_set(LDKEntity entity, u32 maximum);
+//@function category=Trail
+LDK_API bool ldk_script_trail_clear(LDKEntity entity);
+
 //@function category=Particles
 LDK_API bool ldk_script_particle_play(LDKEntity entity);
 //@function category=Particles
@@ -284,6 +455,8 @@ LDK_API bool ldk_script_scene_start(const LDKScript *script, LDKScriptResult *re
 LDK_API bool ldk_script_play_override_set(const char *reference,
     const LDKScript *script, LDKScriptResult *result);
 LDK_API void ldk_script_play_override_clear(void);
+/* Set the authoring path for Play Current Scene without transferring scene ownership. */
+LDK_API bool ldk_script_play_scene_path_set(const char *path);
 /** Start the script referenced by the active scene; empty reference is valid. */
 LDK_API bool ldk_script_current_scene_start(void);
 LDK_API void ldk_script_current_scene_stop(void);

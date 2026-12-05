@@ -199,7 +199,9 @@ bool ldki_editor_state_enter_play(LDKEditorContext *editor)
   /* The selected scene is now known (current scene or catalog entry).
    * A dirty graph for that asset takes precedence over its saved version. */
   ldk_script_play_override_clear();
-  if (!ldki_editor_graph_prepare_play(editor) || !ldk_game_instance_start())
+  if (!ldki_editor_graph_prepare_play(editor) ||
+      !ldk_script_play_scene_path_set(editor->project.play_current_scene ?
+          editor->current_scene_path.buf : NULL) || !ldk_game_instance_start())
   {
     ldk_script_play_override_clear();
     ldk_scene_systems_stop_missing(&ecs->system, NULL);

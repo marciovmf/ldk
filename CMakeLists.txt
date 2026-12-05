@@ -834,6 +834,7 @@ if (NOT OPTION_LDK_USE_PREBUILT OR OPTION_BUILD_GAME_LAUNCHER)
     ${LDK_ENGINE_SYSTEM_HEADERS}
     ${INCLUDE_DIR}/module/ldk_audio.h
     ${INCLUDE_DIR}/module/ldk_ecs.h
+    ${INCLUDE_DIR}/module/ldk_scenegraph.h
     ${INCLUDE_DIR}/module/ldk_asset_manager.h
     ${INCLUDE_DIR}/ldk_mesh_asset.h
     ${INCLUDE_DIR}/ldk_material_asset.h

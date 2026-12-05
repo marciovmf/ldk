@@ -98,6 +98,7 @@ extern "C"
    * @return Pointer to the requested object or data; NULL when unavailable.
    * @group ldk.asset.mesh
    */
+  //@function context=asset_manager category=Mesh
   LDK_API const char *ldk_asset_manager_mesh_name(
       LDKAssetManager *manager, LDKAssetMesh asset, u32 mesh_index);
   /**
@@ -130,6 +131,7 @@ extern "C"
    * @return Pointer to the requested object or data; NULL when unavailable.
    * @group ldk.asset.mesh
    */
+  //@function context=asset_manager category=Mesh
   LDK_API const char *ldk_asset_manager_mesh_material_slot_name(
       LDKAssetManager *manager, LDKAssetMesh asset, u32 mesh_index,
       u32 material_slot);

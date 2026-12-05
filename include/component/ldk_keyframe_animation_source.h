@@ -130,6 +130,13 @@ LDK_API bool ldk_keyframe_animation_source_seek(LDKEntity root, float time);
 LDK_API void ldk_keyframe_animation_source_event_handler_set(
     LDKKeyframeEventFn handler, void *user);
 
+/* Queued marker notifications, delivered through the typed Event System.
+ * The root is the animation source entity; time is the marker's clip time. */
+//@event category=Animation
+LDK_API bool ldk_animation_event_integer(LDKEntity root, float time, i32 value);
+//@event category=Animation string=value
+LDK_API bool ldk_animation_event_string(LDKEntity root, float time, const char *value);
+
 #ifdef LDK_ENGINE
 /**
  * @brief Describe the keyframe animation source component to the ECS.

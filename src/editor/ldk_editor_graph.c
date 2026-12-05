@@ -6,9 +6,11 @@
 #include "ldk_editor_asset_field.h"
 #include "ldk_editor_dock.h"
 #include "ldk_editor_scene_ops.h"
+#include "ldk_ui_drag_n_drop.h"
+#include <module/ldk_scene_manager.h>
+#include <module/ldk_ecs.h>
+#include <inttypes.h>
 #include <ldk_script.h>
-#include <ldk_material_asset.h>
-#include <ldk_skybox_asset.h>
 #include <ldk_scene.h>
 #include <module/ldk_asset_source.h>
 #include <ctype.h>
@@ -71,7 +73,9 @@ typedef struct LDKEditorGraphQuickAdd
   LDKUIId graph_window_id;
   LDKUIId canvas_id;
   LDKUIPoint last_click;
+  LDKUIPoint click_origin;
   u64 last_click_ticks;
+  bool click_pending;
   u32 last_frame;
   bool focus_search;
   bool opened;
@@ -80,6 +84,8 @@ typedef struct LDKEditorGraphQuickAdd
 typedef struct LDKEditorGraphDemo
 {
   LDKUIGraphState view;
+  LDKEditorContext *editor;
+  bool readonly;
   LDKEditorGraphValueInput value_input;
   LDKEditorGraphQuickAdd quick_add;
   LDKUIGraphNode *nodes;
@@ -511,6 +517,10 @@ static bool s_editor_graph_configuration_compatible(const LDKEditorGraphDemo *gr
       const LDKComponentFieldMeta *old_field = ldk_script_callable_field(ldk_script_node_function(current));
       const LDKComponentFieldMeta *new_field = ldk_script_callable_field(ldk_script_node_function(candidate));
       if ((old_field ? old_field->enum_meta : NULL) != (new_field ? new_field->enum_meta : NULL)) return false;
+      if (!output && ldk_script_callable_input_enum(ldk_script_node_function(current),
+              pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT) !=
+          ldk_script_callable_input_enum(ldk_script_node_function(candidate),
+              pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT)) return false;
     }
   }
   return true;
@@ -595,6 +605,7 @@ static bool s_editor_graph_pin_connected(const LDKEditorGraphDemo *graph, u32 no
 
 static float s_editor_graph_widget_width(LDKTypeRef type)
 {
+  if (type == LDK_FIELD_ENTITY || ldk_script_type_is_asset(type)) return 220.0f;
   switch (type)
   {
   case LDK_FIELD_BOOL: return 30.0f;
@@ -1170,6 +1181,126 @@ static void s_editor_graph_body(LDKUIContext *ui, LDKUIId id, u32 node_id,
     graph->dirty = true;
 }
 
+static bool s_editor_graph_drop(LDKUIContext *ui, LDKUIRect rect,
+    u32 *type, XSmallstr *payload)
+{
+  if (!ui->mouse || !ui->active_id || !ui->current_window ||
+      ui->hovered_window_id != ui->current_window->id ||
+      !ldk_os_mouse_button_up((LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT)) return false;
+  LDKPoint point = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
+  return ldk_rectf_contains(&rect, (float)point.x, (float)point.y) &&
+      ldk_rectf_contains(&ui->clip_rect, (float)point.x, (float)point.y) &&
+      ldk_ui_drag_n_drop_payload_get_and_remove(type, payload);
+}
+
+static bool s_editor_graph_entity_drop(LDKEditorContext *editor,
+    const XSmallstr *payload, char *buffer, u32 capacity)
+{
+  LDKEntity entity = x_handle_null();
+  if (sscanf(payload->buf, "%" SCNu32 ":%" SCNu32, &entity.index, &entity.version) != 2 ||
+      !ldk_ecs_entity_is_alive(entity)) return false;
+  const char *name = ldk_ecs_entity_name_get(entity);
+  LDKEntity resolved = ldk_script_entity_reference_resolve(name);
+  if (resolved.index != entity.index || resolved.version != entity.version ||
+      x_handle_is_null(resolved) || !name || !name[0])
+  {
+    ldki_editor_log_error(editor, "Entity references require a unique, non-empty scene name.");
+    return false;
+  }
+  if (strlen(name) >= capacity || !strcmp(buffer, name)) return false;
+  memcpy(buffer, name, strlen(name) + 1u);
+  return true;
+}
+
+static bool s_editor_graph_entity_field(LDKEditorContext *editor,
+    char *buffer, u32 capacity, LDKUIId id, LDKUIRect rect, bool readonly)
+{
+  LDKUIContext *ui = &editor->ui;
+  const char *label = buffer[0] ? buffer : "Drop entity here";
+  if (id)
+    (void)ldk_ui_widget_button(ui, id, label, rect);
+  else
+  {
+    (void)ldk_ui_button(ui, label);
+    rect = ui->last_bounding_rect;
+  }
+  if (readonly) return false;
+
+  u32 payload_type;
+  XSmallstr payload;
+  if (s_editor_graph_drop(ui, rect, &payload_type, &payload) &&
+      payload_type == LDK_EDITOR_DRAG_N_DROP_PAYLOAD_ENTITY)
+    return s_editor_graph_entity_drop(editor, &payload, buffer, capacity);
+
+  /* Keep the former None action without opening an entity picker. */
+  if (buffer[0] && ui->mouse && ui->current_window &&
+      ui->hovered_window_id == ui->current_window->id &&
+      ldk_os_mouse_button_down((LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_RIGHT))
+  {
+    LDKPoint point = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
+    if (ldk_rectf_contains(&rect, (float)point.x, (float)point.y) &&
+        ldk_rectf_contains(&ui->clip_rect, (float)point.x, (float)point.y))
+    {
+      buffer[0] = 0;
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool s_editor_graph_asset_pin(LDKEditorContext *editor, LDKTypeRef type,
+    char *buffer, u32 capacity, LDKUIId id, LDKUIRect rect, bool readonly)
+{
+  LDKUIContext *ui = &editor->ui;
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  LDKAssetPath path = {0};
+  const char *label = !buffer[0] ? "Select asset" :
+      source && ldk_asset_source_reference_resolve(source, buffer, &path) ? path.buf : "Missing asset";
+  bool clicked = ldk_ui_widget_button(ui, id, label, rect);
+  LDKUIId popup = id ^ 0x41535354u;
+  if (!popup) popup = 1u;
+  if (readonly) { ldk_ui_close_popup(ui, popup); return false; }
+  XSmallstr payload;
+  u32 payload_type;
+  if (s_editor_graph_drop(ui, rect, &payload_type, &payload) &&
+      (payload_type == LDK_EDITOR_DRAG_N_DROP_PAYLOAD_FILE_PATH ||
+       payload_type == LDK_EDITOR_DRAG_N_DROP_PAYLOAD_ASSET_PATH))
+    return ldki_editor_asset_reference_assign(editor, type, buffer, capacity, &payload);
+  if (clicked) ldk_ui_open_popup_at(ui, popup, (LDKUIPoint){rect.x, rect.y + rect.h});
+  if (!ldk_ui_begin_popup(ui, popup)) return false;
+  ldk_ui_set_next_width(ui, ldk_ui_px(330.0f));
+  bool changed = ldki_editor_asset_reference_field(editor, type, buffer, capacity, false);
+  if (changed) ldk_ui_close_current_popup(ui);
+  ldk_ui_end_popup(ui);
+  ui->last_rect = ui->last_bounding_rect = rect;
+  ui->last_id = id;
+  return changed;
+}
+
+static bool s_editor_graph_scene_pin(LDKUIContext *ui, LDKUIId id,
+    LDKUIRect rect, char *buffer, u32 capacity)
+{
+  LDKSceneManager *manager = ldk_module_get(LDK_MODULE_SCENE_MANAGER);
+  u32 count = ldk_scene_manager_count(manager);
+  if (!count || count == UINT32_MAX)
+    return (ldk_ui_widget_input_box(ui, id, buffer, capacity, rect) & LDK_UI_INPUT_BOX_CHANGED) != 0;
+  const char **labels = x_arena_alloc(ui->frame_arena, ((size_t)count + 1u) * sizeof(*labels));
+  if (!labels)
+    return (ldk_ui_widget_input_box(ui, id, buffer, capacity, rect) & LDK_UI_INPUT_BOX_CHANGED) != 0;
+  u32 selected = count;
+  labels[count] = buffer[0] ? buffer : "Select scene";
+  for (u32 i = 0; i < count; ++i)
+  {
+    const LDKScene *scene = ldk_scene_manager_at(manager, i);
+    labels[i] = scene->path.buf;
+    if (!strcmp(buffer, scene->path.buf)) selected = i;
+  }
+  u32 next = ldk_ui_widget_combo_box(ui, id, labels, count + 1u, selected, rect);
+  if (next == selected || next >= count || strlen(labels[next]) >= capacity) return false;
+  memcpy(buffer, labels[next], strlen(labels[next]) + 1u);
+  return true;
+}
+
 static void s_editor_graph_pin_widget(LDKUIContext *ui, LDKUIId id,
     LDKUIGraphPinRef ref, LDKUIRect rect, void *user)
 {
@@ -1184,13 +1315,30 @@ static void s_editor_graph_pin_widget(LDKUIContext *ui, LDKUIId id,
       ref.pin == LDK_SCRIPT_PIN_FLOAT_B ? 1u : 0u;
   if (p >= LDK_FUNCTION_PARAMETER_CAPACITY) return;
   const char *fallback = ldk_script_literal_default(type);
-  if (!fallback) return;
+  if (!fallback && type != LDK_FIELD_ENTITY && !ldk_script_type_is_asset(type)) return;
   char *buffer = type == LDK_FIELD_STRING ? node->string :
       type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ? node->float_array :
       type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ? node->quat_array : node->literals[p];
   u32 capacity = (type == LDK_FIELD_STRING || type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ||
       type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT)) ? LDK_FUNCTION_STRING_CAPACITY : LDK_SCRIPT_LITERAL_CAPACITY;
   const LDKFunctionMeta *meta = ldk_script_node_function(node);
+  bool readonly = graph->readonly || graph->view.interaction != LDK_UI_GRAPH_IDLE;
+  if (type == LDK_FIELD_ENTITY)
+  {
+    if (s_editor_graph_entity_field(graph->editor, buffer, capacity, id, rect, readonly)) graph->dirty = true;
+    return;
+  }
+  if (ldk_script_type_is_asset(type))
+  {
+    if (s_editor_graph_asset_pin(graph->editor, type, buffer, capacity, id, rect, readonly)) graph->dirty = true;
+    return;
+  }
+  if (type == LDK_FIELD_STRING && meta && p == 0u &&
+      (!strcmp(meta->name, "ldk_script_scene_load") || !strcmp(meta->name, "ldk_script_scene_find")))
+  {
+    if (s_editor_graph_scene_pin(ui, id, rect, buffer, capacity)) graph->dirty = true;
+    return;
+  }
   const LDKEnumMeta *enum_meta = ldk_script_callable_input_enum(meta, p);
   if (enum_meta && enum_meta->count && enum_meta->count < UINT32_MAX)
   {
@@ -1743,118 +1891,6 @@ static void s_editor_graph_variable_menu(LDKEditorGraphDemo *graph,
   ldk_ui_end_popup(ui);
 }
 
-static bool s_editor_graph_asset_variable_edit(LDKEditorContext *editor,
-    LDKScriptVariable *v, bool readonly)
-{
-  LDKUIContext *ui = &editor->ui;
-  const char *filter = NULL;
-  const char *extensions = NULL;
-  switch (v->type)
-  {
-  case LDK_FIELD_ASSET_PREFAB: filter = "Prefab\0*.prefab\0\0"; extensions = "prefab"; break;
-  case LDK_FIELD_ASSET_FONT: filter = "Font\0*.ttf;*.otf\0\0"; extensions = "ttf;otf"; break;
-  case LDK_FIELD_ASSET_TEXTURE_ATLAS: filter = "TextureAtlas\0*.atlas\0\0"; extensions = "atlas"; break;
-  case LDK_FIELD_ASSET_IMAGE: filter = "Image\0*.png;*.jpg;*.jpeg;*.bmp;*.tga\0\0"; extensions = "png;jpg;jpeg;bmp;tga"; break;
-  case LDK_FIELD_ASSET_AUDIO: filter = "Audio\0*.wav;*.mp3;*.flac\0\0"; extensions = "wav;mp3;flac"; break;
-  case LDK_FIELD_ASSET_KEYFRAME_ANIMATION: filter = "KeyframeAnimation\0*.anim\0\0"; extensions = "anim"; break;
-  case LDK_FIELD_ASSET_MESH: filter = "Mesh\0*.mesh\0\0"; extensions = "mesh"; break;
-  case LDK_FIELD_ASSET_MATERIAL: filter = "Material\0*.tml;*.material\0\0"; extensions = "tml;material"; break;
-  case LDK_FIELD_ASSET_SKYBOX: filter = "Skybox\0*.skybox\0\0"; extensions = "skybox"; break;
-  default: return false;
-  }
-  LDKAssetInfo info = {0};
-  if (v->initial[0]) ldk_asset_path_set(&info.asset_path, v->initial);
-  XFSPath selected = {0};
-  ldk_ui_begin_horizontal(ui);
-  LDKEditorUIRowSlotAction action = ldk_editor_ui_asset_slot(editor,
-      v->initial[0] ? &info : NULL, readonly, true, v->initial[0] != 0,
-      "Choose asset", filter, &selected);
-  ldk_ui_end_horizontal(ui);
-  if (readonly) return false;
-  if (action == LDK_EDITOR_UI_ROW_SLOT_CLEAR)
-  {
-    v->initial[0] = 0;
-    return true;
-  }
-  if (action != LDK_EDITOR_UI_ROW_SLOT_ASSIGN) return false;
-  LDKAssetPath path = {0};
-  if (!ldki_editor_asset_path_validate(editor, &selected, "Asset",
-      "Choose an asset inside the project's runtree folder.", &path)) return false;
-  const char *extension = strrchr(path.buf, '.');
-  bool valid = false;
-  if (extension)
-  {
-    ++extension;
-    size_t length = strlen(extension);
-    for (const char *p = extensions; *p;)
-    {
-      const char *end = strchr(p, ';');
-      size_t n = end ? (size_t)(end - p) : strlen(p);
-      if (n == length)
-      {
-        size_t j = 0;
-        while (j < n && tolower((unsigned char)p[j]) ==
-            tolower((unsigned char)extension[j])) ++j;
-        if (j == n) { valid = true; break; }
-      }
-      if (!end) break;
-      p = end + 1;
-    }
-  }
-  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
-  LDKAssetSourceFile file;
-  if (!valid)
-  {
-    ldki_editor_log_error(editor, "Asset extension does not match the variable type.");
-    return false;
-  }
-  if (!source || !ldk_asset_source_find(source, path.buf, &file))
-  {
-    ldki_editor_log_error(editor, "Asset not found in the asset source.");
-    return false;
-  }
-
-  /* A .tml file is not necessarily a material. Use the same loader as
-   * the Inspector and reject missing placeholders before persisting a GUID. */
-  if (v->type == LDK_FIELD_ASSET_MATERIAL)
-  {
-    LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
-    LDKMaterialIOContext context = {.assets = assets};
-    LDKMaterialIOResult result = {0};
-    LDKAssetMaterial asset = ldk_asset_manager_material_load_shared(
-        &context, path.buf, &result);
-    const LDKAssetMaterialData *data = !x_handle_is_null(asset.h) && assets ?
-        ldk_asset_manager_material_get_const(assets, asset) : NULL;
-    if (!data || data->is_missing)
-    {
-      ldki_editor_log_error(editor, result.error[0] ? result.error :
-          "The selected material could not be loaded.");
-      return false;
-    }
-  }
-  else if (v->type == LDK_FIELD_ASSET_SKYBOX)
-  {
-    LDKSkyboxIOContext context = {.assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER)};
-    LDKSkyboxIOResult result = {0};
-    LDKAssetSkybox asset = ldk_asset_manager_skybox_load_shared(
-        &context, path.buf, &result);
-    if (x_handle_is_null(asset.h))
-    {
-      ldki_editor_log_error(editor, result.error[0] ? result.error :
-          "The selected skybox could not be loaded.");
-      return false;
-    }
-  }
-  char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
-  if (!ldk_asset_source_reference_for_path(source, path.buf, reference) ||
-      !ldk_asset_source_registry_flush(source))
-  {
-    ldki_editor_log_error(editor, "Cannot persist asset reference.");
-    return false;
-  }
-  snprintf(v->initial, sizeof(v->initial), "%s", reference);
-  return true;
-}
 
 static void s_editor_graph_variable_header_begin(LDKUIContext *ui)
 {
@@ -1997,7 +2033,12 @@ static void s_editor_graph_variables_show(LDKEditorContext *editor,
       ldk_ui_set_next_width(ui, ldk_ui_px(value_width));
       if (ldk_script_type_is_asset(v->type))
       {
-        if (s_editor_graph_asset_variable_edit(editor, v, readonly)) graph->dirty = true;
+        if (ldki_editor_asset_reference_field(editor, v->type, v->initial, sizeof(v->initial), readonly)) graph->dirty = true;
+      }
+      else if (v->type == LDK_FIELD_ENTITY)
+      {
+        if (s_editor_graph_entity_field(editor, v->initial, sizeof(v->initial), 0u, (LDKUIRect){0}, readonly))
+          graph->dirty = true;
       }
       else if (ldk_script_literal_default(v->type))
       {
@@ -2277,6 +2318,7 @@ static void s_editor_graph_quick_add_open(LDKEditorGraphDemo *graph,
   quick->catalog.filter[0] = 0;
   quick->catalog.scroll = (LDKUIPoint){0};
   quick->last_click_ticks = 0;
+  quick->click_pending = false;
   quick->focus_search = true;
   quick->opened = true;
 }
@@ -2301,18 +2343,19 @@ static void s_editor_graph_quick_add_show(LDKEditorContext *editor,
   LDKEditorGraphQuickAdd *quick = &graph->quick_add;
   LDKKeyboardState *keyboard = (LDKKeyboardState *)ui->keyboard;
   LDKMouseState *mouse = (LDKMouseState *)ui->mouse;
-  if (quick->last_frame + 1u != ui->frame_index) quick->last_click_ticks = 0;
+  if (quick->last_frame + 1u != ui->frame_index || quick->canvas_id != canvas_id)
+  {
+    quick->last_click_ticks = 0;
+    quick->click_pending = false;
+  }
   quick->last_frame = ui->frame_index;
   quick->graph_window_id = ui->current_window ? ui->current_window->id : 0;
   quick->canvas_id = canvas_id;
   if (!quick->opened)
   {
-    bool idle = !readonly && canvas_id && graph->view.interaction == LDK_UI_GRAPH_IDLE &&
+    bool available = !readonly && canvas_id &&
         (!ui->open_popups || x_array_ldk_ui_id_is_empty(ui->open_popups));
-    bool click_idle = !readonly && canvas_id &&
-        (graph->view.interaction == LDK_UI_GRAPH_IDLE ||
-            graph->view.interaction == LDK_UI_GRAPH_PAN) &&
-        (!ui->open_popups || x_array_ldk_ui_id_is_empty(ui->open_popups));
+    bool idle = available && graph->view.interaction == LDK_UI_GRAPH_IDLE;
     LDKUIPoint cursor = {canvas.x + canvas.w * 0.5f, canvas.y + canvas.h * 0.5f};
     bool over = false;
     if (mouse)
@@ -2331,18 +2374,54 @@ static void s_editor_graph_quick_add_show(LDKEditorContext *editor,
         !ldk_os_keyboard_key_is_pressed(keyboard, LDK_KEYCODE_SHIFT) &&
         ldk_os_keyboard_key_down(keyboard, LDK_KEYCODE_N);
     bool double_click = false;
-    if (!click_idle)
-      quick->last_click_ticks = 0;
-    if (mouse && ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_LEFT))
+    /* A left-button pan may capture the canvas on mouse-down. Count only
+     * completed clicks that did not become drags. */
+    bool canvas_target = available && over && ui->hot_id == canvas_id &&
+        ui->focused_id == canvas_id && !graph->view.selected_node &&
+        !graph->view.selected_link;
+    bool canvas_pan = graph->view.interaction == LDK_UI_GRAPH_PAN &&
+        graph->view.capture_id == canvas_id && ui->active_id == canvas_id;
+    if (!available || !mouse ||
+        ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_MIDDLE) ||
+        ldk_os_mouse_button_is_pressed(mouse, LDK_MOUSE_BUTTON_MIDDLE) ||
+        (keyboard && ldk_os_keyboard_key_down(keyboard, LDK_KEYCODE_ESCAPE)))
     {
-      /* The graph has already processed this click and identified its target.
-       * A pin, link, node or inline widget must not count as a canvas click. */
-      if (click_idle && over && ui->hot_id == canvas_id && ui->focused_id == canvas_id &&
-          (!ui->active_id || (graph->view.interaction == LDK_UI_GRAPH_PAN &&
-              ui->active_id == canvas_id)) &&
-          !graph->view.selected_node && !graph->view.selected_link)
-        double_click = s_editor_graph_quick_add_double_click(quick, cursor, ldk_os_time_ticks_get());
-      else quick->last_click_ticks = 0;
+      quick->last_click_ticks = 0;
+      quick->click_pending = false;
+    }
+    else
+    {
+      if (ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_LEFT))
+      {
+        quick->click_pending = canvas_target &&
+            ((idle && !ui->active_id) || canvas_pan);
+        quick->click_origin = cursor;
+        if (!quick->click_pending) quick->last_click_ticks = 0;
+      }
+      if (quick->click_pending)
+      {
+        float dx = cursor.x - quick->click_origin.x;
+        float dy = cursor.y - quick->click_origin.y;
+        if (!canvas_target || (!idle && !canvas_pan) ||
+            (ui->active_id && !canvas_pan) || dx * dx + dy * dy > 36.0f)
+        {
+          quick->last_click_ticks = 0;
+          quick->click_pending = false;
+        }
+        else if (ldk_os_mouse_button_up(mouse, LDK_MOUSE_BUTTON_LEFT))
+        {
+          quick->click_pending = false;
+          if (idle && !ui->active_id)
+            double_click = s_editor_graph_quick_add_double_click(quick, cursor,
+                ldk_os_time_ticks_get());
+          else quick->last_click_ticks = 0;
+        }
+        else if (!ldk_os_mouse_button_is_pressed(mouse, LDK_MOUSE_BUTTON_LEFT))
+        {
+          quick->last_click_ticks = 0;
+          quick->click_pending = false;
+        }
+      }
     }
     if (shortcut || double_click)
       s_editor_graph_quick_add_open(graph, ui, canvas, cursor);
@@ -2355,6 +2434,7 @@ static void s_editor_graph_library_close(LDKEditorGraphQuickAdd *quick,
   quick->opened = false;
   quick->focus_search = false;
   quick->last_click_ticks = 0;
+  quick->click_pending = false;
   if (ui->input_box_id == quick->catalog.search_id) ui->input_box_id = 0;
   if (ui->focused_id == quick->catalog.search_id) ui->focused_id = 0;
   if (restore_focus && ldk_ui_window_focus(ui, quick->graph_window_id))
@@ -2552,6 +2632,8 @@ void ldki_editor_graph_window_show(LDKEditor *opaque_editor, void *data)
     return;
 
   bool readonly = editor->editor_state != LDK_EDITOR_STATE_STOPED;
+  graph->editor = editor;
+  graph->readonly = readonly;
   float width = ui->current_layout->content_rect.w;
   float height = s_editor_graph_remaining_height(ui);
   if (width <= 0.0f || height <= 0.0f)
@@ -2599,6 +2681,8 @@ void ldki_editor_graph_window_show(LDKEditor *opaque_editor, void *data)
   float canvas_height = s_editor_graph_remaining_height(ui);
   if (canvas_height > 0.0f)
   {
+    graph->editor = editor;
+    graph->readonly = readonly;
     ldk_ui_begin_disabled(ui, readonly);
     s_editor_graph_functions_refresh(graph);
     bool snapshot = false;
@@ -2632,13 +2716,46 @@ void ldki_editor_graph_window_show(LDKEditor *opaque_editor, void *data)
       else ldk_log_error("[Graph] Cannot allocate link storage.\n");
     }
     ldk_ui_end_disabled(ui);
+    /* A hierarchy drop not consumed by an inline field creates a data-only
+     * entity reference at the cursor. Store the authored name, not the handle. */
+    if (!readonly && graph->view.last_frame == ui->frame_index &&
+        graph->view.interaction == LDK_UI_GRAPH_IDLE && ui->hot_id == canvas_id &&
+        (!ui->open_popups || x_array_ldk_ui_id_is_empty(ui->open_popups)))
+    {
+      u32 payload_type;
+      XSmallstr payload;
+      char name[LDK_ENTITY_NAME_MAX_LEN] = {0};
+      if (s_editor_graph_drop(ui, canvas_rect, &payload_type, &payload) &&
+          payload_type == LDK_EDITOR_DRAG_N_DROP_PAYLOAD_ENTITY &&
+          s_editor_graph_entity_drop(editor, &payload, name, sizeof(name)))
+      {
+        const LDKFunctionMeta *meta = ldk_script_callable_find("ldk_script_entity_get");
+        LDKPoint point = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
+        float zoom = graph->view.zoom;
+        LDKUIPoint position = {(point.x - canvas_rect.x - graph->view.pan.x) / zoom,
+            (point.y - canvas_rect.y - graph->view.pan.y) / zoom};
+        if (meta && s_editor_graph_add(graph, LDK_SCRIPT_NODE_FUNCTION, position))
+        {
+          LDKScriptNode *definition = &graph->definitions[graph->node_count - 1u];
+          s_editor_graph_set_callable(definition, meta);
+          snprintf(definition->literals[0], sizeof(definition->literals[0]), "%s", name);
+          graph->dirty = true;
+        }
+      }
+    }
     if (graph->view.last_frame == ui->frame_index)
       s_editor_graph_quick_add_show(editor, graph, ui, readonly, canvas_rect, canvas_id);
     else
+    {
       graph->quick_add.last_click_ticks = 0;
+      graph->quick_add.click_pending = false;
+    }
   }
   else
+  {
     graph->quick_add.last_click_ticks = 0;
+    graph->quick_add.click_pending = false;
+  }
   ldk_ui_pop_id(ui);
   ldk_ui_end_vertical(ui);
   ldk_ui_end_horizontal(ui);
