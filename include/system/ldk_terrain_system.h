@@ -29,6 +29,7 @@ extern "C" {
  * embedded heightmap are managed by their LDKTerrainComponent.
  * @group ldk.system.terrain_system
  */
+//@function category=Terrain
 LDK_API bool ldk_terrain_heightmap_set(LDKAssetImage image);
 /**
  * @brief Check whether the terrain system is active.

@@ -1,6 +1,7 @@
 #include <ldk_scene.h>
 #include <stdx/stdx_array.h>
 #include "ldk_scene_internal.h"
+#include "ldk_value_serialization.h"
 #include <ldk_scene_systems.h>
 #include <inttypes.h>
 #include <ldk.h>
@@ -790,55 +791,6 @@ static bool s_read_scene_properties(const TMLDocument *doc,
   return true;
 }
 
-static bool s_read_f32_array(const TMLDocument *doc,
-    const TMLEntry *entry, float *out_values, u32 expected_count)
-{
-  u32 i;
-
-  if (!entry || !out_values)
-  {
-    return false;
-  }
-
-  if (entry->type == TML_VALUE_ARRAY_F64)
-  {
-    TMLF64Slice slice;
-
-    if (!tml_entry_get_f64_array(doc, entry, &slice) ||
-        slice.count != expected_count)
-    {
-      return false;
-    }
-
-    for (i = 0; i < expected_count; i++)
-    {
-      out_values[i] = (float)slice.data[i];
-    }
-
-    return true;
-  }
-
-  if (entry->type == TML_VALUE_ARRAY_I64)
-  {
-    TMLI64Slice slice;
-
-    if (!tml_entry_get_i64_array(doc, entry, &slice) ||
-        slice.count != expected_count)
-    {
-      return false;
-    }
-
-    for (i = 0; i < expected_count; i++)
-    {
-      out_values[i] = (float)slice.data[i];
-    }
-
-    return true;
-  }
-
-  return false;
-}
-
 static bool s_read_scene_entity_reference(
     const LDKSceneEntityMap *map, const TMLEntry *entry,
     LDKEntity *out_entity)
@@ -874,28 +826,6 @@ static void s_result_error_format(LDKSceneResult *result,
 }
 
 static LDKMaterialIOContext s_material_io_context(void);
-
-static bool s_apply_enum_value(const TMLEntry *entry,
-    const LDKEnumMeta *meta, void *ptr)
-{
-  for (u32 i = 0; i < meta->count; ++i)
-  {
-    const LDKEnumOption *option = &meta->options[i];
-    TMLString name;
-    i64 raw;
-    bool matches = entry->type == TML_VALUE_STRING
-        ? (tml_entry_get_string(entry, &name) &&
-            name.size == strlen(option->name) &&
-            memcmp(name.data, option->name, name.size) == 0)
-        : (tml_entry_get_i64(entry, &raw) && raw == option->value);
-    if (matches)
-    {
-      meta->write(ptr, option->value);
-      return true;
-    }
-  }
-  return false; /* Unknown names/numbers must not silently become zero. */
-}
 
 static bool s_apply_field_value(const TMLDocument *doc,
     const TMLEntry *entry, const LDKSceneEntityMap *entity_map,
@@ -942,203 +872,18 @@ static bool s_apply_field_value(const TMLDocument *doc,
   switch (field->type)
   {
   case LDK_FIELD_BOOL:
-  {
-    u8 value;
-
-    if (!tml_entry_get_bool(entry, &value))
-    {
-      return false;
-    }
-
-    *(bool *)ptr = value != 0u;
-  }
-  break;
-
   case LDK_FIELD_ENUM:
-    if (field->enum_meta)
-    {
-      return s_apply_enum_value(entry, field->enum_meta, ptr);
-    }
-    /* Legacy enum metadata uses i32 storage. */
-    /* fall through */
   case LDK_FIELD_I32:
-  {
-    i64 value;
-
-    if (!tml_entry_get_i64(entry, &value))
-    {
-      return false;
-    }
-
-    *(i32 *)ptr = (i32)value;
-  }
-  break;
-
-  case LDK_FIELD_U64:
-  {
-    /* Quoted decimal text keeps the full 64-bit unsigned range in TML. */
-    TMLString text;
-    u64 value = 0u;
-    if (tml_entry_get_string(entry, &text))
-    {
-      if (!text.size || text.size > 20u) return false;
-      for (size_t i = 0; i < text.size; ++i)
-      {
-        unsigned char ch = (unsigned char)text.data[i];
-        if (ch < '0' || ch > '9' || value > (UINT64_MAX - (u64)(ch - '0')) / 10u)
-          return false;
-        value = value * 10u + (u64)(ch - '0');
-      }
-    }
-    else
-    {
-      i64 signed_value;
-      if (!tml_entry_get_i64(entry, &signed_value) || signed_value < 0)
-        return false;
-      value = (u64)signed_value;
-    }
-    *(u64 *)ptr = value;
-  }
-  break;
-
   case LDK_FIELD_U32:
-  {
-    i64 value;
-
-    if (!tml_entry_get_i64(entry, &value) || value < 0)
-    {
-      return false;
-    }
-
-    *(u32 *)ptr = (u32)value;
-  }
-  break;
-
+  case LDK_FIELD_U64:
   case LDK_FIELD_FLOAT:
-  {
-    f64 value;
-
-    if (entry->type == TML_VALUE_F64)
-    {
-      if (!tml_entry_get_f64(entry, &value))
-      {
-        return false;
-      }
-    }
-    else if (entry->type == TML_VALUE_I64)
-    {
-      i64 integer;
-
-      if (!tml_entry_get_i64(entry, &integer))
-      {
-        return false;
-      }
-
-      value = (f64)integer;
-    }
-    else
-    {
-      return false;
-    }
-
-    *(float *)ptr = (float)value;
-  }
-  break;
-
   case LDK_FIELD_STRING:
-  {
-    TMLString value;
-    XSmallstr *string = (XSmallstr *)ptr;
-    XSlice slice;
-
-    if (!tml_entry_get_string(entry, &value) ||
-        value.size > X_SMALLSTR_MAX_LENGTH ||
-        (value.size > 0u && memchr(value.data, 0, value.size)))
-    {
-      return false;
-    }
-
-    slice.ptr = value.data;
-    slice.length = value.size;
-    (void)x_smallstr_from_slice(slice, string);
-  }
-  break;
-
   case LDK_FIELD_VEC2:
-  {
-    Vec2 *value = (Vec2 *)ptr;
-    float data[2];
-
-    if (!s_read_f32_array(doc, entry, data, 2u))
-    {
-      return false;
-    }
-
-    value->x = data[0];
-    value->y = data[1];
-  }
-  break;
-
   case LDK_FIELD_VEC3:
-  {
-    Vec3 *value = (Vec3 *)ptr;
-    float data[3];
-
-    if (!s_read_f32_array(doc, entry, data, 3u))
-    {
-      return false;
-    }
-
-    value->x = data[0];
-    value->y = data[1];
-    value->z = data[2];
-  }
-  break;
-
   case LDK_FIELD_VEC4:
-  {
-    Vec4 *value = (Vec4 *)ptr;
-    float data[4];
-
-    if (!s_read_f32_array(doc, entry, data, 4u))
-    {
-      return false;
-    }
-
-    value->x = data[0];
-    value->y = data[1];
-    value->z = data[2];
-    value->w = data[3];
-  }
-  break;
-
   case LDK_FIELD_QUAT:
-  {
-    Quat *value = (Quat *)ptr;
-    float data[4];
-
-    if (!s_read_f32_array(doc, entry, data, 4u))
-    {
-      return false;
-    }
-
-    value->x = data[0];
-    value->y = data[1];
-    value->z = data[2];
-    value->w = data[3];
-  }
-  break;
-
   case LDK_FIELD_MAT4:
-  {
-    Mat4 *value = (Mat4 *)ptr;
-
-    if (!s_read_f32_array(doc, entry, value->m, 16u))
-    {
-      return false;
-    }
-  }
-  break;
+    return ldki_tml_value_read(doc, entry, field->type, field->enum_meta, ptr, false);
 
   case LDK_FIELD_ENTITY:
   {
@@ -1988,7 +1733,7 @@ static bool s_apply_instances(const TMLDocument *doc, const TMLNode *fields,
     const TMLNode *item = tml_node_child_at(doc, node, i);
     const TMLEntry *entry =
         item ? s_node_find_entry(doc, item, "transform") : NULL;
-    if (!s_read_f32_array(doc, entry, matrices[i].m, 16))
+    if (!ldki_tml_read_f32_array(doc, entry, matrices[i].m, 16u, false))
     {
       free(matrices);
       s_result_error(result, "invalid instance transform");
@@ -3150,51 +2895,6 @@ static void s_append_indent(XStrBuilder *out, u32 indent)
   }
 }
 
-static void s_append_escaped_string(XStrBuilder *out, const char *text)
-{
-  const char *cursor = text;
-
-  x_strbuilder_append_char(out, '"');
-
-  if (cursor)
-  {
-    while (*cursor)
-    {
-      switch (*cursor)
-      {
-      case '\n':
-        x_strbuilder_append(out, "\\n");
-        break;
-
-      case '\r':
-        x_strbuilder_append(out, "\\r");
-        break;
-
-      case '\t':
-        x_strbuilder_append(out, "\\t");
-        break;
-
-      case '"':
-        x_strbuilder_append(out, "\\\"");
-        break;
-
-      case '\\':
-        x_strbuilder_append(out, "\\\\");
-        break;
-
-      default:
-        x_strbuilder_append_char(out, *cursor);
-        break;
-      }
-
-      cursor++;
-    }
-  }
-
-  x_strbuilder_append_char(out, '"');
-}
-
-
 static void s_append_asset_reference(XStrBuilder *out, const char *path)
 {
   LDKAssetSource *source = (LDKAssetSource *)ldk_module_get(
@@ -3203,7 +2903,7 @@ static void s_append_asset_reference(XStrBuilder *out, const char *path)
   if (path && path[0] && source &&
       ldk_asset_source_reference_for_path(source, path, reference))
   {
-    s_append_escaped_string(out, reference);
+    ldki_tml_write_string(out, reference);
     return;
   }
   if (path && path[0] && source &&
@@ -3211,7 +2911,7 @@ static void s_append_asset_reference(XStrBuilder *out, const char *path)
       !ldk_asset_reference_is_guid(path))
     ldk_log_error("[Asset Registry] Cannot register '%s'; "
         "writing a direct path instead.\n", path);
-  s_append_escaped_string(out, path);
+  ldki_tml_write_string(out, path);
 }
 
 
@@ -3249,26 +2949,6 @@ static bool s_component_uses_engine_metadata(const LDKComponentMeta *meta)
   return false;
 }
 
-static bool s_write_enum_value(XStrBuilder *out,
-    const LDKEnumMeta *meta, const void *ptr, bool symbolic_enums)
-{
-  i64 raw = meta->read(ptr);
-  if (!symbolic_enums)
-  {
-    x_strbuilder_append_format(out, "%" PRId64, raw);
-    return true;
-  }
-  for (u32 i = 0; i < meta->count; ++i)
-  {
-    if (meta->options[i].value == raw)
-    {
-      s_append_escaped_string(out, meta->options[i].name);
-      return true;
-    }
-  }
-  return false;
-}
-
 static bool s_write_field_value(XStrBuilder *out,
     const LDKSceneEntityMap *entity_map,
     const LDKComponentFieldMeta *field, const void *component,
@@ -3288,112 +2968,18 @@ static bool s_write_field_value(XStrBuilder *out,
   switch (field->type)
   {
   case LDK_FIELD_BOOL:
-  {
-    const bool *value = (const bool *)ptr;
-    x_strbuilder_append(out, *value ? "true" : "false");
-  }
-  break;
-
   case LDK_FIELD_ENUM:
-    if (field->enum_meta)
-    {
-      return s_write_enum_value(out, field->enum_meta, ptr, symbolic_enums);
-    }
-    /* fall through */
   case LDK_FIELD_I32:
-  {
-    const i32 *value = (const i32 *)ptr;
-    x_strbuilder_append_format(out, "%d", *value);
-  }
-  break;
-
   case LDK_FIELD_U64:
-  {
-    char digits[32];
-    snprintf(digits, sizeof(digits), "%" PRIu64, *(const u64 *)ptr);
-    s_append_escaped_string(out, digits);
-  }
-  break;
-
   case LDK_FIELD_U32:
-  {
-    const u32 *value = (const u32 *)ptr;
-    x_strbuilder_append_format(out, "%u", *value);
-  }
-  break;
-
   case LDK_FIELD_FLOAT:
-  {
-    const float *value = (const float *)ptr;
-    x_strbuilder_append_format(out, "%#.9g", (double)*value);
-  }
-  break;
-
   case LDK_FIELD_STRING:
-  {
-    const XSmallstr *value = (const XSmallstr *)ptr;
-
-    if (value->length > X_SMALLSTR_MAX_LENGTH ||
-        value->buf[value->length] != 0 ||
-        strlen(value->buf) != value->length)
-    {
-      return false;
-    }
-
-    s_append_escaped_string(out, value->buf);
-  }
-  break;
-
   case LDK_FIELD_VEC2:
-  {
-    const Vec2 *value = (const Vec2 *)ptr;
-    x_strbuilder_append_format(
-        out, "%#.9g, %#.9g", (double)value->x, (double)value->y);
-  }
-  break;
-
   case LDK_FIELD_VEC3:
-  {
-    const Vec3 *value = (const Vec3 *)ptr;
-    x_strbuilder_append_format(out, "%#.9g, %#.9g, %#.9g", (double)value->x,
-        (double)value->y, (double)value->z);
-  }
-  break;
-
   case LDK_FIELD_VEC4:
-  {
-    const Vec4 *value = (const Vec4 *)ptr;
-    x_strbuilder_append_format(out, "%#.9g, %#.9g, %#.9g, %#.9g",
-        (double)value->x, (double)value->y, (double)value->z,
-        (double)value->w);
-  }
-  break;
-
   case LDK_FIELD_QUAT:
-  {
-    const Quat *value = (const Quat *)ptr;
-    x_strbuilder_append_format(out, "%#.9g, %#.9g, %#.9g, %#.9g",
-        (double)value->x, (double)value->y, (double)value->z,
-        (double)value->w);
-  }
-  break;
-
   case LDK_FIELD_MAT4:
-  {
-    const Mat4 *value = (const Mat4 *)ptr;
-    u32 i;
-
-    for (i = 0; i < 16u; i++)
-    {
-      if (i > 0u)
-      {
-        x_strbuilder_append(out, ", ");
-      }
-
-      x_strbuilder_append_format(out, "%#.9g", (double)value->m[i]);
-    }
-  }
-  break;
+    return ldki_tml_value_write(out, field->type, field->enum_meta, ptr, symbolic_enums);
 
   case LDK_FIELD_ENTITY:
   {
@@ -3436,7 +3022,7 @@ static bool s_write_field_value(XStrBuilder *out,
         : NULL;
     if (reference)
     {
-      s_append_escaped_string(out, reference);
+      ldki_tml_write_string(out, reference);
     }
     else
     {
@@ -4165,7 +3751,7 @@ static bool s_write_entity_callback(LDKEntity entity, void *user)
     {
       s_append_indent(context->out, 3u);
       x_strbuilder_append(context->out, "name: ");
-      s_append_escaped_string(context->out, name);
+      ldki_tml_write_string(context->out, name);
       x_strbuilder_append_char(context->out, '\n');
     }
   }

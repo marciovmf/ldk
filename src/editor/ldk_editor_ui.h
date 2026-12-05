@@ -82,6 +82,11 @@ typedef enum LDKEditorUIRowSlotAction
   LDK_EDITOR_UI_ROW_SLOT_CLEAR
 } LDKEditorUIRowSlotAction;
 
+/* Draw the shared asset slot inside the caller's horizontal layout. */
+LDKEditorUIRowSlotAction ldk_editor_ui_asset_slot(LDKEditorContext *editor,
+    const LDKAssetInfo *info, bool readonly, bool optional, bool has_value,
+    const char *dialog_title, const char *filter, XFSPath *path);
+
 LDKEditorUIRowSlotAction ldk_editor_ui_row_slot_mesh(LDKEditorContext *editor,
     const char *label, u32 group_depth, const LDKAssetInfo *info,
     bool readonly, XFSPath *path, const LDKEditorUIUndoProperty *undo_property);

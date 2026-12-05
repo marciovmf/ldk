@@ -8,40 +8,12 @@
 #define LDK_COMPONENT_META_H
 
 #include <ldk_common.h>
+#include <ldk_type.h>
 
 #ifdef __cplusplus
 extern "C"
 {
 #endif
-
-  /** @group ldk.editor.component_metadata */
-  typedef enum LDKFieldType
-  {
-    LDK_FIELD_BOOL = 0,
-    LDK_FIELD_I32,
-    LDK_FIELD_U32,
-    LDK_FIELD_FLOAT,
-    LDK_FIELD_VEC2,
-    LDK_FIELD_VEC3,
-    LDK_FIELD_VEC4,
-    LDK_FIELD_QUAT,
-    LDK_FIELD_MAT4,
-    LDK_FIELD_ENUM,
-    LDK_FIELD_ENTITY,
-    LDK_FIELD_ASSET_MESH,
-    LDK_FIELD_ASSET_FONT,
-    LDK_FIELD_ASSET_IMAGE,
-    LDK_FIELD_RESOURCE_MESH,
-    LDK_FIELD_ASSET_MATERIAL,
-    LDK_FIELD_ASSET_SKYBOX,
-    LDK_FIELD_STRING,
-    LDK_FIELD_ASSET_AUDIO,
-    LDK_FIELD_ASSET_KEYFRAME_ANIMATION,
-    LDK_FIELD_ASSET_TEXTURE_ATLAS,
-    LDK_FIELD_U64,
-    LDK_FIELD_ARRAY,
-    LDK_FIELD_ASSET_PREFAB,
-  } LDKFieldType;
 
   /** @group ldk.editor.component_metadata */
   typedef enum LDKFieldWidget

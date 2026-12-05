@@ -1,6 +1,13 @@
 #include <ldk_script.h>
+#include "ldk_value_serialization.h"
 #include <ldk.h>
 #include <ldk_scene.h>
+#include <ldk_mesh_asset.h>
+#include <ldk_image.h>
+#include <module/ldk_audio.h>
+#include <ldk_material_asset.h>
+#include <ldk_skybox_asset.h>
+#include <module/ldk_asset_manager.h>
 #include <module/ldk_ecs.h>
 #include <module/ldk_asset_source.h>
 #include <stdx/stdx_tml.h>
@@ -51,64 +58,64 @@ const LDKFunctionMeta *ldk_script_node_function(const LDKScriptNode *node)
 typedef struct LDKScriptOperator
 {
   const char *name;
-  LDKFunctionType input, output;
+  LDKTypeRef input, output;
   bool unary;
 } LDKScriptOperator;
 
 static const LDKScriptOperator s_operators[] = {
-    {"Subtract (-)", LDK_FUNCTION_FLOAT, LDK_FUNCTION_FLOAT, false},
-    {"Multiply (*)", LDK_FUNCTION_FLOAT, LDK_FUNCTION_FLOAT, false},
-    {"Divide (/)", LDK_FUNCTION_FLOAT, LDK_FUNCTION_FLOAT, false},
-    {"Modulo (%)", LDK_FUNCTION_FLOAT, LDK_FUNCTION_FLOAT, false},
-    {"Negate (-)", LDK_FUNCTION_FLOAT, LDK_FUNCTION_FLOAT, true},
-    {"Add (+) i32", LDK_FUNCTION_I32, LDK_FUNCTION_I32, false},
-    {"Subtract (-) i32", LDK_FUNCTION_I32, LDK_FUNCTION_I32, false},
-    {"Multiply (*) i32", LDK_FUNCTION_I32, LDK_FUNCTION_I32, false},
-    {"Divide (/) i32", LDK_FUNCTION_I32, LDK_FUNCTION_I32, false},
-    {"Modulo (%) i32", LDK_FUNCTION_I32, LDK_FUNCTION_I32, false},
-    {"Add (+) u32", LDK_FUNCTION_U32, LDK_FUNCTION_U32, false},
-    {"Subtract (-) u32", LDK_FUNCTION_U32, LDK_FUNCTION_U32, false},
-    {"Multiply (*) u32", LDK_FUNCTION_U32, LDK_FUNCTION_U32, false},
-    {"Divide (/) u32", LDK_FUNCTION_U32, LDK_FUNCTION_U32, false},
-    {"Modulo (%) u32", LDK_FUNCTION_U32, LDK_FUNCTION_U32, false},
-    {"Add (+) u64", LDK_FUNCTION_U64, LDK_FUNCTION_U64, false},
-    {"Subtract (-) u64", LDK_FUNCTION_U64, LDK_FUNCTION_U64, false},
-    {"Multiply (*) u64", LDK_FUNCTION_U64, LDK_FUNCTION_U64, false},
-    {"Divide (/) u64", LDK_FUNCTION_U64, LDK_FUNCTION_U64, false},
-    {"Modulo (%) u64", LDK_FUNCTION_U64, LDK_FUNCTION_U64, false},
-    {"Equal (==) float", LDK_FUNCTION_FLOAT, LDK_FUNCTION_BOOL, false},
-    {"Not Equal (!=) float", LDK_FUNCTION_FLOAT, LDK_FUNCTION_BOOL, false},
-    {"Less (<) float", LDK_FUNCTION_FLOAT, LDK_FUNCTION_BOOL, false},
-    {"Less or Equal (<=) float", LDK_FUNCTION_FLOAT, LDK_FUNCTION_BOOL, false},
-    {"Greater (>) float", LDK_FUNCTION_FLOAT, LDK_FUNCTION_BOOL, false},
-    {"Greater or Equal (>=) float", LDK_FUNCTION_FLOAT, LDK_FUNCTION_BOOL, false},
-    {"Equal (==) i32", LDK_FUNCTION_I32, LDK_FUNCTION_BOOL, false},
-    {"Not Equal (!=) i32", LDK_FUNCTION_I32, LDK_FUNCTION_BOOL, false},
-    {"Less (<) i32", LDK_FUNCTION_I32, LDK_FUNCTION_BOOL, false},
-    {"Less or Equal (<=) i32", LDK_FUNCTION_I32, LDK_FUNCTION_BOOL, false},
-    {"Greater (>) i32", LDK_FUNCTION_I32, LDK_FUNCTION_BOOL, false},
-    {"Greater or Equal (>=) i32", LDK_FUNCTION_I32, LDK_FUNCTION_BOOL, false},
-    {"Equal (==) u32", LDK_FUNCTION_U32, LDK_FUNCTION_BOOL, false},
-    {"Not Equal (!=) u32", LDK_FUNCTION_U32, LDK_FUNCTION_BOOL, false},
-    {"Less (<) u32", LDK_FUNCTION_U32, LDK_FUNCTION_BOOL, false},
-    {"Less or Equal (<=) u32", LDK_FUNCTION_U32, LDK_FUNCTION_BOOL, false},
-    {"Greater (>) u32", LDK_FUNCTION_U32, LDK_FUNCTION_BOOL, false},
-    {"Greater or Equal (>=) u32", LDK_FUNCTION_U32, LDK_FUNCTION_BOOL, false},
-    {"Equal (==) u64", LDK_FUNCTION_U64, LDK_FUNCTION_BOOL, false},
-    {"Not Equal (!=) u64", LDK_FUNCTION_U64, LDK_FUNCTION_BOOL, false},
-    {"Less (<) u64", LDK_FUNCTION_U64, LDK_FUNCTION_BOOL, false},
-    {"Less or Equal (<=) u64", LDK_FUNCTION_U64, LDK_FUNCTION_BOOL, false},
-    {"Greater (>) u64", LDK_FUNCTION_U64, LDK_FUNCTION_BOOL, false},
-    {"Greater or Equal (>=) u64", LDK_FUNCTION_U64, LDK_FUNCTION_BOOL, false},
-    {"And", LDK_FUNCTION_BOOL, LDK_FUNCTION_BOOL, false},
-    {"Or", LDK_FUNCTION_BOOL, LDK_FUNCTION_BOOL, false},
-    {"Xor", LDK_FUNCTION_BOOL, LDK_FUNCTION_BOOL, false},
-    {"Equal (==) bool", LDK_FUNCTION_BOOL, LDK_FUNCTION_BOOL, false},
-    {"Not", LDK_FUNCTION_BOOL, LDK_FUNCTION_BOOL, true},
-    {"Equal (==) Entity", LDK_FUNCTION_ENTITY, LDK_FUNCTION_BOOL, false},
-    {"i32 to float", LDK_FUNCTION_I32, LDK_FUNCTION_FLOAT, true},
-    {"u32 to float", LDK_FUNCTION_U32, LDK_FUNCTION_FLOAT, true},
-    {"u64 to float", LDK_FUNCTION_U64, LDK_FUNCTION_FLOAT, true},
+    {"Subtract (-)", LDK_FIELD_FLOAT, LDK_FIELD_FLOAT, false},
+    {"Multiply (*)", LDK_FIELD_FLOAT, LDK_FIELD_FLOAT, false},
+    {"Divide (/)", LDK_FIELD_FLOAT, LDK_FIELD_FLOAT, false},
+    {"Modulo (%)", LDK_FIELD_FLOAT, LDK_FIELD_FLOAT, false},
+    {"Negate (-)", LDK_FIELD_FLOAT, LDK_FIELD_FLOAT, true},
+    {"Add (+) i32", LDK_FIELD_I32, LDK_FIELD_I32, false},
+    {"Subtract (-) i32", LDK_FIELD_I32, LDK_FIELD_I32, false},
+    {"Multiply (*) i32", LDK_FIELD_I32, LDK_FIELD_I32, false},
+    {"Divide (/) i32", LDK_FIELD_I32, LDK_FIELD_I32, false},
+    {"Modulo (%) i32", LDK_FIELD_I32, LDK_FIELD_I32, false},
+    {"Add (+) u32", LDK_FIELD_U32, LDK_FIELD_U32, false},
+    {"Subtract (-) u32", LDK_FIELD_U32, LDK_FIELD_U32, false},
+    {"Multiply (*) u32", LDK_FIELD_U32, LDK_FIELD_U32, false},
+    {"Divide (/) u32", LDK_FIELD_U32, LDK_FIELD_U32, false},
+    {"Modulo (%) u32", LDK_FIELD_U32, LDK_FIELD_U32, false},
+    {"Add (+) u64", LDK_FIELD_U64, LDK_FIELD_U64, false},
+    {"Subtract (-) u64", LDK_FIELD_U64, LDK_FIELD_U64, false},
+    {"Multiply (*) u64", LDK_FIELD_U64, LDK_FIELD_U64, false},
+    {"Divide (/) u64", LDK_FIELD_U64, LDK_FIELD_U64, false},
+    {"Modulo (%) u64", LDK_FIELD_U64, LDK_FIELD_U64, false},
+    {"Equal (==) float", LDK_FIELD_FLOAT, LDK_FIELD_BOOL, false},
+    {"Not Equal (!=) float", LDK_FIELD_FLOAT, LDK_FIELD_BOOL, false},
+    {"Less (<) float", LDK_FIELD_FLOAT, LDK_FIELD_BOOL, false},
+    {"Less or Equal (<=) float", LDK_FIELD_FLOAT, LDK_FIELD_BOOL, false},
+    {"Greater (>) float", LDK_FIELD_FLOAT, LDK_FIELD_BOOL, false},
+    {"Greater or Equal (>=) float", LDK_FIELD_FLOAT, LDK_FIELD_BOOL, false},
+    {"Equal (==) i32", LDK_FIELD_I32, LDK_FIELD_BOOL, false},
+    {"Not Equal (!=) i32", LDK_FIELD_I32, LDK_FIELD_BOOL, false},
+    {"Less (<) i32", LDK_FIELD_I32, LDK_FIELD_BOOL, false},
+    {"Less or Equal (<=) i32", LDK_FIELD_I32, LDK_FIELD_BOOL, false},
+    {"Greater (>) i32", LDK_FIELD_I32, LDK_FIELD_BOOL, false},
+    {"Greater or Equal (>=) i32", LDK_FIELD_I32, LDK_FIELD_BOOL, false},
+    {"Equal (==) u32", LDK_FIELD_U32, LDK_FIELD_BOOL, false},
+    {"Not Equal (!=) u32", LDK_FIELD_U32, LDK_FIELD_BOOL, false},
+    {"Less (<) u32", LDK_FIELD_U32, LDK_FIELD_BOOL, false},
+    {"Less or Equal (<=) u32", LDK_FIELD_U32, LDK_FIELD_BOOL, false},
+    {"Greater (>) u32", LDK_FIELD_U32, LDK_FIELD_BOOL, false},
+    {"Greater or Equal (>=) u32", LDK_FIELD_U32, LDK_FIELD_BOOL, false},
+    {"Equal (==) u64", LDK_FIELD_U64, LDK_FIELD_BOOL, false},
+    {"Not Equal (!=) u64", LDK_FIELD_U64, LDK_FIELD_BOOL, false},
+    {"Less (<) u64", LDK_FIELD_U64, LDK_FIELD_BOOL, false},
+    {"Less or Equal (<=) u64", LDK_FIELD_U64, LDK_FIELD_BOOL, false},
+    {"Greater (>) u64", LDK_FIELD_U64, LDK_FIELD_BOOL, false},
+    {"Greater or Equal (>=) u64", LDK_FIELD_U64, LDK_FIELD_BOOL, false},
+    {"And", LDK_FIELD_BOOL, LDK_FIELD_BOOL, false},
+    {"Or", LDK_FIELD_BOOL, LDK_FIELD_BOOL, false},
+    {"Xor", LDK_FIELD_BOOL, LDK_FIELD_BOOL, false},
+    {"Equal (==) bool", LDK_FIELD_BOOL, LDK_FIELD_BOOL, false},
+    {"Not", LDK_FIELD_BOOL, LDK_FIELD_BOOL, true},
+    {"Equal (==) Entity", LDK_FIELD_ENTITY, LDK_FIELD_BOOL, false},
+    {"i32 to float", LDK_FIELD_I32, LDK_FIELD_FLOAT, true},
+    {"u32 to float", LDK_FIELD_U32, LDK_FIELD_FLOAT, true},
+    {"u64 to float", LDK_FIELD_U64, LDK_FIELD_FLOAT, true},
 };
 
 typedef char LDKScriptOperatorCoverage[
@@ -178,10 +185,10 @@ const char *ldk_script_builtin_pin_name(LDKScriptNodeKind kind, u32 pin, bool ou
 }
 
 bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
-    bool output, LDKFunctionType *type)
+    bool output, LDKTypeRef *type)
 {
   if (!node || !type) return false;
-  *type = LDK_FUNCTION_FLOAT;
+  *type = LDK_FIELD_FLOAT;
   const LDKScriptOperator *op = s_operator(node->kind);
   if (op)
   {
@@ -193,23 +200,23 @@ bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
     if (!ldk_script_builtin_pin_name(node->kind, pin, output)) return false;
     if (pin == LDK_SCRIPT_PIN_EXEC_IN || pin == LDK_SCRIPT_PIN_EXEC_OUT ||
         pin == LDK_SCRIPT_PIN_EXEC_BODY || pin == LDK_SCRIPT_PIN_EXEC_FALSE)
-      *type = LDK_FUNCTION_VOID;
+      *type = LDK_FIELD_VOID;
     else if (node->kind == LDK_SCRIPT_NODE_VARIABLE_GET || node->kind == LDK_SCRIPT_NODE_VARIABLE_SET)
       *type = node->variable_type;
-    else if (node->kind == LDK_SCRIPT_NODE_BRANCH) *type = LDK_FUNCTION_BOOL;
-    else if (node->kind == LDK_SCRIPT_NODE_FOR_RANGE) *type = LDK_FUNCTION_I32;
-    else *type = output ? LDK_FUNCTION_ENTITY : LDK_FUNCTION_U32;
+    else if (node->kind == LDK_SCRIPT_NODE_BRANCH) *type = LDK_FIELD_BOOL;
+    else if (node->kind == LDK_SCRIPT_NODE_FOR_RANGE) *type = LDK_FIELD_I32;
+    else *type = output ? LDK_FIELD_ENTITY : LDK_FIELD_U32;
     return true;
   }
   switch (node->kind)
   {
   case LDK_SCRIPT_NODE_SCENE_START:
-    *type = LDK_FUNCTION_VOID;
+    *type = LDK_FIELD_VOID;
     return output && pin == LDK_SCRIPT_PIN_EXEC_OUT;
   case LDK_SCRIPT_NODE_FLOAT:
     return output && pin == LDK_SCRIPT_PIN_FLOAT_OUT;
   case LDK_SCRIPT_NODE_STRING:
-    *type = LDK_FUNCTION_STRING;
+    *type = LDK_FIELD_STRING;
     return output && pin == LDK_SCRIPT_PIN_STRING_OUT;
   case LDK_SCRIPT_NODE_ADD:
     return output ? pin == LDK_SCRIPT_PIN_FLOAT_OUT :
@@ -217,7 +224,7 @@ bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
   case LDK_SCRIPT_NODE_PRINT:
     if (pin == LDK_SCRIPT_PIN_EXEC_IN || pin == LDK_SCRIPT_PIN_EXEC_OUT)
     {
-      *type = LDK_FUNCTION_VOID;
+      *type = LDK_FIELD_VOID;
       return output ? pin == LDK_SCRIPT_PIN_EXEC_OUT : pin == LDK_SCRIPT_PIN_EXEC_IN;
     }
     return !output && pin == LDK_SCRIPT_PIN_FLOAT_A;
@@ -227,10 +234,10 @@ bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
     if (!meta) return false;
     if (pin == LDK_SCRIPT_PIN_EXEC_IN || pin == LDK_SCRIPT_PIN_EXEC_OUT)
     {
-      *type = LDK_FUNCTION_VOID;
+      *type = LDK_FIELD_VOID;
       return !meta->pure && (output ? pin == LDK_SCRIPT_PIN_EXEC_OUT : pin == LDK_SCRIPT_PIN_EXEC_IN);
     }
-    if (output && pin == LDK_SCRIPT_PIN_FUNCTION_RESULT && meta->return_type != LDK_FUNCTION_VOID)
+    if (output && pin == LDK_SCRIPT_PIN_FUNCTION_RESULT && meta->return_type != LDK_FIELD_VOID)
     {
       *type = meta->return_type;
       return true;
@@ -253,42 +260,108 @@ bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
   }
 }
 
-const char *ldk_script_literal_default(LDKFunctionType type)
+/* Native temporary storage supports a subset of reflected types. This is
+ * a capability list, not a separate type identity or an enum. */
+static const LDKTypeRef s_variable_types[] = {
+    LDK_FIELD_FLOAT,
+    LDK_FIELD_BOOL,
+    LDK_FIELD_U32,
+    LDK_FIELD_ENTITY,
+    LDK_FIELD_VEC3,
+    LDK_FIELD_ASSET_PREFAB,
+    LDK_FIELD_STRING,
+    LDK_FIELD_I32,
+    LDK_FIELD_VEC2,
+    LDK_FIELD_VEC4,
+    LDK_FIELD_QUAT,
+    LDK_FIELD_QUATDUAL,
+    LDK_FIELD_MAT2,
+    LDK_FIELD_MAT3,
+    LDK_FIELD_MAT4,
+    LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT),
+    LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT),
+    LDK_FIELD_U64,
+    LDK_FIELD_ASSET_FONT,
+    LDK_FIELD_ASSET_TEXTURE_ATLAS,
+    LDK_FIELD_ASSET_IMAGE,
+    LDK_FIELD_ASSET_AUDIO,
+    LDK_FIELD_ASSET_KEYFRAME_ANIMATION,
+    LDK_FIELD_ASSET_MESH,
+    LDK_FIELD_ASSET_MATERIAL,
+    LDK_FIELD_ASSET_SKYBOX,
+};
+
+bool ldk_script_type_is_asset(LDKTypeRef type)
 {
   switch (type)
   {
-  case LDK_FUNCTION_FLOAT: return "0.0";
-  case LDK_FUNCTION_I32: case LDK_FUNCTION_U32: case LDK_FUNCTION_U64: return "0";
-  case LDK_FUNCTION_BOOL: return "false";
-  case LDK_FUNCTION_VEC2: return "0, 0";
-  case LDK_FUNCTION_VEC3: return "0, 0, 0";
-  case LDK_FUNCTION_VEC4: return "0, 0, 0, 0";
-  case LDK_FUNCTION_QUAT: return "0, 0, 0, 1";
-  case LDK_FUNCTION_STRING: return "";
-  case LDK_FUNCTION_FLOAT_ARRAY: return "1";
-  case LDK_FUNCTION_QUAT_ARRAY: return "0, 0, 0, 1";
+  case LDK_FIELD_ASSET_PREFAB:
+  case LDK_FIELD_ASSET_FONT:
+  case LDK_FIELD_ASSET_TEXTURE_ATLAS:
+  case LDK_FIELD_ASSET_IMAGE:
+  case LDK_FIELD_ASSET_AUDIO:
+  case LDK_FIELD_ASSET_KEYFRAME_ANIMATION:
+  case LDK_FIELD_ASSET_MESH:
+  case LDK_FIELD_ASSET_MATERIAL:
+  case LDK_FIELD_ASSET_SKYBOX:
+    return true;
+  default: return false;
+  }
+}
+
+u32 ldk_script_variable_type_count(void)
+{
+  return (u32)(sizeof(s_variable_types) / sizeof(s_variable_types[0]));
+}
+
+LDKTypeRef ldk_script_variable_type_get(u32 index)
+{
+  return index < ldk_script_variable_type_count() ? s_variable_types[index] : LDK_FIELD_VOID;
+}
+
+static bool s_variable_type_supported(LDKTypeRef type)
+{
+  for (u32 i = 0; i < ldk_script_variable_type_count(); ++i)
+    if (type == s_variable_types[i]) return true;
+  return false;
+}
+
+const char *ldk_script_literal_default(LDKTypeRef type)
+{
+  switch (type)
+  {
+  case LDK_FIELD_FLOAT: return "0.0";
+  case LDK_FIELD_I32: case LDK_FIELD_U32: case LDK_FIELD_U64: return "0";
+  case LDK_FIELD_BOOL: return "false";
+  case LDK_FIELD_VEC2: return "0, 0";
+  case LDK_FIELD_VEC3: return "0, 0, 0";
+  case LDK_FIELD_VEC4: return "0, 0, 0, 0";
+  case LDK_FIELD_QUAT: return "0, 0, 0, 1";
+  case LDK_FIELD_STRING: return "";
+  case LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT): return "1";
+  case LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT): return "0, 0, 0, 1";
   default: return NULL;
   }
 }
 
-bool ldk_script_literal_parse(LDKFunctionType type, const char *text,
+bool ldk_script_literal_parse(LDKTypeRef type, const char *text,
     LDKFunctionValue *out)
 {
   if (!text || !out) return false;
   const char *fallback = ldk_script_literal_default(type);
   if (!fallback) return false;
-  if (!*text && type != LDK_FUNCTION_STRING) text = fallback;
+  if (!*text && type != LDK_FIELD_STRING) text = fallback;
   LDKFunctionValue value = {.type = type};
   char *end;
-  if (type == LDK_FUNCTION_STRING)
+  if (type == LDK_FIELD_STRING)
   {
     if (strlen(text) >= sizeof(value.string)) return false;
     memcpy(value.string, text, strlen(text) + 1u);
   }
-  else if (type == LDK_FUNCTION_FLOAT_ARRAY || type == LDK_FUNCTION_QUAT_ARRAY)
+  else if (type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) || type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT))
   {
     u32 count = 0;
-    u32 components = type == LDK_FUNCTION_FLOAT_ARRAY ? 1u : 4u;
+    u32 components = type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ? 1u : 4u;
     for (;;)
     {
       if (count >= LDK_FUNCTION_ARRAY_CAPACITY) return false;
@@ -314,16 +387,16 @@ bool ldk_script_literal_parse(LDKFunctionType type, const char *text,
     if (components == 1u) value.float_array.count = count;
     else value.quat_array.count = count;
   }
-  else if (type == LDK_FUNCTION_BOOL)
+  else if (type == LDK_FIELD_BOOL)
   {
     if (!strcmp(text, "true")) value.boolean = true;
     else if (strcmp(text, "false")) return false;
   }
-  else if (type == LDK_FUNCTION_I32 || type == LDK_FUNCTION_U32 ||
-      type == LDK_FUNCTION_U64)
+  else if (type == LDK_FIELD_I32 || type == LDK_FIELD_U32 ||
+      type == LDK_FIELD_U64)
   {
     errno = 0;
-    if (type == LDK_FUNCTION_I32)
+    if (type == LDK_FIELD_I32)
     {
       long long n = strtoll(text, &end, 10);
       if (errno || end == text || *end || n < INT32_MIN || n > INT32_MAX) return false;
@@ -335,7 +408,7 @@ bool ldk_script_literal_parse(LDKFunctionType type, const char *text,
       if (*text == '-') return false;
       unsigned long long n = strtoull(text, &end, 10);
       if (errno || end == text || *end) return false;
-      if (type == LDK_FUNCTION_U32)
+      if (type == LDK_FIELD_U32)
       {
         if (n > UINT32_MAX) return false;
         value.uint32 = (u32)n;
@@ -350,8 +423,8 @@ bool ldk_script_literal_parse(LDKFunctionType type, const char *text,
   else
   {
     float v[4] = {0};
-    u32 count = type == LDK_FUNCTION_FLOAT ? 1u : type == LDK_FUNCTION_VEC2 ? 2u :
-        type == LDK_FUNCTION_VEC3 ? 3u : 4u;
+    u32 count = type == LDK_FIELD_FLOAT ? 1u : type == LDK_FIELD_VEC2 ? 2u :
+        type == LDK_FIELD_VEC3 ? 3u : 4u;
     for (u32 i = 0; i < count; ++i)
     {
       v[i] = strtof(text, &end);
@@ -366,11 +439,11 @@ bool ldk_script_literal_parse(LDKFunctionType type, const char *text,
     }
     switch (type)
     {
-    case LDK_FUNCTION_FLOAT: value.f32 = v[0]; break;
-    case LDK_FUNCTION_VEC2: value.vec2 = (Vec2){v[0], v[1]}; break;
-    case LDK_FUNCTION_VEC3: value.vec3 = (Vec3){v[0], v[1], v[2]}; break;
-    case LDK_FUNCTION_VEC4: value.vec4 = (Vec4){v[0], v[1], v[2], v[3]}; break;
-    case LDK_FUNCTION_QUAT: value.quat = (Quat){v[0], v[1], v[2], v[3]}; break;
+    case LDK_FIELD_FLOAT: value.f32 = v[0]; break;
+    case LDK_FIELD_VEC2: value.vec2 = (Vec2){v[0], v[1]}; break;
+    case LDK_FIELD_VEC3: value.vec3 = (Vec3){v[0], v[1], v[2]}; break;
+    case LDK_FIELD_VEC4: value.vec4 = (Vec4){v[0], v[1], v[2], v[3]}; break;
+    case LDK_FIELD_QUAT: value.quat = (Quat){v[0], v[1], v[2], v[3]}; break;
     default: return false;
     }
   }
@@ -378,7 +451,7 @@ bool ldk_script_literal_parse(LDKFunctionType type, const char *text,
   return true;
 }
 
-static bool s_literal_pin(const LDKScriptNode *node, u32 index, LDKFunctionType *type)
+static bool s_literal_pin(const LDKScriptNode *node, u32 index, LDKTypeRef *type)
 {
   if (node->kind == LDK_SCRIPT_NODE_FUNCTION)
     return ldk_script_node_pin_type(node, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + index, false, type);
@@ -387,12 +460,12 @@ static bool s_literal_pin(const LDKScriptNode *node, u32 index, LDKFunctionType 
         LDK_SCRIPT_PIN_FLOAT_A + index, false, type);
   if (index == 0 && (node->kind == LDK_SCRIPT_NODE_ADD || node->kind == LDK_SCRIPT_NODE_PRINT))
   {
-    *type = LDK_FUNCTION_FLOAT;
+    *type = LDK_FIELD_FLOAT;
     return true;
   }
   if (index == 1 && node->kind == LDK_SCRIPT_NODE_ADD)
   {
-    *type = LDK_FUNCTION_FLOAT;
+    *type = LDK_FIELD_FLOAT;
     return true;
   }
   return false;
@@ -410,16 +483,145 @@ static bool s_variable_initial(const LDKScriptVariable *variable, LDKFunctionVal
   if (!memchr(variable->initial, 0, sizeof(variable->initial))) return false;
   if (ldk_script_literal_default(variable->type))
     return ldk_script_literal_parse(variable->type, variable->initial, out);
+  if (ldk_script_type_is_asset(variable->type))
+  {
+    LDKAssetPath path;
+    if (variable->initial[0] && !ldk_asset_path_set(&path, variable->initial)) return false;
+    *out = (LDKFunctionValue){.type = variable->type};
+    switch (variable->type)
+    {
+    case LDK_FIELD_ASSET_PREFAB: out->prefab.h = x_handle_null(); return true;
+    case LDK_FIELD_ASSET_FONT: out->font.h = x_handle_null(); return true;
+    case LDK_FIELD_ASSET_TEXTURE_ATLAS: out->atlas.h = x_handle_null(); return true;
+    case LDK_FIELD_ASSET_IMAGE: out->image.h = x_handle_null(); return true;
+    case LDK_FIELD_ASSET_AUDIO: out->audio.h = x_handle_null(); return true;
+    case LDK_FIELD_ASSET_KEYFRAME_ANIMATION: out->animation.h = x_handle_null(); return true;
+    case LDK_FIELD_ASSET_MESH: out->mesh.h = x_handle_null(); return true;
+    case LDK_FIELD_ASSET_MATERIAL: out->material.h = x_handle_null(); return true;
+    case LDK_FIELD_ASSET_SKYBOX: out->skybox.h = x_handle_null(); return true;
+    default: return false;
+    }
+  }
   if (variable->initial[0]) return false;
   *out = (LDKFunctionValue){.type = variable->type};
   switch (variable->type)
   {
-  case LDK_FUNCTION_ENTITY: out->entity = x_handle_null(); return true;
-  case LDK_FUNCTION_PREFAB: out->prefab.h = x_handle_null(); return true;
-  case LDK_FUNCTION_MAT2: out->mat2 = mat2_identity(); return true;
-  case LDK_FUNCTION_MAT3: out->mat3 = mat3_identity(); return true;
-  case LDK_FUNCTION_MAT4: out->mat4 = mat4_identity(); return true;
-  case LDK_FUNCTION_QUATDUAL: out->quatdual = quatdual_id(); return true;
+  case LDK_FIELD_ENTITY: out->entity = x_handle_null(); return true;
+  case LDK_FIELD_MAT2: out->mat2 = mat2_identity(); return true;
+  case LDK_FIELD_MAT3: out->mat3 = mat3_identity(); return true;
+  case LDK_FIELD_MAT4: out->mat4 = mat4_identity(); return true;
+  case LDK_FIELD_QUATDUAL: out->quatdual = quatdual_id(); return true;
+  default: return false;
+  }
+}
+
+LDKAssetMesh ldk_script_mesh_load(const char *path)
+{
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  return assets ? ldk_asset_manager_mesh_load_shared(assets, path, NULL) :
+      (LDKAssetMesh){x_handle_null()};
+}
+
+LDKAssetMaterial ldk_script_material_load(const char *path)
+{
+  LDKMaterialIOContext context = {.assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER)};
+  return context.assets ? ldk_asset_manager_material_load_shared(&context, path, NULL) :
+      (LDKAssetMaterial){x_handle_null()};
+}
+
+LDKAssetSkybox ldk_script_skybox_load(const char *path)
+{
+  LDKSkyboxIOContext context = {.assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER)};
+  return context.assets ? ldk_asset_manager_skybox_load_shared(&context, path, NULL) :
+      (LDKAssetSkybox){x_handle_null()};
+}
+
+bool ldk_script_material_is_alive(LDKAssetMaterial asset)
+{
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  return assets && ldk_asset_manager_material_get_const(assets, asset) != NULL;
+}
+
+bool ldk_script_skybox_is_alive(LDKAssetSkybox asset)
+{
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  return assets && ldk_asset_manager_skybox_get_const(assets, asset) != NULL;
+}
+
+bool ldk_script_audio_play(LDKAssetAudio asset)
+{
+  LDKAudio *audio = ldk_module_get(LDK_MODULE_AUDIO);
+  return audio && ldk_audio_voice_is_alive(audio, ldk_audio_asset_play(audio, asset, NULL));
+}
+
+bool ldk_script_image_size(LDKAssetImage asset, u32 *width, u32 *height)
+{
+  if (!width || !height) return false;
+  *width = *height = 0u;
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  const LDKAssetImageData *data = assets ? ldk_asset_manager_image_get_const(assets, asset) : NULL;
+  if (!data || !data->image) return false;
+  *width = ldk_image_get_width(data->image);
+  *height = ldk_image_get_height(data->image);
+  return true;
+}
+
+u32 ldk_script_atlas_region_count(LDKAssetTextureAtlas asset)
+{
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  const LDKAssetTextureAtlasData *data = assets ?
+      ldk_asset_manager_texture_atlas_get_const(assets, asset) : NULL;
+  return data ? data->atlas.region_count : 0u;
+}
+
+LDKAssetImage ldk_script_atlas_image(LDKAssetTextureAtlas asset)
+{
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  const LDKAssetTextureAtlasData *data = assets ?
+      ldk_asset_manager_texture_atlas_get_const(assets, asset) : NULL;
+  return data ? data->image : (LDKAssetImage){x_handle_null()};
+}
+
+/* Validation and editing do not acquire assets. Resolve only at execution. */
+static bool s_variable_runtime_initial(const LDKScriptVariable *variable,
+    LDKFunctionValue *out)
+{
+  if (!s_variable_initial(variable, out)) return false;
+  if (!ldk_script_type_is_asset(variable->type) || !variable->initial[0]) return true;
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  LDKAssetPath path;
+  if (!assets || !source || !ldk_asset_source_reference_resolve(source,
+          variable->initial, &path)) return false;
+  switch (variable->type)
+  {
+  case LDK_FIELD_ASSET_PREFAB:
+    out->prefab = ldk_asset_manager_prefab_load_shared(assets, path.buf);
+    return !x_handle_is_null(out->prefab.h);
+  case LDK_FIELD_ASSET_FONT:
+    out->font = ldk_asset_manager_font_load_shared(assets, path.buf);
+    return !x_handle_is_null(out->font.h);
+  case LDK_FIELD_ASSET_TEXTURE_ATLAS:
+    out->atlas = ldk_asset_manager_texture_atlas_load_shared(assets, path.buf);
+    return !x_handle_is_null(out->atlas.h);
+  case LDK_FIELD_ASSET_IMAGE:
+    out->image = ldk_asset_manager_image_load_shared(assets, path.buf);
+    return !x_handle_is_null(out->image.h);
+  case LDK_FIELD_ASSET_AUDIO:
+    out->audio = ldk_asset_manager_audio_load_shared(assets, path.buf);
+    return !x_handle_is_null(out->audio.h);
+  case LDK_FIELD_ASSET_KEYFRAME_ANIMATION:
+    out->animation = ldk_asset_manager_keyframe_animation_load_shared(assets, path.buf);
+    return !x_handle_is_null(out->animation.h);
+  case LDK_FIELD_ASSET_MESH:
+    out->mesh = ldk_script_mesh_load(path.buf);
+    return !x_handle_is_null(out->mesh.h);
+  case LDK_FIELD_ASSET_MATERIAL:
+    out->material = ldk_script_material_load(path.buf);
+    return !x_handle_is_null(out->material.h);
+  case LDK_FIELD_ASSET_SKYBOX:
+    out->skybox = ldk_script_skybox_load(path.buf);
+    return !x_handle_is_null(out->skybox.h);
   default: return false;
   }
 }
@@ -484,27 +686,27 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
       return s_error(result, "Unterminated array literal.");
     if (n->float_array[0] || n->quat_array[0])
     {
-      bool has_float = n->kind == LDK_SCRIPT_NODE_VARIABLE_SET && n->variable_type == LDK_FUNCTION_FLOAT_ARRAY;
-      bool has_quat = n->kind == LDK_SCRIPT_NODE_VARIABLE_SET && n->variable_type == LDK_FUNCTION_QUAT_ARRAY;
+      bool has_float = n->kind == LDK_SCRIPT_NODE_VARIABLE_SET && n->variable_type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT);
+      bool has_quat = n->kind == LDK_SCRIPT_NODE_VARIABLE_SET && n->variable_type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT);
       if (meta)
         for (u32 p = 0; p < meta->parameter_count; ++p)
         {
-          has_float |= meta->parameters[p].type == LDK_FUNCTION_FLOAT_ARRAY;
-          has_quat |= meta->parameters[p].type == LDK_FUNCTION_QUAT_ARRAY;
+          has_float |= meta->parameters[p].type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT);
+          has_quat |= meta->parameters[p].type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT);
         }
-      if ((n->float_array[0] && (!has_float || !ldk_script_literal_parse(LDK_FUNCTION_FLOAT_ARRAY, n->float_array, &array_value))) ||
-          (n->quat_array[0] && (!has_quat || !ldk_script_literal_parse(LDK_FUNCTION_QUAT_ARRAY, n->quat_array, &array_value))))
+      if ((n->float_array[0] && (!has_float || !ldk_script_literal_parse(LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT), n->float_array, &array_value))) ||
+          (n->quat_array[0] && (!has_quat || !ldk_script_literal_parse(LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT), n->quat_array, &array_value))))
         return s_error(result, "Invalid node array literal.");
     }
     for (u32 p = 0; p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
     {
-      LDKFunctionType type;
+      LDKTypeRef type;
       if (!memchr(n->literals[p], 0, sizeof(n->literals[p])))
         return s_error(result, "Unterminated input literal.");
       if (!n->literals[p][0]) continue;
       LDKFunctionValue value;
-      if (!s_literal_pin(n, p, &type) || type == LDK_FUNCTION_STRING ||
-          type == LDK_FUNCTION_FLOAT_ARRAY || type == LDK_FUNCTION_QUAT_ARRAY ||
+      if (!s_literal_pin(n, p, &type) || type == LDK_FIELD_STRING ||
+          type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) || type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ||
           !ldk_script_literal_parse(type, n->literals[p], &value))
         return s_error(result, "Invalid node input literal.");
     }
@@ -513,7 +715,7 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
   {
     const LDKScriptLink *l = &script->links[i];
     u32 a = s_index(script, l->from_node), b = s_index(script, l->to_node);
-    LDKFunctionType from_type, to_type;
+    LDKTypeRef from_type, to_type;
     if (!l->id || l->id == UINT32_MAX || a == script->node_count ||
         b == script->node_count || a == b ||
         !ldk_script_node_pin_type(&script->nodes[a], l->from_pin, true, &from_type) ||
@@ -542,18 +744,120 @@ static bool s_read_id(const TMLDocument *doc, const TMLNode *node,
   return true;
 }
 
+static bool s_read_type(const TMLDocument *doc, const TMLNode *node,
+    const char *name, const char *element_name, i64 version, LDKTypeRef *out)
+{
+  i64 raw;
+  if (!tml_node_get_i64(doc, node, name, &raw) || raw < 0 || raw > UINT32_MAX)
+    return false;
+  LDKTypeRef type;
+  if (version == 3)
+  {
+    /* Frozen on-disk IDs from the removed LDKFunctionType enum. */
+    static const LDKTypeRef legacy[] = {
+        LDK_FIELD_VOID, LDK_FIELD_FLOAT, LDK_FIELD_BOOL, LDK_FIELD_U32,
+        LDK_FIELD_ENTITY, LDK_FIELD_VEC3, LDK_FIELD_ASSET_PREFAB, LDK_FIELD_STRING,
+        LDK_FIELD_I32, LDK_FIELD_VEC2, LDK_FIELD_VEC4, LDK_FIELD_QUAT,
+        LDK_FIELD_QUATDUAL, LDK_FIELD_MAT2, LDK_FIELD_MAT3, LDK_FIELD_MAT4,
+        LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT), LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT), LDK_FIELD_U64,
+    };
+    if ((u64)raw >= sizeof(legacy) / sizeof(legacy[0])) return false;
+    type = legacy[raw];
+  }
+  else
+  {
+    type = (LDKTypeRef)raw;
+    if (type == LDK_FIELD_ARRAY)
+    {
+      i64 element;
+      if (!tml_node_get_i64(doc, node, element_name, &element) ||
+          (element != LDK_FIELD_FLOAT && element != LDK_FIELD_QUAT)) return false;
+      type = LDK_TYPE_ARRAY_OF(element);
+    }
+    else if (raw > LDK_FIELD_QUATDUAL || tml_node_find_entry(doc, node, element_name))
+      return false;
+  }
+  if (!s_variable_type_supported(type)) return false;
+  *out = type;
+  return true;
+}
+
 static bool s_read_float(const TMLDocument *doc, const TMLNode *node,
     const char *name, float *out)
 {
-  f64 v;
-  i64 integer;
-  if (!tml_node_get_f64(doc, node, name, &v))
+  return ldki_tml_value_read(doc, tml_node_find_entry(doc, node, name),
+      LDK_FIELD_FLOAT, NULL, out, true);
+}
+
+/* Adapt the temporary invocation storage to the native reflected codec.
+ * Strings use the shared TML string encoding directly: their call buffer
+ * intentionally has a different capacity/layout from XSmallstr. */
+static void *s_literal_storage(LDKFunctionValue *value)
+{
+  switch (value->type)
   {
-    if (!tml_node_get_i64(doc, node, name, &integer)) return false;
-    v = (f64)integer;
+  case LDK_FIELD_BOOL: return &value->boolean;
+  case LDK_FIELD_FLOAT: return &value->f32;
+  case LDK_FIELD_I32: return &value->int32;
+  case LDK_FIELD_U32: return &value->uint32;
+  case LDK_FIELD_U64: return &value->uint64;
+  case LDK_FIELD_VEC2: return &value->vec2;
+  case LDK_FIELD_VEC3: return &value->vec3;
+  case LDK_FIELD_VEC4: return &value->vec4;
+  case LDK_FIELD_QUAT: return &value->quat;
+  default: return NULL;
   }
-  *out = (float)v;
-  return isfinite(*out);
+}
+
+bool ldk_script_literal_format(const LDKFunctionValue *value, char *out, size_t capacity)
+{
+  if (!value || !out || !capacity) return false;
+  if (value->type == LDK_FIELD_STRING)
+  {
+    const char *end = memchr(value->string, 0, sizeof(value->string));
+    if (!end || (size_t)(end - value->string) >= capacity) return false;
+    memcpy(out, value->string, (size_t)(end - value->string) + 1u);
+    return true;
+  }
+  LDKFunctionValue native = *value;
+  const void *storage = s_literal_storage(&native);
+  if (!storage) return false;
+  XStrBuilder *builder = x_strbuilder_create();
+  if (!builder) return false;
+  bool ok = ldki_value_write_text(builder, LDK_TYPE_KIND(value->type), storage);
+  size_t size = x_strbuilder_length(builder);
+  LDKFunctionValue parsed;
+  if (ok && size && size < capacity &&
+      ldk_script_literal_parse(value->type, x_strbuilder_to_string(builder), &parsed))
+    memcpy(out, x_strbuilder_to_string(builder), size + 1u);
+  else ok = false;
+  x_strbuilder_destroy(builder);
+  return ok;
+}
+
+static bool s_read_literal(const TMLDocument *doc, const TMLEntry *entry,
+    LDKTypeRef type, i64 version, XStrBuilder *builder, char *out, size_t capacity)
+{
+  LDKFunctionValue value = {.type = type};
+  void *storage = s_literal_storage(&value);
+  if (version < 4 || !storage)
+  {
+    TMLString text;
+    if (!ldki_tml_read_string(entry, capacity - 1u, &text)) return false;
+    memcpy(out, text.data, text.size);
+    out[text.size] = 0;
+    return true;
+  }
+  if (!ldki_tml_value_read(doc, entry, LDK_TYPE_KIND(type), NULL, storage, true))
+    return false;
+  x_strbuilder_clear(builder);
+  if (!ldki_value_write_text(builder, LDK_TYPE_KIND(type), storage)) return false;
+  const char *text = x_strbuilder_to_string(builder);
+  size_t size = x_strbuilder_length(builder);
+  if (size >= capacity) return false;
+  memcpy(out, text, size);
+  out[size] = 0;
+  return true;
 }
 
 bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *result)
@@ -579,7 +883,9 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
   bool ok = root && doc->root_node_count == 1 &&
       strcmp(root->name.data, "script") == 0 &&
       tml_node_get_i64(doc, root, "version", &version) &&
-      (version == 1 || version == 2 || version == LDK_SCRIPT_TML_VERSION);
+      (version == 1 || version == 2 || version == 3 || version == LDK_SCRIPT_TML_VERSION);
+  XStrBuilder *builder = ok && version >= 4 ? x_strbuilder_create() : NULL;
+  if (ok && version >= 4 && !builder) ok = false;
   const TMLNode *nodes = ok ? tml_node_find_child(doc, root, "nodes") : NULL;
   const TMLNode *links = ok ? tml_node_find_child(doc, root, "links") : NULL;
   ok = ok && nodes && links && nodes->child_count <= LDK_SCRIPT_NODE_CAPACITY &&
@@ -587,23 +893,18 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
   const TMLNode *variables = ok ? tml_node_find_child(doc, root, "variables") : NULL;
   if (variables)
   {
-    ok = version == 3 && variables->child_count <= LDK_SCRIPT_VARIABLE_CAPACITY;
+    ok = version >= 3 && variables->child_count <= LDK_SCRIPT_VARIABLE_CAPACITY;
     for (u32 i = 0; ok && i < variables->child_count; ++i)
     {
       const TMLNode *child = tml_node_child_at(doc, variables, i);
       LDKScriptVariable *v = &script->variables[script->variable_count++];
-      TMLString name, initial;
-      u32 type;
-      ok = s_read_id(doc, child, "id", &v->id) && s_read_id(doc, child, "type", &type) &&
-          type <= LDK_FUNCTION_U64 && tml_node_get_string(doc, child, "name", &name) &&
-          tml_node_get_string(doc, child, "initial", &initial) &&
-          strlen(name.data) < sizeof(v->name) && strlen(initial.data) < sizeof(v->initial);
-      if (ok)
-      {
-        v->type = (LDKFunctionType)type;
-        snprintf(v->name, sizeof(v->name), "%s", name.data);
-        snprintf(v->initial, sizeof(v->initial), "%s", initial.data);
-      }
+      TMLString name;
+      ok = s_read_id(doc, child, "id", &v->id) &&
+          s_read_type(doc, child, "type", "element_type", version, &v->type) &&
+          ldki_tml_read_string(tml_node_find_entry(doc, child, "name"), sizeof(v->name) - 1u, &name) &&
+          s_read_literal(doc, tml_node_find_entry(doc, child, "initial"),
+              v->type, version, builder, v->initial, sizeof(v->initial));
+      if (ok) snprintf(v->name, sizeof(v->name), "%s", name.data);
     }
   }
   for (u32 i = 0; ok && i < nodes->child_count; ++i)
@@ -623,8 +924,7 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
     if (ok && k == LDK_SCRIPT_NODE_STRING)
     {
       TMLString string;
-      ok = tml_node_get_string(doc, child, "value", &string) &&
-          strlen(string.data) < sizeof(n->string);
+      ok = ldki_tml_read_string(tml_node_find_entry(doc, child, "value"), sizeof(n->string) - 1u, &string);
       if (ok) snprintf(n->string, sizeof(n->string), "%s", string.data);
     }
     if (ok && k == LDK_SCRIPT_NODE_FUNCTION)
@@ -637,21 +937,19 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
     }
     if (ok && (k == LDK_SCRIPT_NODE_VARIABLE_GET || k == LDK_SCRIPT_NODE_VARIABLE_SET))
     {
-      u32 type;
-      ok = version == 3 && s_read_id(doc, child, "variable", &n->variable_id) &&
-          s_read_id(doc, child, "variable_type", &type) && type <= LDK_FUNCTION_U64;
-      if (ok) n->variable_type = (LDKFunctionType)type;
+      ok = version >= 3 && s_read_id(doc, child, "variable", &n->variable_id) &&
+          s_read_type(doc, child, "variable_type", "variable_element_type", version, &n->variable_type);
     }
     for (u32 p = 0; ok && p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
     {
       char key[24];
       snprintf(key, sizeof(key), "input_%u", p);
-      TMLString literal;
-      if (tml_node_find_entry(doc, child, key))
+      const TMLEntry *entry = tml_node_find_entry(doc, child, key);
+      if (entry)
       {
-        ok = tml_node_get_string(doc, child, key, &literal) &&
-            strlen(literal.data) < sizeof(n->literals[p]);
-        if (ok) snprintf(n->literals[p], sizeof(n->literals[p]), "%s", literal.data);
+        LDKTypeRef type;
+        ok = s_literal_pin(n, p, &type) &&
+            s_read_literal(doc, entry, type, version, builder, n->literals[p], sizeof(n->literals[p]));
       }
     }
     if (ok && (k == LDK_SCRIPT_NODE_FUNCTION || k == LDK_SCRIPT_NODE_VARIABLE_SET))
@@ -659,20 +957,20 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
       TMLString literal;
       if (tml_node_find_entry(doc, child, "input_string"))
       {
-        ok = tml_node_get_string(doc, child, "input_string", &literal) &&
-            strlen(literal.data) < sizeof(n->string);
+        ok = ldki_tml_read_string(tml_node_find_entry(doc, child, "input_string"),
+            sizeof(n->string) - 1u, &literal);
         if (ok) snprintf(n->string, sizeof(n->string), "%s", literal.data);
       }
       if (ok && tml_node_find_entry(doc, child, "input_float_array"))
       {
-        ok = tml_node_get_string(doc, child, "input_float_array", &literal) &&
-            strlen(literal.data) < sizeof(n->float_array);
+        ok = ldki_tml_read_string(tml_node_find_entry(doc, child, "input_float_array"),
+            sizeof(n->float_array) - 1u, &literal);
         if (ok) snprintf(n->float_array, sizeof(n->float_array), "%s", literal.data);
       }
       if (ok && tml_node_find_entry(doc, child, "input_quat_array"))
       {
-        ok = tml_node_get_string(doc, child, "input_quat_array", &literal) &&
-            strlen(literal.data) < sizeof(n->quat_array);
+        ok = ldki_tml_read_string(tml_node_find_entry(doc, child, "input_quat_array"),
+            sizeof(n->quat_array) - 1u, &literal);
         if (ok) snprintf(n->quat_array, sizeof(n->quat_array), "%s", literal.data);
       }
     }
@@ -687,6 +985,7 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
         s_read_id(doc, child, "to_node", &l->to_node) &&
         s_read_id(doc, child, "to_pin", &l->to_pin);
   }
+  if (builder) x_strbuilder_destroy(builder);
   tml_document_free(parsed.document);
   if (!ok) s_error(result, "Invalid script TML structure or version.");
   else ok = ldk_script_validate(script, result);
@@ -714,37 +1013,51 @@ bool ldk_script_load(const char *path, LDKScript *out, LDKScriptResult *result)
 }
 
 #ifdef LDK_EDITOR
-static bool s_write_string(FILE *file, const char *string)
+static bool s_write_string(FILE *file, XStrBuilder *builder, const char *string)
 {
-  if (fputc('"', file) == EOF) return false;
-  for (; *string; ++string)
-  {
-    switch (*string)
-    {
-    case '\\': if (fputs("\\\\", file) == EOF) return false; break;
-    case '"': if (fputs("\\\"", file) == EOF) return false; break;
-    case '\n': if (fputs("\\n", file) == EOF) return false; break;
-    case '\r': if (fputs("\\r", file) == EOF) return false; break;
-    case '\t': if (fputs("\\t", file) == EOF) return false; break;
-    default: if (fputc((unsigned char)*string, file) == EOF) return false; break;
-    }
-  }
-  return fputc('"', file) != EOF;
+  x_strbuilder_clear(builder);
+  ldki_tml_write_string(builder, string);
+  return fputs(x_strbuilder_to_string(builder), file) != EOF;
+}
+
+static bool s_write_type(FILE *file, const char *name, const char *element_name,
+    LDKTypeRef type)
+{
+  if (fprintf(file, "      %s: %u\n", name, (u32)LDK_TYPE_KIND(type)) < 0) return false;
+  return LDK_TYPE_KIND(type) != LDK_FIELD_ARRAY ||
+      fprintf(file, "      %s: %u\n", element_name, (u32)LDK_TYPE_ELEMENT(type)) >= 0;
+}
+
+static bool s_write_literal(FILE *file, XStrBuilder *builder, LDKTypeRef type, const char *text)
+{
+  LDKFunctionValue value = {.type = type};
+  if (!s_literal_storage(&value)) return s_write_string(file, builder, text);
+  if (!ldk_script_literal_parse(type, text, &value)) return false;
+  x_strbuilder_clear(builder);
+  return ldki_tml_value_write(builder, LDK_TYPE_KIND(type), NULL, s_literal_storage(&value), false) &&
+      fputs(x_strbuilder_to_string(builder), file) != EOF;
 }
 
 bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptResult *result)
 {
   if (!path) return s_error(result, "Invalid script output path.");
   if (!ldk_script_validate(script, result)) return false;
+  XStrBuilder *builder = x_strbuilder_create();
+  if (!builder) return s_error(result, "Cannot allocate TML value buffer.");
   FILE *file = fopen(path, "wb");
-  if (!file) return s_error(result, "Cannot open script for writing.");
+  if (!file)
+  {
+    x_strbuilder_destroy(builder);
+    return s_error(result, "Cannot open script for writing.");
+  }
   bool ok = fprintf(file, "script:\n  version: %u\n  variables:\n", LDK_SCRIPT_TML_VERSION) >= 0;
   for (u32 i = 0; ok && i < script->variable_count; ++i)
   {
     const LDKScriptVariable *v = &script->variables[i];
-    ok = fprintf(file, "    - id: %u\n      type: %u\n      name: ", v->id, (u32)v->type) >= 0 &&
-        s_write_string(file, v->name) && fputs("\n      initial: ", file) != EOF &&
-        s_write_string(file, v->initial) && fputc('\n', file) != EOF;
+    ok = fprintf(file, "    - id: %u\n", v->id) >= 0 &&
+        s_write_type(file, "type", "element_type", v->type) && fputs("      name: ", file) != EOF &&
+        s_write_string(file, builder, v->name) && fputs("\n      initial: ", file) != EOF &&
+        s_write_literal(file, builder, v->type, v->initial) && fputc('\n', file) != EOF;
   }
   if (ok) ok = fputs("  nodes:\n", file) != EOF;
   for (u32 i = 0; ok && i < script->node_count; ++i)
@@ -755,25 +1068,29 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
     if (ok && n->kind == LDK_SCRIPT_NODE_FLOAT)
       ok = fprintf(file, "      value: %#.9g\n", (double)n->value) >= 0;
     if (ok && n->kind == LDK_SCRIPT_NODE_STRING)
-      ok = fputs("      value: ", file) != EOF && s_write_string(file, n->string) && fputc('\n', file) != EOF;
+      ok = fputs("      value: ", file) != EOF && s_write_string(file, builder, n->string) && fputc('\n', file) != EOF;
     if (ok && n->kind == LDK_SCRIPT_NODE_FUNCTION)
       ok = fprintf(file, "      function: \"%s\"\n      signature: %u\n",
           n->function, n->signature) >= 0;
     if (ok && (n->kind == LDK_SCRIPT_NODE_VARIABLE_GET || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET))
-      ok = fprintf(file, "      variable: %u\n      variable_type: %u\n", n->variable_id, (u32)n->variable_type) >= 0;
+      ok = fprintf(file, "      variable: %u\n", n->variable_id) >= 0 &&
+          s_write_type(file, "variable_type", "variable_element_type", n->variable_type);
     for (u32 p = 0; ok && p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
       if (n->literals[p][0])
-        ok = fprintf(file, "      input_%u: ", p) >= 0 &&
-            s_write_string(file, n->literals[p]) && fputc('\n', file) != EOF;
+      {
+        LDKTypeRef type;
+        ok = s_literal_pin(n, p, &type) && fprintf(file, "      input_%u: ", p) >= 0 &&
+            s_write_literal(file, builder, type, n->literals[p]) && fputc('\n', file) != EOF;
+      }
     if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET) && n->string[0])
       ok = fputs("      input_string: ", file) != EOF &&
-          s_write_string(file, n->string) && fputc('\n', file) != EOF;
+          s_write_string(file, builder, n->string) && fputc('\n', file) != EOF;
     if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET) && n->float_array[0])
       ok = fputs("      input_float_array: ", file) != EOF &&
-          s_write_string(file, n->float_array) && fputc('\n', file) != EOF;
+          s_write_string(file, builder, n->float_array) && fputc('\n', file) != EOF;
     if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET) && n->quat_array[0])
       ok = fputs("      input_quat_array: ", file) != EOF &&
-          s_write_string(file, n->quat_array) && fputc('\n', file) != EOF;
+          s_write_string(file, builder, n->quat_array) && fputc('\n', file) != EOF;
   }
   if (ok) ok = fputs("  links:\n", file) != EOF;
   for (u32 i = 0; ok && i < script->link_count; ++i)
@@ -783,6 +1100,7 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
         l->id, l->from_node, l->from_pin, l->to_node, l->to_pin) >= 0;
   }
   if (fclose(file) != 0) ok = false;
+  x_strbuilder_destroy(builder);
   return ok || s_error(result, "Cannot write script file.");
 }
 #endif
@@ -825,13 +1143,13 @@ static bool s_input(LDKScriptExecution *execution, const LDKScriptNode *node,
   }
   u32 index = node->kind == LDK_SCRIPT_NODE_FUNCTION ?
       pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT : pin == LDK_SCRIPT_PIN_FLOAT_B ? 1u : 0u;
-  LDKFunctionType type;
+  LDKTypeRef type;
   if (index >= LDK_FUNCTION_PARAMETER_CAPACITY || !s_literal_pin(node, index, &type) ||
       !ldk_script_literal_default(type))
     return s_node_error(execution, node, "unconnected function argument");
-  const char *literal = type == LDK_FUNCTION_STRING ? node->string :
-      type == LDK_FUNCTION_FLOAT_ARRAY ? node->float_array :
-      type == LDK_FUNCTION_QUAT_ARRAY ? node->quat_array : node->literals[index];
+  const char *literal = type == LDK_FIELD_STRING ? node->string :
+      type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ? node->float_array :
+      type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ? node->quat_array : node->literals[index];
   if (!ldk_script_literal_parse(type, literal, out))
     return s_node_error(execution, node, "invalid input literal");
   return true;
@@ -990,7 +1308,7 @@ static bool s_operator_value(LDKScriptExecution *execution, const LDKScriptNode 
     out->f32 = (float)a.uint64; break;
   default: return s_node_error(execution, node, "unknown operator");
   }
-  if (out->type == LDK_FUNCTION_FLOAT && !isfinite(out->f32)) goto overflow;
+  if (out->type == LDK_FIELD_FLOAT && !isfinite(out->f32)) goto overflow;
   return true;
 zero:
   return s_node_error(execution, node, "division by zero");
@@ -1015,13 +1333,13 @@ static bool s_value(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunctionVa
   }
   if (node->kind == LDK_SCRIPT_NODE_STRING)
   {
-    *out = (LDKFunctionValue){.type = LDK_FUNCTION_STRING};
+    *out = (LDKFunctionValue){.type = LDK_FIELD_STRING};
     memcpy(out->string, node->string, sizeof(out->string));
     return true;
   }
   if (node->kind == LDK_SCRIPT_NODE_FLOAT)
   {
-    *out = (LDKFunctionValue){.type = LDK_FUNCTION_FLOAT, .f32 = node->value};
+    *out = (LDKFunctionValue){.type = LDK_FIELD_FLOAT, .f32 = node->value};
     return true;
   }
   if (node->kind == LDK_SCRIPT_NODE_ADD)
@@ -1029,7 +1347,7 @@ static bool s_value(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunctionVa
     LDKFunctionValue a, b;
     if (!s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_A, &a) ||
         !s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_B, &b)) return false;
-    *out = (LDKFunctionValue){.type = LDK_FUNCTION_FLOAT, .f32 = a.f32 + b.f32};
+    *out = (LDKFunctionValue){.type = LDK_FIELD_FLOAT, .f32 = a.f32 + b.f32};
     if (!isfinite(out->f32)) return s_node_error(execution, node, "arithmetic overflow or non-finite result");
     execution->values[i][0] = *out;
     execution->evaluated[i] = true;
@@ -1091,10 +1409,10 @@ static void s_clear_body_node(LDKScriptExecution *execution, u32 i, bool *visite
   for (u32 j = 0; j < script->link_count; ++j)
   {
     const LDKScriptLink *l = &script->links[j];
-    LDKFunctionType type;
+    LDKTypeRef type;
     if (l->from_node == script->nodes[i].id &&
         ldk_script_node_pin_type(&script->nodes[i], l->from_pin, true, &type) &&
-        type == LDK_FUNCTION_VOID)
+        type == LDK_FIELD_VOID)
       s_clear_body_node(execution, s_index(script, l->to_node), visited);
   }
 }
@@ -1172,7 +1490,7 @@ static bool s_for_each_entity(LDKScriptExecution *execution, u32 i)
   for (u32 j = 0; ok && j < count; ++j)
   {
     if (!s_entity_matches(registry, entities[j], filter, component.uint32)) continue;
-    ok = s_loop_body(execution, i, (LDKFunctionValue){.type = LDK_FUNCTION_ENTITY, .entity = entities[j]});
+    ok = s_loop_body(execution, i, (LDKFunctionValue){.type = LDK_FIELD_ENTITY, .entity = entities[j]});
   }
   free(entities);
   return ok;
@@ -1208,7 +1526,7 @@ static bool s_execute(LDKScriptExecution *execution, u32 i)
         !s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_B, &end)) return false;
     s_clear_body(execution, i);
     for (i32 index = first.int32; index < end.int32; ++index)
-      if (!s_loop_body(execution, i, (LDKFunctionValue){.type = LDK_FUNCTION_I32, .int32 = index})) return false;
+      if (!s_loop_body(execution, i, (LDKFunctionValue){.type = LDK_FIELD_I32, .int32 = index})) return false;
     s_clear_body(execution, i);
   }
   else if (node->kind == LDK_SCRIPT_NODE_FOR_EACH_ENTITY || node->kind == LDK_SCRIPT_NODE_FOR_EACH_COMPONENT)
@@ -1231,8 +1549,13 @@ bool ldk_script_scene_start(const LDKScript *script, LDKScriptResult *result)
   if (!ldk_script_validate(script, result)) return false;
   LDKFunctionValue variables[LDK_SCRIPT_VARIABLE_CAPACITY];
   for (u32 i = 0; i < script->variable_count; ++i)
-    if (!s_variable_initial(&script->variables[i], &variables[i]))
-      return s_error(result, "Invalid initial variable value.");
+    if (!s_variable_runtime_initial(&script->variables[i], &variables[i]))
+    {
+      if (result) snprintf(result->error, sizeof(result->error),
+          "Cannot initialize variable '%s'. Check its asset reference or initial value.",
+          script->variables[i].name);
+      return false;
+    }
   u32 steps = 0;
   for (u32 i = 0; i < script->node_count; ++i)
     if (script->nodes[i].kind == LDK_SCRIPT_NODE_SCENE_START)

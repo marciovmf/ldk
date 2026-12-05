@@ -1,9 +1,13 @@
 #include "ldk_editor_graph.h"
+#include "ldk_editor_value.h"
+#include "ldk_editor_ui.h"
 #include "ldk_editor_console.h"
 #include "ldk_editor_asset_field.h"
 #include "ldk_editor_dock.h"
 #include "ldk_editor_scene_ops.h"
 #include <ldk_script.h>
+#include <ldk_material_asset.h>
+#include <ldk_skybox_asset.h>
 #include <ldk_scene.h>
 #include <module/ldk_asset_source.h>
 #include <ctype.h>
@@ -39,9 +43,21 @@ static const LDKUIGraphPin s_print_pins[] = {
     {LDK_SCRIPT_PIN_FLOAT_A, "Value", S_GRAPH_FLOAT_COLOR, false},
 };
 
+typedef struct LDKEditorGraphValueInput
+{
+  u32 owner;
+  u32 pin;
+  u32 axis;
+  LDKTypeRef type;
+  LDKUIId id;
+  bool variable;
+  char text[64];
+} LDKEditorGraphValueInput;
+
 typedef struct LDKEditorGraphDemo
 {
   LDKUIGraphState view;
+  LDKEditorGraphValueInput value_input;
   LDKUIGraphNode nodes[S_GRAPH_NODE_CAPACITY];
   LDKScriptNode definitions[S_GRAPH_NODE_CAPACITY];
   LDKUIGraphPin function_pins[S_GRAPH_NODE_CAPACITY][S_GRAPH_FUNCTION_PIN_CAPACITY];
@@ -49,6 +65,8 @@ typedef struct LDKEditorGraphDemo
   LDKUIGraphLink links[S_GRAPH_LINK_CAPACITY];
   char values[S_GRAPH_NODE_CAPACITY][LDK_FUNCTION_STRING_CAPACITY];
   LDKScriptVariable variables[LDK_SCRIPT_VARIABLE_CAPACITY];
+  bool variable_collapsed[LDK_SCRIPT_VARIABLE_CAPACITY];
+  u32 variable_menu_id;
   u32 variable_count;
   char variable_titles[S_GRAPH_NODE_CAPACITY][LDK_SCRIPT_VARIABLE_NAME_CAPACITY + 8u];
   u32 node_count;
@@ -61,6 +79,10 @@ typedef struct LDKEditorGraphDemo
 
 static LDKEditorGraphDemo s_graph;
 static float s_graph_sidebar_width;
+static float s_graph_variable_type_width = 100.0f;
+
+#define S_GRAPH_VARIABLE_POPUP_ID 0x47525641u
+#define S_GRAPH_VARIABLE_CREATE_POPUP_ID 0x47525642u
 
 static u32 s_editor_graph_index(LDKEditorGraphDemo *graph, u32 node_id)
 {
@@ -152,58 +174,75 @@ static void s_editor_graph_reset(LDKEditorGraphDemo *graph)
   graph->dirty = false;
 }
 
-static rgba32 s_editor_graph_type_color(LDKFunctionType type)
+static rgba32 s_editor_graph_type_color(LDKTypeRef type)
 {
   switch (type)
   {
-  case LDK_FUNCTION_VOID: return S_GRAPH_EXEC_COLOR;
-  case LDK_FUNCTION_FLOAT: return S_GRAPH_FLOAT_COLOR;
-  case LDK_FUNCTION_BOOL: return 0x8EC779FFu;
-  case LDK_FUNCTION_U32: case LDK_FUNCTION_U64: return 0xBE99E0FFu;
-  case LDK_FUNCTION_ENTITY: return 0xD4A45AFFu;
-  case LDK_FUNCTION_I32: return 0xBE99E0FFu;
-  case LDK_FUNCTION_VEC2: return 0x70A8D8FFu;
-  case LDK_FUNCTION_VEC3: return 0x68C4BCFFu;
-  case LDK_FUNCTION_VEC4: return 0x59B9A1FFu;
-  case LDK_FUNCTION_QUAT: return 0xD6B775FFu;
-  case LDK_FUNCTION_QUATDUAL: return 0xCFA070FFu;
-  case LDK_FUNCTION_FLOAT_ARRAY: return 0x75B5DBFFu;
-  case LDK_FUNCTION_QUAT_ARRAY: return 0xD6B775FFu;
-  case LDK_FUNCTION_MAT2: case LDK_FUNCTION_MAT3: case LDK_FUNCTION_MAT4: return 0xB49AD9FFu;
-  case LDK_FUNCTION_PREFAB: return 0xD49D82FFu;
-  case LDK_FUNCTION_STRING: return 0xD6A8E3FFu;
+  case LDK_FIELD_VOID: return S_GRAPH_EXEC_COLOR;
+  case LDK_FIELD_FLOAT: return S_GRAPH_FLOAT_COLOR;
+  case LDK_FIELD_BOOL: return 0x8EC779FFu;
+  case LDK_FIELD_U32: case LDK_FIELD_U64: return 0xBE99E0FFu;
+  case LDK_FIELD_ENTITY: return 0xD4A45AFFu;
+  case LDK_FIELD_I32: return 0xBE99E0FFu;
+  case LDK_FIELD_VEC2: return 0x70A8D8FFu;
+  case LDK_FIELD_VEC3: return 0x68C4BCFFu;
+  case LDK_FIELD_VEC4: return 0x59B9A1FFu;
+  case LDK_FIELD_QUAT: return 0xD6B775FFu;
+  case LDK_FIELD_QUATDUAL: return 0xCFA070FFu;
+  case LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT): return 0x75B5DBFFu;
+  case LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT): return 0xD6B775FFu;
+  case LDK_FIELD_MAT2: case LDK_FIELD_MAT3: case LDK_FIELD_MAT4: return 0xB49AD9FFu;
+  case LDK_FIELD_ASSET_PREFAB:
+  case LDK_FIELD_ASSET_FONT:
+  case LDK_FIELD_ASSET_TEXTURE_ATLAS:
+  case LDK_FIELD_ASSET_IMAGE:
+  case LDK_FIELD_ASSET_AUDIO:
+  case LDK_FIELD_ASSET_KEYFRAME_ANIMATION:
+  case LDK_FIELD_ASSET_MESH:
+  case LDK_FIELD_ASSET_MATERIAL:
+  case LDK_FIELD_ASSET_SKYBOX:
+    return 0xD49D82FFu;
+  case LDK_FIELD_STRING: return 0xD6A8E3FFu;
   default: return S_GRAPH_FLOAT_COLOR;
   }
 }
 
-static const char *s_editor_graph_type_name(LDKFunctionType type)
+static const char *s_editor_graph_type_name(LDKTypeRef type)
 {
   switch (type)
   {
-  case LDK_FUNCTION_FLOAT: return "float";
-  case LDK_FUNCTION_BOOL: return "bool";
-  case LDK_FUNCTION_U32: return "u32";
-  case LDK_FUNCTION_U64: return "u64";
-  case LDK_FUNCTION_ENTITY: return "Entity";
-  case LDK_FUNCTION_I32: return "i32";
-  case LDK_FUNCTION_VEC2: return "Vec2";
-  case LDK_FUNCTION_VEC3: return "Vec3";
-  case LDK_FUNCTION_VEC4: return "Vec4";
-  case LDK_FUNCTION_QUAT: return "Quat";
-  case LDK_FUNCTION_QUATDUAL: return "QuatDual";
-  case LDK_FUNCTION_FLOAT_ARRAY: return "float[]";
-  case LDK_FUNCTION_QUAT_ARRAY: return "Quat[]";
-  case LDK_FUNCTION_MAT2: return "Mat2";
-  case LDK_FUNCTION_MAT3: return "Mat3";
-  case LDK_FUNCTION_MAT4: return "Mat4";
-  case LDK_FUNCTION_PREFAB: return "Prefab";
-  case LDK_FUNCTION_STRING: return "String";
+  case LDK_FIELD_FLOAT: return "float";
+  case LDK_FIELD_BOOL: return "bool";
+  case LDK_FIELD_U32: return "u32";
+  case LDK_FIELD_U64: return "u64";
+  case LDK_FIELD_ENTITY: return "Entity";
+  case LDK_FIELD_I32: return "i32";
+  case LDK_FIELD_VEC2: return "Vec2";
+  case LDK_FIELD_VEC3: return "Vec3";
+  case LDK_FIELD_VEC4: return "Vec4";
+  case LDK_FIELD_QUAT: return "Quat";
+  case LDK_FIELD_QUATDUAL: return "QuatDual";
+  case LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT): return "float[]";
+  case LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT): return "Quat[]";
+  case LDK_FIELD_MAT2: return "Mat2";
+  case LDK_FIELD_MAT3: return "Mat3";
+  case LDK_FIELD_MAT4: return "Mat4";
+  case LDK_FIELD_ASSET_PREFAB: return "Prefab";
+  case LDK_FIELD_ASSET_FONT: return "Font";
+  case LDK_FIELD_ASSET_TEXTURE_ATLAS: return "TextureAtlas";
+  case LDK_FIELD_ASSET_IMAGE: return "Image";
+  case LDK_FIELD_ASSET_AUDIO: return "Audio";
+  case LDK_FIELD_ASSET_KEYFRAME_ANIMATION: return "KeyframeAnimation";
+  case LDK_FIELD_ASSET_MESH: return "Mesh";
+  case LDK_FIELD_ASSET_MATERIAL: return "Material";
+  case LDK_FIELD_ASSET_SKYBOX: return "Skybox";
+  case LDK_FIELD_STRING: return "String";
   default: return "";
   }
 }
 
 static bool s_editor_graph_pin_type(LDKEditorGraphDemo *graph, LDKUIGraphPinRef ref,
-    bool output, LDKFunctionType *type)
+    bool output, LDKTypeRef *type)
 {
   u32 i = s_editor_graph_index(graph, ref.node);
   return i < graph->node_count &&
@@ -212,7 +251,7 @@ static bool s_editor_graph_pin_type(LDKEditorGraphDemo *graph, LDKUIGraphPinRef 
 
 static rgba32 s_editor_graph_link_color(LDKEditorGraphDemo *graph, LDKUIGraphPinRef from)
 {
-  LDKFunctionType type;
+  LDKTypeRef type;
   return s_editor_graph_pin_type(graph, from, true, &type) ?
       s_editor_graph_type_color(type) : S_GRAPH_EXEC_COLOR;
 }
@@ -224,28 +263,29 @@ static bool s_editor_graph_pin_connected(const LDKEditorGraphDemo *graph, u32 no
   return false;
 }
 
-static float s_editor_graph_widget_width(LDKFunctionType type)
+static float s_editor_graph_widget_width(LDKTypeRef type)
 {
   switch (type)
   {
-  case LDK_FUNCTION_BOOL: return 30.0f;
-  case LDK_FUNCTION_FLOAT: case LDK_FUNCTION_U32: case LDK_FUNCTION_I32: return 92.0f;
-  case LDK_FUNCTION_U64: return 180.0f;
-  case LDK_FUNCTION_VEC2: case LDK_FUNCTION_VEC3: case LDK_FUNCTION_VEC4:
-  case LDK_FUNCTION_QUAT: return 180.0f;
-  case LDK_FUNCTION_STRING: return 220.0f;
-  case LDK_FUNCTION_FLOAT_ARRAY: case LDK_FUNCTION_QUAT_ARRAY: return 260.0f;
+  case LDK_FIELD_BOOL: return 30.0f;
+  case LDK_FIELD_FLOAT: case LDK_FIELD_U32: case LDK_FIELD_I32: return 92.0f;
+  case LDK_FIELD_U64: return 180.0f;
+  case LDK_FIELD_VEC2: return 180.0f;
+  case LDK_FIELD_VEC3: return 270.0f;
+  case LDK_FIELD_VEC4: case LDK_FIELD_QUAT: return 360.0f;
+  case LDK_FIELD_STRING: return 220.0f;
+  case LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT): case LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT): return 260.0f;
   default: return 0.0f;
   }
 }
 
 static void s_editor_graph_function_pin(LDKEditorGraphDemo *graph, u32 index,
-    u32 id, const char *name, LDKFunctionType type, bool output)
+    u32 id, const char *name, LDKTypeRef type, bool output)
 {
   LDKUIGraphNode *node = &graph->nodes[index];
   u32 p = node->pin_count++;
   char *label = graph->function_labels[index][p];
-  if (type == LDK_FUNCTION_VOID)
+  if (type == LDK_FIELD_VOID)
     snprintf(label, sizeof(graph->function_labels[index][p]), "%s", name);
   else
     snprintf(label, sizeof(graph->function_labels[index][p]), "%s (%s)", name,
@@ -272,7 +312,7 @@ static void s_editor_graph_functions_refresh(LDKEditorGraphDemo *graph)
       node->pins = graph->function_pins[i];
       for (u32 p = 0; p < 3u; ++p)
         s_editor_graph_function_pin(graph, i, pins[p].id, pins[p].label,
-            pins[p].id <= LDK_SCRIPT_PIN_EXEC_OUT ? LDK_FUNCTION_VOID : LDK_FUNCTION_FLOAT, pins[p].output);
+            pins[p].id <= LDK_SCRIPT_PIN_EXEC_OUT ? LDK_FIELD_VOID : LDK_FIELD_FLOAT, pins[p].output);
       continue;
     }
     const char *builtin = ldk_script_builtin_name(definition->kind);
@@ -296,7 +336,7 @@ static void s_editor_graph_functions_refresh(LDKEditorGraphDemo *graph)
       for (u32 direction = 0; direction < 2u; ++direction)
         for (u32 p = LDK_SCRIPT_PIN_EXEC_IN; p <= LDK_SCRIPT_PIN_EXEC_FALSE; ++p)
         {
-          LDKFunctionType type;
+          LDKTypeRef type;
           bool output = direction != 0;
           const char *name = ldk_script_builtin_pin_name(definition->kind, p, output);
           if (!name || !ldk_script_node_pin_type(definition, p, output, &type)) continue;
@@ -320,8 +360,8 @@ static void s_editor_graph_functions_refresh(LDKEditorGraphDemo *graph)
     }
     if (!meta->pure)
     {
-      s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_EXEC_IN, "Exec", LDK_FUNCTION_VOID, false);
-      s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_EXEC_OUT, "Then", LDK_FUNCTION_VOID, true);
+      s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_EXEC_IN, "Exec", LDK_FIELD_VOID, false);
+      s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_EXEC_OUT, "Then", LDK_FIELD_VOID, true);
     }
     for (u32 p = 0; p < meta->parameter_count; ++p)
     {
@@ -331,7 +371,7 @@ static void s_editor_graph_functions_refresh(LDKEditorGraphDemo *graph)
       if (width > 0.0f && node->width < 280.0f + width)
         node->width = 280.0f + width;
     }
-    if (meta->return_type != LDK_FUNCTION_VOID)
+    if (meta->return_type != LDK_FIELD_VOID)
       s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_FUNCTION_RESULT, "Result", meta->return_type, true);
     for (u32 p = 0; p < meta->output_count; ++p)
       s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_FUNCTION_RESULT + p + 1u,
@@ -343,7 +383,7 @@ static bool s_editor_graph_can_connect(
     LDKUIGraphPinRef from, LDKUIGraphPinRef to, void *user)
 {
   LDKEditorGraphDemo *graph = user;
-  LDKFunctionType from_type, to_type;
+  LDKTypeRef from_type, to_type;
   if (graph->link_count >= S_GRAPH_LINK_CAPACITY || graph->next_id >= UINT32_MAX - 1u || from.node == to.node ||
       !s_editor_graph_pin_type(graph, from, true, &from_type) ||
       !s_editor_graph_pin_type(graph, to, false, &to_type) || from_type != to_type)
@@ -358,20 +398,163 @@ static bool s_editor_graph_can_connect(
   return true;
 }
 
+/* The graph only adapts its temporary call-value representation and the
+ * geometry. Scalar/vector control selection and parsing are shared with the
+ * Inspector. One text buffer is retained while an axis owns keyboard focus. */
+typedef struct LDKEditorGraphValueControl
+{
+  LDKEditorGraphDemo *graph;
+  LDKUIContext *ui;
+  u32 owner;
+  u32 pin;
+  LDKTypeRef type;
+  LDKUIId id; /* zero selects layout mode */
+  LDKUIRect rect;
+  bool variable;
+} LDKEditorGraphValueControl;
+
+static LDKUIId s_editor_graph_value_id(LDKUIId base, u32 axis)
+{
+  /* Keep the original scalar widget ID. Give each additional axis a stable ID. */
+  if (!axis) return base;
+  LDKUIId id = (base ^ (0x9e3779b9u * axis)) * 16777619u;
+  return id ? id : 1u;
+}
+
+static u32 s_editor_graph_value_number(void *user, LDKFieldType type,
+    u32 index, char *buffer, u32 capacity, const float *value)
+{
+  (void)value;
+  LDKEditorGraphValueControl *control = user;
+  LDKUIContext *ui = control->ui;
+  LDKEditorGraphValueInput *state = &control->graph->value_input;
+  LDKUIId id = control->id ? s_editor_graph_value_id(control->id, index) : 0u;
+  bool matches = state->id && ui->focused_id == state->id &&
+      state->owner == control->owner && state->pin == control->pin &&
+      state->axis == index && state->type == control->type &&
+      state->variable == control->variable && (!id || id == state->id);
+  char *edit = matches ? state->text : buffer;
+  LDKUIInputType input_type = ldki_editor_value_input_type(type);
+  /* The decimal widget does not accept exponent notation. Preserve editing
+   * of small/large values formatted by the round-trip codec. */
+  if (type == LDK_FIELD_FLOAT && (strchr(edit, 'e') || strchr(edit, 'E')))
+    input_type = LDK_UI_INPUT_TYPE_TEXT;
+  u32 result;
+  if (id)
+    result = ldk_ui_widget_input_box_typed(ui, id, edit, capacity, control->rect, input_type);
+  else
+  {
+    ldk_ui_push_id_u32(ui, index);
+    result = ldk_ui_input_box_typed(ui, edit, capacity, input_type);
+    id = ui->last_id;
+    ldk_ui_pop_id(ui);
+  }
+  if (matches && (result & LDK_UI_INPUT_BOX_CHANGED))
+    snprintf(buffer, capacity, "%s", edit);
+  if (result & LDK_UI_INPUT_BOX_CANCELED)
+  {
+    if (matches) state->id = 0u;
+  }
+  else if (ui->focused_id == id && ui->input_box_id == id)
+  {
+    if (!matches)
+    {
+      *state = (LDKEditorGraphValueInput){.owner = control->owner,
+          .pin = control->pin, .axis = index, .type = control->type,
+          .id = id, .variable = control->variable};
+      snprintf(state->text, sizeof(state->text), "%s", edit);
+    }
+  }
+  return result;
+}
+
+static bool s_editor_graph_value_toggle(void *user, bool value)
+{
+  LDKEditorGraphValueControl *control = user;
+  return control->id ? ldk_ui_widget_toggle(control->ui, control->id, value, control->rect) :
+      ldk_ui_toggle(control->ui, value);
+}
+
+static u32 s_editor_graph_value_text(void *user, char *buffer, u32 capacity)
+{
+  LDKEditorGraphValueControl *control = user;
+  return control->id ? ldk_ui_widget_input_box(control->ui, control->id, buffer, capacity, control->rect) :
+      ldk_ui_input_box(control->ui, buffer, capacity);
+}
+
+static bool s_editor_graph_value_vector(void *user, float **values, u32 count)
+{
+  LDKEditorGraphValueControl *control = user;
+  LDKUIRect rect = control->rect;
+  LDKEditorValueControls controls = {.user = control, .strict = true,
+      .number = s_editor_graph_value_number};
+  bool changed = false;
+  if (!control->id) ldk_ui_begin_horizontal(control->ui);
+  for (u32 i = 0; i < count; ++i)
+  {
+    if (control->id)
+    {
+      float gap = 3.0f;
+      float width = fmaxf(0.0f, (rect.w - gap * (count - 1u)) / count);
+      control->rect = (LDKUIRect){rect.x + (width + gap) * i, rect.y, width, rect.h};
+    }
+    changed |= ldki_editor_value_float_edit(&controls, i, values[i]);
+  }
+  if (!control->id) ldk_ui_end_horizontal(control->ui);
+  control->rect = rect;
+  return changed;
+}
+
+static bool s_editor_graph_value_edit(LDKEditorGraphValueControl *control,
+    char *buffer, u32 capacity)
+{
+  LDKTypeRef type = control->type;
+  LDKEditorValueControls controls = {.user = control, .strict = true,
+      .number = s_editor_graph_value_number, .vector = s_editor_graph_value_vector,
+      .toggle = s_editor_graph_value_toggle, .text = s_editor_graph_value_text};
+  if (type == LDK_FIELD_STRING)
+    return ldki_editor_value_edit(&controls, type, buffer, capacity);
+  if (!ldki_editor_value_supported(type))
+  {
+    /* Homogeneous arrays still have their original text representation. */
+    if (!ldk_script_literal_default(type)) return false;
+    if (!buffer[0]) snprintf(buffer, capacity, "%s", ldk_script_literal_default(type));
+    return (s_editor_graph_value_text(control, buffer, capacity) & LDK_UI_INPUT_BOX_CHANGED) != 0;
+  }
+  LDKFunctionValue value;
+  if (!ldk_script_literal_parse(type, buffer, &value) &&
+      !ldk_script_literal_parse(type, ldk_script_literal_default(type), &value)) return false;
+  void *raw = NULL;
+  switch (type)
+  {
+  case LDK_FIELD_BOOL: raw = &value.boolean; break;
+  case LDK_FIELD_I32: raw = &value.int32; break;
+  case LDK_FIELD_U32: raw = &value.uint32; break;
+  case LDK_FIELD_U64: raw = &value.uint64; break;
+  case LDK_FIELD_FLOAT: raw = &value.f32; break;
+  case LDK_FIELD_VEC2: raw = &value.vec2; break;
+  case LDK_FIELD_VEC3: raw = &value.vec3; break;
+  case LDK_FIELD_VEC4: raw = &value.vec4; break;
+  case LDK_FIELD_QUAT: raw = &value.quat; break;
+  default: return false;
+  }
+  return ldki_editor_value_edit(&controls, type, raw, 0u) &&
+      ldk_script_literal_format(&value, buffer, capacity);
+}
+
 static void s_editor_graph_body(LDKUIContext *ui, LDKUIId id, u32 node_id,
     LDKUIRect rect, void *user)
 {
   LDKEditorGraphDemo *graph = user;
   u32 i = s_editor_graph_index(graph, node_id);
   if (i == graph->node_count) return;
-  u32 changed = 0;
-  if (graph->definitions[i].kind == LDK_SCRIPT_NODE_FLOAT)
-    changed = ldk_ui_widget_input_box_typed(ui, id, graph->values[i],
-        32u, rect, LDK_UI_INPUT_TYPE_DECIMAL);
-  else if (graph->definitions[i].kind == LDK_SCRIPT_NODE_STRING)
-    changed = ldk_ui_widget_input_box(ui, id, graph->values[i],
-        sizeof(graph->values[i]), rect);
-  if (changed & LDK_UI_INPUT_BOX_CHANGED) graph->dirty = true;
+  LDKScriptNodeKind kind = graph->definitions[i].kind;
+  if (kind != LDK_SCRIPT_NODE_FLOAT && kind != LDK_SCRIPT_NODE_STRING) return;
+  LDKEditorGraphValueControl control = {.graph = graph, .ui = ui,
+      .owner = node_id, .type = kind == LDK_SCRIPT_NODE_FLOAT ? LDK_FIELD_FLOAT : LDK_FIELD_STRING,
+      .id = id, .rect = rect};
+  if (s_editor_graph_value_edit(&control, graph->values[i], sizeof(graph->values[i])))
+    graph->dirty = true;
 }
 
 static void s_editor_graph_pin_widget(LDKUIContext *ui, LDKUIId id,
@@ -379,7 +562,7 @@ static void s_editor_graph_pin_widget(LDKUIContext *ui, LDKUIId id,
 {
   LDKEditorGraphDemo *graph = user;
   u32 i = s_editor_graph_index(graph, ref.node);
-  LDKFunctionType type;
+  LDKTypeRef type;
   if (i >= graph->node_count || !s_editor_graph_pin_type(graph, ref, false, &type)) return;
   LDKScriptNode *node = &graph->definitions[i];
   u32 p = node->kind == LDK_SCRIPT_NODE_FUNCTION ? ref.pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT :
@@ -387,33 +570,14 @@ static void s_editor_graph_pin_widget(LDKUIContext *ui, LDKUIId id,
   if (p >= LDK_FUNCTION_PARAMETER_CAPACITY) return;
   const char *fallback = ldk_script_literal_default(type);
   if (!fallback) return;
-  char *buffer = type == LDK_FUNCTION_STRING ? node->string :
-      type == LDK_FUNCTION_FLOAT_ARRAY ? node->float_array :
-      type == LDK_FUNCTION_QUAT_ARRAY ? node->quat_array : node->literals[p];
-  u32 capacity = (type == LDK_FUNCTION_STRING || type == LDK_FUNCTION_FLOAT_ARRAY ||
-      type == LDK_FUNCTION_QUAT_ARRAY) ? LDK_FUNCTION_STRING_CAPACITY : LDK_SCRIPT_LITERAL_CAPACITY;
-  if (type == LDK_FUNCTION_BOOL)
-  {
-    bool previous = strcmp(buffer, "true") == 0;
-    bool value = ldk_ui_widget_toggle(ui, id, previous, rect);
-    if (previous != value)
-    {
-      snprintf(buffer, capacity, "%s", value ? "true" : "false");
-      graph->dirty = true;
-    }
-    return;
-  }
-  /* Empty numeric fields use their implicit default. Seed only before drawing,
-   * and keep the edit buffer stable while the widget owns keyboard focus. */
-  if (!buffer[0] && ui->input_box_id != id)
-    snprintf(buffer, capacity, "%s", fallback);
-  LDKUIInputType input_type = LDK_UI_INPUT_TYPE_TEXT;
-  if (type == LDK_FUNCTION_FLOAT) input_type = LDK_UI_INPUT_TYPE_DECIMAL;
-  else if (type == LDK_FUNCTION_I32) input_type = LDK_UI_INPUT_TYPE_INTEGER;
-  else if (type == LDK_FUNCTION_U32 || type == LDK_FUNCTION_U64)
-    input_type = LDK_UI_INPUT_TYPE_UNSIGNED_INTEGER;
-  if (ldk_ui_widget_input_box_typed(ui, id, buffer, capacity, rect, input_type) & LDK_UI_INPUT_BOX_CHANGED)
-    graph->dirty = true;
+  char *buffer = type == LDK_FIELD_STRING ? node->string :
+      type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ? node->float_array :
+      type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ? node->quat_array : node->literals[p];
+  u32 capacity = (type == LDK_FIELD_STRING || type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ||
+      type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT)) ? LDK_FUNCTION_STRING_CAPACITY : LDK_SCRIPT_LITERAL_CAPACITY;
+  LDKEditorGraphValueControl control = {.graph = graph, .ui = ui,
+      .owner = ref.node, .pin = ref.pin, .type = type, .id = id, .rect = rect};
+  if (s_editor_graph_value_edit(&control, buffer, capacity)) graph->dirty = true;
 }
 
 static void s_editor_graph_link_remove(LDKEditorGraphDemo *graph, u32 i)
@@ -767,21 +931,42 @@ static bool s_editor_graph_filter_matches(const char *name, const char *filter)
   return false;
 }
 
-static bool s_editor_graph_variable_add(LDKEditorGraphDemo *graph)
+static bool s_editor_graph_variable_name_available(const LDKEditorGraphDemo *graph,
+    const char *name)
 {
-  if (graph->variable_count >= LDK_SCRIPT_VARIABLE_CAPACITY || graph->next_id >= UINT32_MAX - 1u)
+  if (!name || !name[0] || strlen(name) >= LDK_SCRIPT_VARIABLE_NAME_CAPACITY)
     return false;
-  LDKScriptVariable *v = &graph->variables[graph->variable_count];
-  *v = (LDKScriptVariable){.id = ++graph->next_id, .type = LDK_FUNCTION_FLOAT};
+  for (u32 i = 0; i < graph->variable_count; ++i)
+    if (!strcmp(graph->variables[i].name, name)) return false;
+  return true;
+}
+
+static void s_editor_graph_variable_default_name(const LDKEditorGraphDemo *graph,
+    char *name, size_t capacity)
+{
   for (u32 n = 1u;; ++n)
   {
-    snprintf(v->name, sizeof(v->name), "Variable%u", n);
-    bool exists = false;
-    for (u32 i = 0; i < graph->variable_count; ++i)
-      if (!strcmp(graph->variables[i].name, v->name)) exists = true;
-    if (!exists) break;
+    snprintf(name, capacity, "Variable%u", n);
+    if (s_editor_graph_variable_name_available(graph, name)) return;
   }
-  snprintf(v->initial, sizeof(v->initial), "0.0");
+}
+
+static bool s_editor_graph_variable_add(LDKEditorGraphDemo *graph,
+    LDKTypeRef type, const char *name)
+{
+  if (graph->variable_count >= LDK_SCRIPT_VARIABLE_CAPACITY ||
+      graph->next_id >= UINT32_MAX - 1u ||
+      !s_editor_graph_variable_name_available(graph, name)) return false;
+  bool supported = false;
+  for (u32 i = 0; i < ldk_script_variable_type_count(); ++i)
+    if (ldk_script_variable_type_get(i) == type) supported = true;
+  if (!supported) return false;
+  LDKScriptVariable *v = &graph->variables[graph->variable_count];
+  *v = (LDKScriptVariable){.id = ++graph->next_id, .type = type};
+  snprintf(v->name, sizeof(v->name), "%s", name);
+  const char *fallback = ldk_script_literal_default(type);
+  snprintf(v->initial, sizeof(v->initial), "%s", fallback ? fallback : "");
+  graph->variable_collapsed[graph->variable_count] = false;
   ++graph->variable_count;
   graph->dirty = true;
   return true;
@@ -796,79 +981,289 @@ static void s_editor_graph_spawn_variable(LDKEditorGraphDemo *graph,
   node->variable_type = v->type;
 }
 
-static void s_editor_graph_variables_show(LDKEditorGraphDemo *graph, LDKUIContext *ui, bool readonly)
+static void s_editor_graph_variable_menu(LDKEditorGraphDemo *graph,
+    LDKUIContext *ui, bool readonly)
+{
+  u32 i = s_editor_graph_variable_index(graph, graph->variable_menu_id);
+  if (readonly || i >= graph->variable_count)
+  {
+    ldk_ui_close_popup(ui, S_GRAPH_VARIABLE_POPUP_ID);
+    graph->variable_menu_id = 0u;
+    return;
+  }
+  if (!ldk_ui_begin_popup(ui, S_GRAPH_VARIABLE_POPUP_ID)) return;
+
+  LDKScriptVariable *v = &graph->variables[i];
+  bool referenced = s_editor_graph_variable_referenced(graph, v->id);
+  ldk_ui_push_id_u32(ui, v->id);
+  ldk_ui_label(ui, "Rename");
+  ldk_ui_set_next_width(ui, ldk_ui_px(200.0f));
+  if (ldk_ui_input_box(ui, v->name, sizeof(v->name)) & LDK_UI_INPUT_BOX_CHANGED)
+    graph->dirty = true;
+  ldk_ui_horizontal_line(ui);
+  ldk_ui_begin_disabled(ui, graph->node_count >= S_GRAPH_NODE_CAPACITY);
+  if (ldk_ui_button_flat(ui, "Get"))
+  {
+    s_editor_graph_spawn_variable(graph, v, false);
+    ldk_ui_close_current_popup(ui);
+  }
+  if (ldk_ui_button_flat(ui, "Set"))
+  {
+    s_editor_graph_spawn_variable(graph, v, true);
+    ldk_ui_close_current_popup(ui);
+  }
+  ldk_ui_end_disabled(ui);
+  ldk_ui_begin_disabled(ui, referenced);
+  bool remove = ldk_ui_button_flat(ui, "Delete") && !referenced;
+  ldk_ui_end_disabled(ui);
+  if (remove)
+  {
+    --graph->variable_count;
+    memmove(v, v + 1, (graph->variable_count - i) * sizeof(*v));
+    memmove(&graph->variable_collapsed[i], &graph->variable_collapsed[i + 1u],
+        (graph->variable_count - i) * sizeof(graph->variable_collapsed[0]));
+    graph->dirty = true;
+    graph->variable_menu_id = 0u;
+    ldk_ui_close_current_popup(ui);
+  }
+  ldk_ui_pop_id(ui);
+  ldk_ui_end_popup(ui);
+}
+
+static bool s_editor_graph_asset_variable_edit(LDKEditorContext *editor,
+    LDKScriptVariable *v, bool readonly)
+{
+  LDKUIContext *ui = &editor->ui;
+  const char *filter = NULL;
+  const char *extensions = NULL;
+  switch (v->type)
+  {
+  case LDK_FIELD_ASSET_PREFAB: filter = "Prefab\0*.prefab\0\0"; extensions = "prefab"; break;
+  case LDK_FIELD_ASSET_FONT: filter = "Font\0*.ttf;*.otf\0\0"; extensions = "ttf;otf"; break;
+  case LDK_FIELD_ASSET_TEXTURE_ATLAS: filter = "TextureAtlas\0*.atlas\0\0"; extensions = "atlas"; break;
+  case LDK_FIELD_ASSET_IMAGE: filter = "Image\0*.png;*.jpg;*.jpeg;*.bmp;*.tga\0\0"; extensions = "png;jpg;jpeg;bmp;tga"; break;
+  case LDK_FIELD_ASSET_AUDIO: filter = "Audio\0*.wav;*.mp3;*.flac\0\0"; extensions = "wav;mp3;flac"; break;
+  case LDK_FIELD_ASSET_KEYFRAME_ANIMATION: filter = "KeyframeAnimation\0*.anim\0\0"; extensions = "anim"; break;
+  case LDK_FIELD_ASSET_MESH: filter = "Mesh\0*.mesh\0\0"; extensions = "mesh"; break;
+  case LDK_FIELD_ASSET_MATERIAL: filter = "Material\0*.tml;*.material\0\0"; extensions = "tml;material"; break;
+  case LDK_FIELD_ASSET_SKYBOX: filter = "Skybox\0*.skybox\0\0"; extensions = "skybox"; break;
+  default: return false;
+  }
+  LDKAssetInfo info = {0};
+  if (v->initial[0]) ldk_asset_path_set(&info.asset_path, v->initial);
+  XFSPath selected = {0};
+  ldk_ui_begin_horizontal(ui);
+  LDKEditorUIRowSlotAction action = ldk_editor_ui_asset_slot(editor,
+      v->initial[0] ? &info : NULL, readonly, true, v->initial[0] != 0,
+      "Choose asset", filter, &selected);
+  ldk_ui_end_horizontal(ui);
+  if (readonly) return false;
+  if (action == LDK_EDITOR_UI_ROW_SLOT_CLEAR)
+  {
+    v->initial[0] = 0;
+    return true;
+  }
+  if (action != LDK_EDITOR_UI_ROW_SLOT_ASSIGN) return false;
+  LDKAssetPath path = {0};
+  if (!ldki_editor_asset_path_validate(editor, &selected, "Asset",
+      "Choose an asset inside the project's runtree folder.", &path)) return false;
+  const char *extension = strrchr(path.buf, '.');
+  bool valid = false;
+  if (extension)
+  {
+    ++extension;
+    size_t length = strlen(extension);
+    for (const char *p = extensions; *p;)
+    {
+      const char *end = strchr(p, ';');
+      size_t n = end ? (size_t)(end - p) : strlen(p);
+      if (n == length)
+      {
+        size_t j = 0;
+        while (j < n && tolower((unsigned char)p[j]) ==
+            tolower((unsigned char)extension[j])) ++j;
+        if (j == n) { valid = true; break; }
+      }
+      if (!end) break;
+      p = end + 1;
+    }
+  }
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  LDKAssetSourceFile file;
+  if (!valid)
+  {
+    ldki_editor_log_error(editor, "Asset extension does not match the variable type.");
+    return false;
+  }
+  if (!source || !ldk_asset_source_find(source, path.buf, &file))
+  {
+    ldki_editor_log_error(editor, "Asset not found in the asset source.");
+    return false;
+  }
+
+  /* A .tml file is not necessarily a material. Use the same loader as
+   * the Inspector and reject missing placeholders before persisting a GUID. */
+  if (v->type == LDK_FIELD_ASSET_MATERIAL)
+  {
+    LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+    LDKMaterialIOContext context = {.assets = assets};
+    LDKMaterialIOResult result = {0};
+    LDKAssetMaterial asset = ldk_asset_manager_material_load_shared(
+        &context, path.buf, &result);
+    const LDKAssetMaterialData *data = !x_handle_is_null(asset.h) && assets ?
+        ldk_asset_manager_material_get_const(assets, asset) : NULL;
+    if (!data || data->is_missing)
+    {
+      ldki_editor_log_error(editor, result.error[0] ? result.error :
+          "The selected material could not be loaded.");
+      return false;
+    }
+  }
+  else if (v->type == LDK_FIELD_ASSET_SKYBOX)
+  {
+    LDKSkyboxIOContext context = {.assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER)};
+    LDKSkyboxIOResult result = {0};
+    LDKAssetSkybox asset = ldk_asset_manager_skybox_load_shared(
+        &context, path.buf, &result);
+    if (x_handle_is_null(asset.h))
+    {
+      ldki_editor_log_error(editor, result.error[0] ? result.error :
+          "The selected skybox could not be loaded.");
+      return false;
+    }
+  }
+  char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+  if (!ldk_asset_source_reference_for_path(source, path.buf, reference) ||
+      !ldk_asset_source_registry_flush(source))
+  {
+    ldki_editor_log_error(editor, "Cannot persist asset reference.");
+    return false;
+  }
+  snprintf(v->initial, sizeof(v->initial), "%s", reference);
+  return true;
+}
+
+static void s_editor_graph_variables_show(LDKEditorContext *editor,
+    LDKEditorGraphDemo *graph, LDKUIContext *ui, bool readonly)
 {
   static bool expanded = true;
+  static char new_name[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
+  static u32 selected_type;
   expanded = ldk_ui_tree_node(ui, "Variables", expanded, 0, 0);
-  if (!expanded) return;
-  ldk_ui_begin_disabled(ui, readonly);
-  ldk_ui_begin_disabled(ui, graph->variable_count >= LDK_SCRIPT_VARIABLE_CAPACITY);
-  if (ldk_ui_button(ui, "+ Variable")) s_editor_graph_variable_add(graph);
+  if (!expanded)
+  {
+    ldk_ui_close_popup(ui, S_GRAPH_VARIABLE_POPUP_ID);
+    ldk_ui_close_popup(ui, S_GRAPH_VARIABLE_CREATE_POPUP_ID);
+    graph->variable_menu_id = 0u;
+    return;
+  }
+  ldk_ui_begin_disabled(ui, readonly || graph->variable_count >= LDK_SCRIPT_VARIABLE_CAPACITY);
+  if (ldk_ui_button(ui, "+ Variable"))
+  {
+    s_editor_graph_variable_default_name(graph, new_name, sizeof(new_name));
+    selected_type = 0u;
+    ldk_ui_open_popup(ui, S_GRAPH_VARIABLE_CREATE_POPUP_ID);
+  }
   ldk_ui_end_disabled(ui);
-  for (u32 i = 0; i < graph->variable_count;)
+
+  if (readonly) ldk_ui_close_popup(ui, S_GRAPH_VARIABLE_CREATE_POPUP_ID);
+  if (ldk_ui_begin_popup(ui, S_GRAPH_VARIABLE_CREATE_POPUP_ID))
+  {
+    const char *types[32];
+    u32 count = ldk_script_variable_type_count();
+    if (count > sizeof(types) / sizeof(types[0])) count = sizeof(types) / sizeof(types[0]);
+    for (u32 t = 0; t < count; ++t)
+      types[t] = s_editor_graph_type_name(ldk_script_variable_type_get(t));
+    if (selected_type >= count) selected_type = 0u;
+    ldk_ui_label(ui, "Name");
+    ldk_ui_set_next_width(ui, ldk_ui_px(200.0f));
+    ldk_ui_input_box(ui, new_name, sizeof(new_name));
+    ldk_ui_label(ui, "Type");
+    ldk_ui_set_next_width(ui, ldk_ui_px(200.0f));
+    selected_type = ldk_ui_combo_box(ui, types, count, selected_type);
+    bool can_create = !readonly && selected_type < count &&
+        graph->variable_count < LDK_SCRIPT_VARIABLE_CAPACITY &&
+        s_editor_graph_variable_name_available(graph, new_name);
+    ldk_ui_begin_disabled(ui, !can_create);
+    if (ldk_ui_button(ui, "Create") && can_create)
+    {
+      if (s_editor_graph_variable_add(graph, ldk_script_variable_type_get(selected_type), new_name))
+        ldk_ui_close_current_popup(ui);
+    }
+    ldk_ui_end_disabled(ui);
+    ldk_ui_end_popup(ui);
+  }
+
+  for (u32 i = 0; i < graph->variable_count; ++i)
   {
     LDKScriptVariable *v = &graph->variables[i];
     ldk_ui_push_id_u32(ui, v->id);
-    ldk_ui_label(ui, "Name");
-    if (ldk_ui_input_box(ui, v->name, sizeof(v->name)) & LDK_UI_INPUT_BOX_CHANGED)
-      graph->dirty = true;
-    const char *types[LDK_FUNCTION_U64];
-    for (u32 t = 0; t < LDK_FUNCTION_U64; ++t)
-      types[t] = s_editor_graph_type_name((LDKFunctionType)(t + 1u));
-    bool referenced = s_editor_graph_variable_referenced(graph, v->id);
-    ldk_ui_begin_disabled(ui, referenced);
-    ldk_ui_label(ui, "Type");
-    u32 type = ldk_ui_combo_box(ui, types, LDK_FUNCTION_U64, (u32)v->type - 1u) + 1u;
-    if (!readonly && !referenced && type <= LDK_FUNCTION_U64 && type != (u32)v->type)
+    char title[LDK_SCRIPT_VARIABLE_NAME_CAPACITY + 64u];
+    snprintf(title, sizeof(title), "%s (%s)", v->name,
+        s_editor_graph_type_name(v->type));
+    graph->variable_collapsed[i] = !ldk_ui_tree_node(ui, title,
+        !graph->variable_collapsed[i], 1u, LDK_UI_TREE_NODE_NONE);
+
+    if (!readonly && ui->mouse && ui->current_window &&
+        ui->hovered_window_id == ui->current_window->id &&
+        ldk_os_mouse_button_down((LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_RIGHT))
     {
-      v->type = (LDKFunctionType)type;
-      const char *fallback = ldk_script_literal_default(v->type);
-      snprintf(v->initial, sizeof(v->initial), "%s", fallback ? fallback : "");
-      graph->dirty = true;
-    }
-    ldk_ui_end_disabled(ui);
-    ldk_ui_label(ui, "Initial value");
-    if (v->type == LDK_FUNCTION_BOOL)
-    {
-      bool previous = !strcmp(v->initial, "true");
-      bool value = ldk_ui_toggle(ui, previous);
-      if (previous != value)
+      LDKPoint cursor = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
+      LDKUIRect rect = ldk_ui_last_bounding_rect(ui);
+      if (ldk_rectf_contains(&rect, (float)cursor.x, (float)cursor.y) &&
+          ldk_rectf_contains(&ui->clip_rect, (float)cursor.x, (float)cursor.y))
       {
-        snprintf(v->initial, sizeof(v->initial), "%s", value ? "true" : "false");
-        graph->dirty = true;
+        graph->variable_menu_id = v->id;
+        ldk_ui_close_all_popups(ui);
+        ldk_ui_open_popup_at(ui, S_GRAPH_VARIABLE_POPUP_ID,
+            (LDKUIPoint){(float)cursor.x, (float)cursor.y});
       }
     }
-    else if (ldk_script_literal_default(v->type))
+
+    if (!graph->variable_collapsed[i])
     {
-      LDKUIInputType input_type = LDK_UI_INPUT_TYPE_TEXT;
-      if (v->type == LDK_FUNCTION_FLOAT) input_type = LDK_UI_INPUT_TYPE_DECIMAL;
-      else if (v->type == LDK_FUNCTION_I32) input_type = LDK_UI_INPUT_TYPE_INTEGER;
-      else if (v->type == LDK_FUNCTION_U32 || v->type == LDK_FUNCTION_U64)
-        input_type = LDK_UI_INPUT_TYPE_UNSIGNED_INTEGER;
-      if (ldk_ui_input_box_typed(ui, v->initial, sizeof(v->initial), input_type) & LDK_UI_INPUT_BOX_CHANGED)
-        graph->dirty = true;
+      /* One property row: type | value. All rows share the splitter width. */
+      float width = ui->current_layout->content_rect.w;
+      float spacing = ui->current_layout->spacing;
+      const float splitter_width = 8.0f;
+      float indent = fminf(LDK_UI_TREE_NODE_INDENT_WIDTH +
+          LDK_UI_TREE_NODE_CHEVRON_WIDTH + spacing, width * 0.1f);
+      float available = fmaxf(0.0f, width - indent - splitter_width - 3.0f * spacing);
+      float min_type = fminf(56.0f, available * 0.35f);
+      float max_type = fmaxf(min_type, available - fminf(80.0f, available * 0.5f));
+      float type_width = fminf(max_type, fmaxf(min_type, s_graph_variable_type_width));
+      float value_width = available - type_width;
+      ldk_ui_set_next_size(ui, ldk_ui_px(width), ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+      ldk_ui_begin_horizontal(ui);
+      ldk_ui_set_next_width(ui, ldk_ui_px(indent));
+      ldk_ui_spacer(ui);
+      ldk_ui_set_next_width(ui, ldk_ui_px(type_width));
+      ldk_ui_label(ui, s_editor_graph_type_name(v->type));
+      ldk_ui_set_next_size(ui, ldk_ui_px(splitter_width), ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+      float resized = ldk_ui_resize_handle_vertical(ui, type_width, min_type, max_type);
+      if (resized != type_width) s_graph_variable_type_width = resized;
+
+      ldk_ui_begin_disabled(ui, readonly);
+      ldk_ui_set_next_width(ui, ldk_ui_px(value_width));
+      if (ldk_script_type_is_asset(v->type))
+      {
+        if (s_editor_graph_asset_variable_edit(editor, v, readonly)) graph->dirty = true;
+      }
+      else if (ldk_script_literal_default(v->type))
+      {
+        LDKEditorGraphValueControl control = {.graph = graph, .ui = ui,
+            .owner = v->id, .type = v->type, .variable = true};
+        if (s_editor_graph_value_edit(&control, v->initial, sizeof(v->initial)))
+          graph->dirty = true;
+      }
+      else
+        ldk_ui_label(ui, v->type == LDK_FIELD_ENTITY ? "None" : "Identity");
+      ldk_ui_end_disabled(ui);
+      ldk_ui_end_horizontal(ui);
     }
-    else ldk_ui_label(ui, v->type == LDK_FUNCTION_ENTITY || v->type == LDK_FUNCTION_PREFAB ? "None" : "Identity");
-    ldk_ui_begin_horizontal(ui);
-    ldk_ui_begin_disabled(ui, graph->node_count >= S_GRAPH_NODE_CAPACITY);
-    if (ldk_ui_button(ui, "Get")) s_editor_graph_spawn_variable(graph, v, false);
-    if (ldk_ui_button(ui, "Set")) s_editor_graph_spawn_variable(graph, v, true);
-    ldk_ui_end_disabled(ui);
-    ldk_ui_begin_disabled(ui, referenced);
-    bool remove = ldk_ui_button(ui, "Delete") && !referenced && !readonly;
-    ldk_ui_end_disabled(ui);
-    ldk_ui_end_horizontal(ui);
     ldk_ui_pop_id(ui);
-    ldk_ui_horizontal_line(ui);
-    if (remove)
-    {
-      --graph->variable_count;
-      memmove(v, v + 1, (graph->variable_count - i) * sizeof(*v));
-      graph->dirty = true;
-    }
-    else ++i;
   }
-  ldk_ui_end_disabled(ui);
+  s_editor_graph_variable_menu(graph, ui, readonly);
 }
 
 static const char *s_editor_graph_builtin_label(LDKScriptNodeKind kind)
@@ -920,7 +1315,7 @@ static bool s_editor_graph_group_open(LDKUIContext *ui, const char *name, bool f
   return filtering || clicked;
 }
 
-static void s_editor_graph_catalog_show(LDKEditorGraphDemo *graph,
+static void s_editor_graph_catalog_show(LDKEditorContext *editor, LDKEditorGraphDemo *graph,
     LDKUIContext *ui, bool readonly)
 {
   static char filter[128];
@@ -934,7 +1329,7 @@ static void s_editor_graph_catalog_show(LDKEditorGraphDemo *graph,
   if (height <= 0.0f) return;
   ldk_ui_set_next_height(ui, ldk_ui_px(height));
   scroll = ldk_ui_begin_scrollview(ui, scroll, LDK_UI_SCROLL_VERTICAL | LDK_UI_SCROLL_IF_NEEDED);
-  s_editor_graph_variables_show(graph, ui, readonly);
+  s_editor_graph_variables_show(editor, graph, ui, readonly);
   ldk_ui_horizontal_line(ui);
   ldk_ui_push_id_cstr(ui, "builtin_nodes");
   for (u32 g = 0; g < sizeof(builtin_groups) / sizeof(builtin_groups[0]); ++g)
@@ -1043,7 +1438,7 @@ static void s_editor_graph_sidebar_show(LDKEditorContext *editor,
     s_editor_graph_save(editor, true);
   ldk_ui_end_disabled(ui);
   ldk_ui_horizontal_line(ui);
-  s_editor_graph_catalog_show(graph, ui, readonly);
+  s_editor_graph_catalog_show(editor, graph, ui, readonly);
 }
 
 static void s_editor_graph_toolbar_show(LDKEditorContext *editor,

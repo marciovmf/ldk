@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define LDK_SCRIPT_TML_VERSION 3u
+#define LDK_SCRIPT_TML_VERSION 4u
 #define LDK_SCRIPT_VARIABLE_CAPACITY 32u
 #define LDK_SCRIPT_VARIABLE_NAME_CAPACITY 64u
 #define LDK_SCRIPT_NODE_CAPACITY 64u
@@ -117,7 +117,7 @@ typedef struct LDKScriptNode
   char float_array[LDK_FUNCTION_STRING_CAPACITY];
   char quat_array[LDK_FUNCTION_STRING_CAPACITY];
   u32 variable_id;
-  LDKFunctionType variable_type;
+  LDKTypeRef variable_type;
 } LDKScriptNode;
 
 typedef struct LDKScriptLink
@@ -130,7 +130,7 @@ typedef struct LDKScriptLink
 typedef struct LDKScriptVariable
 {
   u32 id;
-  LDKFunctionType type;
+  LDKTypeRef type;
   char name[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
   char initial[LDK_FUNCTION_STRING_CAPACITY];
 } LDKScriptVariable;
@@ -151,16 +151,44 @@ typedef struct LDKScriptResult
 
 /** Resolve a reflected function by name and verify its saved signature. */
 LDK_API const LDKFunctionMeta *ldk_script_node_function(const LDKScriptNode *node);
-/** Execution pins have type LDK_FUNCTION_VOID; false means unknown pin. */
+/** Execution pins have type LDK_FIELD_VOID; false means unknown pin. */
 LDK_API bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
-    bool output, LDKFunctionType *type);
+    bool output, LDKTypeRef *type);
 /** Names and pins of additional intrinsic nodes; NULL for legacy/native nodes. */
 LDK_API const char *ldk_script_builtin_name(LDKScriptNodeKind kind);
 LDK_API const char *ldk_script_builtin_pin_name(LDKScriptNodeKind kind, u32 pin, bool output);
+/** True for reflected asset handles supported by script variables. */
+LDK_API bool ldk_script_type_is_asset(LDKTypeRef type);
+/** Types supported by the current script value storage, excluding execution. */
+LDK_API u32 ldk_script_variable_type_count(void);
+LDK_API LDKTypeRef ldk_script_variable_type_get(u32 index);
 /** Default text for inline-editable scalar/vector types; NULL for link-only types. */
-LDK_API const char *ldk_script_literal_default(LDKFunctionType type);
+LDK_API const char *ldk_script_literal_default(LDKTypeRef type);
 /** Parse a scalar/vector literal, or a string, without exposing pointers. */
-LDK_API bool ldk_script_literal_parse(LDKFunctionType type, const char *text, LDKFunctionValue *out);
+LDK_API bool ldk_script_literal_parse(LDKTypeRef type, const char *text, LDKFunctionValue *out);
+/** Format an editable scalar/vector/string using the shared value codec. */
+LDK_API bool ldk_script_literal_format(const LDKFunctionValue *value, char *out, size_t capacity);
+/* Value-based adapters for native asset operations requiring pointer contexts
+ * or returning borrowed data. Assets remain manager-owned. */
+//@function category=Mesh string=path
+LDK_API LDKAssetMesh ldk_script_mesh_load(const char *path);
+//@function category=Material string=path
+LDK_API LDKAssetMaterial ldk_script_material_load(const char *path);
+//@function category=Skybox string=path
+LDK_API LDKAssetSkybox ldk_script_skybox_load(const char *path);
+//@function category=Material
+LDK_API bool ldk_script_material_is_alive(LDKAssetMaterial asset);
+//@function category=Skybox
+LDK_API bool ldk_script_skybox_is_alive(LDKAssetSkybox asset);
+//@function category=Audio
+LDK_API bool ldk_script_audio_play(LDKAssetAudio asset);
+//@function category=Image out
+LDK_API bool ldk_script_image_size(LDKAssetImage asset, u32 *width, u32 *height);
+//@function category=TextureAtlas
+LDK_API u32 ldk_script_atlas_region_count(LDKAssetTextureAtlas asset);
+//@function category=TextureAtlas
+LDK_API LDKAssetImage ldk_script_atlas_image(LDKAssetTextureAtlas asset);
+
 /** Validate structure, pin directions/types, single input sources and cycles. */
 LDK_API bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result);
 /** Parse TML into a graph. On failure, out is unchanged. */

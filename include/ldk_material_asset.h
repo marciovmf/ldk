@@ -32,6 +32,7 @@ extern "C"
    * @return An invalid or empty handle.
    * @group ldk.asset.material
    */
+  //@function pure category=Material
   LDK_API LDKAssetMaterial ldk_asset_material_null(void);
   /**
    * @brief Get read-only access to the asset manager material.

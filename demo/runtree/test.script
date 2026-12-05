@@ -1,37 +1,55 @@
 script:
-  version: 3
+  version: 4
   variables:
     - id: 10
-      type: 1
+      type: 3
       name: "velocity"
-      initial: "6"
+      initial: 6.00000000
+    - id: 15
+      type: 0
+      name: "Foo"
+      initial: false
+    - id: 23
+      type: 0
+      name: "Variable1"
+      initial: false
   nodes:
     - id: 1
       kind: "OnSceneStart"
-      x: 662.000000
-      y: 17.0000000
+      x: 482.000000
+      y: 10.0000000
     - id: 3
       kind: "Add"
       x: 519.000000
       y: 128.000000
-      input_0: "3"
-      input_1: "1.8"
+      input_0: 3.00000000
+      input_1: 1.79999995
     - id: 4
       kind: "Print"
-      x: 932.000000
-      y: 14.0000000
+      x: 1286.00000
+      y: 105.000000
     - id: 13
       kind: "GetVariable"
-      x: 126.000000
-      y: 129.000000
+      x: 166.000000
+      y: 141.000000
       variable: 10
-      variable_type: 1
+      variable_type: 3
+    - id: 16
+      kind: "BoolEqual"
+      x: 531.000000
+      y: 346.000000
+      input_1: true
+    - id: 19
+      kind: "Branch"
+      x: 910.000000
+      y: 13.0000000
+    - id: 25
+      kind: "GetVariable"
+      x: 145.000000
+      y: 351.000000
+      variable: 23
+      variable_type: 0
   links:
-    - id: 5
-      from_node: 1
-      from_pin: 2
-      to_node: 4
-      to_pin: 1
     - id: 9
       from_node: 3
       from_pin: 5
@@ -41,4 +59,24 @@ script:
       from_node: 13
       from_pin: 5
       to_node: 3
+      to_pin: 3
+    - id: 20
+      from_node: 1
+      from_pin: 2
+      to_node: 19
+      to_pin: 1
+    - id: 21
+      from_node: 16
+      from_pin: 5
+      to_node: 19
+      to_pin: 3
+    - id: 22
+      from_node: 19
+      from_pin: 2
+      to_node: 4
+      to_pin: 1
+    - id: 26
+      from_node: 25
+      from_pin: 5
+      to_node: 16
       to_pin: 3

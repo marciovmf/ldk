@@ -6,6 +6,7 @@
 #define LDK_FUNCTION_H
 
 #include <ldk_common.h>
+#include <ldk_type.h>
 #include <ldk_asset.h>
 #include <module/ldk_entity.h>
 #include <stdx/stdx_math.h>
@@ -19,29 +20,6 @@ extern "C" {
 #define LDK_FUNCTION_ARRAY_CAPACITY 8u
 #define LDK_FUNCTION_NAME_CAPACITY 128u
 #define LDK_FUNCTION_STRING_CAPACITY (LDK_ASSET_PATH_MAX_LENGTH + 1u)
-
-typedef enum LDKFunctionType
-{
-  LDK_FUNCTION_VOID,
-  LDK_FUNCTION_FLOAT,
-  LDK_FUNCTION_BOOL,
-  LDK_FUNCTION_U32,
-  LDK_FUNCTION_ENTITY,
-  LDK_FUNCTION_VEC3,
-  LDK_FUNCTION_PREFAB,
-  LDK_FUNCTION_STRING,
-  LDK_FUNCTION_I32,
-  LDK_FUNCTION_VEC2,
-  LDK_FUNCTION_VEC4,
-  LDK_FUNCTION_QUAT,
-  LDK_FUNCTION_QUATDUAL,
-  LDK_FUNCTION_MAT2,
-  LDK_FUNCTION_MAT3,
-  LDK_FUNCTION_MAT4,
-  LDK_FUNCTION_FLOAT_ARRAY,
-  LDK_FUNCTION_QUAT_ARRAY,
-  LDK_FUNCTION_U64
-} LDKFunctionType;
 
 typedef struct LDKFunctionFloatArray
 {
@@ -57,7 +35,7 @@ typedef struct LDKFunctionQuatArray
 
 typedef struct LDKFunctionValue
 {
-  LDKFunctionType type;
+  LDKTypeRef type;
   union
   {
     float f32;
@@ -77,6 +55,14 @@ typedef struct LDKFunctionValue
     LDKFunctionFloatArray float_array;
     LDKFunctionQuatArray quat_array;
     LDKAssetPrefab prefab;
+    LDKAssetFont font;
+    LDKAssetTextureAtlas atlas;
+    LDKAssetImage image;
+    LDKAssetAudio audio;
+    LDKAssetKeyframeAnimation animation;
+    LDKAssetMesh mesh;
+    LDKAssetMaterial material;
+    LDKAssetSkybox skybox;
     char string[LDK_FUNCTION_STRING_CAPACITY];
   };
 } LDKFunctionValue;
@@ -84,7 +70,7 @@ typedef struct LDKFunctionValue
 typedef struct LDKFunctionParameter
 {
   const char *name;
-  LDKFunctionType type;
+  LDKTypeRef type;
 } LDKFunctionParameter;
 
 /** Generated invoker writes slot 0 (return) and output_count additional slots. */
@@ -96,7 +82,7 @@ typedef struct LDKFunctionMeta
   const char *name;
   u32 signature;
   bool pure;
-  LDKFunctionType return_type;
+  LDKTypeRef return_type;
   u32 parameter_count;
   LDKFunctionParameter parameters[LDK_FUNCTION_PARAMETER_CAPACITY];
   LDKFunctionInvokeFn invoke;

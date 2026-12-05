@@ -1,4 +1,5 @@
 #include "ldk_editor_inspector_private.h"
+#include "ldk_editor_value.h"
 #include "ldk_editor_undo_property.h"
 #include "ldk_editor_asset_field.h"
 #include "ldk_editor_console.h"
@@ -141,16 +142,8 @@ static u32 s_editor_inspector_field_input_box(LDKUIContext *ui,
     }
   }
 
-  LDKUIInputType input_type = LDK_UI_INPUT_TYPE_DECIMAL;
-  if (!float_value && field->type == LDK_FIELD_U32)
-  {
-    input_type = LDK_UI_INPUT_TYPE_UNSIGNED_INTEGER;
-  }
-  else if (!float_value && (field->type == LDK_FIELD_I32 ||
-                                field->type == LDK_FIELD_ENUM))
-  {
-    input_type = LDK_UI_INPUT_TYPE_INTEGER;
-  }
+  LDKUIInputType input_type = ldki_editor_value_input_type(
+      float_value ? LDK_FIELD_FLOAT : field->type);
 
   result = s_editor_inspector_input_box(ui, input_buffer,
       LDK_EDITOR_INSPECTOR_INPUT_CAPACITY, input_type);
@@ -182,67 +175,9 @@ static u32 s_editor_inspector_field_input_box(LDKUIContext *ui,
   return result;
 }
 
-static bool s_editor_inspector_parse_i32(const char *text, i32 *out_value)
-{
-  char *end = NULL;
-  long value;
-
-  if (!text || !out_value)
-  {
-    return false;
-  }
-
-  value = strtol(text, &end, 10);
-
-  if (end == text)
-  {
-    return false;
-  }
-
-  *out_value = (i32)value;
-  return true;
-}
-
-static bool s_editor_inspector_parse_u32(const char *text, u32 *out_value)
-{
-  char *end = NULL;
-  unsigned long value;
-
-  if (!text || !out_value)
-  {
-    return false;
-  }
-
-  value = strtoul(text, &end, 10);
-
-  if (end == text)
-  {
-    return false;
-  }
-
-  *out_value = (u32)value;
-  return true;
-}
-
 bool ldki_editor_inspector_parse_float(const char *text, float *out_value)
 {
-  char *end = NULL;
-  float value;
-
-  if (!text || !out_value)
-  {
-    return false;
-  }
-
-  value = strtof(text, &end);
-
-  if (end == text)
-  {
-    return false;
-  }
-
-  *out_value = value;
-  return true;
+  return ldki_editor_value_parse_float(text, out_value, false);
 }
 
 static void s_editor_inspector_field_value_format(char *out, size_t out_size,
@@ -397,48 +332,32 @@ static u32 s_editor_inspector_numeric_row_input(LDKUIContext *ui, void *user,
       float_value);
 }
 
-static bool s_editor_inspector_float_input(LDKUIContext *ui, LDKEntity entity,
-    u32 component_type, const LDKComponentFieldMeta *field, u32 value_index,
-    float *value, bool readonly)
+typedef struct LDKInspectorValueAxis
 {
-  char buffer[LDK_EDITOR_INSPECTOR_INPUT_CAPACITY];
-  float original;
-  float parsed;
-  u32 result;
+  LDKUIContext *ui;
+  LDKInspectorNumericRowContext *context;
+  bool readonly;
+} LDKInspectorValueAxis;
 
-  if (!value)
-  {
-    return false;
-  }
-
-  original = *value;
-
-  ldk_ui_begin_disabled(ui, readonly);
-  result = s_editor_inspector_field_input_box(ui, entity, component_type, field,
-      value_index, buffer, (u32)sizeof(buffer), &original);
-  ldk_ui_end_disabled(ui);
-
-  if (readonly || (result & LDK_UI_INPUT_BOX_CHANGED) == 0)
-  {
-    return false;
-  }
-
-  if (!ldki_editor_inspector_parse_float(buffer, &parsed))
-  {
-    *value = original;
-    return false;
-  }
-
-  *value = parsed;
-  return true;
+static u32 s_editor_inspector_axis_number(void *user, LDKFieldType type,
+    u32 index, char *buffer, u32 capacity, const float *value)
+{
+  (void)type;
+  LDKInspectorValueAxis *axis = user;
+  ldk_ui_begin_disabled(axis->ui, axis->readonly);
+  u32 result = s_editor_inspector_numeric_row_input(axis->ui, axis->context,
+      index, buffer, capacity, value);
+  ldk_ui_end_disabled(axis->ui);
+  return axis->readonly ? LDK_UI_INPUT_BOX_NONE : result;
 }
 
 bool ldki_editor_inspector_vector_row_input(LDKUIContext *ui, void *user,
     u32 index, float *value, bool readonly)
 {
-  LDKInspectorNumericRowContext *context = user;
-  return s_editor_inspector_float_input(ui, context->entity,
-      context->component_type, context->field, index, value, readonly);
+  LDKInspectorValueAxis axis = {ui, user, readonly};
+  LDKEditorValueControls controls = {.user = &axis,
+      .number = s_editor_inspector_axis_number};
+  return ldki_editor_value_float_edit(&controls, index, value);
 }
 
 /* Generic reflected edits use the same writer as animation playback.
@@ -930,6 +849,69 @@ static LDKEditorUIUndoProperty s_editor_inspector_undo_property(
   return property;
 }
 
+/* Property-row geometry and undo stay in the Inspector adapter. */
+typedef struct LDKInspectorValueRow
+{
+  LDKEditorContext *editor;
+  const char *label;
+  LDKInspectorNumericRowContext numeric;
+  bool readonly;
+  const LDKEditorUIUndoProperty *undo;
+} LDKInspectorValueRow;
+
+static u32 s_editor_inspector_value_number(void *user, LDKFieldType type,
+    u32 index, char *buffer, u32 capacity, const float *value)
+{
+  (void)index;
+  LDKInspectorValueRow *row = user;
+  u32 result;
+  if (type == LDK_FIELD_FLOAT)
+    result = ldk_editor_ui_row_float(row->editor, row->label,
+        s_editor_inspector_row_group_depth, buffer, capacity, value,
+        row->readonly, s_editor_inspector_numeric_row_input, &row->numeric, row->undo);
+  else if (type == LDK_FIELD_I32)
+    result = ldk_editor_ui_row_int(row->editor, row->label,
+        s_editor_inspector_row_group_depth, buffer, capacity,
+        row->readonly, s_editor_inspector_numeric_row_input, &row->numeric, row->undo);
+  else
+    result = ldk_editor_ui_row_uint(row->editor, row->label,
+        s_editor_inspector_row_group_depth, buffer, capacity,
+        row->readonly, s_editor_inspector_numeric_row_input, &row->numeric, row->undo);
+  return row->readonly ? LDK_UI_INPUT_BOX_NONE : result;
+}
+
+static bool s_editor_inspector_value_vector(void *user, float **values, u32 count)
+{
+  LDKInspectorValueRow *row = user;
+  if (count == 2u)
+    return ldk_editor_ui_row_vec2(row->editor, row->label,
+        s_editor_inspector_row_group_depth, values, row->readonly,
+        ldki_editor_inspector_vector_row_input, &row->numeric, row->undo);
+  if (count == 3u)
+    return ldk_editor_ui_row_vec3(row->editor, row->label,
+        s_editor_inspector_row_group_depth, values, row->readonly,
+        ldki_editor_inspector_vector_row_input, &row->numeric, row->undo);
+  return ldk_editor_ui_row_vec4(row->editor, row->label,
+      s_editor_inspector_row_group_depth, values, row->readonly,
+      ldki_editor_inspector_vector_row_input, &row->numeric, row->undo);
+}
+
+static bool s_editor_inspector_value_toggle(void *user, bool value)
+{
+  LDKInspectorValueRow *row = user;
+  bool next = ldk_editor_ui_row_bool(row->editor, row->label,
+      s_editor_inspector_row_group_depth, value, row->readonly, row->undo);
+  return row->readonly ? value : next;
+}
+
+static u32 s_editor_inspector_value_text(void *user, char *buffer, u32 capacity)
+{
+  LDKInspectorValueRow *row = user;
+  u32 result = ldk_editor_ui_row_text(row->editor, row->label,
+      s_editor_inspector_row_group_depth, buffer, capacity, row->readonly, row->undo);
+  return row->readonly ? LDK_UI_INPUT_BOX_NONE : result;
+}
+
 void ldki_editor_inspector_field_draw(
     LDKEditorContext *editor, LDKEntity entity,
     u32 component_type, const LDKComponentMeta *meta,
@@ -1110,19 +1092,10 @@ void ldki_editor_inspector_field_draw(
     return;
   }
 
-  bool specialized_row = field->type == LDK_FIELD_BOOL ||
-      field->type == LDK_FIELD_STRING ||
-      (field->type == LDK_FIELD_ENUM && field->enum_meta) ||
-      (field->type == LDK_FIELD_U32 &&
-          field->widget == LDK_FIELD_WIDGET_COLOR) ||
-      field->type == LDK_FIELD_I32 ||
-      (field->type == LDK_FIELD_ENUM && !field->enum_meta) ||
-      field->type == LDK_FIELD_VEC2 ||
-      field->type == LDK_FIELD_VEC3 ||
-      field->type == LDK_FIELD_VEC4 ||
-      field->type == LDK_FIELD_QUAT ||
-      (field->type == LDK_FIELD_U32 && field->widget != LDK_FIELD_WIDGET_COLOR) ||
-      field->type == LDK_FIELD_FLOAT;
+  /* Preserve the Inspector's current read-only presentation of raw u64
+   * fields (atlas-region fields are handled above). */
+  bool specialized_row = field->type == LDK_FIELD_ENUM ||
+      (field->type != LDK_FIELD_U64 && ldki_editor_value_supported(field->type));
   if (!specialized_row)
   {
     ldki_editor_inspector_row_begin(editor, display_name);
@@ -1177,276 +1150,102 @@ void ldki_editor_inspector_field_draw(
     return;
   }
 
-  switch (field->type)
+  if (field->type == LDK_FIELD_U32 && field->widget == LDK_FIELD_WIDGET_COLOR)
   {
-  case LDK_FIELD_BOOL:
+    rgba32 color = *(rgba32 *)field_value;
+    if (ldk_editor_ui_row_color(editor, display_name,
+            s_editor_inspector_row_group_depth, &color, readonly, undo_meta))
+    {
+      if (component_type)
+        (void)s_editor_inspector_property_write(entity, component_type, field, &color);
+      else
+        *(rgba32 *)field_value = color;
+    }
+    ldk_ui_pop_id(ui);
+    return;
+  }
+  if (field->type == LDK_FIELD_FLOAT && field->widget == LDK_FIELD_WIDGET_SLIDER &&
+      field->min_value < field->max_value)
   {
-    bool value = *(bool *)field_value;
-
-    value = ldk_editor_ui_row_bool(editor, display_name,
-        s_editor_inspector_row_group_depth, value, readonly, undo_meta);
-
-    if (!readonly && value != *(bool *)field_value)
+    float value = ldk_editor_ui_row_slider_float(editor, display_name,
+        s_editor_inspector_row_group_depth, *(float *)field_value,
+        field->min_value, field->max_value, readonly, undo_meta);
+    if (!readonly)
     {
       if (component_type)
         (void)s_editor_inspector_property_write(entity, component_type, field, &value);
       else
-        *(bool *)field_value = value;
+        *(float *)field_value = value;
     }
-    break;
   }
-
-  case LDK_FIELD_I32:
-  case LDK_FIELD_ENUM:
+  else if (field->type == LDK_FIELD_QUAT && field->widget == LDK_FIELD_WIDGET_EULER)
   {
-    char buffer[LDK_EDITOR_INSPECTOR_INPUT_CAPACITY];
-    i32 original = *(i32 *)field_value;
-    i32 parsed;
-    u32 result;
-
-    snprintf(buffer, sizeof(buffer), "%d", original);
-    LDKInspectorNumericRowContext context = {entity, component_type, field};
-    result = ldk_editor_ui_row_int(editor, display_name,
-        s_editor_inspector_row_group_depth, buffer, (u32)sizeof(buffer),
-        readonly, s_editor_inspector_numeric_row_input, &context, undo_meta);
-
-    if (!readonly && (result & LDK_UI_INPUT_BOX_CHANGED) != 0)
-    {
-      if (s_editor_inspector_parse_i32(buffer, &parsed))
-      {
-        if (component_type)
-          (void)s_editor_inspector_property_write(entity, component_type, field, &parsed);
-        else
-          *(i32 *)field_value = parsed;
-      }
-      else
-      {
-        *(i32 *)field_value = original;
-      }
-    }
-    break;
+    LDKInspectorEulerRowContext context = {
+        entity, component_type, field, component, field_value, readonly};
+    ldk_editor_ui_row_euler(editor, display_name,
+        s_editor_inspector_row_group_depth,
+        ldki_editor_inspector_euler_row_content, &context, undo_meta);
   }
-
-  case LDK_FIELD_U32:
+  else if (specialized_row)
   {
-    if (field->widget == LDK_FIELD_WIDGET_COLOR)
+    LDKInspectorValueRow row = {editor, display_name,
+        {entity, component_type, field}, readonly, undo_meta};
+    LDKEditorValueControls controls = {.user = &row,
+        .number = s_editor_inspector_value_number,
+        .vector = s_editor_inspector_value_vector,
+        .toggle = s_editor_inspector_value_toggle,
+        .text = s_editor_inspector_value_text};
+    /* Edit a native temporary. Property writers and array undo own commits. */
+    union
     {
-      rgba32 color = *(rgba32 *)field_value;
-      if (ldk_editor_ui_row_color(editor, display_name,
-              s_editor_inspector_row_group_depth, &color, readonly, undo_meta))
-      {
-        if (component_type)
-          (void)s_editor_inspector_property_write(entity, component_type, field, &color);
-        else
-          *(rgba32 *)field_value = color;
-      }
-      ldk_ui_pop_id(ui);
-      return;
-    }
-    char buffer[LDK_EDITOR_INSPECTOR_INPUT_CAPACITY];
-    u32 original = *(u32 *)field_value;
-    u32 parsed;
-    u32 result;
-
-    snprintf(buffer, sizeof(buffer), "%u", original);
-    LDKInspectorNumericRowContext context = {entity, component_type, field};
-    result = ldk_editor_ui_row_uint(editor, display_name,
-        s_editor_inspector_row_group_depth, buffer, (u32)sizeof(buffer),
-        readonly, s_editor_inspector_numeric_row_input, &context, undo_meta);
-
-    if (!readonly && (result & LDK_UI_INPUT_BOX_CHANGED) != 0)
+      bool boolean;
+      i32 int32;
+      u32 uint32;
+      float scalar;
+      Vec2 vec2;
+      Vec3 vec3;
+      Vec4 vec4;
+      Quat quat;
+      XSmallstr string;
+    } value;
+    LDKTypeRef type = field->type == LDK_FIELD_ENUM ? LDK_FIELD_I32 : field->type;
+    size_t size = type == LDK_FIELD_STRING ? sizeof(value.string) :
+        ldki_editor_value_size(type);
+    if (size && size <= sizeof(value) && size <= meta->size - field->offset)
     {
-      if (s_editor_inspector_parse_u32(buffer, &parsed))
+      memcpy(&value, field_value, size);
+      if (type == LDK_FIELD_STRING && (value.string.length > X_SMALLSTR_MAX_LENGTH ||
+          value.string.buf[value.string.length] != 0 ||
+          strlen(value.string.buf) != value.string.length))
       {
-        if (component_type)
-          (void)s_editor_inspector_property_write(entity, component_type, field, &parsed);
-        else
-          *(u32 *)field_value = parsed;
+        ldki_editor_inspector_row_begin(editor, display_name);
+        ldk_ui_label(ui, "<invalid string>");
       }
-      else
+      else if (ldki_editor_value_edit(&controls, type,
+          type == LDK_FIELD_STRING ? (void *)value.string.buf : (void *)&value,
+          sizeof(value.string.buf)) && !readonly)
       {
-        *(u32 *)field_value = original;
-      }
-    }
-    break;
-  }
-
-  case LDK_FIELD_FLOAT:
-  {
-    float value = *(float *)field_value;
-
-    if (field->widget == LDK_FIELD_WIDGET_SLIDER &&
-        field->min_value < field->max_value)
-    {
-      value = ldk_editor_ui_row_slider_float(editor, display_name,
-          s_editor_inspector_row_group_depth, value,
-          field->min_value, field->max_value, readonly, undo_meta);
-
-      if (!readonly)
-      {
+        if (type == LDK_FIELD_STRING)
+        {
+          value.string.buf[X_SMALLSTR_MAX_LENGTH] = 0;
+          value.string.length = strlen(value.string.buf);
+        }
         if (component_type)
           (void)s_editor_inspector_property_write(entity, component_type, field, &value);
         else
-          *(float *)field_value = value;
+          memcpy(field_value, &value, size);
       }
     }
     else
     {
-      char buffer[LDK_EDITOR_INSPECTOR_INPUT_CAPACITY];
-      float parsed;
-      LDKInspectorNumericRowContext context = {entity, component_type, field};
-      u32 result = ldk_editor_ui_row_float(editor, display_name,
-          s_editor_inspector_row_group_depth, buffer, (u32)sizeof(buffer),
-          &value, readonly, s_editor_inspector_numeric_row_input, &context, undo_meta);
-      if (!readonly && (result & LDK_UI_INPUT_BOX_CHANGED) != 0 &&
-          ldki_editor_inspector_parse_float(buffer, &parsed))
-      {
-        value = parsed;
-        if (component_type)
-          (void)s_editor_inspector_property_write(entity, component_type, field, &value);
-        else
-          *(float *)field_value = value;
-      }
-    }
-    break;
-  }
-
-  case LDK_FIELD_STRING:
-  {
-    XSmallstr value = *(const XSmallstr *)field_value;
-    u32 result;
-
-    if (value.length > X_SMALLSTR_MAX_LENGTH ||
-        value.buf[value.length] != 0 ||
-        strlen(value.buf) != value.length)
-    {
       ldki_editor_inspector_row_begin(editor, display_name);
-      ldk_ui_label(ui, "<invalid string>");
-      break;
+      ldk_ui_label(ui, "<invalid field>");
     }
-
-    result = ldk_editor_ui_row_text(editor, display_name,
-        s_editor_inspector_row_group_depth, value.buf,
-        (u32)sizeof(value.buf), readonly, undo_meta);
-
-    if (!readonly && (result & LDK_UI_INPUT_BOX_CHANGED) != 0)
-    {
-      value.buf[X_SMALLSTR_MAX_LENGTH] = 0;
-      value.length = strlen(value.buf);
-      if (component_type)
-        (void)s_editor_inspector_property_write(entity, component_type, field, &value);
-      else
-        *(XSmallstr *)field_value = value;
-    }
-    break;
   }
-
-  case LDK_FIELD_VEC2:
+  else
   {
-    Vec2 value = *(Vec2 *)field_value;
-
-    LDKInspectorNumericRowContext context = {entity, component_type, field};
-    float *values[] = {&value.x, &value.y};
-    bool changed = ldk_editor_ui_row_vec2(editor, display_name,
-        s_editor_inspector_row_group_depth, values, readonly,
-        ldki_editor_inspector_vector_row_input, &context, undo_meta);
-
-    if (changed)
-    {
-      if (component_type)
-        (void)s_editor_inspector_property_write(entity, component_type, field, &value);
-      else
-        *(Vec2 *)field_value = value;
-    }
-    break;
-  }
-
-  case LDK_FIELD_VEC3:
-  {
-    Vec3 value = *(Vec3 *)field_value;
-
-    LDKInspectorNumericRowContext context = {entity, component_type, field};
-    float *values[] = {&value.x, &value.y, &value.z};
-    bool changed = ldk_editor_ui_row_vec3(editor, display_name,
-        s_editor_inspector_row_group_depth, values, readonly,
-        ldki_editor_inspector_vector_row_input, &context, undo_meta);
-
-    if (changed)
-    {
-      if (component_type)
-        (void)s_editor_inspector_property_write(entity, component_type, field, &value);
-      else
-        *(Vec3 *)field_value = value;
-    }
-    break;
-  }
-
-  case LDK_FIELD_VEC4:
-  {
-    Vec4 value = *(Vec4 *)field_value;
-
-    LDKInspectorNumericRowContext context = {entity, component_type, field};
-    float *values[] = {&value.x, &value.y, &value.z, &value.w};
-    bool changed = ldk_editor_ui_row_vec4(editor, display_name,
-        s_editor_inspector_row_group_depth, values, readonly,
-        ldki_editor_inspector_vector_row_input, &context, undo_meta);
-
-    if (changed)
-    {
-      if (component_type)
-        (void)s_editor_inspector_property_write(entity, component_type, field, &value);
-      else
-        *(Vec4 *)field_value = value;
-    }
-    break;
-  }
-
-  case LDK_FIELD_QUAT:
-  {
-    if (field->widget == LDK_FIELD_WIDGET_EULER)
-    {
-      LDKInspectorEulerRowContext context = {
-          entity, component_type, field, component, field_value, readonly};
-      ldk_editor_ui_row_euler(editor, display_name,
-          s_editor_inspector_row_group_depth,
-          ldki_editor_inspector_euler_row_content, &context, undo_meta);
-      break;
-    }
-
-    Quat value = *(Quat *)field_value;
-
-    LDKInspectorNumericRowContext context = {entity, component_type, field};
-    float *values[] = {&value.x, &value.y, &value.z, &value.w};
-    bool changed = ldk_editor_ui_row_vec4(editor, display_name,
-        s_editor_inspector_row_group_depth, values, readonly,
-        ldki_editor_inspector_vector_row_input, &context, undo_meta);
-
-    if (changed)
-    {
-      if (component_type)
-        (void)s_editor_inspector_property_write(entity, component_type, field, &value);
-      else
-        *(Quat *)field_value = value;
-    }
-    break;
-  }
-
-  case LDK_FIELD_MAT4:
-  case LDK_FIELD_ENTITY:
-  case LDK_FIELD_ASSET_MESH:
-  case LDK_FIELD_ASSET_FONT:
-  case LDK_FIELD_ASSET_IMAGE:
-  case LDK_FIELD_RESOURCE_MESH:
-  case LDK_FIELD_ASSET_MATERIAL:
-  case LDK_FIELD_ASSET_SKYBOX:
-  case LDK_FIELD_ASSET_AUDIO:
-  case LDK_FIELD_ASSET_KEYFRAME_ANIMATION:
-  case LDK_FIELD_ASSET_PREFAB:
-  default:
-    s_editor_inspector_field_value_format(
-        value_text, sizeof(value_text), field, field_value);
+    s_editor_inspector_field_value_format(value_text, sizeof(value_text), field, field_value);
     ldk_ui_label(ui, value_text);
-    break;
   }
 
   if (field->type != LDK_FIELD_QUAT ||

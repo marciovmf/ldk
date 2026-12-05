@@ -596,6 +596,8 @@ list(APPEND LDK_SOURCE
   ${INCLUDE_DIR}/ldk_scene.h        src/ldk_scene.c src/ldk_scene_internal.h
   ${INCLUDE_DIR}/ldk_script.h       src/ldk_script.c
   ${INCLUDE_DIR}/ldk_function.h     src/ldk_function.c
+  ${INCLUDE_DIR}/ldk_type.h
+  src/ldk_value_serialization.h src/ldk_value_serialization.c
   src/ldk_script_math.h
   ${INCLUDE_DIR}/ldk_scene_systems.h src/ldk_scene_systems.c
   ${INCLUDE_DIR}/ldk_raycast.h      src/ldk_raycast.c
@@ -833,6 +835,10 @@ if (NOT OPTION_LDK_USE_PREBUILT OR OPTION_BUILD_GAME_LAUNCHER)
     ${INCLUDE_DIR}/module/ldk_audio.h
     ${INCLUDE_DIR}/module/ldk_ecs.h
     ${INCLUDE_DIR}/module/ldk_asset_manager.h
+    ${INCLUDE_DIR}/ldk_mesh_asset.h
+    ${INCLUDE_DIR}/ldk_material_asset.h
+    ${INCLUDE_DIR}/ldk_skybox_asset.h
+    ${INCLUDE_DIR}/ldk_script.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ldk_script_math.h
   )
 
@@ -975,6 +981,8 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_editor_animation.c
     src/editor/ldk_editor_graph.h
     src/editor/ldk_editor_graph.c
+    src/editor/ldk_editor_value.h
+    src/editor/ldk_editor_value.c
     src/editor/ldk_editor_texture_atlas.h
     src/editor/ldk_editor_texture_atlas.c
     src/editor/ldk_editor_terrain.h

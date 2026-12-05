@@ -442,6 +442,27 @@ static int test_comet_function_annotations(void)
   return 0;
 }
 
+static int test_comet_shared_type_identity(void)
+{
+  const char *names[] = {"float", "u64", "Vec3", "LDKAssetPrefab"};
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+  {
+    char kind[64], widget[64];
+    const LDKMetaTypeInfo *type = ldk_meta_type_find(names[i]);
+    ASSERT_TRUE(type && type->widget && type->member);
+    ASSERT_TRUE(ldk_meta_kind_from_type(names[i], kind, sizeof(kind), widget, sizeof(widget)));
+    ASSERT_TRUE(!strcmp(kind, type->kind));
+    ASSERT_TRUE(!strcmp(widget, type->widget));
+  }
+  const LDKMetaTypeInfo *field = ldk_meta_type_find("XSmallstr");
+  const LDKMetaTypeInfo *arg = ldk_meta_type_find("const char *");
+  ASSERT_TRUE(field && arg && field->widget && arg->member);
+  ASSERT_TRUE(!strcmp(field->kind, arg->kind));
+  ASSERT_TRUE(!field->member && !arg->widget);
+  ASSERT_TRUE(ldk_meta_type_find("float *") == NULL);
+  return 0;
+}
+
 static int test_comet_generator_fixture(void)
 {
   const char *inputs[] = {LDK_COMET_TEST_FIXTURE};
@@ -480,6 +501,7 @@ int main(void)
     X_TEST(test_comet_editor_callback_validation),
     X_TEST(test_comet_generator_fixture),
     X_TEST(test_comet_function_annotations),
+    X_TEST(test_comet_shared_type_identity),
     X_TEST(test_comet_array_element_fields_reallocation),
   };
   return x_tests_run(tests, (i32)(sizeof(tests) / sizeof(tests[0])), NULL);

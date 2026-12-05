@@ -44,9 +44,10 @@ bool ldk_function_invoke_outputs(const LDKFunctionMeta *meta,
       count > LDK_FUNCTION_PARAMETER_CAPACITY || (count && !args)) return false;
   for (u32 i = 0; i < count; ++i)
     if (args[i].type != meta->parameters[i].type ||
-        (args[i].type == LDK_FUNCTION_STRING &&
+        (args[i].type == LDK_FIELD_STRING &&
          !memchr(args[i].string, 0, sizeof(args[i].string)))) return false;
   LDKFunctionValue values[LDK_FUNCTION_OUTPUT_CAPACITY] = {0};
+  for (u32 i = 0; i < LDK_FUNCTION_OUTPUT_CAPACITY; ++i) values[i].type = LDK_FIELD_VOID;
   if (!meta->invoke(args, values) || values[0].type != meta->return_type) return false;
   for (u32 i = 0; i < meta->output_count; ++i)
     if (values[i + 1u].type != meta->outputs[i].type) return false;

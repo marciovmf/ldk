@@ -87,6 +87,7 @@ extern "C"
    * @return Number of matching entries.
    * @group ldk.asset.mesh
    */
+  //@function context=asset_manager category=Mesh
   LDK_API u32 ldk_asset_manager_mesh_count(
       LDKAssetManager *manager, LDKAssetMesh asset);
   /**
@@ -117,6 +118,7 @@ extern "C"
    * @return Number of matching entries.
    * @group ldk.asset.mesh
    */
+  //@function context=asset_manager category=Mesh
   LDK_API u32 ldk_asset_manager_mesh_material_slot_count(
       LDKAssetManager *manager, LDKAssetMesh asset, u32 mesh_index);
   /**
@@ -139,6 +141,7 @@ extern "C"
    * @return Number of matching entries.
    * @group ldk.asset.mesh
    */
+  //@function context=asset_manager category=Mesh
   LDK_API u32 ldk_asset_manager_mesh_submesh_count(
       LDKAssetManager *manager, LDKAssetMesh asset, u32 mesh_index);
   /**
@@ -163,6 +166,7 @@ extern "C"
    * @return Number of matching entries.
    * @group ldk.asset.mesh
    */
+  //@function context=asset_manager category=Mesh
   LDK_API u32 ldk_asset_manager_mesh_node_count(
       LDKAssetManager *manager, LDKAssetMesh asset);
   /**

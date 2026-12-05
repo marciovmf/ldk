@@ -144,19 +144,32 @@ types are rejected. `src/ldk_script_math.h` redeclares the public STDX math
 functions, including the inline scalar helpers, with annotations. No math
 implementation is duplicated.
 
-Script graphs saved as TML version 3 retain inline values in `input_N` fields,
-where N is the zero-based reflected input index. Strings and bounded lists use
-`input_string`, `input_float_array`, and `input_quat_array`. Versions 1, 2 and 3
-can be loaded. A link overrides its inline value without deleting it. Unlinked
-scalar and vector inputs use zero, quaternions use identity, strings use empty
-text, and lists default to one identity quaternion / weight 1. Matrices, dual
-quaternions and handles must be connected. Vector and quaternion literals use
+Field and function reflection use the same native type recognition table and
+`LDKFieldType` identifiers (`include/ldk_type.h`). `LDKTypeRef` qualifies an
+array with its element kind using `LDK_TYPE_ARRAY_OF`. Native invocation
+storage (`LDKFunctionValue`) is independent of the reflected type identity;
+for example, `XSmallstr` fields and `const char *` inputs share String identity.
+Existing signature hashes retain their original encoding for compatibility.
+
+Script graphs saved as TML version 4 retain inline values in `input_N` fields,
+where N is the zero-based reflected input index. Scalars and supported vector
+and quaternion values use the shared scene TML value codec. Strings use
+`input_string`; bounded lists retain `input_float_array` and `input_quat_array`
+text encoding. Versions 1 through 3 are read and migrated on save. A link
+overrides its inline value without deleting it. Unlinked scalar and vector
+inputs use zero, quaternions use identity, strings use empty text, and lists
+default to one identity quaternion / weight 1. Matrices, dual quaternions and
+handles must be connected. Editor text for vector and quaternion literals uses
 comma-separated components; quaternion lists use semicolons between quaternions.
 
-Version 3 also stores script-local variables by stable ID, name, type, and
-initial literal. GetVariable and SetVariable nodes reference the ID and type.
+Variables retain stable IDs, names, types and initial values. Version 4 stores
+shared type kinds and, for bounded arrays, a separate `element_type` field.
+GetVariable and SetVariable nodes reference the variable ID and type.
 Variables are initialized once per scene-start run, shared by its entry points,
 and reset on the next scene start. Runtime assignments are not serialized.
+Scene-specific reference resolution, aggregate XArrays, and native invocation
+storage remain with their consumers. Shared Inspector value widgets and
+reflected component/system property access are not part of this migration.
 
 ## Inspector options
 

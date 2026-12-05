@@ -211,6 +211,14 @@ bool ldk_meta_push_field(LDKMetaState* state, const LDKMetaField* field);
 
 bool ldk_meta_push_group(LDKMetaState *state, const LDKMetaGroup *group);
 
+typedef struct LDKMetaTypeInfo
+{
+  const char *name;
+  const char *kind;
+  const char *widget; /* NULL if not supported as a serialized field. */
+  const char *member; /* NULL if no native invocation adapter exists. */
+} LDKMetaTypeInfo;
+const LDKMetaTypeInfo *ldk_meta_type_find(const char *name);
 bool ldk_meta_kind_from_type(const char* type_name, char* out_kind, size_t out_size, char* out_widget, size_t out_widget_size);
 
 bool ldk_meta_apply_inspect_annotation(LDKMetaState *state,

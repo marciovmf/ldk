@@ -105,6 +105,7 @@ game.box=**/**
 a145aa9c5cfe4b97a685f413a27bac49=assets/materials/concrete.material
 a3b18e7d5f4f492091bf63bb493905bf=assets/textures/concrete_seamless.png
 b12f4b6293824357963d2c42c3971e4e=assets/skybox/sky_06.skybox
+b28c744179904b9a9321bac21aa9a803=assets/skybox/sky_02.skybox
 b3270e4074934ad693aa2c6a9c47f1af=assets/dungeon/textures/passage_arch_alpha.png
 b981ad736c8348f2801c853bb478da1f=assets/textures/container2_specular.png
 c27814d2491f43e996afd7852db83567=material/tree_leaves.material

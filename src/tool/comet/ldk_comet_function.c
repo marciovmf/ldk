@@ -1,41 +1,9 @@
 #include "ldk_comet_internal.h"
 
-/* The supported C spellings are deliberately explicit. Unknown typedefs,
- * pointers and arrays must not silently become script values. */
-static const struct
+static const LDKMetaTypeInfo *s_type(const char *name)
 {
-  const char *name;
-  const char *kind;
-  const char *member;
-} s_types[] = {
-    {"void", "LDK_FUNCTION_VOID", ""},
-    {"float", "LDK_FUNCTION_FLOAT", "f32"},
-    {"bool", "LDK_FUNCTION_BOOL", "boolean"},
-    {"u32", "LDK_FUNCTION_U32", "uint32"},
-    {"u64", "LDK_FUNCTION_U64", "uint64"},
-    {"LDKEntity", "LDK_FUNCTION_ENTITY", "entity"},
-    {"Vec3", "LDK_FUNCTION_VEC3", "vec3"},
-    {"LDKAssetPrefab", "LDK_FUNCTION_PREFAB", "prefab"},
-    {"const char *", "LDK_FUNCTION_STRING", "string"},
-    {"int", "LDK_FUNCTION_I32", "int32"},
-    {"int32_t", "LDK_FUNCTION_I32", "int32"},
-    {"i32", "LDK_FUNCTION_I32", "int32"},
-    {"Vec2", "LDK_FUNCTION_VEC2", "vec2"},
-    {"Vec4", "LDK_FUNCTION_VEC4", "vec4"},
-    {"Quat", "LDK_FUNCTION_QUAT", "quat"},
-    {"QuatDual", "LDK_FUNCTION_QUATDUAL", "quatdual"},
-    {"Mat2", "LDK_FUNCTION_MAT2", "mat2"},
-    {"Mat3", "LDK_FUNCTION_MAT3", "mat3"},
-    {"Mat4", "LDK_FUNCTION_MAT4", "mat4"},
-    {"const float *", "LDK_FUNCTION_FLOAT_ARRAY", "float_array"},
-    {"const Quat *", "LDK_FUNCTION_QUAT_ARRAY", "quat_array"},
-};
-
-static int s_type(const char *name)
-{
-  for (u32 i = 0; i < sizeof(s_types) / sizeof(s_types[0]); ++i)
-    if (strcmp(s_types[i].name, name) == 0) return (int)i;
-  return -1;
+  const LDKMetaTypeInfo *type = ldk_meta_type_find(name);
+  return type && type->member ? type : NULL;
 }
 
 static bool s_array_type(const char *name)
@@ -127,7 +95,7 @@ bool ldk_meta_parse_function_at(LDKMetaState *state, const char *marker)
   if (!strcmp(word, "LDK_API") || !strcmp(word, "LDK_GAME_API") ||
       !strcmp(word, "X_MATH_API") || !strcmp(word, "extern"))
     if (!s_word(&p, word, sizeof(word))) return s_error(state, "missing function return type");
-  if (s_type(word) < 0 || !strcmp(word, "const char *"))
+  if (!s_type(word) || !strcmp(word, "const char *"))
     return s_error(state, "unsupported reflected function return type");
   strcpy(f.return_type, word);
   if (!s_word(&p, f.name, sizeof(f.name)) || !s_take(&p, '('))
@@ -161,7 +129,7 @@ bool ldk_meta_parse_function_at(LDKMetaState *state, const char *marker)
     }
     else
     {
-      if (s_type(word) <= 0) return s_error(state, "unsupported reflected parameter type");
+      if (!s_type(word) || !strcmp(word, "void")) return s_error(state, "unsupported reflected parameter type");
       strcpy(param->type, word);
       output = s_take(&p, '*');
       if (output && (!trailing_out || f.output_count >= LDK_META_FUNCTION_OUTPUT_CAPACITY))
@@ -285,7 +253,7 @@ void ldk_meta_write_functions(FILE *out, const LDKMetaState *state)
   for (u32 i = 0; i < state->function_count; ++i)
   {
     const LDKMetaFunction *f = &state->functions[i];
-    int result = s_type(f->return_type);
+    const LDKMetaTypeInfo *result = s_type(f->return_type);
     fprintf(out, "static bool ldk_generated_invoke_%u(const LDKFunctionValue *args, LDKFunctionValue *out)\n{\n", i);
     if (!f->parameter_count) fprintf(out, "  (void)args;\n");
     if (f->context[0])
@@ -301,7 +269,7 @@ void ldk_meta_write_functions(FILE *out, const LDKMetaState *state)
       for (u32 j = 0; j < f->parameter_count; ++j)
       {
         if (!s_array_type(f->parameters[j].type)) continue;
-        const char *member = s_types[s_type(f->parameters[j].type)].member;
+        const char *member = s_type(f->parameters[j].type)->member;
         if (first)
         {
           fprintf(out, "  u32 count = args[%u].%s.count;\n"
@@ -311,21 +279,21 @@ void ldk_meta_write_functions(FILE *out, const LDKMetaState *state)
         else fprintf(out, "  if (args[%u].%s.count != count) return false;\n", j, member);
       }
     }
-    fprintf(out, "  out->type = %s;\n  ", s_types[result].kind);
-    if (result) fprintf(out, "out->%s = ", s_types[result].member);
+    fprintf(out, "  out->type = %s;\n  ", result->kind);
+    if (result->member[0]) fprintf(out, "out->%s = ", result->member);
     fprintf(out, "%s(", f->name);
     if (f->context[0]) fprintf(out, "context");
     for (u32 j = 0; j < f->parameter_count; ++j)
       fprintf(out, "%sargs[%u].%s%s", j || f->context[0] ? ", " : "", j,
-          s_types[s_type(f->parameters[j].type)].member,
+          s_type(f->parameters[j].type)->member,
           s_array_type(f->parameters[j].type) ? ".values" : "");
     if (f->array_count_parameter[0]) fprintf(out, ", (int)count");
     for (u32 j = 0; j < f->output_count; ++j)
       fprintf(out, "%s&out[%u].%s", j || f->parameter_count || f->context[0] ? ", " : "", j + 1u,
-          s_types[s_type(f->outputs[j].type)].member);
+          s_type(f->outputs[j].type)->member);
     fprintf(out, ");\n");
     for (u32 j = 0; j < f->output_count; ++j)
-      fprintf(out, "  out[%u].type = %s;\n", j + 1u, s_types[s_type(f->outputs[j].type)].kind);
+      fprintf(out, "  out[%u].type = %s;\n", j + 1u, s_type(f->outputs[j].type)->kind);
     fprintf(out, "  return true;\n}\n\n");
   }
   fprintf(out, "u32 game_function_metadata_count(void)\n{\n  return %uu;\n}\n\n", state->function_count);
@@ -337,13 +305,13 @@ void ldk_meta_write_functions(FILE *out, const LDKMetaState *state)
     {
       const LDKMetaFunction *f = &state->functions[i];
       fprintf(out, "    { .name = \"%s\", .signature = %uu, .pure = %s, .return_type = %s, .parameter_count = %uu,\n",
-          f->name, f->signature, f->pure ? "true" : "false", s_types[s_type(f->return_type)].kind, f->parameter_count);
+          f->name, f->signature, f->pure ? "true" : "false", s_type(f->return_type)->kind, f->parameter_count);
       if (f->parameter_count)
       {
         fprintf(out, "      .parameters = {");
         for (u32 j = 0; j < f->parameter_count; ++j)
           fprintf(out, "%s{\"%s\", %s}", j ? ", " : "", f->parameters[j].name,
-              s_types[s_type(f->parameters[j].type)].kind);
+              s_type(f->parameters[j].type)->kind);
         fprintf(out, "},\n");
       }
       if (f->output_count)
@@ -351,7 +319,7 @@ void ldk_meta_write_functions(FILE *out, const LDKMetaState *state)
         fprintf(out, "      .output_count = %uu, .outputs = {", f->output_count);
         for (u32 j = 0; j < f->output_count; ++j)
           fprintf(out, "%s{\"%s\", %s}", j ? ", " : "", f->outputs[j].name,
-              s_types[s_type(f->outputs[j].type)].kind);
+              s_type(f->outputs[j].type)->kind);
         fprintf(out, "},\n");
       }
       fprintf(out, "      .category = \"%s\", .invoke = ldk_generated_invoke_%u },\n", f->category, i);
