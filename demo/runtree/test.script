@@ -14,15 +14,17 @@ script:
       y: 113.399994
     - id: 10
       kind: "TriggerEvent"
-      x: 77.6000061
-      y: 327.399994
+      x: 415.600006
+      y: 323.399994
       function: "demo_button_pressed"
       signature: 674500795
       input_1: 0.788999975
     - id: 13
-      kind: "OnSceneStart"
-      x: -140.284805
-      y: 340.705780
+      kind: "OnEvent"
+      x: 28.7151947
+      y: 319.705780
+      function: "Scene.Start"
+      signature: 3785029463
   links:
     - id: 7
       from_node: 5

@@ -1330,23 +1330,22 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
 }
 #endif
 
-/* Resolved, immutable graph data. This stage does not contain evaluation
- * state or invoke native code; it can also serve a future C backend. The
- * original graph remains the authority for literals and stable node IDs. */
+/* Resolve immutable inputs and execution edges once per instance. The
+ * original graph retains stable node IDs and editor/serialization data. */
 typedef struct LDKPreparedScriptNode
 {
   const LDKFunctionMeta *meta;
   u32 variable_index;
-  u32 input_start, input_count;
   u32 output_start, output_count;
   size_t value_offset, argument_offset;
-  LDKTypeRef literal_types[LDK_FUNCTION_PARAMETER_CAPACITY];
+  /* One-based indices into links or literals. Zero means no value. */
+  u32 inputs[LDK_FUNCTION_PARAMETER_CAPACITY];
   u32 literal_mask;
 } LDKPreparedScriptNode;
 
 typedef struct LDKPreparedScriptLink
 {
-  u32 from, to, from_pin, to_pin;
+  u32 from, to, from_pin;
   bool execution;
 } LDKPreparedScriptLink;
 
@@ -1354,8 +1353,9 @@ typedef struct LDKPreparedScript
 {
   LDKPreparedScriptNode *nodes;
   LDKPreparedScriptLink *links;
-  u32 *inputs, *outputs, *entries;
-  u32 entry_count;
+  u32 *outputs, *entries;
+  LDKFunctionValue *literals;
+  u32 entry_count, literal_count;
   size_t value_count, argument_count;
 } LDKPreparedScript;
 
@@ -1363,10 +1363,66 @@ static void s_prepared_clear(LDKPreparedScript *prepared)
 {
   free(prepared->nodes);
   free(prepared->links);
-  free(prepared->inputs);
   free(prepared->outputs);
+  free(prepared->literals);
   free(prepared->entries);
   *prepared = (LDKPreparedScript){0};
+}
+
+static u32 s_input_index(const LDKScriptNode *node, u32 pin)
+{
+  if (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
+      node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
+    return pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT;
+  if (pin >= LDK_SCRIPT_PIN_EXTRA_ARGUMENT)
+    return pin - LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 2u;
+  if (pin == LDK_SCRIPT_PIN_FLOAT_A) return 0u;
+  if (pin == LDK_SCRIPT_PIN_FLOAT_B) return 1u;
+  return UINT32_MAX;
+}
+
+static bool s_prepare_literals(const LDKScript *script,
+    LDKPreparedScript *prepared)
+{
+  u32 capacity = 0;
+  for (u32 i = 0; i < script->node_count; ++i)
+  {
+    const LDKScriptNode *node = &script->nodes[i];
+    LDKPreparedScriptNode *resolved = &prepared->nodes[i];
+    bool callable = node->kind == LDK_SCRIPT_NODE_FUNCTION ||
+        node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT;
+    u32 count = callable ? resolved->meta->parameter_count :
+        LDK_FUNCTION_PARAMETER_CAPACITY;
+    for (u32 p = 0; p < count; ++p)
+    {
+      if (resolved->inputs[p]) continue;
+      LDKTypeRef type;
+      if (callable) type = resolved->meta->parameters[p].type;
+      else if (!s_literal_pin(node, p, &type)) continue;
+      if (!ldk_script_literal_default(type)) continue;
+      resolved->literal_mask |= 1u << p;
+      const char *literal = type == LDK_FIELD_STRING ? node->string :
+          type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ? node->float_array :
+          type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ? node->quat_array :
+          node->literals[p];
+      LDKFunctionValue value;
+      /* As before, report an invalid literal only if its input is read. */
+      if (!ldk_script_literal_parse(type, literal, &value)) continue;
+      if (prepared->literal_count == UINT32_MAX) return false;
+      if (prepared->literal_count == capacity)
+      {
+        u32 next = capacity < 16u ? 16u :
+            capacity > UINT32_MAX / 2u ? UINT32_MAX : capacity * 2u;
+        LDKFunctionValue *grown = s_reserve_array(prepared->literals,
+            &capacity, next, sizeof(*grown));
+        if (!grown) return false;
+        prepared->literals = grown;
+      }
+      prepared->literals[prepared->literal_count++] = value;
+      resolved->inputs[p] = prepared->literal_count;
+    }
+  }
+  return true;
 }
 
 static bool s_prepare(const LDKScript *script, LDKPreparedScript *prepared)
@@ -1380,15 +1436,15 @@ static bool s_prepare(const LDKScript *script, LDKPreparedScript *prepared)
   if (script->link_count)
   {
     prepared->links = calloc(script->link_count, sizeof(*prepared->links));
-    prepared->inputs = calloc(script->link_count, sizeof(*prepared->inputs));
-    prepared->outputs = calloc(script->link_count, sizeof(*prepared->outputs));
-    if (!prepared->links || !prepared->inputs || !prepared->outputs) return false;
+    if (!prepared->links) return false;
   }
   for (u32 i = 0; i < script->node_count; ++i)
   {
     const LDKScriptNode *node = &script->nodes[i];
     LDKPreparedScriptNode *resolved = &prepared->nodes[i];
-    resolved->variable_index = s_variable_index(script, node->variable_id);
+    if (node->kind == LDK_SCRIPT_NODE_VARIABLE_GET ||
+        node->kind == LDK_SCRIPT_NODE_VARIABLE_SET)
+      resolved->variable_index = s_variable_index(script, node->variable_id);
     u32 values = 0, arguments = 0;
     switch (node->kind)
     {
@@ -1431,9 +1487,6 @@ static bool s_prepare(const LDKScript *script, LDKPreparedScript *prepared)
     resolved->argument_offset = prepared->argument_count;
     prepared->value_count += values;
     prepared->argument_count += arguments;
-    for (u32 p = 0; p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
-      if (s_literal_pin(node, p, &resolved->literal_types[p]))
-        resolved->literal_mask |= 1u << p;
   }
   for (u32 j = 0; j < script->link_count; ++j)
   {
@@ -1442,34 +1495,41 @@ static bool s_prepare(const LDKScript *script, LDKPreparedScript *prepared)
     resolved->from = s_index(script, link->from_node);
     resolved->to = s_index(script, link->to_node);
     resolved->from_pin = link->from_pin;
-    resolved->to_pin = link->to_pin;
     LDKTypeRef type;
     if (!ldk_script_node_pin_type(&script->nodes[resolved->from], link->from_pin, true, &type))
       return false;
     resolved->execution = type == LDK_FIELD_VOID;
-    ++prepared->nodes[resolved->from].output_count;
-    ++prepared->nodes[resolved->to].input_count;
+    if (resolved->execution)
+      ++prepared->nodes[resolved->from].output_count;
+    else
+    {
+      u32 index = s_input_index(&script->nodes[resolved->to], link->to_pin);
+      if (index >= LDK_FUNCTION_PARAMETER_CAPACITY) return false;
+      prepared->nodes[resolved->to].inputs[index] = j + 1u;
+    }
   }
-  u32 input_start = 0, output_start = 0;
+  u32 output_start = 0;
   for (u32 i = 0; i < script->node_count; ++i)
   {
     LDKPreparedScriptNode *node = &prepared->nodes[i];
-    node->input_start = input_start;
     node->output_start = output_start;
-    input_start += node->input_count;
     output_start += node->output_count;
-    node->input_count = node->output_count = 0;
+    node->output_count = 0;
   }
-  /* Stable adjacency lists: fan-out execution order is the saved link order. */
+  if (output_start)
+  {
+    prepared->outputs = calloc(output_start, sizeof(*prepared->outputs));
+    if (!prepared->outputs) return false;
+  }
+  /* Keep only execution edges in saved fan-out order. */
   for (u32 j = 0; j < script->link_count; ++j)
   {
     const LDKPreparedScriptLink *link = &prepared->links[j];
+    if (!link->execution) continue;
     LDKPreparedScriptNode *from = &prepared->nodes[link->from];
-    LDKPreparedScriptNode *to = &prepared->nodes[link->to];
     prepared->outputs[from->output_start + from->output_count++] = j;
-    prepared->inputs[to->input_start + to->input_count++] = j;
   }
-  return true;
+  return s_prepare_literals(script, prepared);
 }
 
 /* Pure data nodes are pulled on demand. Only explicitly executed native
@@ -1482,7 +1542,8 @@ typedef struct LDKScriptExecution
   LDKFunctionValue *values;
   LDKFunctionValue *arguments;
   bool *executed;
-  bool *evaluated;
+  u32 *evaluated;
+  u32 evaluation_generation;
   bool *loop_active;
   bool *visited;
   u32 *pending;
@@ -1547,27 +1608,19 @@ static bool s_input(LDKScriptExecution *execution, const LDKScriptNode *node,
 {
   const LDKPreparedScript *prepared = execution->prepared;
   const LDKPreparedScriptNode *resolved = &prepared->nodes[node - execution->script->nodes];
-  for (u32 i = 0; i < resolved->input_count; ++i)
+  u32 index = s_input_index(node, pin);
+  if (index >= LDK_FUNCTION_PARAMETER_CAPACITY)
+    return s_node_error(execution, node, "unconnected function argument");
+  u32 input = resolved->inputs[index];
+  if (resolved->literal_mask & (1u << index))
   {
-    const LDKPreparedScriptLink *link = &prepared->links[prepared->inputs[resolved->input_start + i]];
-    if (link->to_pin == pin)
-      return s_value(execution, link->from, link->from_pin, out);
+    if (!input) return s_node_error(execution, node, "invalid input literal");
+    *out = prepared->literals[input - 1u];
+    return true;
   }
-  u32 index = (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
-      node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) ?
-      pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT : pin >= LDK_SCRIPT_PIN_EXTRA_ARGUMENT ?
-      pin - LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 2u : pin == LDK_SCRIPT_PIN_FLOAT_B ? 1u : 0u;
-  if (index >= LDK_FUNCTION_PARAMETER_CAPACITY || !(resolved->literal_mask & (1u << index)))
-    return s_node_error(execution, node, "unconnected function argument");
-  LDKTypeRef type = resolved->literal_types[index];
-  if (!ldk_script_literal_default(type))
-    return s_node_error(execution, node, "unconnected function argument");
-  const char *literal = type == LDK_FIELD_STRING ? node->string :
-      type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ? node->float_array :
-      type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ? node->quat_array : node->literals[index];
-  if (!ldk_script_literal_parse(type, literal, out))
-    return s_node_error(execution, node, "invalid input literal");
-  return true;
+  if (!input) return s_node_error(execution, node, "unconnected function argument");
+  const LDKPreparedScriptLink *link = &prepared->links[input - 1u];
+  return s_value(execution, link->from, link->from_pin, out);
 }
 
 static bool s_arguments(LDKScriptExecution *execution, const LDKScriptNode *node,
@@ -1739,6 +1792,18 @@ overflow:
   return s_node_error(execution, node, "arithmetic overflow or non-finite result");
 }
 
+/* Pure outputs are valid for one evaluation, not the entire handler.
+ * Advancing the generation avoids clearing every node at every step. */
+static void s_invalidate_evaluated(LDKScriptExecution *execution)
+{
+  if (++execution->evaluation_generation == 0u)
+  {
+    memset(execution->evaluated, 0,
+        (size_t)execution->script->node_count * sizeof(*execution->evaluated));
+    execution->evaluation_generation = 1u;
+  }
+}
+
 static bool s_operator_value(LDKScriptExecution *execution, const LDKScriptNode *node,
     const LDKScriptOperator *op, LDKFunctionValue *out)
 {
@@ -1795,7 +1860,7 @@ static bool s_value_inner(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunc
     *out = execution->variables[execution->prepared->nodes[i].variable_index];
     return true;
   }
-  if (execution->evaluated[i])
+  if (execution->evaluated[i] == execution->evaluation_generation)
   {
     *out = s_values(execution, i)[slot];
     return true;
@@ -1811,19 +1876,12 @@ static bool s_value_inner(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunc
     *out = (LDKFunctionValue){.type = LDK_FIELD_FLOAT, .f32 = node->value};
     return true;
   }
-  if (node->kind == LDK_SCRIPT_NODE_ADD)
-  {
-    if (!s_operator_value(execution, node, NULL, out)) return false;
-    s_values(execution, i)[0] = *out;
-    execution->evaluated[i] = true;
-    return true;
-  }
   const LDKScriptOperator *op = s_operator(node->kind);
-  if (op)
+  if (op || node->kind == LDK_SCRIPT_NODE_ADD)
   {
     if (!s_operator_value(execution, node, op, out)) return false;
     s_values(execution, i)[0] = *out;
-    execution->evaluated[i] = true;
+    execution->evaluated[i] = execution->evaluation_generation;
     return true;
   }
   if (node->kind == LDK_SCRIPT_NODE_FOR_RANGE ||
@@ -1841,7 +1899,7 @@ static bool s_value_inner(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunc
   {
     if (!s_invoke(execution, node, meta, s_values(execution, i))) return false;
     *out = s_values(execution, i)[slot];
-    execution->evaluated[i] = true;
+    execution->evaluated[i] = execution->evaluation_generation;
     return true;
   }
   if (!execution->executed[i])
@@ -1862,7 +1920,7 @@ static bool s_follow(LDKScriptExecution *execution, u32 i, u32 pin)
   for (u32 j = 0; j < node->output_count; ++j)
   {
     const LDKPreparedScriptLink *link = &prepared->links[prepared->outputs[node->output_start + j]];
-    if (link->execution && link->from_pin == pin && !s_execute(execution, link->to)) return false;
+    if (link->from_pin == pin && !s_execute(execution, link->to)) return false;
   }
   return true;
 }
@@ -1872,13 +1930,12 @@ static bool s_follow(LDKScriptExecution *execution, u32 i, u32 pin)
 static void s_clear_body(LDKScriptExecution *execution, u32 i)
 {
   const LDKPreparedScript *prepared = execution->prepared;
-  memset(execution->visited, 0, (size_t)execution->script->node_count * sizeof(*execution->visited));
   u32 count = 0;
   const LDKPreparedScriptNode *root = &prepared->nodes[i];
   for (u32 j = 0; j < root->output_count; ++j)
   {
     const LDKPreparedScriptLink *link = &prepared->links[prepared->outputs[root->output_start + j]];
-    if (link->execution && link->from_pin == LDK_SCRIPT_PIN_EXEC_BODY && !execution->visited[link->to])
+    if (link->from_pin == LDK_SCRIPT_PIN_EXEC_BODY && !execution->visited[link->to])
     {
       execution->visited[link->to] = true;
       execution->pending[count++] = link->to;
@@ -1892,13 +1949,16 @@ static void s_clear_body(LDKScriptExecution *execution, u32 i)
     for (u32 k = 0; k < node->output_count; ++k)
     {
       const LDKPreparedScriptLink *link = &prepared->links[prepared->outputs[node->output_start + k]];
-      if (link->execution && !execution->visited[link->to])
+      if (!execution->visited[link->to])
       {
         execution->visited[link->to] = true;
         execution->pending[count++] = link->to;
       }
     }
   }
+  /* Only the nodes reached by this walk need their marks cleared. */
+  for (u32 j = 0; j < count; ++j)
+    execution->visited[execution->pending[j]] = false;
 }
 
 static bool s_step(LDKScriptExecution *execution, const LDKScriptNode *node)
@@ -1916,7 +1976,7 @@ static bool s_loop_body(LDKScriptExecution *execution, u32 i, LDKFunctionValue v
 {
   if (!s_step(execution, &execution->script->nodes[i])) return false;
   s_clear_body(execution, i);
-  memset(execution->evaluated, 0, (size_t)execution->script->node_count * sizeof(*execution->evaluated));
+  s_invalidate_evaluated(execution);
   s_values(execution, i)[0] = value;
   execution->loop_active[i] = true;
   bool ok = s_follow(execution, i, LDK_SCRIPT_PIN_EXEC_BODY);
@@ -1990,7 +2050,7 @@ static bool s_execute(LDKScriptExecution *execution, u32 i)
     for (u32 j = 0; j < node->output_count; ++j)
     {
       const LDKPreparedScriptLink *link = &prepared->links[prepared->outputs[node->output_start + j]];
-      if (link->execution && link->from_pin == pin)
+      if (link->from_pin == pin)
       {
         next = link->to;
         ++count;
@@ -2011,7 +2071,7 @@ static bool s_execute_inner(LDKScriptExecution *execution, u32 i, u32 *next_pin)
 {
   const LDKScriptNode *node = &execution->script->nodes[i];
   if (!s_step(execution, node)) return false;
-  memset(execution->evaluated, 0, (size_t)execution->script->node_count * sizeof(*execution->evaluated));
+  s_invalidate_evaluated(execution);
   if (node->kind == LDK_SCRIPT_NODE_PRINT)
   {
     LDKFunctionValue value;
@@ -2174,13 +2234,12 @@ static bool s_instance_dispatch(LDKScriptInstance *instance,
     /* Keep allocated storage; only validity state must be reset. Outputs
      * cannot be read before their producer executes/evaluates this entry. */
     memset(execution->executed, 0, (size_t)script->node_count * sizeof(*execution->executed));
-    memset(execution->evaluated, 0, (size_t)script->node_count * sizeof(*execution->evaluated));
+    s_invalidate_evaluated(execution);
     memset(execution->loop_active, 0, (size_t)script->node_count * sizeof(*execution->loop_active));
     execution->depth = 0;
     LDKScriptResult entry_result = {0};
     execution->result = &entry_result;
     execution->steps = steps;
-    execution->variables = instance->variables;
     execution->event_node = i;
     execution->event = event;
     bool executed = s_execute(execution, i);
