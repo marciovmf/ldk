@@ -13,15 +13,7 @@
 #include <ldk_event.h>
 #include <ldk_function.h>
 
-#ifndef LDK_EVENT_QUEUE_SIZE
-/** @group ldk.module.eventqueue */
-#define LDK_EVENT_QUEUE_SIZE 255
-#endif
-
-#ifndef LDK_EVENT_HANDLERS_MAX
-/** @group ldk.module.eventqueue */
-#define LDK_EVENT_HANDLERS_MAX 32
-#endif
+#include <stdx/stdx_array.h>
 
 /**
  * @brief Callback handling an engine event.
@@ -36,18 +28,14 @@ typedef bool (*LDKEventHandler)(const LDKEvent* event, void* optional);
 extern "C" {
 #endif
 
-/** @group ldk.module.eventqueue */
+/** Queue-owned storage; do not copy an initialized queue.
+ * @group ldk.module.eventqueue */
 typedef struct
 {
-  LDKEventHandler callbacks[LDK_EVENT_HANDLERS_MAX];
-  LDKEventType    mask[LDK_EVENT_HANDLERS_MAX];
-  void*           data[LDK_EVENT_QUEUE_SIZE];
-  LDKEvent        events[LDK_EVENT_QUEUE_SIZE];
-  u32             numEvents;
-  u32             numHandlers;
-  void*           owned_payloads[LDK_EVENT_QUEUE_SIZE];
-  bool            broadcasting;
-  bool            discard_typed;
+  XArray* events;
+  XArray* handlers;
+  bool broadcasting;
+  bool discard_typed;
 } LDKEventQueue;
 
 /**
@@ -58,7 +46,7 @@ typedef struct
  */
 LDK_API bool ldk_event_queue_initialize(LDKEventQueue* queue);
 /**
- * @brief Shut down the event queue.
+ * @brief Shut down the event queue. Call outside dispatch.
  * @param queue Queue used by this operation.
  * @group ldk.module.eventqueue
  */
@@ -79,8 +67,18 @@ LDK_API void ldk_event_push(LDKEventQueue* queue, LDKEvent* event);
  * @group ldk.module.eventqueue
  */
 LDK_API void ldk_event_handler_add(LDKEventQueue* queue, LDKEventHandler handler, LDKEventType mask, void* optional);
+/** Register a callback, returning false if registration fails. A callback added
+ * during dispatch is eligible starting with the next event. */
+LDK_API bool ldk_event_handler_try_add(LDKEventQueue* queue,
+    LDKEventHandler handler, LDKEventType mask, void* optional);
+/** Number of queued entries. During dispatch, includes the current batch
+ * until it is compacted. */
+LDK_API u32 ldk_event_queue_count(const LDKEventQueue* queue);
+/** Number of active registrations. */
+LDK_API u32 ldk_event_handler_count(const LDKEventQueue* queue);
 /**
- * @brief Remove an engine event callback.
+ * @brief Remove all registrations of an engine event callback. Removal takes
+ * effect immediately, including during dispatch.
  * @param queue Queue used by this operation.
  * @param handler Handler called for the corresponding event or diagnostic.
  * @group ldk.module.eventqueue

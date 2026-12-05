@@ -4,16 +4,62 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct LDKQueuedEvent
+{
+  LDKEvent event;
+  void *owned_payload;
+} LDKQueuedEvent;
+
+typedef struct LDKEventRegistration
+{
+  LDKEventHandler callback;
+  LDKEventType mask;
+  void *data;
+} LDKEventRegistration;
+
 bool ldk_event_queue_initialize(LDKEventQueue *queue)
 {
   if (!queue) return false;
   memset(queue, 0, sizeof(*queue));
+  queue->events = x_array_create(sizeof(LDKQueuedEvent), 256u);
+  queue->handlers = x_array_create(sizeof(LDKEventRegistration), 32u);
+  if (!queue->events || !queue->handlers)
+  {
+    ldk_event_queue_terminate(queue);
+    return false;
+  }
   return true;
 }
 
 void ldk_event_queue_terminate(LDKEventQueue *queue)
 {
+  if (!queue) return;
+  if (queue->broadcasting)
+  {
+    ldk_log_error("Cannot terminate event queue during dispatch.\n");
+    return;
+  }
   ldk_event_queue_clear(queue);
+  if (queue->events) x_array_destroy(queue->events);
+  if (queue->handlers) x_array_destroy(queue->handlers);
+  memset(queue, 0, sizeof(*queue));
+}
+
+u32 ldk_event_queue_count(const LDKEventQueue *queue)
+{
+  return queue && queue->events ? x_array_count(queue->events) : 0u;
+}
+
+u32 ldk_event_handler_count(const LDKEventQueue *queue)
+{
+  if (!queue || !queue->handlers) return 0u;
+  u32 count = 0;
+  for (u32 i = 0; i < x_array_count(queue->handlers); ++i)
+  {
+    const LDKEventRegistration *registration = x_array_get(queue->handlers, i);
+    if (registration->callback) ++count;
+  }
+  return count;
 }
 
 static bool s_event_is_typed(const LDKEvent *event)
@@ -30,12 +76,11 @@ const LDKTypedEvent *ldk_event_typed_get(const LDKEvent *event)
 static bool s_event_push(LDKEventQueue *queue, const LDKEvent *event,
     void *owned_payload)
 {
-  if (!queue || !event || queue->numEvents >= LDK_EVENT_QUEUE_SIZE)
+  if (!queue || !queue->events || !event ||
+      x_array_count(queue->events) == UINT32_MAX)
     return false;
-  u32 index = queue->numEvents++;
-  queue->events[index] = *event;
-  queue->owned_payloads[index] = owned_payload;
-  return true;
+  LDKQueuedEvent entry = {*event, owned_payload};
+  return x_array_add_range(queue->events, &entry, 1u) == XARRAY_OK;
 }
 
 void ldk_event_push(LDKEventQueue *queue, LDKEvent *event)
@@ -43,15 +88,14 @@ void ldk_event_push(LDKEventQueue *queue, LDKEvent *event)
   /* The typed subtype is reserved for the copying API. Legacy custom
    * events keep their existing borrowed-pointer contract. */
   if (!event || s_event_is_typed(event) || !s_event_push(queue, event, NULL))
-    ldk_log_error("Failed to push event (invalid event or queue full).\n");
+    ldk_log_error("Failed to push event (invalid event or allocation failed).\n");
 }
 
 bool ldk_event_queue_push_typed(LDKEventQueue *queue, const char *name,
     u32 signature, const LDKFunctionValue *args, u32 count)
 {
-  if (!queue || !name || !name[0] || strlen(name) >= LDK_FUNCTION_NAME_CAPACITY ||
-      !signature || count > LDK_FUNCTION_PARAMETER_CAPACITY || (count && !args) ||
-      queue->numEvents >= LDK_EVENT_QUEUE_SIZE)
+  if (!queue || !queue->events || !name || !name[0] || strlen(name) >= LDK_FUNCTION_NAME_CAPACITY ||
+      !signature || count > LDK_FUNCTION_PARAMETER_CAPACITY || (count && !args))
     return false;
   for (u32 i = 0; i < count; ++i)
     if (args[i].type == LDK_FIELD_STRING &&
@@ -87,123 +131,142 @@ bool ldk_event_emit(const char *name, u32 signature,
       count > LDK_FUNCTION_PARAMETER_CAPACITY || (count && !args)) return false;
   for (u32 i = 0; i < count; ++i)
     if (args[i].type != meta->parameters[i].type) return false;
-  return ldk_event_queue_push_typed(ldk_module_get(LDK_MODULE_EVENT),
-      name, signature, args, count);
+  if (!ldk_event_queue_push_typed(ldk_module_get(LDK_MODULE_EVENT),
+          name, signature, args, count))
+  {
+    ldk_log_error("[Event] '%s' rejected: cannot queue payload.\n", name);
+    return false;
+  }
+  return true;
 }
 
 void ldk_event_queue_clear(LDKEventQueue *queue)
 {
-  if (!queue || queue->broadcasting) return;
-  for (u32 i = 0; i < queue->numEvents; ++i)
+  if (!queue || !queue->events || queue->broadcasting) return;
+  for (u32 i = 0; i < x_array_count(queue->events); ++i)
   {
-    free(queue->owned_payloads[i]);
-    queue->owned_payloads[i] = NULL;
+    LDKQueuedEvent *entry = x_array_get(queue->events, i);
+    free(entry->owned_payload);
   }
-  queue->numEvents = 0;
+  x_array_clear(queue->events);
+}
+
+bool ldk_event_handler_try_add(LDKEventQueue *queue, LDKEventHandler handler,
+    LDKEventType mask, void *data)
+{
+  if (!queue || !queue->handlers || !handler ||
+      x_array_count(queue->handlers) == UINT32_MAX)
+    return false;
+  LDKEventRegistration registration = {handler, mask, data};
+  return x_array_add_range(queue->handlers, &registration, 1u) == XARRAY_OK;
 }
 
 void ldk_event_handler_add(LDKEventQueue *queue, LDKEventHandler handler,
     LDKEventType mask, void *data)
 {
-  if (!queue || !handler || queue->numHandlers >= LDK_EVENT_HANDLERS_MAX)
-  {
-    ldk_log_error("Failed to register event handler (invalid handler or registry full).\n");
-    return;
-  }
-  u32 index = queue->numHandlers++;
-  queue->callbacks[index] = handler;
-  queue->data[index] = data;
-  queue->mask[index] = mask;
+  if (!ldk_event_handler_try_add(queue, handler, mask, data))
+    ldk_log_error("Failed to register event handler (invalid handler or allocation failed).\n");
+}
+
+static void s_event_handlers_compact(LDKEventQueue *queue)
+{
+  LDKEventRegistration *registrations = x_array_data(queue->handlers);
+  u32 count = x_array_count(queue->handlers);
+  u32 write = 0;
+  for (u32 i = 0; i < count; ++i)
+    if (registrations[i].callback)
+      registrations[write++] = registrations[i];
+  if (write < count)
+    x_array_delete_range(queue->handlers, write, count - 1u);
 }
 
 void ldk_event_handler_remove(LDKEventQueue *queue, LDKEventHandler handler)
 {
-  if (!queue) return;
-  u32 write = 0;
-  for (u32 i = 0; i < queue->numHandlers; ++i)
+  if (!queue || !queue->handlers || !handler) return;
+  /* Keep indices stable during dispatch, but invalidate the registration
+   * immediately: the owner may free its callback data after removal. */
+  for (u32 i = 0; i < x_array_count(queue->handlers); ++i)
   {
-    if (queue->callbacks[i] == handler) continue;
-    queue->callbacks[write] = queue->callbacks[i];
-    queue->data[write] = queue->data[i];
-    queue->mask[write] = queue->mask[i];
-    ++write;
+    LDKEventRegistration *registration = x_array_get(queue->handlers, i);
+    if (registration->callback == handler)
+      *registration = (LDKEventRegistration){0};
   }
-  for (u32 i = write; i < queue->numHandlers; ++i)
-  {
-    queue->callbacks[i] = NULL;
-    queue->mask[i] = LDK_EVENT_TYPE_NONE;
-    queue->data[i] = NULL;
-  }
-  queue->numHandlers = write;
+  if (!queue->broadcasting) s_event_handlers_compact(queue);
 }
 
 LDKEventType ldk_event_handler_mask_get(LDKEventQueue *queue,
     LDKEventHandler handler)
 {
-  if (queue)
-    for (u32 i = 0; i < queue->numHandlers; ++i)
-      if (queue->callbacks[i] == handler) return queue->mask[i];
+  if (queue && queue->handlers && handler)
+    for (u32 i = 0; i < x_array_count(queue->handlers); ++i)
+    {
+      const LDKEventRegistration *registration = x_array_get(queue->handlers, i);
+      if (registration->callback == handler) return registration->mask;
+    }
   return LDK_EVENT_TYPE_NONE;
 }
 
 void ldk_event_handler_mask_set(LDKEventQueue *queue, LDKEventHandler handler,
     LDKEventType mask)
 {
-  if (!queue) return;
-  for (u32 i = 0; i < queue->numHandlers; ++i)
-    if (queue->callbacks[i] == handler)
+  if (!queue || !queue->handlers || !handler) return;
+  for (u32 i = 0; i < x_array_count(queue->handlers); ++i)
+  {
+    LDKEventRegistration *registration = x_array_get(queue->handlers, i);
+    if (registration->callback == handler)
     {
-      queue->mask[i] = mask;
+      registration->mask = mask;
       break;
     }
+  }
 }
 
 static void s_event_deliver(LDKEventQueue *queue, const LDKEvent *event,
     bool typed)
 {
-  /* Snapshot registrations per event. A listener removed during the callback
-   * is not invoked afterwards. Added listeners begin with the next event. */
-  LDKEventHandler callbacks[LDK_EVENT_HANDLERS_MAX];
-  void *data[LDK_EVENT_HANDLERS_MAX];
-  u32 count = queue->numHandlers;
-  memcpy(callbacks, queue->callbacks, count * sizeof(*callbacks));
-  memcpy(data, queue->data, count * sizeof(*data));
+  /* Snapshot the number of registrations, not pointers into the array.
+   * Appended registrations begin with the next event. Removed entries
+   * remain tombstones until the end of the batch. */
+  u32 count = x_array_count(queue->handlers);
   for (u32 i = 0; i < count; ++i)
-    for (u32 j = 0; j < queue->numHandlers; ++j)
-      if (queue->callbacks[j] == callbacks[i] && queue->data[j] == data[i])
-      {
-        if ((queue->mask[j] & event->type) && callbacks[i](event, data[i]) && !typed)
-          return;
-        break;
-      }
+  {
+    LDKEventRegistration registration =
+        *(LDKEventRegistration *)x_array_get(queue->handlers, i);
+    if (registration.callback && (registration.mask & event->type) &&
+        registration.callback(event, registration.data) && !typed)
+      return;
+  }
 }
 
 static void s_event_broadcast(LDKEventQueue *queue, bool typed, bool deliver)
 {
-  if (!queue || queue->broadcasting) return;
+  if (!queue || !queue->events || !queue->handlers || queue->broadcasting)
+    return;
   queue->broadcasting = true;
-  u32 count = queue->numEvents;
+  u32 count = x_array_count(queue->events);
   u32 write = 0;
   for (u32 i = 0; i < count; ++i)
   {
-    if (s_event_is_typed(&queue->events[i]) != typed)
+    /* A callback may grow either array. Keep the current event by value;
+     * its independently allocated typed payload remains valid. */
+    LDKQueuedEvent entry = *(LDKQueuedEvent *)x_array_get(queue->events, i);
+    if (s_event_is_typed(&entry.event) != typed)
     {
-      queue->events[write] = queue->events[i];
-      queue->owned_payloads[write++] = queue->owned_payloads[i];
+      *(LDKQueuedEvent *)x_array_get(queue->events, write++) = entry;
       continue;
     }
-    if (deliver) s_event_deliver(queue, &queue->events[i], typed);
-    free(queue->owned_payloads[i]);
+    if (deliver) s_event_deliver(queue, &entry.event, typed);
+    free(entry.owned_payload);
   }
-  /* Pushes from handlers append past the snapshot, never reenter this batch. */
-  for (u32 i = count; i < queue->numEvents; ++i)
-  {
-    queue->events[write] = queue->events[i];
-    queue->owned_payloads[write++] = queue->owned_payloads[i];
-  }
-  for (u32 i = write; i < queue->numEvents; ++i)
-    queue->owned_payloads[i] = NULL;
-  queue->numEvents = write;
+  /* Preserve events of the other kind and events appended during dispatch,
+   * in their original order. No allocation is required to compact. */
+  u32 end = x_array_count(queue->events);
+  LDKQueuedEvent *entries = x_array_data(queue->events);
+  for (u32 i = count; i < end; ++i)
+    entries[write++] = entries[i];
+  if (write < end)
+    x_array_delete_range(queue->events, write, end - 1u);
+  s_event_handlers_compact(queue);
   queue->broadcasting = false;
   if (queue->discard_typed)
   {

@@ -1850,10 +1850,11 @@ bool ldk_script_current_scene_start(void)
   if (instance && ldk_script_instance_start(instance, &result))
   {
     LDKEventQueue *queue = ldk_module_get(LDK_MODULE_EVENT);
-    if (ldk_game_instance_is_started() && queue && queue->numHandlers < LDK_EVENT_HANDLERS_MAX)
+    if (ldk_game_instance_is_started() &&
+        ldk_event_handler_try_add(queue, s_scene_script_event,
+            LDK_EVENT_TYPE_CUSTOM, instance))
     {
       s_scene_script = instance;
-      ldk_event_handler_add(queue, s_scene_script_event, LDK_EVENT_TYPE_CUSTOM, instance);
       return true;
     }
     s_error(&result, "Cannot register scene script event handler.");

@@ -1134,20 +1134,221 @@ static int test_script_typed_event_queue(void)
   value.uint32 = 99u;
   ldk_event_queue_broadcast(&queue);
   ASSERT_EQ(first.calls, 0u);
-  ASSERT_EQ(queue.numEvents, 1u);
+  ASSERT_EQ(ldk_event_queue_count(&queue), 1u);
   ldk_event_queue_broadcast_typed(&queue, true);
   ASSERT_EQ(first.calls, 1u);
   ASSERT_EQ(second.calls, 1u);
   ASSERT_EQ(first.value, 42u);
   ASSERT_EQ(second.value, 42u);
-  ASSERT_EQ(queue.numEvents, 0u);
-  for (u32 i = 0; i < LDK_EVENT_QUEUE_SIZE; ++i)
+  ASSERT_EQ(ldk_event_queue_count(&queue), 0u);
+  for (u32 i = 0; i < 1024u; ++i)
     ASSERT_TRUE(ldk_event_queue_push_typed(&queue, "test_event", 1u, &value, 1u));
-  ASSERT_FALSE(ldk_event_queue_push_typed(&queue, "test_event", 1u, &value, 1u));
-  ASSERT_EQ(queue.numEvents, LDK_EVENT_QUEUE_SIZE);
+  ASSERT_EQ(ldk_event_queue_count(&queue), 1024u);
   ldk_event_queue_broadcast_typed(&queue, false);
-  ASSERT_EQ(queue.numEvents, 0u);
+  ASSERT_EQ(ldk_event_queue_count(&queue), 0u);
   ASSERT_EQ(second.calls, 1u);
+  ldk_event_queue_terminate(&queue);
+  return 0;
+}
+
+/* More than the old handler and event limits; each registration is distinct. */
+static int test_event_queue_growth(void)
+{
+  LDKEventQueue queue;
+  TypedEventTest states[96] = {0};
+  LDKFunctionValue value = {.type = LDK_FIELD_U32};
+  ASSERT_TRUE(ldk_event_queue_initialize(&queue));
+  for (u32 i = 0; i < 96u; ++i)
+    ASSERT_TRUE(ldk_event_handler_try_add(&queue, s_typed_event_first,
+        LDK_EVENT_TYPE_CUSTOM, &states[i]));
+  ASSERT_EQ(ldk_event_handler_count(&queue), 96u);
+  for (u32 i = 0; i < 1024u; ++i)
+  {
+    value.uint32 = i;
+    ASSERT_TRUE(ldk_event_queue_push_typed(&queue, "test_event", 1u, &value, 1u));
+  }
+  ASSERT_EQ(ldk_event_queue_count(&queue), 1024u);
+  ldk_event_queue_broadcast_typed(&queue, true);
+  for (u32 i = 0; i < 96u; ++i)
+  {
+    ASSERT_EQ(states[i].calls, 1024u);
+    ASSERT_EQ(states[i].value, 1023u);
+  }
+  ASSERT_EQ(ldk_event_queue_count(&queue), 0u);
+  ldk_event_handler_remove(&queue, s_typed_event_first);
+  ASSERT_EQ(ldk_event_handler_count(&queue), 0u);
+  ASSERT_TRUE(ldk_event_queue_push_typed(&queue, "test_event", 1u, &value, 1u));
+  ldk_event_queue_terminate(&queue); /* Frees pending typed payloads too. */
+  ASSERT_EQ(ldk_event_queue_count(&queue), 0u);
+  ASSERT_EQ(ldk_event_handler_count(&queue), 0u);
+  ldk_event_queue_terminate(&queue);
+  return 0;
+}
+
+typedef struct EventMutationTest
+{
+  LDKEventQueue *queue;
+  u32 calls;
+  u32 next_typed;
+  u32 next_legacy;
+  u32 removed_calls;
+  u32 new_calls;
+  bool valid;
+} EventMutationTest;
+
+static bool s_event_removed(const LDKEvent *event, void *user)
+{
+  (void)event;
+  ++((EventMutationTest *)user)->removed_calls;
+  return false;
+}
+
+static bool s_event_added(const LDKEvent *event, void *user)
+{
+  (void)event;
+  ++((EventMutationTest *)user)->new_calls;
+  return false;
+}
+
+static bool s_event_mutate(const LDKEvent *event, void *user)
+{
+  EventMutationTest *state = user;
+  const LDKTypedEvent *payload = ldk_event_typed_get(event);
+  if (!payload)
+  {
+    if (event->custom_event.tag != state->next_legacy++) state->valid = false;
+    return false;
+  }
+  if (payload->count != 1u || payload->args[0].uint32 != state->next_typed++)
+    state->valid = false;
+  if (state->calls++ == 0u)
+  {
+    ldk_event_handler_remove(state->queue, s_event_removed);
+    for (u32 i = 0; i < 96u; ++i)
+      if (!ldk_event_handler_try_add(state->queue, s_event_added,
+              LDK_EVENT_TYPE_CUSTOM, state)) state->valid = false;
+    for (u32 i = 2; i < 602u; ++i)
+    {
+      LDKFunctionValue value = {.type = LDK_FIELD_U32, .uint32 = i};
+      if (!ldk_event_queue_push_typed(state->queue, "test_event", 1u, &value, 1u))
+        state->valid = false;
+      LDKEvent legacy = {.type = LDK_EVENT_TYPE_CUSTOM};
+      legacy.custom_event.tag = i;
+      ldk_event_push(state->queue, &legacy);
+    }
+    /* Both recursive dispatch attempts must be ignored. The event pointer
+     * and typed payload must remain valid after both arrays grew. */
+    ldk_event_queue_broadcast(state->queue);
+    ldk_event_queue_broadcast_typed(state->queue, true);
+    if (ldk_event_typed_get(event) != payload || payload->args[0].uint32 != 0u ||
+        state->calls != 1u || state->next_legacy != 0u || state->new_calls != 0u)
+      state->valid = false;
+  }
+  return false;
+}
+
+static int test_event_queue_mutation(void)
+{
+  LDKEventQueue queue;
+  EventMutationTest state = {.queue = &queue, .valid = true};
+  ASSERT_TRUE(ldk_event_queue_initialize(&queue));
+  ASSERT_TRUE(ldk_event_handler_try_add(&queue, s_event_mutate,
+      LDK_EVENT_TYPE_CUSTOM, &state));
+  ASSERT_TRUE(ldk_event_handler_try_add(&queue, s_event_removed,
+      LDK_EVENT_TYPE_CUSTOM, &state));
+  for (u32 i = 0; i < 2u; ++i)
+  {
+    LDKFunctionValue value = {.type = LDK_FIELD_U32, .uint32 = i};
+    LDKEvent legacy = {.type = LDK_EVENT_TYPE_CUSTOM};
+    legacy.custom_event.tag = i;
+    ldk_event_push(&queue, &legacy);
+    ASSERT_TRUE(ldk_event_queue_push_typed(&queue, "test_event", 1u, &value, 1u));
+  }
+  ldk_event_queue_broadcast_typed(&queue, true);
+  ASSERT_TRUE(state.valid);
+  ASSERT_EQ(state.calls, 2u);
+  ASSERT_EQ(state.removed_calls, 0u);
+  ASSERT_EQ(state.new_calls, 96u);
+  ASSERT_EQ(ldk_event_handler_count(&queue), 97u);
+  ASSERT_EQ(ldk_event_queue_count(&queue), 1202u);
+  ldk_event_queue_broadcast(&queue);
+  ASSERT_TRUE(state.valid);
+  ASSERT_EQ(state.next_legacy, 602u);
+  ASSERT_EQ(state.calls, 2u);
+  ASSERT_EQ(ldk_event_queue_count(&queue), 600u);
+  ldk_event_queue_broadcast_typed(&queue, true);
+  ASSERT_TRUE(state.valid);
+  ASSERT_EQ(state.calls, 602u);
+  ASSERT_EQ(state.next_typed, 602u);
+  ASSERT_EQ(state.new_calls, 1203u * 96u);
+  ASSERT_EQ(ldk_event_queue_count(&queue), 0u);
+  ldk_event_queue_terminate(&queue);
+  return 0;
+}
+
+static int test_event_queue_mask_and_consumption(void)
+{
+  LDKEventQueue queue;
+  EventMutationTest state = {0};
+  LDKEvent event = {.type = LDK_EVENT_TYPE_CUSTOM};
+  TypedEventTest first = {0};
+  ASSERT_TRUE(ldk_event_queue_initialize(&queue));
+  ASSERT_TRUE(ldk_event_handler_try_add(&queue, s_typed_event_first,
+      LDK_EVENT_TYPE_CUSTOM, &first));
+  ASSERT_TRUE(ldk_event_handler_try_add(&queue, s_event_added,
+      LDK_EVENT_TYPE_CUSTOM, &state));
+  ldk_event_push(&queue, &event);
+  ldk_event_queue_broadcast(&queue);
+  ASSERT_EQ(state.new_calls, 0u); /* Traditional event was consumed. */
+  ldk_event_handler_mask_set(&queue, s_typed_event_first, LDK_EVENT_TYPE_WINDOW);
+  ASSERT_EQ(ldk_event_handler_mask_get(&queue, s_typed_event_first), LDK_EVENT_TYPE_WINDOW);
+  ldk_event_push(&queue, &event);
+  ldk_event_queue_broadcast(&queue);
+  ASSERT_EQ(state.new_calls, 1u);
+  ldk_event_handler_remove(&queue, s_typed_event_first);
+  ASSERT_EQ(ldk_event_handler_mask_get(&queue, s_typed_event_first), LDK_EVENT_TYPE_NONE);
+  ldk_event_queue_terminate(&queue);
+  return 0;
+}
+
+typedef struct EventDiscardTest
+{
+  LDKEventQueue *queue;
+  u32 calls;
+  bool valid;
+} EventDiscardTest;
+
+static bool s_event_discard(const LDKEvent *event, void *user)
+{
+  EventDiscardTest *state = user;
+  if (ldk_event_typed_get(event))
+  {
+    if (state->calls++ == 0u)
+    {
+      state->valid = ldk_event_queue_push_typed(state->queue, "discard", 1u, NULL, 0u);
+      ldk_event_queue_broadcast_typed(state->queue, false);
+    }
+  }
+  return false;
+}
+
+static int test_event_queue_deferred_discard(void)
+{
+  LDKEventQueue queue;
+  EventDiscardTest state = {.queue = &queue};
+  LDKEvent legacy = {.type = LDK_EVENT_TYPE_CUSTOM};
+  ASSERT_TRUE(ldk_event_queue_initialize(&queue));
+  ASSERT_TRUE(ldk_event_handler_try_add(&queue, s_event_discard,
+      LDK_EVENT_TYPE_CUSTOM, &state));
+  ldk_event_push(&queue, &legacy);
+  ASSERT_TRUE(ldk_event_queue_push_typed(&queue, "discard", 1u, NULL, 0u));
+  ldk_event_queue_broadcast_typed(&queue, true);
+  ASSERT_TRUE(state.valid);
+  ASSERT_EQ(state.calls, 1u);
+  ASSERT_EQ(ldk_event_queue_count(&queue), 1u);
+  ldk_event_queue_clear(&queue);
+  ASSERT_EQ(ldk_event_queue_count(&queue), 0u);
+  ASSERT_EQ(ldk_event_handler_count(&queue), 1u);
   ldk_event_queue_terminate(&queue);
   return 0;
 }
@@ -1176,6 +1377,10 @@ int main(void)
       X_TEST(test_script_property_catalog),
       X_TEST(test_script_scene_mutation),
       X_TEST(test_script_typed_event_queue),
+      X_TEST(test_event_queue_growth),
+      X_TEST(test_event_queue_mutation),
+      X_TEST(test_event_queue_mask_and_consumption),
+      X_TEST(test_event_queue_deferred_discard),
   };
   return x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
 }
