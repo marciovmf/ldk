@@ -223,6 +223,30 @@ Additional array options:
 | `limit_field=field` | Uses a reflected `u32` field in the same struct as the count limit. |
 | `stable` | Preserves index identity: append and remove-last only, no reordering. |
 
+## Typed custom events
+
+Declare an event using a single-line prototype in a scanned game source or
+header. Do not provide an implementation: Comet generates the emitter.
+
+```c
+//@event
+bool demo_button_pressed(u32 button, float value);
+```
+
+Call `demo_button_pressed(1u, 0.25f)` on the engine thread during a game
+session. The returned boolean reports whether the event was queued. The
+payload is copied, delivered at the next simulation dispatch boundary, and
+released after delivery. `OnEvent` exposes the reflected parameters as output
+pins. Native custom-event handlers can use `ldk_event_typed_get()` to inspect
+this payload during the callback. Unlike platform events, typed notifications
+are not consumed by a handler returning true.
+
+Use supported by-value function reflection types. Context parameters, output
+parameters and array adapters are not supported for event declarations.
+Strings passed using the `string=parameter` option are copied into the event
+payload. The existing untyped custom-event API retains its borrowed-pointer
+contract. No separate registration of an emitter is required.
+
 ## Running Comet
 
 Comet runs automatically through LDK's CMake build. It can also be invoked directly:

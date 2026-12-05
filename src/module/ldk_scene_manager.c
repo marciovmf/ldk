@@ -2,6 +2,7 @@
 #include <module/ldk_ecs.h>
 #include <module/ldk_asset_source.h>
 #include <ldk_script.h>
+#include <module/ldk_eventqueue.h>
 #include <ldk.h>
 #include <ldk_scene.h>
 #include <ldk_scene_systems.h>
@@ -353,6 +354,12 @@ static const LDKScene *s_scene_load(LDKSceneManager *manager,
     ldk_scene_systems_clear(&systems);
     free(text);
     return NULL;
+  }
+
+  if (session_started)
+  {
+    ldk_script_current_scene_stop();
+    ldk_event_queue_broadcast_typed(ldk_module_get(LDK_MODULE_EVENT), false);
   }
 
   if (!s_ecs_clear())

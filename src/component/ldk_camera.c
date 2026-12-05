@@ -24,6 +24,7 @@ static LDKCamera s_camera_make_default(void)
   camera.background_color = 0xABABABFFu;
   camera.skybox_asset = ldk_asset_skybox_null();
   camera.skybox_revision = 0;
+  camera.runtime_skybox_asset = ldk_asset_skybox_null();
   camera.renderer_skybox = LDK_RESOURCE_SKYBOX_INVALID;
   camera.renderer = NULL;
   return camera;
@@ -62,6 +63,7 @@ static bool s_camera_attach(LDKEntityRegistry* entity_registry, LDKComponentRegi
     }
 
     camera->skybox_revision = 0;
+    camera->runtime_skybox_asset = ldk_asset_skybox_null();
     camera->renderer_skybox = LDK_RESOURCE_SKYBOX_INVALID;
     camera->renderer = NULL;
   }
@@ -98,6 +100,7 @@ static void s_camera_destroy(LDKEntityRegistry* entity_registry, LDKComponentReg
 
     camera->renderer_skybox = LDK_RESOURCE_SKYBOX_INVALID;
     camera->skybox_revision = 0;
+    camera->runtime_skybox_asset = ldk_asset_skybox_null();
     camera->renderer = NULL;
   }
 

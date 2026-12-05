@@ -34,6 +34,7 @@
 #include "ldk_editor_font.h"
 #include "ldk_editor_game_module.h"
 #include "ldk_editor_game_viewer.h"
+#include "ldk_editor_graph.h"
 #include "ldk_editor_gizmo.h"
 #include "ldk_editor_grid.h"
 #include "ldk_editor_input.h"
@@ -270,6 +271,8 @@ static void s_draw_editor_ui(LDKEditorContext *editor, float delta_time)
   LDK_PROFILE_BEGIN("Editor Status");
   ldki_editor_status_show(editor);
   LDK_PROFILE_END();
+
+  ldki_editor_graph_library_show(editor);
 }
 
 static void s_editor_update(LDKEditorContext *editor, i32 window_width,

@@ -88,6 +88,7 @@ static void s_camera_skybox_runtime_clear(LDKCamera *camera)
 
   camera->renderer_skybox = LDK_RESOURCE_SKYBOX_INVALID;
   camera->skybox_revision = 0;
+  camera->runtime_skybox_asset = ldk_asset_skybox_null();
 }
 
 static void s_camera_skybox_runtime_sync(LDKRoot *e, LDKCamera *camera)
@@ -118,7 +119,9 @@ static void s_camera_skybox_runtime_sync(LDKRoot *e, LDKCamera *camera)
   }
 
   if (ldk_renderer_skybox_is_valid(&e->renderer, camera->renderer_skybox) &&
-      skybox_data->revision == camera->skybox_revision)
+      skybox_data->revision == camera->skybox_revision &&
+      camera->runtime_skybox_asset.h.index == camera->skybox_asset.h.index &&
+      camera->runtime_skybox_asset.h.version == camera->skybox_asset.h.version)
   {
     return;
   }
@@ -131,6 +134,7 @@ static void s_camera_skybox_runtime_sync(LDKRoot *e, LDKCamera *camera)
   if (ldk_renderer_skybox_is_valid(&e->renderer, camera->renderer_skybox))
   {
     camera->skybox_revision = skybox_data->revision;
+    camera->runtime_skybox_asset = camera->skybox_asset;
   }
 }
 
@@ -766,6 +770,7 @@ void s_game_instance_init_default(LDKGame *game)
     return;
   }
 
+  ldki_script_property_catalog_clear();
   game->lib = NULL;
   game->initialized = false;
   game->start = s_stub_game_start;
@@ -1276,6 +1281,7 @@ bool ldk_game_instance_unload(void)
   }
 
   /* Custom component writers may point into the game DLL. */
+  ldki_script_property_catalog_clear();
   ldk_property_writers_clear();
   if (lib)
   {
@@ -1331,6 +1337,7 @@ bool ldk_game_instance_start(void)
     return true;
   }
 
+  ldk_event_queue_broadcast_typed(&e->event_queue, false);
   e->game_started = true;
   e->game_paused = true;
   e->game_step_requested = false;
@@ -1413,6 +1420,9 @@ bool ldk_game_instance_stop(void)
   e->game_stop_requested = false;
   e->game_step_requested = false;
   ldk_scene_manager_pending_clear(&e->scene_manager);
+  ldk_script_current_scene_stop();
+  ldk_script_play_override_clear();
+  ldk_event_queue_broadcast_typed(&e->event_queue, false);
 
   if (e->game_started)
   {
@@ -1946,6 +1956,10 @@ void ldk_engine_frame(void)
     {
       ldk_system_registry_pause(&e->ecs.system);
     }
+
+    /* Deliver gameplay notifications outside ECS iteration and UI drawing.
+     * During PAUSE/STOP, discard the batch instead of replaying old clicks. */
+    ldk_event_queue_broadcast_typed(&e->event_queue, tick && !e->game_stop_requested);
 
     /* No gameplay bucket runs outside a session. The scenegraph and renderer
      * remain available to the editor independently of gameplay systems. */
@@ -2604,6 +2618,7 @@ void ldk_engine_terminate(void)
   ldk_game_instance_unload();
   ldk_log_info("Shutdown: game instance unload complete.\n");
 
+  ldki_script_property_catalog_clear();
   s_terminate_all_modules(e);
 
   memset(e, 0, sizeof(*e));

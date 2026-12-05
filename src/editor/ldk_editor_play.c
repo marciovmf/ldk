@@ -3,12 +3,14 @@
 #include "ldk_editor_console.h"
 #include "ldk_editor_dock.h"
 #include "ldk_editor_game_module.h"
+#include "ldk_editor_graph.h"
 #include "ldk_editor_play.h"
 #include "ldk_editor_project.h"
 #include "ldk_editor_callbacks_internal.h"
 #include "ldk_editor_scene_ops.h"
 #include "ldk_editor_scene_apply.h"
 #include <ldk_scene.h>
+#include <ldk_script.h>
 #include <module/ldk_ecs.h>
 #include <module/ldk_scene_manager.h>
 #include <module/ldk_scenegraph.h>
@@ -194,8 +196,12 @@ bool ldki_editor_state_enter_play(LDKEditorContext *editor)
     s_editor_scene_missing_systems_report(editor, &manager->current_systems);
   }
 
-  if (!ldk_game_instance_start())
+  /* The selected scene is now known (current scene or catalog entry).
+   * A dirty graph for that asset takes precedence over its saved version. */
+  ldk_script_play_override_clear();
+  if (!ldki_editor_graph_prepare_play(editor) || !ldk_game_instance_start())
   {
+    ldk_script_play_override_clear();
     ldk_scene_systems_stop_missing(&ecs->system, NULL);
     s_editor_play_scene_restore(editor);
     return false;

@@ -65,6 +65,8 @@ extern "C" {
     //@inspect hidden runtime
     u64 skybox_revision;
     //@inspect hidden runtime
+    LDKAssetSkybox runtime_skybox_asset;
+    //@inspect hidden runtime
     LDKResourceSkybox renderer_skybox;
     //@inspect hidden runtime
     struct LDKRenderer* renderer;

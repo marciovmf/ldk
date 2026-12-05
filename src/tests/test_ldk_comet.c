@@ -484,6 +484,44 @@ static int test_comet_generator_fixture(void)
   return 0;
 }
 
+static int test_comet_event_annotations(void)
+{
+  const char *source = "//@event\nbool test_button_pressed(u32 button, float value);\n";
+  LDKMetaState state = {.source_path = "demo.c", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  ASSERT_EQ(state.function_count, 1u);
+  ASSERT_TRUE(state.functions[0].event);
+  ASSERT_EQ(state.functions[0].parameter_count, 2u);
+  ASSERT_TRUE(!strcmp(state.functions[0].parameters[0].type, "u32"));
+  FILE *file = fopen(LDK_COMET_TEST_OUTPUT, "wb");
+  ASSERT_TRUE(file != NULL);
+  ldk_meta_write_functions(file, &state);
+  fclose(file);
+  file = fopen(LDK_COMET_TEST_OUTPUT, "rb");
+  ASSERT_TRUE(file != NULL);
+  char text[8192];
+  size_t size = fread(text, 1, sizeof(text) - 1u, file);
+  fclose(file);
+  remove(LDK_COMET_TEST_OUTPUT);
+  text[size] = 0;
+  ASSERT_TRUE(strstr(text, "bool test_button_pressed(u32 ldk_event_arg_0, float ldk_event_arg_1)") != NULL);
+  ASSERT_TRUE(strstr(text, "ldk_event_emit(\"test_button_pressed\"") != NULL);
+  ASSERT_TRUE(strstr(text, ".event = true") != NULL);
+  test_comet_clear(&state);
+  const char *invalid[] = {
+      "//@event\nvoid f(float v);",
+      "//@event out\nbool f(float *v);",
+      "//@event pure\nbool f(float v);",
+      "//@event\nbool f(const char *v);"};
+  for (u32 j = 0; j < sizeof(invalid) / sizeof(invalid[0]); ++j)
+  {
+    state = (LDKMetaState){.source_path = "demo.c", .source_text = invalid[j]};
+    ASSERT_FALSE(ldk_meta_parse_function_at(&state, invalid[j]));
+    test_comet_clear(&state);
+  }
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] =
@@ -501,6 +539,7 @@ int main(void)
     X_TEST(test_comet_editor_callback_validation),
     X_TEST(test_comet_generator_fixture),
     X_TEST(test_comet_function_annotations),
+    X_TEST(test_comet_event_annotations),
     X_TEST(test_comet_shared_type_identity),
     X_TEST(test_comet_array_element_fields_reallocation),
   };

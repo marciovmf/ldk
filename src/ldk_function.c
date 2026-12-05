@@ -54,3 +54,30 @@ bool ldk_function_invoke_outputs(const LDKFunctionMeta *meta,
   memcpy(out, values, (meta->output_count + 1u) * sizeof(*out));
   return true;
 }
+
+u32 ldk_event_metadata_count(void)
+{
+  u32 count = 0;
+  for (u32 i = 0, n = ldk_function_metadata_count(); i < n; ++i)
+  {
+    const LDKFunctionMeta *meta = ldk_function_metadata_get(i);
+    if (meta && meta->event) ++count;
+  }
+  return count;
+}
+
+const LDKFunctionMeta *ldk_event_metadata_get(u32 index)
+{
+  for (u32 i = 0, n = ldk_function_metadata_count(); i < n; ++i)
+  {
+    const LDKFunctionMeta *meta = ldk_function_metadata_get(i);
+    if (meta && meta->event && index-- == 0u) return meta;
+  }
+  return NULL;
+}
+
+const LDKFunctionMeta *ldk_event_metadata_find(const char *name)
+{
+  const LDKFunctionMeta *meta = ldk_function_metadata_find(name);
+  return meta && meta->event ? meta : NULL;
+}

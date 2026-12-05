@@ -73,6 +73,20 @@ bool ldk_meta_parse_file(LDKMetaState* state, const char* path)
     }
   }
 
+  cursor = text;
+  while ((cursor = strstr(cursor, "//@event")) != NULL)
+  {
+    const char *marker = cursor;
+    cursor += strlen("//@event");
+    if (*cursor && !isspace((unsigned char)*cursor)) continue;
+    ldk_meta_error_location(state, path, ldk_meta_line_at(text, marker));
+    if (!ldk_meta_parse_function_at(state, marker))
+    {
+      free(text);
+      return false;
+    }
+  }
+
   free(text);
   return true;
 }

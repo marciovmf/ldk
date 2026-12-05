@@ -89,6 +89,7 @@ typedef struct LDKFunctionMeta
   u32 output_count; /* additional out parameters, after the return slot */
   LDKFunctionParameter outputs[LDK_FUNCTION_OUTPUT_CAPACITY - 1u];
   const char *category; /* Editor grouping; not part of the call signature. */
+  bool event; /* Generated event emitter; parameters describe the notification. */
 } LDKFunctionMeta;
 
 /** Catalog entries are borrowed until the next game DLL unload. */
@@ -101,6 +102,11 @@ LDK_API bool ldk_function_invoke(const LDKFunctionMeta *meta,
 /** Output slot 0 is the C return, including void. Additional slots follow. */
 LDK_API bool ldk_function_invoke_outputs(const LDKFunctionMeta *meta,
     const LDKFunctionValue *args, u32 count, LDKFunctionValue *out, u32 capacity);
+
+/** Event declarations share the native parameter metadata and type identities. */
+LDK_API u32 ldk_event_metadata_count(void);
+LDK_API const LDKFunctionMeta *ldk_event_metadata_get(u32 index);
+LDK_API const LDKFunctionMeta *ldk_event_metadata_find(const char *name);
 
 LDK_API u32 ldk_engine_function_metadata_count(void);
 LDK_API const LDKFunctionMeta *ldk_engine_function_metadata_get(u32 index);

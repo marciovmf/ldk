@@ -48,10 +48,11 @@ bool ldk_meta_parse_function_at(LDKMetaState *state, const char *marker)
   LDKMetaFunction f = {0};
   f.source_path = state->source_path;
   f.source_line = ldk_meta_line_at(state->source_text, marker);
+  f.event = !strncmp(marker, "//@event", strlen("//@event"));
   const char *ext = strrchr(state->source_path, '.');
-  if (!ext || (strcmp(ext, ".h") && strcmp(ext, ".hpp") && strcmp(ext, ".hh")))
+  if (!f.event && (!ext || (strcmp(ext, ".h") && strcmp(ext, ".hpp") && strcmp(ext, ".hh"))))
     return s_error(state, "reflected functions require an externally visible header declaration");
-  const char *p = marker + strlen("//@function");
+  const char *p = marker + strlen(f.event ? "//@event" : "//@function");
   bool trailing_out = false;
   bool array_count_found = false;
   while (*p && *p != '\n' && *p != '\r')
@@ -184,6 +185,10 @@ end:
         found = true;
     if (!found) return s_error(state, "string option must name a const char * parameter");
   }
+  if (f.event && (strcmp(f.return_type, "bool") || f.pure || f.context[0] ||
+      f.output_count || f.array_count_parameter[0]))
+    return s_error(state, "event requires a bool emitter prototype with value parameters (optional string adapter)");
+  if (f.event && !f.category[0]) strcpy(f.category, "Events");
   /* Include parameter names as well as types to detect reordered same-type pins. */
   char signature[4096];
   size_t used = (size_t)snprintf(signature, sizeof(signature), "%s:%s:%u:%s",
@@ -196,6 +201,7 @@ end:
         ":out:%s:%s", f.outputs[i].type, f.outputs[i].name);
   if (f.array_count_parameter[0])
     snprintf(signature + used, sizeof(signature) - used, ":array_count:%s", f.array_count_parameter);
+  if (f.event) snprintf(signature + used, sizeof(signature) - used, ":event");
   f.signature = ldk_meta_hash_fnv1a32(signature);
   if (!f.signature || f.signature == UINT32_MAX) f.signature = 1u;
   if (!f.category[0])
@@ -253,6 +259,34 @@ void ldk_meta_write_functions(FILE *out, const LDKMetaState *state)
   for (u32 i = 0; i < state->function_count; ++i)
   {
     const LDKMetaFunction *f = &state->functions[i];
+    if (f->event)
+    {
+      /* The declaration itself is the event schema. Comet implements the
+       * emitter, so user code only declares and calls it. */
+      fprintf(out, "bool %s(", f->name);
+      if (!f->parameter_count) fprintf(out, "void");
+      for (u32 j = 0; j < f->parameter_count; ++j)
+        fprintf(out, "%s%s ldk_event_arg_%u", j ? ", " : "", f->parameters[j].type, j);
+      fprintf(out, ")\n{\n");
+      if (f->parameter_count)
+      {
+        fprintf(out, "  LDKFunctionValue args[%u] = {0};\n", f->parameter_count);
+        for (u32 j = 0; j < f->parameter_count; ++j)
+        {
+          const LDKMetaTypeInfo *type = s_type(f->parameters[j].type);
+          fprintf(out, "  args[%u].type = %s;\n", j, type->kind);
+          if (!strcmp(f->parameters[j].type, "const char *"))
+          {
+            fprintf(out, "  if (!ldk_event_arg_%u || strlen(ldk_event_arg_%u) >= sizeof(args[%u].string)) return false;\n", j, j, j);
+            fprintf(out, "  memcpy(args[%u].string, ldk_event_arg_%u, strlen(ldk_event_arg_%u) + 1u);\n", j, j, j);
+          }
+          else fprintf(out, "  args[%u].%s = ldk_event_arg_%u;\n", j, type->member, j);
+        }
+      }
+      fprintf(out, "  return ldk_event_emit(\"%s\", %uu, %s, %uu);\n}\n\n",
+          f->name, f->signature, f->parameter_count ? "args" : "NULL", f->parameter_count);
+      continue;
+    }
     const LDKMetaTypeInfo *result = s_type(f->return_type);
     fprintf(out, "static bool ldk_generated_invoke_%u(const LDKFunctionValue *args, LDKFunctionValue *out)\n{\n", i);
     if (!f->parameter_count) fprintf(out, "  (void)args;\n");
@@ -322,7 +356,10 @@ void ldk_meta_write_functions(FILE *out, const LDKMetaState *state)
               s_type(f->outputs[j].type)->kind);
         fprintf(out, "},\n");
       }
-      fprintf(out, "      .category = \"%s\", .invoke = ldk_generated_invoke_%u },\n", f->category, i);
+      if (f->event)
+        fprintf(out, "      .category = \"%s\", .event = true },\n", f->category);
+      else
+        fprintf(out, "      .category = \"%s\", .invoke = ldk_generated_invoke_%u },\n", f->category, i);
     }
     fprintf(out, "  };\n  return index < %uu ? &functions[index] : NULL;\n", state->function_count);
   }

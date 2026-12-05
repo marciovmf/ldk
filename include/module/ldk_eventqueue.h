@@ -11,6 +11,7 @@
 
 #include <ldk_common.h>
 #include <ldk_event.h>
+#include <ldk_function.h>
 
 #ifndef LDK_EVENT_QUEUE_SIZE
 /** @group ldk.module.eventqueue */
@@ -44,6 +45,9 @@ typedef struct
   LDKEvent        events[LDK_EVENT_QUEUE_SIZE];
   u32             numEvents;
   u32             numHandlers;
+  void*           owned_payloads[LDK_EVENT_QUEUE_SIZE];
+  bool            broadcasting;
+  bool            discard_typed;
 } LDKEventQueue;
 
 /**
@@ -110,6 +114,26 @@ LDK_API void ldk_event_queue_clear(LDKEventQueue* queue);
  * @group ldk.module.eventqueue
  */
 LDK_API void ldk_event_queue_broadcast(LDKEventQueue* queue);
+
+/** A typed custom event is borrowed only during its handler callback. */
+typedef struct LDKTypedEvent
+{
+  char name[LDK_FUNCTION_NAME_CAPACITY];
+  u32 signature;
+  u32 count;
+  LDKFunctionValue args[LDK_FUNCTION_PARAMETER_CAPACITY];
+} LDKTypedEvent;
+
+/** Queue a copied event payload. The caller retains ownership of args. */
+LDK_API bool ldk_event_queue_push_typed(LDKEventQueue *queue, const char *name,
+    u32 signature, const LDKFunctionValue *args, u32 count);
+/** Emit a reflected custom event on the engine thread. Used by generated emitters. */
+LDK_API bool ldk_event_emit(const char *name, u32 signature,
+    const LDKFunctionValue *args, u32 count);
+LDK_API const LDKTypedEvent *ldk_event_typed_get(const LDKEvent *event);
+/** Deliver (or discard) the current batch of typed events at a safe simulation point.
+ * Events emitted by handlers are deferred to the next tick. */
+LDK_API void ldk_event_queue_broadcast_typed(LDKEventQueue *queue, bool deliver);
 
 #ifdef __cplusplus
 }

@@ -8,12 +8,13 @@
 #include <ldk_common.h>
 #include <ldk_asset.h>
 #include <ldk_function.h>
+#include <editor/ldk_component_metadata.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define LDK_SCRIPT_TML_VERSION 4u
+#define LDK_SCRIPT_TML_VERSION 6u
 #define LDK_SCRIPT_VARIABLE_CAPACITY 32u
 #define LDK_SCRIPT_VARIABLE_NAME_CAPACITY 64u
 #define LDK_SCRIPT_NODE_CAPACITY 64u
@@ -87,6 +88,7 @@ typedef enum LDKScriptNodeKind
   LDK_SCRIPT_NODE_FOR_EACH_COMPONENT,
   LDK_SCRIPT_NODE_VARIABLE_GET,
   LDK_SCRIPT_NODE_VARIABLE_SET,
+  LDK_SCRIPT_NODE_ON_EVENT,
   LDK_SCRIPT_NODE_COUNT
 } LDKScriptNodeKind;
 
@@ -101,7 +103,9 @@ typedef enum LDKScriptPin
   LDK_SCRIPT_PIN_EXEC_BODY = 7,
   LDK_SCRIPT_PIN_EXEC_FALSE = 8,
   LDK_SCRIPT_PIN_FUNCTION_ARGUMENT = 16,
-  LDK_SCRIPT_PIN_FUNCTION_RESULT = 32
+  LDK_SCRIPT_PIN_FUNCTION_RESULT = 32,
+  LDK_SCRIPT_PIN_EXTRA_ARGUMENT = 64,
+  LDK_SCRIPT_PIN_EVENT_ARGUMENT = 96
 } LDKScriptPin;
 
 typedef struct LDKScriptNode
@@ -118,6 +122,7 @@ typedef struct LDKScriptNode
   char quat_array[LDK_FUNCTION_STRING_CAPACITY];
   u32 variable_id;
   LDKTypeRef variable_type;
+  u32 input_count; /* zero means the original binary signature */
 } LDKScriptNode;
 
 typedef struct LDKScriptLink
@@ -149,8 +154,37 @@ typedef struct LDKScriptResult
   char error[256];
 } LDKScriptResult;
 
+/** Classification of dynamically reflected callables, not a second type system. */
+typedef enum LDKScriptCallableKind
+{
+  LDK_SCRIPT_CALLABLE_NATIVE,
+  LDK_SCRIPT_CALLABLE_COMPONENT_GET,
+  LDK_SCRIPT_CALLABLE_COMPONENT_SET,
+  LDK_SCRIPT_CALLABLE_SYSTEM_GET,
+  LDK_SCRIPT_CALLABLE_SYSTEM_SET,
+  LDK_SCRIPT_CALLABLE_ASSET_PATH
+} LDKScriptCallableKind;
+
+LDK_API LDKScriptCallableKind ldk_script_callable_kind(const LDKFunctionMeta *meta);
+LDK_API const LDKComponentFieldMeta *ldk_script_callable_field(const LDKFunctionMeta *meta);
+/** Reflected owner name, borrowed with the callable metadata. */
+LDK_API const char *ldk_script_callable_owner(const LDKFunctionMeta *meta);
+/** Returns zero for non-variadic operators. Binary is the default. */
+LDK_API u32 ldk_script_node_variadic_count(const LDKScriptNode *node);
+LDK_API u32 ldk_script_variadic_pin(u32 index);
+
+/** Script catalog: native functions plus reflected property access and conversions.
+ * Entries are borrowed until game metadata is unloaded. */
+LDK_API u32 ldk_script_callable_count(void);
+LDK_API const LDKFunctionMeta *ldk_script_callable_get(u32 index);
+LDK_API const LDKFunctionMeta *ldk_script_callable_find(const char *name);
+/** Enum-backed property setters currently use symbolic String inputs.
+ * Returns the existing Comet enum metadata for the corresponding input. */
+LDK_API const LDKEnumMeta *ldk_script_callable_input_enum(const LDKFunctionMeta *meta, u32 parameter);
 /** Resolve a reflected function by name and verify its saved signature. */
 LDK_API const LDKFunctionMeta *ldk_script_node_function(const LDKScriptNode *node);
+/** Resolve the reflected event selected in an OnEvent node. */
+LDK_API const LDKFunctionMeta *ldk_script_node_event(const LDKScriptNode *node);
 /** Execution pins have type LDK_FIELD_VOID; false means unknown pin. */
 LDK_API bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
     bool output, LDKTypeRef *type);
@@ -189,6 +223,28 @@ LDK_API u32 ldk_script_atlas_region_count(LDKAssetTextureAtlas asset);
 //@function category=TextureAtlas
 LDK_API LDKAssetImage ldk_script_atlas_image(LDKAssetTextureAtlas asset);
 
+/* Entity-based adapters preserve component-specific native setters. */
+//@function category=ECS string=name
+LDK_API u32 ldk_script_component_type_find(const char *name);
+//@function category=Scene
+LDK_API bool ldk_script_scene_ambient_set(u32 sky_color, u32 ground_color, float intensity);
+//@function category=Scene
+LDK_API bool ldk_script_scene_fog_set(bool enabled, u32 color, float density, float start);
+//@function category=Mesh
+LDK_API bool ldk_script_mesh_material_set(LDKEntity entity, u32 slot, LDKAssetMaterial asset);
+//@function category=Particles
+LDK_API bool ldk_script_particle_play(LDKEntity entity);
+//@function category=Particles
+LDK_API bool ldk_script_particle_restart(LDKEntity entity);
+//@function category=Particles
+LDK_API bool ldk_script_particle_stop(LDKEntity entity);
+//@function category=Particles
+LDK_API bool ldk_script_particle_emit_bursts(LDKEntity entity, u32 count);
+//@function category=Particles
+LDK_API bool ldk_script_particle_emit_for(LDKEntity entity, float seconds);
+//@function category=Particles
+LDK_API bool ldk_script_particle_clear(LDKEntity entity);
+
 /** Validate structure, pin directions/types, single input sources and cycles. */
 LDK_API bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result);
 /** Parse TML into a graph. On failure, out is unchanged. */
@@ -199,10 +255,28 @@ LDK_API bool ldk_script_load(const char *path, LDKScript *out, LDKScriptResult *
 /** Save a validated graph to a loose file. */
 LDK_API bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptResult *result);
 #endif
+/** Persistent scene instance. Owns the graph and its current variables. */
+typedef struct LDKScriptInstance LDKScriptInstance;
+struct LDKTypedEvent;
+LDK_API LDKScriptInstance *ldk_script_instance_create(const LDKScript *script,
+    LDKScriptResult *result);
+LDK_API void ldk_script_instance_destroy(LDKScriptInstance *instance);
+LDK_API bool ldk_script_instance_start(LDKScriptInstance *instance, LDKScriptResult *result);
+LDK_API bool ldk_script_instance_event(LDKScriptInstance *instance,
+    const struct LDKTypedEvent *event, LDKScriptResult *result);
+
 /** Execute all Scene Start entry points in deterministic graph order. */
 LDK_API bool ldk_script_scene_start(const LDKScript *script, LDKScriptResult *result);
+/** Install a private graph snapshot for a Play session, identified by asset
+ * reference. Matching scene starts use this snapshot instead of Asset Source.
+ * Call before starting gameplay. The caller retains ownership of script.
+ * The snapshot is released on game stop or explicitly by the caller. */
+LDK_API bool ldk_script_play_override_set(const char *reference,
+    const LDKScript *script, LDKScriptResult *result);
+LDK_API void ldk_script_play_override_clear(void);
 /** Start the script referenced by the active scene; empty reference is valid. */
 LDK_API bool ldk_script_current_scene_start(void);
+LDK_API void ldk_script_current_scene_stop(void);
 
 #ifdef __cplusplus
 }

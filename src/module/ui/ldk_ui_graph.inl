@@ -51,6 +51,7 @@ static LDKUIPoint s_ui_graph_pin_position(const LDKUIGraphNode *node,
   }
   return (LDKUIPoint){rect.x + (output ? rect.w : 0.0f),
       rect.y + (S_GRAPH_HEADER + S_GRAPH_PAD +
+                   (node->body_before_pins ? node->body_height : 0.0f) +
                    ((float)row + 0.5f) * S_GRAPH_ROW) * state->zoom};
 }
 
@@ -311,7 +312,8 @@ static void s_ui_graph_draw_node(LDKUIContext *ctx, LDKUIId id,
   if (body && node->body_height > 0.0f && z >= 0.75f)
   {
     LDKUIRect body_rect = {rect.x + S_GRAPH_PAD*z,
-        rect.y + (S_GRAPH_HEADER + S_GRAPH_PAD + S_GRAPH_ROW * s_ui_graph_rows(node))*z,
+        rect.y + (S_GRAPH_HEADER + S_GRAPH_PAD +
+            (node->body_before_pins ? 0.0f : S_GRAPH_ROW * s_ui_graph_rows(node)))*z,
         rect.w - 2.0f*S_GRAPH_PAD*z, node->body_height*z};
     LDKUIRect previous_clip = ctx->clip_rect;
     ctx->clip_rect = s_ui_rect_intersect(&clip, &body_rect);

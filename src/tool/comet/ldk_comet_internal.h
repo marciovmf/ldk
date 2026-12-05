@@ -124,6 +124,7 @@ typedef struct LDKMetaFunction
   u32 output_count;
   u32 signature;
   bool pure;
+  bool event;
   char context[32];
   char category[64];
   char string_parameter[128];

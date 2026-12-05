@@ -4,6 +4,10 @@
 #include "ldk_engine_internal.h"
 #include <ldk_scene.h>
 #include <component/ldk_transform.h>
+#include <component/ldk_mesh_source.h>
+#include <component/ldk_keyframe_animation_source.h>
+#include <module/ldk_asset_manager.h>
+#include <module/ldk_system.h>
 #include <module/ldk_ecs.h>
 #include <math.h>
 #include <string.h>
@@ -54,7 +58,7 @@ const LDKComponentFieldMeta *ldk_property_field_find(
 
 bool ldk_property_field_supported(const LDKComponentFieldMeta *field)
 {
-  if (!field || (field->flags & LDK_FIELD_FLAG_READONLY))
+  if (!field || (field->flags & (LDK_FIELD_FLAG_READONLY | LDK_FIELD_FLAG_RUNTIME)))
   {
     return false;
   }
@@ -78,10 +82,64 @@ bool ldk_property_field_supported(const LDKComponentFieldMeta *field)
   }
 }
 
+LDKAssetType ldk_property_asset_type(LDKFieldType type)
+{
+  switch (type)
+  {
+  case LDK_FIELD_ASSET_MESH: return LDK_ASSET_TYPE_MESH;
+  case LDK_FIELD_ASSET_FONT: return LDK_ASSET_TYPE_FONT;
+  case LDK_FIELD_ASSET_IMAGE: return LDK_ASSET_TYPE_IMAGE;
+  case LDK_FIELD_ASSET_MATERIAL: return LDK_ASSET_TYPE_MATERIAL;
+  case LDK_FIELD_ASSET_SKYBOX: return LDK_ASSET_TYPE_SKYBOX;
+  case LDK_FIELD_ASSET_AUDIO: return LDK_ASSET_TYPE_AUDIO;
+  case LDK_FIELD_ASSET_KEYFRAME_ANIMATION: return LDK_ASSET_TYPE_KEYFRAME_ANIMATION;
+  case LDK_FIELD_ASSET_TEXTURE_ATLAS: return LDK_ASSET_TYPE_TEXTURE_ATLAS;
+  case LDK_FIELD_ASSET_PREFAB: return LDK_ASSET_TYPE_PREFAB;
+  default: return LDK_ASSET_TYPE_NULL;
+  }
+}
+
+static size_t s_property_field_size(const LDKComponentFieldMeta *field)
+{
+  if (!field) return 0;
+  switch (field->type)
+  {
+  case LDK_FIELD_BOOL: return sizeof(bool);
+  case LDK_FIELD_I32: return sizeof(i32);
+  case LDK_FIELD_U32: return sizeof(u32);
+  case LDK_FIELD_U64: return sizeof(u64);
+  case LDK_FIELD_FLOAT: return sizeof(float);
+  case LDK_FIELD_VEC2: return sizeof(Vec2);
+  case LDK_FIELD_VEC3: return sizeof(Vec3);
+  case LDK_FIELD_VEC4: return sizeof(Vec4);
+  case LDK_FIELD_QUAT: return sizeof(Quat);
+  case LDK_FIELD_MAT4: return sizeof(Mat4);
+  case LDK_FIELD_STRING: return sizeof(XSmallstr);
+  case LDK_FIELD_ENTITY: return sizeof(LDKEntity);
+  case LDK_FIELD_ENUM:
+    return field->enum_meta && field->enum_meta->read && field->enum_meta->write ?
+        field->enum_meta->size : 0;
+  default: return ldk_property_asset_type(field->type) != LDK_ASSET_TYPE_NULL ?
+      sizeof(LDKHandle) : 0;
+  }
+}
+
+bool ldk_property_field_accessible(const LDKComponentFieldMeta *field, bool write)
+{
+  return field && s_property_field_size(field) &&
+      (!write || !(field->flags & (LDK_FIELD_FLAG_READONLY | LDK_FIELD_FLAG_RUNTIME)));
+}
+
+static bool s_property_field_bounds(const LDKComponentFieldMeta *field, size_t size)
+{
+  size_t field_size = s_property_field_size(field);
+  return field_size && field_size <= size && field->offset <= size - field_size;
+}
+
 static bool s_property_value_valid(const LDKComponentFieldMeta *field,
     const LDKPropertyValue *value)
 {
-  if (!ldk_property_field_supported(field) || !value ||
+  if (!ldk_property_field_accessible(field, false) || !value ||
       value->type != field->type)
   {
     return false;
@@ -105,38 +163,23 @@ static bool s_property_value_valid(const LDKComponentFieldMeta *field,
     return value->string.length <= X_SMALLSTR_MAX_LENGTH &&
         value->string.buf[value->string.length] == 0 &&
         strlen(value->string.buf) == value->string.length;
+  case LDK_FIELD_MAT4:
+  {
+    float elements[16];
+    memcpy(elements, &value->matrix, sizeof(elements));
+    for (u32 i = 0; i < 16u; ++i) if (!isfinite(elements[i])) return false;
+    return true;
+  }
   default:
     return true;
   }
 }
 
-bool ldk_property_get(LDKEntity entity, u32 component_type,
-    const char *field_name, LDKPropertyValue *out)
+static bool s_property_read(const void *component, size_t size,
+    const LDKComponentFieldMeta *field, LDKPropertyValue *out)
 {
-  const LDKComponentFieldMeta *field =
-      ldk_property_field_find(component_type, field_name);
-  const LDKComponentMeta *meta = ldk_property_component_meta(component_type);
-  const void *component = ldk_ecs_component_get_const(entity, component_type);
-  if (!out || !component || !meta || !ldk_property_field_supported(field))
-  {
-    return false;
-  }
-  size_t size = field->type == LDK_FIELD_STRING ? sizeof(XSmallstr) :
-      field->type == LDK_FIELD_VEC2 ? sizeof(Vec2) :
-      field->type == LDK_FIELD_VEC3 ? sizeof(Vec3) :
-      field->type == LDK_FIELD_VEC4 ? sizeof(Vec4) :
-      field->type == LDK_FIELD_QUAT ? sizeof(Quat) :
-      field->type == LDK_FIELD_FLOAT ? sizeof(float) :
-      field->type == LDK_FIELD_BOOL ? sizeof(bool) :
-      field->type == LDK_FIELD_U64 ? sizeof(u64) : sizeof(u32);
-  if (field->type == LDK_FIELD_ENUM)
-  {
-    size = field->enum_meta->size;
-  }
-  if (size > meta->size || field->offset > meta->size - size)
-  {
-    return false;
-  }
+  if (!out || !component || !ldk_property_field_accessible(field, false) ||
+      !s_property_field_bounds(field, size)) return false;
   const char *p = (const char *)component + field->offset;
   LDKPropertyValue v = {0};
   v.type = field->type;
@@ -171,7 +214,11 @@ bool ldk_property_get(LDKEntity entity, u32 component_type,
     break;
   }
   case LDK_FIELD_STRING: v.string = *(const XSmallstr *)p; break;
-  default: return false;
+  case LDK_FIELD_MAT4: memcpy(&v.matrix, p, sizeof(v.matrix)); break;
+  case LDK_FIELD_ENTITY: memcpy(&v.handle, p, sizeof(v.handle)); break;
+  default:
+    if (ldk_property_asset_type(field->type) == LDK_ASSET_TYPE_NULL) return false;
+    memcpy(&v.handle, p, sizeof(v.handle)); break;
   }
   if (!s_property_value_valid(field, &v))
   {
@@ -179,6 +226,24 @@ bool ldk_property_get(LDKEntity entity, u32 component_type,
   }
   *out = v;
   return true;
+}
+
+
+static bool s_property_component_size_matches(const LDKComponentMeta *meta, u32 component_type)
+{
+  LDKComponentRegistry *registry = ldk_ecs_component_registry_get();
+  LDKComponentDesc desc;
+  return meta && registry && ldk_component_desc_get(registry, component_type, &desc) &&
+      desc.entry_size == meta->size;
+}
+
+bool ldk_property_get(LDKEntity entity, u32 component_type,
+    const char *field_name, LDKPropertyValue *out)
+{
+  const LDKComponentMeta *meta = ldk_property_component_meta(component_type);
+  return s_property_component_size_matches(meta, component_type) &&
+      s_property_read(ldk_ecs_component_get_const(entity, component_type),
+      meta->size, ldk_property_field_find(component_type, field_name), out);
 }
 
 typedef struct LDKPropertyWriter
@@ -197,8 +262,8 @@ bool ldk_property_writer_register(u32 component_type,
 {
   if (!callback || !field_name || !field_name[0] ||
       strlen(field_name) >= sizeof(s_property_writers[0].field_name) ||
-      !ldk_property_field_supported(
-          ldk_property_field_find(component_type, field_name)))
+      !ldk_property_field_accessible(
+          ldk_property_field_find(component_type, field_name), true))
   {
     return false;
   }
@@ -242,30 +307,62 @@ void ldk_property_writers_clear(void)
   s_property_writer_count = 0;
 }
 
+static bool s_property_write_valid(const LDKComponentFieldMeta *field,
+    const LDKPropertyValue *value)
+{
+  if (!ldk_property_field_accessible(field, true) || !s_property_value_valid(field, value)) return false;
+  LDKAssetType asset_type = ldk_property_asset_type(field->type);
+  if (asset_type != LDK_ASSET_TYPE_NULL && !x_handle_is_null(value->handle))
+  {
+    LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+    const LDKAssetInfo *info = assets ? ldk_asset_get_info_const(assets,
+        (LDKAssetHandle){value->handle}) : NULL;
+    if (!info || info->type != asset_type) return false;
+  }
+  if (field->type == LDK_FIELD_ENTITY && !x_handle_is_null(value->handle) &&
+      !ldk_ecs_entity_is_alive(value->handle)) return false;
+  return true;
+}
+
+static bool s_property_write(void *component, const LDKComponentFieldMeta *field,
+    const LDKPropertyValue *value)
+{
+  char *p = (char *)component + field->offset;
+  switch (value->type)
+  {
+  case LDK_FIELD_BOOL: *(bool *)p = value->integer != 0; break;
+  case LDK_FIELD_I32: *(i32 *)p = (i32)value->integer; break;
+  case LDK_FIELD_U32: *(u32 *)p = (u32)value->integer; break;
+  case LDK_FIELD_U64: *(u64 *)p = (u64)value->integer; break;
+  case LDK_FIELD_ENUM: field->enum_meta->write(p, value->integer); break;
+  case LDK_FIELD_FLOAT: *(float *)p = value->vector.x; break;
+  case LDK_FIELD_VEC2: *(Vec2 *)p = vec2_make(value->vector.x, value->vector.y); break;
+  case LDK_FIELD_VEC3: *(Vec3 *)p = vec3_make(value->vector.x,
+      value->vector.y, value->vector.z); break;
+  case LDK_FIELD_VEC4: *(Vec4 *)p = value->vector; break;
+  case LDK_FIELD_QUAT: *(Quat *)p = quat_make(value->vector.x,
+      value->vector.y, value->vector.z, value->vector.w); break;
+  case LDK_FIELD_STRING: *(XSmallstr *)p = value->string; break;
+  case LDK_FIELD_MAT4: memcpy(p, &value->matrix, sizeof(value->matrix)); break;
+  case LDK_FIELD_ENTITY: memcpy(p, &value->handle, sizeof(value->handle)); break;
+  default:
+    if (ldk_property_asset_type(value->type) == LDK_ASSET_TYPE_NULL) return false;
+    memcpy(p, &value->handle, sizeof(value->handle)); break;
+  }
+  return true;
+}
+
+
 bool ldk_property_set(LDKEntity entity, u32 component_type,
     const char *field_name, const LDKPropertyValue *value)
 {
   const LDKComponentFieldMeta *field =
       ldk_property_field_find(component_type, field_name);
   const LDKComponentMeta *meta = ldk_property_component_meta(component_type);
+  if (!s_property_component_size_matches(meta, component_type)) return false;
   void *component = ldk_ecs_component_get(entity, component_type);
-  if (!component || !meta || !s_property_value_valid(field, value))
-  {
-    return false;
-  }
-  size_t size = value->type == LDK_FIELD_STRING ? sizeof(XSmallstr) :
-      value->type == LDK_FIELD_VEC2 ? sizeof(Vec2) :
-      value->type == LDK_FIELD_VEC3 ? sizeof(Vec3) :
-      value->type == LDK_FIELD_VEC4 ? sizeof(Vec4) :
-      value->type == LDK_FIELD_QUAT ? sizeof(Quat) :
-      value->type == LDK_FIELD_FLOAT ? sizeof(float) :
-      value->type == LDK_FIELD_BOOL ? sizeof(bool) :
-      value->type == LDK_FIELD_U64 ? sizeof(u64) : sizeof(u32);
-  if (value->type == LDK_FIELD_ENUM)
-  {
-    size = field->enum_meta->size;
-  }
-  if (size > meta->size || field->offset > meta->size - size)
+  if (!component || !s_property_write_valid(field, value) ||
+      !s_property_field_bounds(field, meta->size))
   {
     return false;
   }
@@ -308,7 +405,14 @@ bool ldk_property_set(LDKEntity entity, u32 component_type,
           previous.vector.z == value->vector.z &&
           previous.vector.w == value->vector.w;
       break;
+    case LDK_FIELD_MAT4:
+      equal = memcmp(&previous.matrix, &value->matrix, sizeof(value->matrix)) == 0;
+      break;
     default:
+      if (value->type == LDK_FIELD_ENTITY ||
+          ldk_property_asset_type(value->type) != LDK_ASSET_TYPE_NULL)
+        equal = previous.handle.index == value->handle.index &&
+            previous.handle.version == value->handle.version;
       break;
     }
     if (equal)
@@ -325,7 +429,6 @@ bool ldk_property_set(LDKEntity entity, u32 component_type,
       return w->callback(entity, value, w->user);
     }
   }
-  char *p = (char *)component + field->offset;
   if (component_type == LDK_COMPONENT_TYPE_TRANSFORM)
   {
     if (strcmp(field->name, "local_position") == 0 &&
@@ -348,31 +451,81 @@ bool ldk_property_set(LDKEntity entity, u32 component_type,
           value->vector.w)));
     }
   }
-  switch (value->type)
+  if (component_type == LDK_COMPONENT_TYPE_TRANSFORM && !strcmp(field->name, "flags")) return false;
+  if (component_type == LDK_COMPONENT_TYPE_MESH_SOURCE)
   {
-  case LDK_FIELD_BOOL: *(bool *)p = value->integer != 0; break;
-  case LDK_FIELD_I32: *(i32 *)p = (i32)value->integer; break;
-  case LDK_FIELD_U32: *(u32 *)p = (u32)value->integer; break;
-  case LDK_FIELD_U64: *(u64 *)p = (u64)value->integer; break;
-  case LDK_FIELD_ENUM: field->enum_meta->write(p, value->integer); break;
-  case LDK_FIELD_FLOAT: *(float *)p = value->vector.x; break;
-  case LDK_FIELD_VEC2: *(Vec2 *)p = vec2_make(value->vector.x, value->vector.y); break;
-  case LDK_FIELD_VEC3: *(Vec3 *)p = vec3_make(value->vector.x,
-      value->vector.y, value->vector.z); break;
-  case LDK_FIELD_VEC4: *(Vec4 *)p = value->vector; break;
-  case LDK_FIELD_QUAT: *(Quat *)p = quat_make(value->vector.x,
-      value->vector.y, value->vector.z, value->vector.w); break;
-  case LDK_FIELD_STRING: *(XSmallstr *)p = value->string; break;
-  default: return false;
+    LDKMeshSource *mesh = component;
+    LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+    if (!strcmp(field->name, "source_asset"))
+      return assets && ldk_mesh_source_set_data(mesh, (LDKAssetMesh){value->handle}) &&
+          ldk_mesh_source_materials_sync(mesh, assets);
+    if (!strcmp(field->name, "mesh_index"))
+      return assets && ldk_mesh_source_set_mesh_index(mesh, assets, (u32)value->integer);
   }
-  return true;
+  if (component_type == LDK_COMPONENT_TYPE_KEYFRAME_ANIMATION_SOURCE &&
+      !strcmp(field->name, "current_animation"))
+    return ldk_keyframe_animation_source_set_current(entity, (i32)value->integer);
+  return s_property_write(component, field, value);
+}
+
+static const LDKSystemMeta *s_property_system_meta(u64 id)
+{
+  const LDKGame *game = ldki_engine_game_metadata_get();
+  if (game && game->system_metadata_count && game->system_metadata_get)
+    for (u32 i = 0; i < game->system_metadata_count(); ++i)
+    {
+      const LDKSystemMeta *meta = game->system_metadata_get(i);
+      if (meta && meta->id == id) return meta;
+    }
+  for (u32 i = 0; i < ldk_engine_system_metadata_count(); ++i)
+  {
+    const LDKSystemMeta *meta = ldk_engine_system_metadata_get(i);
+    if (meta && meta->id == id) return meta;
+  }
+  return NULL;
+}
+
+static const LDKComponentFieldMeta *s_property_system_field(const LDKSystemMeta *meta,
+    const char *name)
+{
+  if (meta && name)
+    for (u32 i = 0; i < meta->field_count; ++i)
+      if (!strcmp(meta->fields[i].name, name)) return &meta->fields[i];
+  return NULL;
+}
+
+static void *s_property_system_data(const LDKSystemMeta *meta)
+{
+  LDKSystemRegistry *registry = ldk_ecs_system_registry_get();
+  LDKSystemDesc desc;
+  return meta && registry && ldk_system_registry_find_by_id(registry, meta->id, &desc) &&
+      desc.data_size == meta->size ? ldk_system_registry_system_data_get(registry, meta->id) : NULL;
+}
+
+bool ldk_property_system_get(u64 system_id, const char *field_name, LDKPropertyValue *out)
+{
+  const LDKSystemMeta *meta = s_property_system_meta(system_id);
+  return meta && s_property_read(s_property_system_data(meta), meta->size,
+      s_property_system_field(meta, field_name), out);
+}
+
+bool ldk_property_system_set(u64 system_id, const char *field_name, const LDKPropertyValue *value)
+{
+  const LDKSystemMeta *meta = s_property_system_meta(system_id);
+  const LDKComponentFieldMeta *field = s_property_system_field(meta, field_name);
+  void *data = s_property_system_data(meta);
+  if (!data || !s_property_write_valid(field, value) || !s_property_field_bounds(field, meta->size)) return false;
+  for (u32 i = 0; i < meta->field_count; ++i)
+    if (meta->fields[i].array_meta && meta->fields[i].array_meta->limit_field &&
+        !strcmp(meta->fields[i].array_meta->limit_field, field_name)) return false;
+  return s_property_write(data, field, value);
 }
 
 bool ldk_property_interpolate(const LDKComponentFieldMeta *field,
     const LDKPropertyValue *a, const LDKPropertyValue *b,
     float alpha, LDKPropertyValue *out)
 {
-  if (!out || !s_property_value_valid(field, a) ||
+  if (!out || !ldk_property_field_supported(field) || !s_property_value_valid(field, a) ||
       !s_property_value_valid(field, b) || !isfinite(alpha))
   {
     return false;

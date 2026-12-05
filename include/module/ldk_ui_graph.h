@@ -39,6 +39,7 @@ extern "C"
     float body_height;
     const LDKUIGraphPin *pins;
     u32 pin_count;
+    bool body_before_pins; /* Optional configuration area above the pins. */
   } LDKUIGraphNode;
 
   typedef struct LDKUIGraphLink

@@ -8,6 +8,7 @@
 #define LDK_PROPERTY_H
 
 #include <ldk_common.h>
+#include <ldk_asset.h>
 #include <editor/ldk_component_metadata.h>
 #include <module/ldk_entity.h>
 #include <stdx/stdx_math.h>
@@ -24,6 +25,8 @@ typedef struct LDKPropertyValue
   Vec4 vector;  /* FLOAT/VEC2/VEC3/VEC4/QUAT: used components in order. */
   i64 integer; /* BOOL/I32/U32/ENUM and packed RGBA32. */
   XSmallstr string;
+  LDKHandle handle; /* Entity or typed asset handle, never an owning reference. */
+  Mat4 matrix;
 } LDKPropertyValue;
 
 /**
@@ -33,6 +36,16 @@ typedef struct LDKPropertyValue
  * @group ldk.property
  */
 LDK_API bool ldk_property_field_supported(const LDKComponentFieldMeta *field);
+/* General reflected value access. Animation retains the narrower predicate above.
+ * Readonly and runtime fields can be read but not assigned. Hidden fields are
+ * absent from metadata. Arrays and opaque renderer resources are not supported. */
+LDK_API bool ldk_property_field_accessible(const LDKComponentFieldMeta *field, bool write);
+LDK_API LDKAssetType ldk_property_asset_type(LDKFieldType type);
+/* Access scene-bound stateful system data using the existing system registry. */
+LDK_API bool ldk_property_system_get(u64 system_id, const char *field_name,
+    LDKPropertyValue *out);
+LDK_API bool ldk_property_system_set(u64 system_id, const char *field_name,
+    const LDKPropertyValue *value);
 /**
  * @brief Find component metadata using the runtime ECS component type.
  * @param component_type Runtime ECS component type.
