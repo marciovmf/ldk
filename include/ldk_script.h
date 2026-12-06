@@ -395,6 +395,46 @@ LDK_API bool ldk_script_material_uv_scale_set(LDKAssetMaterial material, u32 slo
 //@function category=Material
 LDK_API bool ldk_script_material_uv_offset_set(LDKAssetMaterial material, u32 slot, Vec2 offset);
 
+/* Procedural images use normalized RGBA colors (clamped to [0,1]).
+ * High precision selects RGBA16 UNORM; otherwise RGBA8 UNORM.
+ * Maximum dimensions: 4096 x 4096. Writes are staged on the CPU and only
+ * published by Apply. Get Pixel reads staged values for the owning script.
+ * Disk/shared images are read-only; clone before editing. Images are released
+ * after Scene.Stop. Apply refreshes the renderer's shared image textures.
+ * Terrain owns a separate heightmap copy; assign it again after Apply. */
+//@function category=Image
+LDK_API LDKAssetImage ldk_script_image_create(u32 width, u32 height, bool high_precision, Vec4 color);
+//@function category=Image
+LDK_API LDKAssetImage ldk_script_image_clone(LDKAssetImage source);
+//@function category=Image out
+LDK_API bool ldk_script_image_pixel_get(LDKAssetImage image, u32 x, u32 y, Vec4 *color);
+//@function category=Image
+LDK_API bool ldk_script_image_pixel_set(LDKAssetImage image, u32 x, u32 y, Vec4 color);
+//@function category=Image
+LDK_API bool ldk_script_image_fill(LDKAssetImage image, Vec4 color);
+//@function category=Image
+LDK_API bool ldk_script_image_region_fill(LDKAssetImage image, u32 x, u32 y, u32 width, u32 height, Vec4 color);
+//@function category=Image
+LDK_API bool ldk_script_image_apply(LDKAssetImage image);
+
+/* Joystick slots are zero-based, may be sparse, and use the OS identifiers.
+ * Invalid/disconnected slots return false or zero. Vibration is clamped
+ * to [0,1] and stopped when the controlling script instance is destroyed. */
+//@function category=Gamepad
+LDK_API u32 ldk_script_joystick_count(void);
+//@function category=Gamepad
+LDK_API bool ldk_script_joystick_is_connected(u32 joystick);
+//@function category=Gamepad string=button
+LDK_API bool ldk_script_joystick_button_is_pressed(u32 joystick, const char *button);
+//@function category=Gamepad string=button
+LDK_API bool ldk_script_joystick_button_down(u32 joystick, const char *button);
+//@function category=Gamepad string=button
+LDK_API bool ldk_script_joystick_button_up(u32 joystick, const char *button);
+//@function category=Gamepad string=axis
+LDK_API float ldk_script_joystick_axis_get(u32 joystick, const char *axis);
+//@function category=Gamepad
+LDK_API bool ldk_script_joystick_vibration_set(u32 joystick, float left, float right);
+
 /* Raycast distances are in the coordinate space of the normalized ray.
  * On failure, output values are zero. Mesh queries use indexed triangles,
  * not physics colliders. Entity queries use enabled ordinary MeshSources. */

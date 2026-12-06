@@ -461,6 +461,32 @@ LDKResourceTexture ldk_renderer_image_acquire(LDKRenderer* renderer,
   return ldki_renderer_image_acquire(renderer, assets, image, false);
 }
 
+bool ldk_renderer_image_refresh(LDKRenderer *renderer,
+    LDKAssetManager *assets, LDKAssetImage image)
+{
+  if (!renderer || !renderer->is_initialized || !assets) return false;
+  const LDKAssetImageData *data = ldk_asset_manager_image_get_const(assets, image);
+  LDKImageInfo info;
+  if (!data || !ldk_image_get_info(data->image, &info)) return false;
+  bool ok = true;
+  for (u32 i = 0; i < renderer->texture_count; ++i)
+  {
+    LDKRendererTextureResource *entry = &renderer->textures[i];
+    if (!entry->alive || !entry->image_references || entry->asset_manager != assets ||
+        entry->image_asset.h.index != image.h.index ||
+        entry->image_asset.h.version != image.h.version) continue;
+    if (entry->width != info.width || entry->height != info.height ||
+        entry->channel_count != info.channel_count ||
+        (info.format == LDK_IMAGE_FORMAT_RGBA16_UNORM ?
+            entry->format != LDK_RHI_FORMAT_RGBA16_UNORM :
+            entry->format != LDK_RHI_FORMAT_RGBA8_UNORM &&
+            entry->format != LDK_RHI_FORMAT_RGBA8_SRGB) ||
+        !ldk_renderer_texture_update(renderer, (LDKResourceTexture){i + 1u},
+            info.pixels, info.byte_count)) ok = false;
+  }
+  return ok;
+}
+
 void ldk_renderer_image_release(
     LDKRenderer* renderer, LDKResourceTexture texture)
 {

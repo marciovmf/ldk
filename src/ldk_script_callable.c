@@ -408,6 +408,23 @@ static const LDKEnumMeta s_script_button_enum = {.name = "LDKMouseButton",
     .options = s_script_button_options,
     .count = sizeof(s_script_button_options) / sizeof(s_script_button_options[0])};
 
+static const LDKEnumOption s_script_joystick_button_options[] = {
+#define X(key, label, value) {#key, label, key},
+  LDK_JOYSTICK_BUTTONS
+#undef X
+};
+static const LDKEnumOption s_script_joystick_axis_options[] = {
+#define X(key, label, value) {#key, label, key},
+  LDK_JOYSTICK_AXIS
+#undef X
+};
+static const LDKEnumMeta s_script_joystick_button_enum = {
+    .name = "LDKJoystickButton", .options = s_script_joystick_button_options,
+    .count = sizeof(s_script_joystick_button_options) / sizeof(s_script_joystick_button_options[0])};
+static const LDKEnumMeta s_script_joystick_axis_enum = {
+    .name = "LDKJoystickAxis", .options = s_script_joystick_axis_options,
+    .count = sizeof(s_script_joystick_axis_options) / sizeof(s_script_joystick_axis_options[0])};
+
 const LDKEnumMeta *ldk_script_callable_input_enum(const LDKFunctionMeta *meta, u32 parameter)
 {
   if (!meta) return NULL;
@@ -420,6 +437,16 @@ const LDKEnumMeta *ldk_script_callable_input_enum(const LDKFunctionMeta *meta, u
     if (!strcmp(meta->name, "ldk_script_mouse_is_pressed") ||
         !strcmp(meta->name, "ldk_script_mouse_down") || !strcmp(meta->name, "ldk_script_mouse_up"))
       return &s_script_button_enum;
+  }
+  if (meta->invoke && parameter == 1u && meta->parameter_count == 2u &&
+      meta->parameters[1].type == LDK_FIELD_STRING)
+  {
+    if (!strcmp(meta->name, "ldk_script_joystick_button_is_pressed") ||
+        !strcmp(meta->name, "ldk_script_joystick_button_down") ||
+        !strcmp(meta->name, "ldk_script_joystick_button_up"))
+      return &s_script_joystick_button_enum;
+    if (!strcmp(meta->name, "ldk_script_joystick_axis_get"))
+      return &s_script_joystick_axis_enum;
   }
   if (meta->invoke || !s_property_catalog_build()) return NULL;
   for (u32 i = 0; i < s_property_catalog_count; ++i)

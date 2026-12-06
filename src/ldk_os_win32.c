@@ -231,10 +231,10 @@ static inline void s_xinput_poll_events(void)
     LDKJoystickState *joystick_state = &s_oswin32.joystick_state[gamepadIndex];
 
     // ignore unconnected controllers
-    if (s_oswin32.xinput_get_state(gamepadIndex, &xinputState) ==
-        ERROR_DEVICE_NOT_CONNECTED)
+    if (s_oswin32.xinput_get_state(gamepadIndex, &xinputState) !=
+        ERROR_SUCCESS)
     {
-      joystick_state->connected = false;
+      memset(joystick_state, 0, sizeof(*joystick_state));
       continue;
     }
 
@@ -249,6 +249,11 @@ static inline void s_xinput_poll_events(void)
     isDown = (buttons & XINPUT_GAMEPAD_DPAD_UP) > 0;
     wasDown = joystick_state->button[LDK_JOYSTICK_BUTTON_DPAD_UP] & pressedBit;
     joystick_state->button[LDK_JOYSTICK_BUTTON_DPAD_UP] =
+        ((isDown ^ wasDown) << 1) | isDown;
+
+    isDown = (buttons & XINPUT_GAMEPAD_DPAD_DOWN) > 0;
+    wasDown = joystick_state->button[LDK_JOYSTICK_BUTTON_DPAD_DOWN] & pressedBit;
+    joystick_state->button[LDK_JOYSTICK_BUTTON_DPAD_DOWN] =
         ((isDown ^ wasDown) << 1) | isDown;
 
     isDown = (buttons & XINPUT_GAMEPAD_DPAD_LEFT) > 0;

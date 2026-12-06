@@ -715,7 +715,20 @@ static int test_mesh_source_authored_material(void)
   mesh_source.renderer_mesh.id = 12u;
   ASSERT_TRUE(ldk_mesh_source_set_data(&mesh_source, asset));
   ASSERT_TRUE(mesh_source.dirty);
+  ASSERT_EQ(mesh_source.renderer_mesh.id, LDK_RHI_INVALID_RESOURCE);
+  ASSERT_EQ(mesh_source.source_asset.h.index, asset.h.index);
+  ASSERT_EQ(mesh_source.source_asset.h.version, asset.h.version);
+  ASSERT_TRUE(ldk_material_desc_equal(&mesh_source.material, &material));
+
+  /* Assigning the same asset and mesh index keeps the renderer resource. */
+  mesh_source.renderer_mesh.id = 12u;
+  ASSERT_TRUE(ldk_mesh_source_set_data(&mesh_source, asset));
   ASSERT_EQ(mesh_source.renderer_mesh.id, 12u);
+
+  /* A different asset generation must invalidate the old resource. */
+  asset.h.version += 1u;
+  ASSERT_TRUE(ldk_mesh_source_set_data(&mesh_source, asset));
+  ASSERT_EQ(mesh_source.renderer_mesh.id, LDK_RHI_INVALID_RESOURCE);
 
   return 0;
 }

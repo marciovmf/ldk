@@ -1746,7 +1746,7 @@ extern "C" {
    * includes a full mip chain; sampler state decides whether mip levels are
    * used. Identity includes manager, asset index and generation. Release
    * once per acquisition; do not destroy the borrowed texture directly.
-   * In-place image edits/hot reload are not tracked by this snapshot cache.
+   * In-place image edits require an explicit image_refresh call.
    */
   /**
    * @brief Acquire a renderer resource for an image asset.
@@ -1759,6 +1759,11 @@ extern "C" {
   LDK_API LDKResourceTexture ldk_renderer_image_acquire(
       LDKRenderer* renderer, struct LDKAssetManager* assets,
       LDKAssetImage image);
+  /* Upload the current image pixels to every cached variant (linear/sRGB).
+   * Does not replace texture handles or modify their acquisition counts.
+   * Returns false if any upload fails; callers may retry. */
+  LDK_API bool ldk_renderer_image_refresh(LDKRenderer *renderer,
+      struct LDKAssetManager *assets, LDKAssetImage image);
   /**
    * @brief Release a renderer resource acquired for an image asset.
    * @param renderer Renderer receiving this request.

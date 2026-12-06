@@ -1314,6 +1314,52 @@ static int test_script_runtime_material(void)
   return 0;
 }
 
+static int test_script_image_gamepad_catalog(void)
+{
+  const char *names[] = {
+      "ldk_script_image_create", "ldk_script_image_clone",
+      "ldk_script_image_pixel_get", "ldk_script_image_pixel_set",
+      "ldk_script_image_fill", "ldk_script_image_region_fill", "ldk_script_image_apply",
+      "ldk_script_joystick_count", "ldk_script_joystick_is_connected",
+      "ldk_script_joystick_button_is_pressed", "ldk_script_joystick_button_down",
+      "ldk_script_joystick_button_up", "ldk_script_joystick_axis_get",
+      "ldk_script_joystick_vibration_set",
+  };
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+  {
+    const LDKFunctionMeta *meta = ldk_script_callable_find(names[i]);
+    ASSERT_TRUE(meta && meta->invoke && !meta->pure && !meta->event);
+  }
+  const LDKFunctionMeta *create = ldk_script_callable_find(names[0]);
+  ASSERT_EQ(create->return_type, LDK_FIELD_ASSET_IMAGE);
+  ASSERT_EQ(create->parameters[3].type, LDK_FIELD_VEC4);
+  const LDKFunctionMeta *get = ldk_script_callable_find(names[2]);
+  ASSERT_EQ(get->output_count, 1u);
+  ASSERT_EQ(get->outputs[0].type, LDK_FIELD_VEC4);
+  const LDKEnumMeta *buttons = ldk_script_callable_input_enum(
+      ldk_script_callable_find("ldk_script_joystick_button_down"), 1u);
+  ASSERT_TRUE(buttons && !strcmp(buttons->name, "LDKJoystickButton"));
+  bool found = false;
+  for (u32 i = 0; i < buttons->count; ++i)
+    if (!strcmp(buttons->options[i].name, "LDK_JOYSTICK_BUTTON_DPAD_DOWN")) found = true;
+  ASSERT_TRUE(found);
+  const LDKEnumMeta *axes = ldk_script_callable_input_enum(
+      ldk_script_callable_find("ldk_script_joystick_axis_get"), 1u);
+  ASSERT_TRUE(axes && axes->count == LDK_JOYSTICK_NUM_AXIS);
+  /* Invalid values must not reach the platform input implementation. */
+  ASSERT_FALSE(ldk_script_joystick_is_connected(UINT32_MAX));
+  ASSERT_FALSE(ldk_script_joystick_button_down(UINT32_MAX, "LDK_JOYSTICK_BUTTON_A"));
+  ASSERT_FALSE(ldk_script_joystick_button_up(0u, "invalid"));
+  ASSERT_TRUE(ldk_script_joystick_axis_get(UINT32_MAX, "LDK_JOYSTICK_AXIS_LX") == 0.0f);
+  ASSERT_FALSE(ldk_script_joystick_vibration_set(UINT32_MAX, 1.0f, 1.0f));
+  ASSERT_FALSE(ldk_script_joystick_vibration_set(0u, NAN, 0.0f));
+  ASSERT_EQ(ldk_script_image_create(1u, 1u, false, (Vec4){0}).h.index, X_HPOOL_NULL_INDEX);
+  Vec4 color = {1, 1, 1, 1};
+  ASSERT_FALSE(ldk_script_image_pixel_get(ldk_asset_image_null(), 0u, 0u, &color));
+  ASSERT_TRUE(color.x == 0 && color.y == 0 && color.z == 0 && color.w == 0);
+  return 0;
+}
+
 static int test_script_procedural_catalog(void)
 {
   const char *names[] = {
@@ -2137,6 +2183,7 @@ int main(void)
       X_TEST(test_script_gameplay_catalog),
       X_TEST(test_script_rendering_catalog),
       X_TEST(test_script_procedural_catalog),
+      X_TEST(test_script_image_gamepad_catalog),
       X_TEST(test_script_mesh_builder_scope),
       X_TEST(test_script_runtime_material),
       X_TEST(test_script_raycast_outputs),

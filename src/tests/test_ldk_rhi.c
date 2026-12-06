@@ -5,6 +5,7 @@
 
 #include <module/ldk_rhi.h>
 #include <module/ldk_renderer.h>
+#include <module/ldk_asset_manager.h>
 #include <component/ldk_mesh_source.h>
 
 
@@ -33,6 +34,11 @@ typedef struct TestRHIBackend
   u32 fail_create_at;
   int pipeline_destroy_count;
   int bindings_destroy_count;
+  u32 texture_update_count;
+  LDKRHITexture fail_texture;
+  LDKRHITexture updated_textures[8];
+  u8 updated_pixels[8][8];
+  u32 updated_sizes[8];
 }
 TestRHIBackend;
 
@@ -165,6 +171,23 @@ static LDKRHIBuffer test_backend_create_buffer(void *user_data,
       LDK_RHI_INVALID_RESOURCE : (LDKRHIBuffer)backend->create_buffer_count;
 }
 
+static bool test_backend_texture_update(void *user_data, LDKRHITexture texture,
+    u32 mip_level, u32 layer, const void *data, u32 size)
+{
+  TestRHIBackend *backend = user_data;
+  (void)mip_level;
+  (void)layer;
+  u32 i = backend->texture_update_count++;
+  if (i < 8u)
+  {
+    backend->updated_textures[i] = texture;
+    backend->updated_sizes[i] = size;
+    if (size <= sizeof(backend->updated_pixels[i]))
+      memcpy(backend->updated_pixels[i], data, size);
+  }
+  return texture != backend->fail_texture;
+}
+
 static LDKRHIFunctions test_rhi_functions(void)
 {
   LDKRHIFunctions functions = {0};
@@ -172,6 +195,7 @@ static LDKRHIFunctions test_rhi_functions(void)
   functions.shutdown = test_backend_shutdown;
   functions.buffer_destroy = test_backend_destroy_buffer;
   functions.buffer_create = test_backend_create_buffer;
+  functions.texture_update = test_backend_texture_update;
   functions.pipeline_destroy = test_backend_pipeline_destroy;
   functions.bindings_destroy = test_backend_bindings_destroy;
   functions.frame_begin = test_backend_frame_begin;
@@ -713,11 +737,72 @@ static int test_renderer_shared_mesh_update(void)
   return 0;
 }
 
+static int test_renderer_shared_image_refresh(void)
+{
+  TestRHIBackend backend = {0};
+  LDKRHIContext rhi = {0};
+  static LDKRenderer renderer;
+  memset(&renderer, 0, sizeof(renderer));
+  LDKAssetManager assets = {0};
+  LDKAssetSource source = {0};
+  ASSERT_TRUE(ldk_asset_manager_initialize(&assets, &source, 16u, 1u));
+  ASSERT_TRUE(test_rhi_init(&rhi, &backend));
+  u8 pixels[] = {1, 2, 3, 4};
+  LDKAssetImage image = ldk_asset_manager_image_create(&assets, 1u, 1u, pixels);
+  ASSERT_TRUE(image.h.index != X_HPOOL_NULL_INDEX);
+  LDKRendererTextureResource cache[4] = {0};
+  renderer.rhi = &rhi;
+  renderer.is_initialized = true;
+  renderer.textures = cache;
+  renderer.texture_count = renderer.texture_capacity = 4u;
+  for (u32 i = 0; i < 4u; ++i)
+  {
+    cache[i] = (LDKRendererTextureResource){.texture = i + 1u,
+        .width = 1u, .height = 1u, .channel_count = 4u, .alive = true,
+        .format = LDK_RHI_FORMAT_RGBA8_UNORM, .asset_manager = &assets,
+        .image_asset = image, .image_references = 2u};
+  }
+  cache[1].format = LDK_RHI_FORMAT_RGBA8_SRGB;
+  cache[2].image_asset.h.version += 1u;
+  cache[3].image_references = 0u;
+  ASSERT_TRUE(ldk_renderer_image_refresh(&renderer, &assets, image));
+  ASSERT_EQ(backend.texture_update_count, 2u);
+  ASSERT_EQ(backend.updated_textures[0], 1u);
+  ASSERT_EQ(backend.updated_textures[1], 2u);
+  ASSERT_EQ(backend.updated_sizes[1], 4u);
+  ASSERT_TRUE(!memcmp(backend.updated_pixels[1], pixels, sizeof(pixels)));
+  ASSERT_EQ(cache[0].image_references, 2u);
+  ASSERT_EQ(cache[1].image_references, 2u);
+  backend.fail_texture = 2u;
+  ASSERT_FALSE(ldk_renderer_image_refresh(&renderer, &assets, image));
+  ASSERT_EQ(backend.texture_update_count, 4u);
+  backend.fail_texture = LDK_RHI_INVALID_RESOURCE;
+  ASSERT_TRUE(ldk_renderer_image_refresh(&renderer, &assets, image));
+  ASSERT_EQ(backend.texture_update_count, 6u);
+  /* RGBA16 updates preserve all eight bytes, rather than truncating to RGBA8. */
+  u16 pixels16[] = {1234, 2345, 3456, 4567};
+  LDKAssetImage image16 = ldk_asset_manager_image_create_format(&assets,
+      1u, 1u, LDK_IMAGE_FORMAT_RGBA16_UNORM, pixels16);
+  ASSERT_TRUE(image16.h.index != X_HPOOL_NULL_INDEX);
+  cache[0].image_asset = image16;
+  cache[0].format = LDK_RHI_FORMAT_RGBA16_UNORM;
+  ASSERT_TRUE(ldk_renderer_image_refresh(&renderer, &assets, image16));
+  ASSERT_EQ(backend.texture_update_count, 7u);
+  ASSERT_EQ(backend.updated_sizes[6], 8u);
+  ASSERT_TRUE(!memcmp(backend.updated_pixels[6], pixels16, sizeof(pixels16)));
+  ASSERT_EQ(cache[0].texture, 1u);
+  ASSERT_EQ(cache[0].image_references, 2u);
+  ldk_asset_manager_terminate(&assets);
+  ldk_rhi_terminate(&rhi);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] =
   {
     X_TEST(test_renderer_shared_mesh_update),
+    X_TEST(test_renderer_shared_image_refresh),
     X_TEST(test_rhi_sampler_mip_filter_none_is_valid),
     X_TEST(test_rhi_pipeline_defaults_are_sane),
     X_TEST(test_rhi_pass_begin_requires_active_frame),

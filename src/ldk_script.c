@@ -1612,12 +1612,14 @@ typedef struct LDKScriptProceduralAsset
   struct LDKScriptProceduralAsset *next;
   LDKAssetHandle asset;
   LDKAssetType type;
+  u8 *pending_pixels; /* Image-only, allocated on first edit. */
 } LDKScriptProceduralAsset;
 
 struct LDKScriptInstance
 {
   LDKScriptMeshBuilder *builders;
   LDKScriptProceduralAsset *procedural_assets;
+  u32 joystick_vibration_mask;
   LDKScript script;
   LDKPreparedScript prepared;
   LDKFunctionValue *variables;
@@ -3026,6 +3028,13 @@ static void s_builder_free(LDKScriptMeshBuilder *builder)
 
 static void s_procedural_clear(LDKScriptInstance *instance)
 {
+  for (u32 i = 0; i < LDK_JOYSTICK_MAX; ++i)
+  {
+    if (!(instance->joystick_vibration_mask & (1u << i))) continue;
+    ldk_os_joystick_vibration_left_set((LDKJoystickID)i, 0.0f);
+    ldk_os_joystick_vibration_right_set((LDKJoystickID)i, 0.0f);
+  }
+  instance->joystick_vibration_mask = 0;
   while (instance->builders)
   {
     LDKScriptMeshBuilder *builder = instance->builders;
@@ -3043,19 +3052,27 @@ static void s_procedural_clear(LDKScriptInstance *instance)
         ldk_asset_manager_mesh_unload(assets, (LDKAssetMesh){entry->asset.h});
       else if (entry->type == LDK_ASSET_TYPE_MATERIAL)
         ldk_asset_manager_material_runtime_destroy(assets, (LDKAssetMaterial){entry->asset.h});
+      else if (entry->type == LDK_ASSET_TYPE_IMAGE)
+        ldk_asset_manager_image_unload(assets, (LDKAssetImage){entry->asset.h});
     }
+    free(entry->pending_pixels);
     free(entry);
   }
 }
 
-static bool s_procedural_owns(LDKAssetHandle asset, LDKAssetType type)
+static LDKScriptProceduralAsset *s_procedural_find(LDKAssetHandle asset, LDKAssetType type)
 {
-  if (!s_procedural_owner || x_handle_is_null(asset.h)) return false;
+  if (!s_procedural_owner || x_handle_is_null(asset.h)) return NULL;
   for (LDKScriptProceduralAsset *entry = s_procedural_owner->procedural_assets;
        entry; entry = entry->next)
     if (entry->type == type && entry->asset.h.index == asset.h.index &&
-        entry->asset.h.version == asset.h.version) return true;
-  return false;
+        entry->asset.h.version == asset.h.version) return entry;
+  return NULL;
+}
+
+static bool s_procedural_owns(LDKAssetHandle asset, LDKAssetType type)
+{
+  return s_procedural_find(asset, type) != NULL;
 }
 
 static bool s_procedural_track(LDKAssetHandle asset, LDKAssetType type)
@@ -3065,8 +3082,244 @@ static bool s_procedural_track(LDKAssetHandle asset, LDKAssetType type)
   if (!entry) return false;
   entry->asset = asset;
   entry->type = type;
+  entry->pending_pixels = NULL;
   entry->next = s_procedural_owner->procedural_assets;
   s_procedural_owner->procedural_assets = entry;
+  return true;
+}
+
+/* Images are normal assets. Stage edits separately so later acquisitions
+ * cannot accidentally upload unpublished pixels. */
+#define S_SCRIPT_IMAGE_DIMENSION_LIMIT 4096u
+
+static float s_script_unit(float value)
+{
+  return value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+}
+
+static bool s_script_pixel_encode(Vec4 color, u32 bytes_per_channel, u8 *pixel)
+{
+  const float channels[] = {color.x, color.y, color.z, color.w};
+  for (u32 i = 0; i < 4u; ++i)
+  {
+    if (!isfinite(channels[i])) return false;
+    float value = s_script_unit(channels[i]);
+    if (bytes_per_channel == 1u)
+      pixel[i] = (u8)(value * 255.0f + 0.5f);
+    else if (bytes_per_channel == 2u)
+    {
+      u16 channel = (u16)(value * 65535.0f + 0.5f);
+      memcpy(pixel + i * 2u, &channel, sizeof(channel));
+    }
+    else return false;
+  }
+  return true;
+}
+
+static Vec4 s_script_pixel_decode(const u8 *pixel, u32 bytes_per_channel)
+{
+  float channels[4];
+  for (u32 i = 0; i < 4u; ++i)
+  {
+    if (bytes_per_channel == 1u) channels[i] = pixel[i] / 255.0f;
+    else
+    {
+      u16 channel;
+      memcpy(&channel, pixel + i * 2u, sizeof(channel));
+      channels[i] = channel / 65535.0f;
+    }
+  }
+  return (Vec4){channels[0], channels[1], channels[2], channels[3]};
+}
+
+static bool s_script_image_dimensions_valid(u32 width, u32 height)
+{
+  return width && height && width <= S_SCRIPT_IMAGE_DIMENSION_LIMIT &&
+      height <= S_SCRIPT_IMAGE_DIMENSION_LIMIT;
+}
+
+static bool s_script_image_info(LDKAssetManager *assets, LDKAssetImage image,
+    LDKImageInfo *info)
+{
+  const LDKAssetImageData *data = assets ? ldk_asset_manager_image_get_const(assets, image) : NULL;
+  return data && data->image && ldk_image_get_info(data->image, info) &&
+      info->pixels && info->channel_count == 4u &&
+      (info->format == LDK_IMAGE_FORMAT_RGBA8_UNORM || info->format == LDK_IMAGE_FORMAT_RGBA16_UNORM) &&
+      (info->bytes_per_channel == 1u || info->bytes_per_channel == 2u) &&
+      info->byte_count <= SIZE_MAX;
+}
+
+static LDKAssetImage s_script_image_create(LDKAssetManager *assets, u32 width,
+    u32 height, LDKImageFormat format, const u8 *pixels)
+{
+  LDKAssetImage image = ldk_asset_manager_image_create_format(assets, width, height, format, pixels);
+  if (!s_procedural_track((LDKAssetHandle){image.h}, LDK_ASSET_TYPE_IMAGE))
+  {
+    if (!x_handle_is_null(image.h)) ldk_asset_manager_image_unload(assets, image);
+    return ldk_asset_image_null();
+  }
+  return image;
+}
+
+LDKAssetImage ldk_script_image_create(u32 width, u32 height, bool high_precision, Vec4 color)
+{
+  LDKAssetManager *assets = s_procedural_manager();
+  if (!assets || !s_procedural_owner || !s_script_image_dimensions_valid(width, height))
+    return ldk_asset_image_null();
+  u32 channel_bytes = high_precision ? 2u : 1u;
+  u32 pixel_bytes = channel_bytes * 4u;
+  u8 pixel[8];
+  if (!s_script_pixel_encode(color, channel_bytes, pixel)) return ldk_asset_image_null();
+  size_t byte_count = (size_t)width * height * pixel_bytes;
+  u8 *pixels = malloc(byte_count);
+  if (!pixels) return ldk_asset_image_null();
+  for (size_t offset = 0; offset < byte_count; offset += pixel_bytes)
+    memcpy(pixels + offset, pixel, pixel_bytes);
+  LDKAssetImage image = s_script_image_create(assets, width, height,
+      high_precision ? LDK_IMAGE_FORMAT_RGBA16_UNORM : LDK_IMAGE_FORMAT_RGBA8_UNORM, pixels);
+  free(pixels);
+  return image;
+}
+
+LDKAssetImage ldk_script_image_clone(LDKAssetImage source)
+{
+  LDKAssetManager *assets = s_procedural_manager();
+  LDKImageInfo info;
+  if (!s_procedural_owner || !s_script_image_info(assets, source, &info) ||
+      !s_script_image_dimensions_valid(info.width, info.height)) return ldk_asset_image_null();
+  LDKScriptProceduralAsset *entry = s_procedural_find((LDKAssetHandle){source.h}, LDK_ASSET_TYPE_IMAGE);
+  return s_script_image_create(assets, info.width, info.height, info.format,
+      entry && entry->pending_pixels ? entry->pending_pixels : info.pixels);
+}
+
+bool ldk_script_image_pixel_get(LDKAssetImage image, u32 x, u32 y, Vec4 *color)
+{
+  if (!color) return false;
+  *color = (Vec4){0};
+  LDKImageInfo info;
+  if (!s_script_image_info(s_procedural_manager(), image, &info) ||
+      x >= info.width || y >= info.height) return false;
+  LDKScriptProceduralAsset *entry = s_procedural_find((LDKAssetHandle){image.h}, LDK_ASSET_TYPE_IMAGE);
+  const u8 *pixels = entry && entry->pending_pixels ? entry->pending_pixels : info.pixels;
+  size_t offset = ((size_t)y * info.width + x) * 4u * info.bytes_per_channel;
+  *color = s_script_pixel_decode(pixels + offset, info.bytes_per_channel);
+  return true;
+}
+
+bool ldk_script_image_region_fill(LDKAssetImage image, u32 x, u32 y,
+    u32 width, u32 height, Vec4 color)
+{
+  LDKScriptProceduralAsset *entry = s_procedural_find((LDKAssetHandle){image.h}, LDK_ASSET_TYPE_IMAGE);
+  LDKImageInfo info;
+  if (!entry || !s_script_image_info(s_procedural_manager(), image, &info) ||
+      !width || !height || x >= info.width || y >= info.height ||
+      width > info.width - x || height > info.height - y) return false;
+  u8 pixel[8];
+  if (!s_script_pixel_encode(color, info.bytes_per_channel, pixel)) return false;
+  if (!entry->pending_pixels)
+  {
+    entry->pending_pixels = malloc((size_t)info.byte_count);
+    if (!entry->pending_pixels) return false;
+    memcpy(entry->pending_pixels, info.pixels, (size_t)info.byte_count);
+  }
+  size_t pixel_bytes = 4u * info.bytes_per_channel;
+  size_t stride = (size_t)info.width * pixel_bytes;
+  u8 *row = entry->pending_pixels + (size_t)y * stride + (size_t)x * pixel_bytes;
+  for (u32 col = 0; col < width; ++col)
+    memcpy(row + (size_t)col * pixel_bytes, pixel, pixel_bytes);
+  for (u32 i = 1u; i < height; ++i)
+    memcpy(row + (size_t)i * stride, row, (size_t)width * pixel_bytes);
+  return true;
+}
+
+bool ldk_script_image_pixel_set(LDKAssetImage image, u32 x, u32 y, Vec4 color)
+{
+  return ldk_script_image_region_fill(image, x, y, 1u, 1u, color);
+}
+
+bool ldk_script_image_fill(LDKAssetImage image, Vec4 color)
+{
+  LDKImageInfo info;
+  return s_script_image_info(s_procedural_manager(), image, &info) &&
+      ldk_script_image_region_fill(image, 0u, 0u, info.width, info.height, color);
+}
+
+bool ldk_script_image_apply(LDKAssetImage image)
+{
+  LDKScriptProceduralAsset *entry = s_procedural_find((LDKAssetHandle){image.h}, LDK_ASSET_TYPE_IMAGE);
+  LDKAssetManager *assets = s_procedural_manager();
+  LDKAssetImageData *data = assets ? ldk_asset_manager_image_get(assets, image) : NULL;
+  if (!entry || !data || !data->image) return false;
+  if (!entry->pending_pixels) return true;
+  if (!ldk_image_pixels_set(data->image, entry->pending_pixels, ldk_image_get_byte_count(data->image)))
+    return false;
+  LDKRenderer *renderer = ldk_module_get(LDK_MODULE_RENDERER);
+  /* CPU data is published even if an upload fails. Retain the staged data so
+   * the caller can retry Apply and update all cached variants again. */
+  if (renderer && renderer->is_initialized && !ldk_renderer_image_refresh(renderer, assets, image))
+    return false;
+  free(entry->pending_pixels);
+  entry->pending_pixels = NULL;
+  return true;
+}
+
+static bool s_script_joystick_button(const char *name, LDKJoystickButton *out)
+{
+  if (!name || !out) return false;
+#define X(key, label, value) if (!strcmp(name, #key)) { *out = key; return true; }
+  LDK_JOYSTICK_BUTTONS
+#undef X
+  return false;
+}
+
+static bool s_script_joystick_axis(const char *name, LDKJoystickAxis *out)
+{
+  if (!name || !out) return false;
+#define X(key, label, value) if (!strcmp(name, #key)) { *out = key; return true; }
+  LDK_JOYSTICK_AXIS
+#undef X
+  return false;
+}
+
+u32 ldk_script_joystick_count(void)
+{
+  return ldk_os_joystick_count();
+}
+
+bool ldk_script_joystick_is_connected(u32 joystick)
+{
+  return joystick < LDK_JOYSTICK_MAX && ldk_os_joystick_is_connected((LDKJoystickID)joystick) != 0;
+}
+
+#define S_SCRIPT_JOYSTICK_BUTTON(name, query) \
+  bool name(u32 joystick, const char *button) \
+  { \
+    LDKJoystickButton code; \
+    if (joystick >= LDK_JOYSTICK_MAX || !s_script_joystick_button(button, &code)) return false; \
+    LDKJoystickState state; \
+    ldk_os_joystick_state_get(&state, (LDKJoystickID)joystick); \
+    return query(&state, code); \
+  }
+S_SCRIPT_JOYSTICK_BUTTON(ldk_script_joystick_button_is_pressed, ldk_os_joystick_button_is_pressed)
+S_SCRIPT_JOYSTICK_BUTTON(ldk_script_joystick_button_down, ldk_os_joystick_button_down)
+S_SCRIPT_JOYSTICK_BUTTON(ldk_script_joystick_button_up, ldk_os_joystick_button_up)
+#undef S_SCRIPT_JOYSTICK_BUTTON
+
+float ldk_script_joystick_axis_get(u32 joystick, const char *axis)
+{
+  LDKJoystickAxis code;
+  if (joystick >= LDK_JOYSTICK_MAX || !s_script_joystick_axis(axis, &code)) return 0.0f;
+  LDKJoystickState state;
+  ldk_os_joystick_state_get(&state, (LDKJoystickID)joystick);
+  return ldk_os_joystick_axis_get(&state, code);
+}
+
+bool ldk_script_joystick_vibration_set(u32 joystick, float left, float right)
+{
+  if (!isfinite(left) || !isfinite(right) || !ldk_script_joystick_is_connected(joystick)) return false;
+  ldk_os_joystick_vibration_left_set((LDKJoystickID)joystick, s_script_unit(left));
+  ldk_os_joystick_vibration_right_set((LDKJoystickID)joystick, s_script_unit(right));
+  if (s_procedural_owner) s_procedural_owner->joystick_vibration_mask |= 1u << joystick;
   return true;
 }
 
