@@ -686,6 +686,56 @@ LDKAssetImage ldk_script_atlas_image(LDKAssetTextureAtlas asset)
   return data ? data->image : (LDKAssetImage){x_handle_null()};
 }
 
+static const LDKAssetTextureAtlasData *s_script_atlas_data(LDKAssetTextureAtlas asset)
+{
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  return assets ? ldk_asset_manager_texture_atlas_get_const(assets, asset) : NULL;
+}
+
+u64 ldk_script_atlas_region_id(LDKAssetTextureAtlas asset, u32 index)
+{
+  const LDKAssetTextureAtlasData *data = s_script_atlas_data(asset);
+  return data && index < data->atlas.region_count ? data->atlas.regions[index].id : 0u;
+}
+
+u64 ldk_script_atlas_region_find(LDKAssetTextureAtlas asset, const char *name)
+{
+  const LDKAssetTextureAtlasData *data = s_script_atlas_data(asset);
+  if (!data || !name || !name[0]) return 0u;
+  for (u32 i = 0; i < data->atlas.region_count; ++i)
+    if (!strcmp(data->atlas.regions[i].name, name)) return data->atlas.regions[i].id;
+  return 0u;
+}
+
+bool ldk_script_atlas_region_info(LDKAssetTextureAtlas asset, u64 region,
+    Vec4 *rect, Vec2 *pivot)
+{
+  if (rect) *rect = (Vec4){0};
+  if (pivot) *pivot = (Vec2){0};
+  const LDKAssetTextureAtlasData *data = s_script_atlas_data(asset);
+  const LDKTextureAtlasRegion *entry = data ?
+      ldk_texture_atlas_region_find_const(&data->atlas, region) : NULL;
+  if (!entry || !rect || !pivot) return false;
+  *rect = (Vec4){(float)entry->x, (float)entry->y, (float)entry->width, (float)entry->height};
+  *pivot = (Vec2){entry->pivot_x, entry->pivot_y};
+  return true;
+}
+
+bool ldk_script_atlas_region_uv(LDKAssetTextureAtlas asset, u64 region, Vec4 *uv)
+{
+  if (!uv) return false;
+  *uv = (Vec4){0};
+  const LDKAssetTextureAtlasData *data = s_script_atlas_data(asset);
+  const LDKTextureAtlasRegion *entry = data ?
+      ldk_texture_atlas_region_find_const(&data->atlas, region) : NULL;
+  u32 width, height;
+  float values[4];
+  if (!entry || !ldk_script_image_size(data->image, &width, &height) ||
+      !ldk_texture_atlas_region_uv(entry, width, height, values)) return false;
+  *uv = (Vec4){values[0], values[1], values[2], values[3]};
+  return true;
+}
+
 /* Validation and editing do not acquire assets. Resolve only at execution. */
 static bool s_reference_runtime_initial(LDKTypeRef type, const char *reference,
     LDKFunctionValue *out)
@@ -3056,6 +3106,29 @@ static void s_builder_free(LDKScriptMeshBuilder *builder)
   free(builder);
 }
 
+static bool s_procedural_asset_destroy(LDKAssetManager *assets,
+    const LDKScriptProceduralAsset *entry)
+{
+  if (!assets || !entry) return false;
+  if (entry->type == LDK_ASSET_TYPE_MESH)
+  {
+    LDKAssetMesh mesh = {entry->asset.h};
+    if (!ldk_asset_manager_mesh_is_alive(assets, mesh)) return false;
+    ldk_asset_manager_mesh_unload(assets, mesh);
+    return true;
+  }
+  if (entry->type == LDK_ASSET_TYPE_MATERIAL)
+    return ldk_asset_manager_material_runtime_destroy(assets, (LDKAssetMaterial){entry->asset.h});
+  if (entry->type == LDK_ASSET_TYPE_IMAGE)
+  {
+    LDKAssetImage image = {entry->asset.h};
+    if (!ldk_asset_manager_image_is_alive(assets, image)) return false;
+    ldk_asset_manager_image_unload(assets, image);
+    return true;
+  }
+  return false;
+}
+
 static void s_procedural_clear(LDKScriptInstance *instance)
 {
   LDKAudio *audio = instance->voices ? s_script_audio() : NULL;
@@ -3088,15 +3161,7 @@ static void s_procedural_clear(LDKScriptInstance *instance)
   {
     LDKScriptProceduralAsset *entry = instance->procedural_assets;
     instance->procedural_assets = entry->next;
-    if (assets)
-    {
-      if (entry->type == LDK_ASSET_TYPE_MESH)
-        ldk_asset_manager_mesh_unload(assets, (LDKAssetMesh){entry->asset.h});
-      else if (entry->type == LDK_ASSET_TYPE_MATERIAL)
-        ldk_asset_manager_material_runtime_destroy(assets, (LDKAssetMaterial){entry->asset.h});
-      else if (entry->type == LDK_ASSET_TYPE_IMAGE)
-        ldk_asset_manager_image_unload(assets, (LDKAssetImage){entry->asset.h});
-    }
+    s_procedural_asset_destroy(assets, entry);
     free(entry->pending_pixels);
     free(entry);
   }
@@ -3128,6 +3193,42 @@ static bool s_procedural_track(LDKAssetHandle asset, LDKAssetType type)
   entry->next = s_procedural_owner->procedural_assets;
   s_procedural_owner->procedural_assets = entry;
   return true;
+}
+
+static bool s_procedural_destroy(LDKAssetHandle asset, LDKAssetType type)
+{
+  if (!s_procedural_owner || x_handle_is_null(asset.h)) return false;
+  LDKScriptProceduralAsset **link = &s_procedural_owner->procedural_assets;
+  while (*link)
+  {
+    LDKScriptProceduralAsset *entry = *link;
+    if (entry->type == type && entry->asset.h.index == asset.h.index &&
+        entry->asset.h.version == asset.h.version)
+    {
+      if (!s_procedural_asset_destroy(s_procedural_manager(), entry)) return false;
+      *link = entry->next;
+      free(entry->pending_pixels);
+      free(entry);
+      return true;
+    }
+    link = &entry->next;
+  }
+  return false;
+}
+
+bool ldk_script_mesh_destroy(LDKAssetMesh mesh)
+{
+  return s_procedural_destroy((LDKAssetHandle){mesh.h}, LDK_ASSET_TYPE_MESH);
+}
+
+bool ldk_script_material_destroy(LDKAssetMaterial material)
+{
+  return s_procedural_destroy((LDKAssetHandle){material.h}, LDK_ASSET_TYPE_MATERIAL);
+}
+
+bool ldk_script_image_destroy(LDKAssetImage image)
+{
+  return s_procedural_destroy((LDKAssetHandle){image.h}, LDK_ASSET_TYPE_IMAGE);
 }
 
 /* Images are normal assets. Stage edits separately so later acquisitions
@@ -4387,23 +4488,80 @@ bool ldk_script_terrain_vegetation_density_set(LDKEntity entity, u64 layer, LDKA
   return ok;
 }
 
-u64 ldk_script_terrain_vegetation_layer_add(LDKEntity entity, const char *name,
-    float density_scale, u32 seed)
+static bool s_script_terrain_region_valid(const LDKTerrainComponent *terrain,
+    u32 x, u32 y, u32 width, u32 height)
 {
-  LDKTerrainComponent *terrain = s_script_terrain(entity);
-  if (!terrain || !name || !isfinite(density_scale) || density_scale < 0.0f) return 0;
-  LDKGrassTypeDesc type;
-  ldk_grass_type_desc_defaults(&type);
-  if (strlen(name) >= sizeof(type.name.buf)) return 0;
-  x_smallstr_from_cstr(&type.name, name);
-  u64 id = 0;
-  return ldk_terrain_component_vegetation_layer_add(terrain, &type, density_scale, seed, &id) ? id : 0;
+  return terrain && width && height && x < terrain->terrain.width &&
+      y < terrain->terrain.height && width <= terrain->terrain.width - x &&
+      height <= terrain->terrain.height - y;
 }
 
-bool ldk_script_terrain_vegetation_layer_remove(LDKEntity entity, u64 layer)
+bool ldk_script_terrain_surface_paint_region_set(LDKEntity entity, u32 surface,
+    LDKAssetImage mask, u32 x, u32 y, u32 width, u32 height)
 {
   LDKTerrainComponent *terrain = s_script_terrain(entity);
-  return terrain && ldk_terrain_component_vegetation_layer_remove(terrain, layer);
+  LDKImageInfo info;
+  size_t count;
+  if (!s_script_terrain_region_valid(terrain, x, y, width, height) ||
+      surface >= terrain->terrain.surface_count || surface >= LDK_TERRAIN_SURFACE_COUNT ||
+      !s_script_terrain_mask(terrain, mask, &info, &count)) return false;
+  u8 *samples = malloc(count * LDK_TERRAIN_SURFACE_COUNT);
+  if (!samples) return false;
+  /* The native region setter reads only the initialized rectangle. */
+  for (u32 row = y; row < y + height; ++row)
+  {
+    for (u32 col = x; col < x + width; ++col)
+    {
+      size_t i = (size_t)row * terrain->terrain.width + col;
+      u8 *weights = samples + i * LDK_TERRAIN_SURFACE_COUNT;
+      if (terrain->surface_paint)
+        memcpy(weights, terrain->surface_paint + i * LDK_TERRAIN_SURFACE_COUNT,
+            LDK_TERRAIN_SURFACE_COUNT);
+      else
+        memset(weights, 0, LDK_TERRAIN_SURFACE_COUNT);
+      u32 used = 0;
+      for (u32 j = 0; j < LDK_TERRAIN_SURFACE_COUNT; ++j)
+        if (j != surface) used += weights[j];
+      if (used > 255u) { free(samples); return false; }
+      u8 weight = s_script_terrain_mask_weight(&info, i);
+      weights[surface] = weight > 255u - used ? (u8)(255u - used) : weight;
+    }
+  }
+  bool ok = ldk_terrain_component_surface_paint_region_set(terrain, samples, x, y, width, height);
+  free(samples);
+  return ok;
+}
+
+bool ldk_script_terrain_vegetation_density_region_set(LDKEntity entity, u64 layer,
+    LDKAssetImage mask, u32 x, u32 y, u32 width, u32 height)
+{
+  LDKTerrainComponent *terrain = s_script_terrain(entity);
+  LDKImageInfo info;
+  size_t count;
+  if (!s_script_terrain_region_valid(terrain, x, y, width, height) ||
+      !s_script_terrain_mask(terrain, mask, &info, &count)) return false;
+  bool found = false;
+  for (u32 i = 0; i < terrain->terrain.vegetation_layer_count; ++i)
+    if (terrain->terrain.vegetation_layers[i].id == layer) { found = true; break; }
+  if (!layer || !found) return false;
+  const bool has_mask = ldk_terrain_component_vegetation_density_get(terrain, layer) != NULL;
+  u8 *samples = malloc(count);
+  if (!samples) return false;
+  /* Without a mask, the grass system samples an implicit weight of 1.
+   * Materialize that default on the first edit to preserve the rest. */
+  if (!has_mask) memset(samples, 255, count);
+  for (u32 row = y; row < y + height; ++row)
+    for (u32 col = x; col < x + width; ++col)
+    {
+      size_t i = (size_t)row * terrain->terrain.width + col;
+      samples[i] = s_script_terrain_mask_weight(&info, i);
+    }
+  bool ok = has_mask ?
+      ldk_terrain_component_vegetation_density_region_set(terrain, layer,
+          samples, x, y, width, height) :
+      ldk_terrain_component_vegetation_density_set(terrain, layer, samples);
+  free(samples);
+  return ok;
 }
 
 u32 ldk_script_terrain_vegetation_layer_count(LDKEntity entity)

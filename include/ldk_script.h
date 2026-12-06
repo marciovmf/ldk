@@ -222,6 +222,16 @@ LDK_API bool ldk_script_image_size(LDKAssetImage asset, u32 *width, u32 *height)
 LDK_API u32 ldk_script_atlas_region_count(LDKAssetTextureAtlas asset);
 //@function category=TextureAtlas
 LDK_API LDKAssetImage ldk_script_atlas_image(LDKAssetTextureAtlas asset);
+/* Regions are addressed by stable IDs (0 is invalid). Names are case-sensitive.
+ * Rect is (x,y,width,height) in pixels; pivot is fractional. UV is (left,top,right,bottom). */
+//@function category=TextureAtlas
+LDK_API u64 ldk_script_atlas_region_id(LDKAssetTextureAtlas asset, u32 index);
+//@function category=TextureAtlas string=name
+LDK_API u64 ldk_script_atlas_region_find(LDKAssetTextureAtlas asset, const char *name);
+//@function category=TextureAtlas out
+LDK_API bool ldk_script_atlas_region_info(LDKAssetTextureAtlas asset, u64 region, Vec4 *rect, Vec2 *pivot);
+//@function category=TextureAtlas out
+LDK_API bool ldk_script_atlas_region_uv(LDKAssetTextureAtlas asset, u64 region, Vec4 *uv);
 
 /* Entity-based adapters preserve component-specific native setters. */
 //@function category=ECS string=name
@@ -417,6 +427,17 @@ LDK_API bool ldk_script_image_region_fill(LDKAssetImage image, u32 x, u32 y, u32
 //@function category=Image
 LDK_API bool ldk_script_image_apply(LDKAssetImage image);
 
+/* Explicitly destroy assets owned by the executing script only. Detach all
+ * consumers first (entities, material textures, etc.). Handles become invalid;
+ * renderer resources held by consumers retain their own lifetime. Pending
+ * image edits are discarded. Already destroyed or foreign assets return false. */
+//@function category=Mesh
+LDK_API bool ldk_script_mesh_destroy(LDKAssetMesh mesh);
+//@function category=Material
+LDK_API bool ldk_script_material_destroy(LDKAssetMaterial material);
+//@function category=Image
+LDK_API bool ldk_script_image_destroy(LDKAssetImage image);
+
 /* Joystick slots are zero-based, may be sparse, and use the OS identifiers.
  * Invalid/disconnected slots return false or zero. Vibration is clamped
  * to [0,1] and stopped when the controlling script instance is destroyed. */
@@ -459,7 +480,8 @@ LDK_API bool ldk_script_audio_voice_priority_set(u64 voice, const char *priority
 /* Terrain edits address a terrain entity. Masks use the published red channel
  * of a full-size image; a null mask clears the requested layer. Surface paint
  * preserves other weights and clamps the new weight to the remaining capacity.
- * Layer IDs are stable; new layers use the native default grass description. */
+ * Layer IDs are stable; layer configuration belongs to the editor. A null
+ * whole-layer density mask restores the unmasked distribution. */
 //@function category=Terrain out
 LDK_API bool ldk_script_terrain_heightmap_info(LDKEntity entity, u32 *width, u32 *height, bool *has_heightmap);
 /* Full assignment may resize the terrain and discard incompatible masks. */
@@ -471,10 +493,13 @@ LDK_API bool ldk_script_terrain_heightmap_region_set(LDKEntity entity, LDKAssetI
 LDK_API bool ldk_script_terrain_surface_paint_set(LDKEntity entity, u32 surface, LDKAssetImage mask);
 //@function category=Terrain
 LDK_API bool ldk_script_terrain_vegetation_density_set(LDKEntity entity, u64 layer, LDKAssetImage mask);
-//@function category=Terrain string=name
-LDK_API u64 ldk_script_terrain_vegetation_layer_add(LDKEntity entity, const char *name, float density_scale, u32 seed);
+/* Regional edits use full-size published masks; a null mask writes zero in
+ * the rectangle. Samples outside the rectangle and other layers are retained.
+ * An unmasked vegetation layer has implicit density 255 outside the edit. */
 //@function category=Terrain
-LDK_API bool ldk_script_terrain_vegetation_layer_remove(LDKEntity entity, u64 layer);
+LDK_API bool ldk_script_terrain_surface_paint_region_set(LDKEntity entity, u32 surface, LDKAssetImage mask, u32 x, u32 y, u32 width, u32 height);
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_vegetation_density_region_set(LDKEntity entity, u64 layer, LDKAssetImage mask, u32 x, u32 y, u32 width, u32 height);
 //@function category=Terrain
 LDK_API u32 ldk_script_terrain_vegetation_layer_count(LDKEntity entity);
 //@function category=Terrain

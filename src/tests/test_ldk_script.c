@@ -1331,8 +1331,6 @@ static int test_script_audio_terrain_debug_catalog(void)
       "ldk_script_terrain_heightmap_region_set",
       "ldk_script_terrain_surface_paint_set",
       "ldk_script_terrain_vegetation_density_set",
-      "ldk_script_terrain_vegetation_layer_add",
-      "ldk_script_terrain_vegetation_layer_remove",
       "ldk_script_terrain_vegetation_layer_count",
       "ldk_script_terrain_vegetation_layer_id",
       "ldk_script_debug_line",
@@ -1463,6 +1461,56 @@ static int test_script_image_gamepad_catalog(void)
   Vec4 color = {1, 1, 1, 1};
   ASSERT_FALSE(ldk_script_image_pixel_get(ldk_asset_image_null(), 0u, 0u, &color));
   ASSERT_TRUE(color.x == 0 && color.y == 0 && color.z == 0 && color.w == 0);
+  return 0;
+}
+
+static int test_script_terrain_atlas_resource_catalog(void)
+{
+  const char *names[] = {
+      "ldk_script_atlas_region_id",
+      "ldk_script_atlas_region_find",
+      "ldk_script_atlas_region_info",
+      "ldk_script_atlas_region_uv",
+      "ldk_script_mesh_destroy",
+      "ldk_script_material_destroy",
+      "ldk_script_image_destroy",
+      "ldk_script_terrain_surface_paint_region_set",
+      "ldk_script_terrain_vegetation_density_region_set",
+  };
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+  {
+    const LDKFunctionMeta *meta = ldk_script_callable_find(names[i]);
+    ASSERT_TRUE(meta && meta->invoke && !meta->pure && !meta->event);
+  }
+  ASSERT_TRUE(ldk_script_callable_find("ldk_script_terrain_surface_paint_swap") == NULL);
+  ASSERT_TRUE(ldk_script_callable_find("ldk_script_terrain_surface_paint_remove") == NULL);
+  ASSERT_TRUE(ldk_script_callable_find("ldk_script_terrain_vegetation_layer_add") == NULL);
+  ASSERT_TRUE(ldk_script_callable_find("ldk_script_terrain_vegetation_layer_remove") == NULL);
+  const LDKFunctionMeta *info = ldk_script_callable_find("ldk_script_atlas_region_info");
+  ASSERT_EQ(info->output_count, 2u);
+  ASSERT_EQ(info->outputs[0].type, LDK_FIELD_VEC4);
+  ASSERT_EQ(info->outputs[1].type, LDK_FIELD_VEC2);
+  const LDKFunctionMeta *uv_meta = ldk_script_callable_find("ldk_script_atlas_region_uv");
+  ASSERT_EQ(uv_meta->output_count, 1u);
+  ASSERT_EQ(uv_meta->outputs[0].type, LDK_FIELD_VEC4);
+  ASSERT_EQ(ldk_script_callable_find("ldk_script_atlas_region_find")->return_type, LDK_FIELD_U64);
+  LDKAssetTextureAtlas atlas = ldk_asset_texture_atlas_null();
+  ASSERT_EQ(ldk_script_atlas_region_id(atlas, 0u), 0u);
+  ASSERT_EQ(ldk_script_atlas_region_find(atlas, "missing"), 0u);
+  Vec4 rect = {1, 1, 1, 1};
+  Vec2 pivot = {1, 1};
+  ASSERT_FALSE(ldk_script_atlas_region_info(atlas, 1u, &rect, &pivot));
+  ASSERT_TRUE(rect.x == 0 && rect.y == 0 && rect.z == 0 && rect.w == 0);
+  ASSERT_TRUE(pivot.x == 0 && pivot.y == 0);
+  ASSERT_FALSE(ldk_script_atlas_region_uv(atlas, 1u, &rect));
+  ASSERT_FALSE(ldk_script_mesh_destroy(ldk_asset_mesh_null()));
+  ASSERT_FALSE(ldk_script_material_destroy(ldk_asset_material_null()));
+  ASSERT_FALSE(ldk_script_image_destroy(ldk_asset_image_null()));
+  LDKEntity invalid = {.index = X_HPOOL_NULL_INDEX};
+  ASSERT_FALSE(ldk_script_terrain_surface_paint_region_set(invalid, 0u,
+      ldk_asset_image_null(), 0u, 0u, 1u, 1u));
+  ASSERT_FALSE(ldk_script_terrain_vegetation_density_region_set(invalid, 1u,
+      ldk_asset_image_null(), 0u, 0u, 1u, 1u));
   return 0;
 }
 
@@ -2289,6 +2337,7 @@ int main(void)
       X_TEST(test_script_gameplay_catalog),
       X_TEST(test_script_rendering_catalog),
       X_TEST(test_script_procedural_catalog),
+      X_TEST(test_script_terrain_atlas_resource_catalog),
       X_TEST(test_script_image_gamepad_catalog),
       X_TEST(test_script_audio_terrain_debug_catalog),
       X_TEST(test_script_debug_queue_scope),
