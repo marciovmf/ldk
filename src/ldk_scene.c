@@ -91,7 +91,7 @@ static bool s_scene_entity_is_editor_only(LDKEntity entity)
 static LDKSceneDiagnosticFn s_scene_diagnostic_handler;
 static void *s_scene_diagnostic_user;
 static LDKSceneProperties s_scene_properties = {
-    0xc4dcffffu, 0x786c60ffu, 0.3f, false, 0xb0c4d8ffu, 0.01f, 10.0f, {0}};
+    0xc4dcffffu, 0x786c60ffu, 0.3f, false, 0xb0c4d8ffu, 0.01f, 10.0f, 0, {{0}}};
 
 void ldk_scene_diagnostic_handler_set(
     LDKSceneDiagnosticFn handler, void *user)
@@ -114,7 +114,8 @@ void ldk_scene_properties_defaults(LDKSceneProperties *properties)
   properties->fog_color = 0xb0c4d8ffu;
   properties->fog_density = 0.01f;
   properties->fog_start = 10.0f;
-  memset(&properties->script, 0, sizeof(properties->script));
+  properties->script_count = 0;
+  memset(properties->scripts, 0, sizeof(properties->scripts));
 }
 
 const LDKSceneProperties *ldk_scene_properties_get(void)
@@ -132,16 +133,20 @@ bool ldk_scene_properties_set(const LDKSceneProperties *properties)
     return false;
   }
 
-  LDKAssetPath script = {0};
-  if (properties->script.length &&
-      (properties->script.length > LDK_ASSET_PATH_MAX_LENGTH ||
-          properties->script.buf[properties->script.length] != 0 ||
-          !ldk_asset_path_set(&script, properties->script.buf) ||
-          script.length != properties->script.length))
-    return false;
-
-  s_scene_properties = *properties;
-  s_scene_properties.script = script;
+  if (properties->script_count > LDK_SCENE_SCRIPT_CAPACITY) return false;
+  LDKSceneProperties normalized = *properties;
+  memset(normalized.scripts, 0, sizeof(normalized.scripts));
+  for (u32 i = 0; i < properties->script_count; ++i)
+  {
+    const LDKAssetPath *path = &properties->scripts[i];
+    if (!path->length || path->length > LDK_ASSET_PATH_MAX_LENGTH ||
+        path->buf[path->length] != 0 || memchr(path->buf, 0, path->length) ||
+        !ldk_asset_path_set(&normalized.scripts[i], path->buf) ||
+        normalized.scripts[i].length != path->length) return false;
+    for (u32 j = 0; j < i; ++j)
+      if (!strcmp(normalized.scripts[j].buf, normalized.scripts[i].buf)) return false;
+  }
+  s_scene_properties = normalized;
   return true;
 }
 
@@ -717,16 +722,42 @@ static bool s_read_scene_properties(const TMLDocument *doc,
     return true;
   }
 
+  /* Legacy scenes contain one optional script; new scenes use an ordered list. */
   entry = s_node_find_entry(doc, node, "script");
-  if (entry)
+  const TMLNode *scripts = s_node_find_child(doc, node, "scripts");
+  if (scripts && (entry || scripts->child_count > LDK_SCENE_SCRIPT_CAPACITY))
   {
+    s_result_error(result, "invalid scene scripts list");
+    return false;
+  }
+  u32 count = scripts ? scripts->child_count : entry ? 1u : 0u;
+  for (u32 i = 0; i < count; ++i)
+  {
+    const TMLNode *item = scripts ? tml_node_child_at(doc, scripts, i) : node;
     TMLString script;
-    if (!tml_node_get_string(doc, node, "script", &script) ||
-        (script.size && !ldk_asset_path_set(&out_properties->script, script.data)))
+    if (!item || !tml_node_get_string(doc, item, scripts ? "path" : "script", &script) ||
+        script.size > LDK_ASSET_PATH_MAX_LENGTH || memchr(script.data, 0, script.size) ||
+        (scripts && !script.size))
     {
       s_result_error(result, "invalid scene script reference");
       return false;
     }
+    if (!script.size) continue;
+    char path[LDK_ASSET_PATH_MAX_LENGTH + 1u];
+    memcpy(path, script.data, script.size);
+    path[script.size] = 0;
+    if (!ldk_asset_path_set(&out_properties->scripts[i], path))
+    {
+      s_result_error(result, "invalid scene script reference");
+      return false;
+    }
+    for (u32 j = 0; j < i; ++j)
+      if (!strcmp(out_properties->scripts[j].buf, out_properties->scripts[i].buf))
+      {
+        s_result_error(result, "duplicate scene script reference");
+        return false;
+      }
+    ++out_properties->script_count;
   }
 
   entry = s_node_find_entry(doc, node, "ambient_sky_color");
@@ -3953,11 +3984,15 @@ static bool s_scene_to_tml(XStrBuilder *out,
       (double)properties->fog_density);
   x_strbuilder_append_format(out, "    fog_start: %#.9g\n",
       (double)properties->fog_start);
-  if (properties->script.length)
+  if (properties->script_count)
   {
-    x_strbuilder_append(out, "    script: ");
-    s_append_asset_reference(out, properties->script.buf);
-    x_strbuilder_append(out, "\n");
+    x_strbuilder_append(out, "    scripts:\n");
+    for (u32 i = 0; i < properties->script_count; ++i)
+    {
+      x_strbuilder_append(out, "      - path: ");
+      s_append_asset_reference(out, properties->scripts[i].buf);
+      x_strbuilder_append(out, "\n");
+    }
   }
   x_strbuilder_append(out, "  entities:\n");
 

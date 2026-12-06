@@ -873,7 +873,7 @@ typedef enum LDKScriptDebugState
   LDK_SCRIPT_DEBUG_ERROR,
 } LDKScriptDebugState;
 LDK_API bool ldk_script_scene_debug_info(const char *reference, bool *from_snapshot);
-LDK_API LDKScriptDebugState ldk_script_scene_debug_node(u32 node_id);
+LDK_API LDKScriptDebugState ldk_script_scene_debug_node(const char *reference, u32 node_id);
 #endif
 
 #ifdef __cplusplus

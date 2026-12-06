@@ -1469,7 +1469,8 @@ bool ldki_editor_scene_play_apply_restore(LDKEditorContext *editor)
   {
     // Apply lighting and fog, not the script of a runtime scene.
     LDKSceneProperties properties = s_editor_play_scene.applied_scene_properties;
-    properties.script = ldk_scene_properties_get()->script;
+    properties.script_count = ldk_scene_properties_get()->script_count;
+    memcpy(properties.scripts, ldk_scene_properties_get()->scripts, sizeof(properties.scripts));
     if (!ldk_scene_properties_set(&properties))
     {
       ldki_editor_log_error(editor,

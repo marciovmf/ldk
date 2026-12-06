@@ -30,6 +30,7 @@ struct LDKSceneSystems;
 
 /** @group ldk.scene */
 #define LDK_SCENE_TML_VERSION 1
+#define LDK_SCENE_SCRIPT_CAPACITY 32u
 /** @group ldk.scene */
 #define LDK_SCENE_NULL_ENTITY_ID (-1)
 
@@ -58,7 +59,8 @@ typedef struct LDKSceneProperties
   rgba32 fog_color;
   float fog_density;
   float fog_start;
-  LDKAssetPath script; // Optional script asset reference.
+  u32 script_count;
+  LDKAssetPath scripts[LDK_SCENE_SCRIPT_CAPACITY]; // Ordered script asset references.
 } LDKSceneProperties;
 
 /** @group ldk.scene */

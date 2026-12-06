@@ -11,6 +11,7 @@ const LDKFunctionMeta *ldki_event_lifecycle_metadata_find(const char *name);
 /* Lifecycle entry points execute outside ECS iteration, but may request game
  * stop or a scene change. Defer those requests until the callback returns. */
 bool ldki_script_lifecycle_is_executing(void);
+bool ldki_engine_game_stop_requested(void);
 void ldki_script_current_scene_update(float delta_time);
 bool ldki_script_current_scene_has_ui(void);
 void ldki_script_current_scene_ui(LDKUIContext *ui, float delta_time);

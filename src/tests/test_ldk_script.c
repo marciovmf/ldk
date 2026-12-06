@@ -5,6 +5,7 @@
 
 #include <ldk_script.h>
 #include <ldk_scene.h>
+#include <module/ldk_asset_source.h>
 #include <ldk_property.h>
 #include <ldk_mesh.h>
 #include <ldk_material_asset.h>
@@ -2023,7 +2024,9 @@ static int test_script_scene_mutation(void)
   ASSERT_EQ(changed.ambient_ground_color, 255u);
   ASSERT_TRUE(changed.ambient_intensity == 0.75f);
   ASSERT_TRUE(changed.fog_enabled && changed.fog_density == 0.125f && changed.fog_start == 4.0f);
-  ASSERT_TRUE(!strcmp(changed.script.buf, saved.script.buf));
+  ASSERT_EQ(changed.script_count, saved.script_count);
+  for (u32 i = 0; i < saved.script_count; ++i)
+    ASSERT_TRUE(!strcmp(changed.scripts[i].buf, saved.scripts[i].buf));
   ldk_script_clear(&graph);
   return 0;
 }
@@ -3228,9 +3231,37 @@ static int test_script_timer_reschedule(void)
   return 0;
 }
 
+static int test_script_scene_associations(void)
+{
+  LDKSceneProperties saved = *ldk_scene_properties_get();
+  LDKSceneProperties properties;
+  ldk_scene_properties_defaults(&properties);
+  ASSERT_EQ(properties.script_count, 0u);
+  properties.script_count = 2u;
+  ASSERT_TRUE(ldk_asset_path_set(&properties.scripts[0], "asset/script/a.script"));
+  ASSERT_TRUE(ldk_asset_path_set(&properties.scripts[1], "asset/script/b.script"));
+  ASSERT_TRUE(ldk_scene_properties_set(&properties));
+  ASSERT_EQ(ldk_scene_properties_get()->script_count, 2u);
+  properties.scripts[1] = properties.scripts[0];
+  ASSERT_FALSE(ldk_scene_properties_set(&properties));
+  ASSERT_TRUE(!strcmp(ldk_scene_properties_get()->scripts[1].buf, "asset/script/b.script"));
+  properties.script_count = LDK_SCENE_SCRIPT_CAPACITY + 1u;
+  ASSERT_FALSE(ldk_scene_properties_set(&properties));
+  properties.script_count = 1u;
+  memset(properties.scripts[0].buf, 'x', sizeof(properties.scripts[0].buf));
+  ASSERT_FALSE(ldk_scene_properties_set(&properties));
+  ASSERT_EQ(ldk_scene_properties_get()->script_count, 2u);
+  ldk_scene_properties_defaults(&properties);
+  ASSERT_TRUE(ldk_scene_properties_set(&properties));
+  ASSERT_EQ(ldk_scene_properties_get()->script_count, 0u);
+  ASSERT_TRUE(ldk_scene_properties_set(&saved));
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
+      X_TEST(test_script_scene_associations),
       X_TEST(test_script_ui_catalog),
       X_TEST(test_script_ui_scopes),
       X_TEST(test_script_ui_error_cleanup),

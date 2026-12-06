@@ -1551,6 +1551,11 @@ bool ldk_game_instance_step(void)
   return true;
 }
 
+bool ldki_engine_game_stop_requested(void)
+{
+  return g_engine.game_stop_requested;
+}
+
 bool ldk_game_instance_is_started(void)
 {
   return g_engine_initialized && g_engine.game_started;

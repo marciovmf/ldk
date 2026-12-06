@@ -507,7 +507,7 @@ static void s_editor_hierarchy_scripts_draw(
   static bool scripts_expanded = true;
   const LDKUIId ADD_SCRIPT_BUTTON = 0x53435241u;
   LDKUIContext *ui = &editor->ui;
-  LDKAssetPath reference = ldk_scene_properties_get()->script;
+  const LDKSceneProperties *properties = ldk_scene_properties_get();
   bool can_edit = s_editor_hierarchy_can_edit(editor);
 
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_CODE];
@@ -528,18 +528,19 @@ static void s_editor_hierarchy_scripts_draw(
 
   LDKUIIcon add_icon = icon;
   add_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PLUS_BUTTON];
-  ldk_ui_begin_disabled(ui, !can_edit || reference.length != 0);
+  ldk_ui_begin_disabled(ui, !can_edit || properties->script_count >= LDK_SCENE_SCRIPT_CAPACITY);
   if (ldk_ui_widget_icon_button(
           ui, ADD_SCRIPT_BUTTON, add_icon, NULL, add_button_rect) &&
       ldki_editor_graph_scene_attach(editor))
   {
     scripts_expanded = true;
-    reference = ldk_scene_properties_get()->script;
+    properties = ldk_scene_properties_get();
   }
   ldk_ui_end_disabled(ui);
 
-  if (scripts_expanded && reference.length)
+  for (u32 i = 0; scripts_expanded && i < properties->script_count; ++i)
   {
+    LDKAssetPath reference = properties->scripts[i];
     LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
     LDKAssetPath display = {0};
     if (!source ||
@@ -553,7 +554,7 @@ static void s_editor_hierarchy_scripts_draw(
     LDKUIIcon delete_icon = icon;
     delete_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_DELETE];
 
-    ldk_ui_push_id_cstr(ui, "script");
+    ldk_ui_push_id_cstr(ui, reference.buf);
     s_editor_hierarchy_row_begin(ui);
     ldk_ui_begin_disabled(ui, !can_edit);
     u32 script_result = ldk_ui_tree_node_ex(
@@ -562,18 +563,17 @@ static void s_editor_hierarchy_scripts_draw(
 
     if (can_edit && (script_result & LDK_UI_TREE_NODE_RESULT_CLICKED))
     {
-      (void)ldki_editor_graph_scene_open(editor);
+      (void)ldki_editor_graph_open(editor, reference.buf);
     }
 
     ldk_ui_set_next_disabled(ui, !can_edit);
     ldk_ui_set_next_size(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT),
         ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
-    if (ldk_ui_icon_button(ui, delete_icon, NULL) && can_edit)
-    {
-      (void)ldki_editor_graph_scene_detach(editor);
-    }
+    bool removed = ldk_ui_icon_button(ui, delete_icon, NULL) && can_edit &&
+        ldki_editor_graph_scene_detach(editor, i);
     ldk_ui_end_horizontal(ui);
     ldk_ui_pop_id(ui);
+    if (removed) break;
   }
 
   ldk_ui_pop_id(ui);

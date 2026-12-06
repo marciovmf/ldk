@@ -3323,7 +3323,18 @@ bool ldk_script_scene_start(const LDKScript *script, LDKScriptResult *result)
   return ok;
 }
 
-static LDKScriptInstance *s_scene_script;
+static LDKScriptInstance *s_scene_scripts[LDK_SCENE_SCRIPT_CAPACITY];
+static u32 s_scene_script_count;
+static u32 s_scene_timer_cursor;
+static bool s_scene_script_transition;
+
+static bool s_scene_scripts_busy(void)
+{
+  if (s_scene_script_transition || s_lifecycle_executing) return true;
+  for (u32 i = 0; i < s_scene_script_count; ++i)
+    if (s_scene_scripts[i]->executing) return true;
+  return false;
+}
 static LDKScript *s_play_override;
 static LDKAssetPath s_play_override_path;
 static LDKAssetPath s_play_scene_path;
@@ -3384,64 +3395,92 @@ static const LDKScript *s_play_override_find(const char *reference)
 
 static bool s_scene_script_event(const LDKEvent *event, void *user)
 {
-  LDKScriptInstance *instance = user;
+  (void)user;
   const LDKTypedEvent *payload = ldk_event_typed_get(event);
-  if (payload && instance == s_scene_script && ldk_game_instance_is_started())
-  {
-    LDKScriptResult result = {0};
-    if (!ldk_script_instance_event(instance, payload, &result))
-      ldk_log_error("[Script] Event '%s': %s\n", payload->name, result.error);
-  }
+  if (payload && ldk_game_instance_is_started())
+    for (u32 i = 0; i < s_scene_script_count; ++i)
+    {
+      LDKScriptResult result = {0};
+      if (!ldk_script_instance_event(s_scene_scripts[i], payload, &result))
+        ldk_log_error("[Script] Event '%s': %s\n", payload->name, result.error);
+      if (ldki_engine_game_stop_requested()) break;
+    }
   return false;
 }
 
 void ldki_script_current_scene_tick_begin(float delta_time)
 {
-  if (!s_scene_script) return;
-  s_instance_timers_advance(s_scene_script, delta_time);
-  s_scene_script->tick_steps = 0;
+  s_scene_timer_cursor = 0;
+  for (u32 i = 0; i < s_scene_script_count; ++i)
+  {
+    LDKScriptInstance *instance = s_scene_scripts[i];
+    s_instance_timers_advance(instance, delta_time);
+    instance->tick_steps = 0;
 #ifdef LDK_EDITOR
-  ++s_scene_script->execution.debug_tick;
+    ++instance->execution.debug_tick;
 #endif
-  s_scene_script->tick_budget_active = true;
+    instance->tick_budget_active = true;
+  }
 }
 
 bool ldki_script_current_scene_tick_can_dispatch(void)
 {
-  return !s_scene_script || s_scene_script->tick_steps < S_SCRIPT_EXECUTION_BUDGET;
+  /* Do not partially deliver a queued broadcast to only some instances. */
+  for (u32 i = 0; i < s_scene_script_count; ++i)
+    if (s_scene_scripts[i]->tick_steps >= S_SCRIPT_EXECUTION_BUDGET) return false;
+  return true;
 }
 
 bool ldki_script_current_scene_timer_dispatch(void)
 {
-  if (!s_scene_script || !s_scene_script->tick_budget_active ||
-      !ldki_script_current_scene_tick_can_dispatch()) return false;
-  LDKScriptResult result = {0};
-  bool dispatched = s_instance_timer_dispatch(s_scene_script, &result);
-  if (result.error[0]) ldk_log_error("[Script] Timer.Elapsed: %s\n", result.error);
-  return dispatched;
+  for (u32 i = 0; i < s_scene_script_count; ++i)
+  {
+    u32 index = (s_scene_timer_cursor + i) % s_scene_script_count;
+    LDKScriptInstance *instance = s_scene_scripts[index];
+    if (!instance->tick_budget_active || instance->tick_steps >= S_SCRIPT_EXECUTION_BUDGET) continue;
+    LDKScriptResult result = {0};
+    bool dispatched = s_instance_timer_dispatch(instance, &result);
+    if (result.error[0]) ldk_log_error("[Script] Timer.Elapsed: %s\n", result.error);
+    if (dispatched)
+    {
+      s_scene_timer_cursor = (index + 1u) % s_scene_script_count;
+      return true;
+    }
+  }
+  return false;
 }
 
 void ldki_script_current_scene_tick_end(void)
 {
-  if (s_scene_script) s_scene_script->tick_budget_active = false;
+  for (u32 i = 0; i < s_scene_script_count; ++i)
+    s_scene_scripts[i]->tick_budget_active = false;
 }
 
 void ldki_script_current_scene_update(float delta_time)
 {
-  if (!s_scene_script) return;
-  LDKScriptResult result = {0};
-  if (!s_instance_lifecycle(s_scene_script, LDK_EVENT_SCENE_UPDATE_NAME, delta_time, &result))
-    ldk_log_error("[Script] Scene.Update: %s\n", result.error);
+  for (u32 i = 0; i < s_scene_script_count; ++i)
+  {
+    LDKScriptResult result = {0};
+    if (!s_instance_lifecycle(s_scene_scripts[i], LDK_EVENT_SCENE_UPDATE_NAME, delta_time, &result))
+      ldk_log_error("[Script] Scene.Update: %s\n", result.error);
+    if (ldki_engine_game_stop_requested()) break;
+  }
+}
+
+static bool s_scene_instance_has_ui(const LDKScriptInstance *instance)
+{
+  for (u32 entry = 0; entry < instance->prepared.entry_count; ++entry)
+  {
+    u32 i = instance->prepared.entries[entry];
+    if (!strcmp(instance->prepared.nodes[i].meta->name, LDK_EVENT_SCENE_UI_NAME)) return true;
+  }
+  return false;
 }
 
 bool ldki_script_current_scene_has_ui(void)
 {
-  if (!s_scene_script) return false;
-  for (u32 entry = 0; entry < s_scene_script->prepared.entry_count; ++entry)
-  {
-    u32 i = s_scene_script->prepared.entries[entry];
-    if (!strcmp(s_scene_script->prepared.nodes[i].meta->name, LDK_EVENT_SCENE_UI_NAME)) return true;
-  }
+  for (u32 i = 0; i < s_scene_script_count; ++i)
+    if (s_scene_instance_has_ui(s_scene_scripts[i])) return true;
   return false;
 }
 
@@ -3456,8 +3495,7 @@ bool ldk_script_instance_ui(LDKScriptInstance *instance, LDKUIContext *ui,
   if (!instance->ui_namespace)
   {
     instance->ui_namespace = ++s_ui_next_namespace;
-    /* Do not inherit a focused control from a previous script instance. */
-    ui->focused_id = ui->input_box_id = ui->active_id = ui->hot_id = ui->next_hot_id = 0;
+    /* Unique namespaces isolate controls without clearing another script's focus. */
   }
   u32 keys[] = {0x53435255u, (u32)instance->ui_namespace, (u32)(instance->ui_namespace >> 32)};
   u32 pushed = 0;
@@ -3473,111 +3511,153 @@ bool ldk_script_instance_ui(LDKScriptInstance *instance, LDKUIContext *ui,
 
 void ldki_script_current_scene_ui(LDKUIContext *ui, float delta_time)
 {
-  if (!ldki_script_current_scene_has_ui()) return;
-  LDKScriptResult result = {0};
+  for (u32 i = 0; i < s_scene_script_count; ++i)
+  {
+    LDKScriptInstance *instance = s_scene_scripts[i];
+    if (!s_scene_instance_has_ui(instance)) continue;
+    LDKScriptResult result = {0};
 #ifdef LDK_EDITOR
-  ++s_scene_script->execution.debug_tick;
+    ++instance->execution.debug_tick;
 #endif
-  if (!ldk_script_instance_ui(s_scene_script, ui, delta_time, &result))
-    ldk_log_error("[Script] Scene.UI: %s\n", result.error);
+    if (!ldk_script_instance_ui(instance, ui, delta_time, &result))
+      ldk_log_error("[Script] Scene.UI: %s\n", result.error);
+    if (ldki_engine_game_stop_requested()) break;
+  }
+}
+
+static void s_scene_scripts_clear(void)
+{
+  LDKEventQueue *queue = ldk_module_get(LDK_MODULE_EVENT);
+  ldk_event_handler_remove(queue, s_scene_script_event);
+  ldki_script_ui_capture_set(false, false);
+  /* Run all Stop callbacks before destroying any instance-owned resources. */
+  for (u32 i = s_scene_script_count; i > 0; --i)
+  {
+    LDKScriptInstance *instance = s_scene_scripts[i - 1u];
+    LDKScriptResult result = {0};
+    if (instance->started && !s_instance_lifecycle(instance, LDK_EVENT_SCENE_STOP_NAME, 0.0f, &result))
+      ldk_log_error("[Script] Scene.Stop: %s\n", result.error);
+  }
+  while (s_scene_script_count)
+  {
+    u32 i = --s_scene_script_count;
+    ldk_script_instance_destroy(s_scene_scripts[i]);
+    s_scene_scripts[i] = NULL;
+  }
+  s_scene_timer_cursor = 0;
 }
 
 void ldk_script_current_scene_stop(void)
 {
-  if (!s_scene_script || s_scene_script->executing) return;
-  LDKScriptInstance *instance = s_scene_script;
-  s_scene_script = NULL;
-  ldki_script_ui_capture_set(false, false);
-  LDKEventQueue *queue = ldk_module_get(LDK_MODULE_EVENT);
-  ldk_event_handler_remove(queue, s_scene_script_event);
-  LDKScriptResult result = {0};
-  if (!s_instance_lifecycle(instance, LDK_EVENT_SCENE_STOP_NAME, 0.0f, &result))
-    ldk_log_error("[Script] Scene.Stop: %s\n", result.error);
-  ldk_script_instance_destroy(instance);
+  if (!s_scene_script_count || s_scene_scripts_busy()) return;
+  s_scene_script_transition = true;
+  s_scene_scripts_clear();
+  s_scene_script_transition = false;
 }
 
 bool ldk_script_current_scene_start(void)
 {
-  if (s_lifecycle_executing || (s_scene_script && s_scene_script->executing)) return false;
+  if (s_scene_scripts_busy()) return false;
   ldk_script_current_scene_stop();
   if (ldk_scene_manager_current(ldk_module_get(LDK_MODULE_SCENE_MANAGER)))
     s_play_scene_path = (LDKAssetPath){0};
   const LDKSceneProperties *properties = ldk_scene_properties_get();
-  if (!properties || !properties->script.length) return true;
+  if (!properties || !properties->script_count) return true;
+  if (properties->script_count > LDK_SCENE_SCRIPT_CAPACITY) return false;
+  const LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  LDKAssetPath paths[LDK_SCENE_SCRIPT_CAPACITY] = {0};
   LDKScriptResult result = {0};
-  LDKScriptInstance *instance = NULL;
-  const LDKScript *snapshot = s_play_override_find(properties->script.buf);
-  if (snapshot)
+  u32 count = properties->script_count;
+  s_scene_script_transition = true;
+  /* Prepare every graph before executing any Start callback. */
+  for (u32 i = 0; i < count; ++i)
   {
-    instance = ldk_script_instance_create(snapshot, &result);
-  }
-  else
-  {
-    LDKScript *script = calloc(1, sizeof(*script));
-    if (!script)
+    const char *reference = properties->scripts[i].buf;
+    if (!source || !ldk_asset_source_reference_resolve(source, reference, &paths[i]))
     {
-      ldk_log_error("[Script] Cannot allocate scene script.\n");
-      return false;
+      s_error(&result, "Cannot resolve scene script reference.");
+      goto failed;
     }
-    if (ldk_script_load(properties->script.buf, script, &result))
-      instance = ldk_script_instance_create(script, &result);
-    ldk_script_clear(script);
-    free(script);
-  }
-  if (instance)
-  {
-    LDKEventQueue *queue = ldk_module_get(LDK_MODULE_EVENT);
-    if (ldk_game_instance_is_started() &&
-        ldk_event_handler_try_add(queue, s_scene_script_event,
-            LDK_EVENT_TYPE_CUSTOM, instance))
-    {
-      /* Do not run Start if listener registration already failed. */
-      if (ldk_script_instance_start(instance, &result))
+    for (u32 j = 0; j < i; ++j)
+      if (!strcmp(paths[i].buf, paths[j].buf))
       {
-#ifdef LDK_EDITOR
-        const LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
-        if (source)
-          ldk_asset_source_reference_resolve(source, properties->script.buf, &instance->debug_path);
-        instance->debug_snapshot = snapshot != NULL;
-#endif
-        s_scene_script = instance;
-        return true;
+        s_error(&result, "Duplicate scene script asset.");
+        goto failed;
       }
-      ldk_event_handler_remove(queue, s_scene_script_event);
+    const LDKScript *snapshot = s_play_override_find(reference);
+    LDKScriptInstance *instance = NULL;
+    if (snapshot) instance = ldk_script_instance_create(snapshot, &result);
+    else
+    {
+      LDKScript *script = calloc(1, sizeof(*script));
+      if (!script) { s_error(&result, "Cannot allocate scene script."); goto failed; }
+      if (ldk_script_load(reference, script, &result))
+        instance = ldk_script_instance_create(script, &result);
+      ldk_script_clear(script);
+      free(script);
     }
-    else s_error(&result, "Cannot register scene script event handler.");
+    if (!instance) goto failed;
+#ifdef LDK_EDITOR
+    instance->debug_path = paths[i];
+    instance->debug_snapshot = snapshot != NULL;
+#endif
+    s_scene_scripts[s_scene_script_count++] = instance;
   }
-  ldk_script_instance_destroy(instance);
-  ldk_log_error("[Script] '%s': %s\n", properties->script.buf, result.error);
+  if (!ldk_game_instance_is_started() ||
+      !ldk_event_handler_try_add(ldk_module_get(LDK_MODULE_EVENT), s_scene_script_event,
+          LDK_EVENT_TYPE_CUSTOM, NULL))
+  {
+    s_error(&result, "Cannot register scene script event handler.");
+    goto failed;
+  }
+  for (u32 i = 0; i < count; ++i)
+  {
+    if (!ldk_script_instance_start(s_scene_scripts[i], &result)) goto failed;
+    if (ldki_engine_game_stop_requested()) break;
+  }
+  s_scene_script_transition = false;
+  return true;
+
+failed:
+  ldk_log_error("[Script] Scene startup: %s\n", result.error);
+  s_scene_scripts_clear();
+  s_scene_script_transition = false;
   return false;
 }
 
-
 #ifdef LDK_EDITOR
-bool ldk_script_scene_debug_info(const char *reference, bool *from_snapshot)
+static LDKScriptInstance *s_scene_debug_find(const char *reference)
 {
-  if (!s_scene_script || !reference || !reference[0]) return false;
   const LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
   LDKAssetPath path = {0};
-  if (!source || !ldk_asset_source_reference_resolve(source, reference, &path) ||
-      strcmp(path.buf, s_scene_script->debug_path.buf)) return false;
-  if (from_snapshot) *from_snapshot = s_scene_script->debug_snapshot;
+  if (!reference || !reference[0] || !source ||
+      !ldk_asset_source_reference_resolve(source, reference, &path)) return NULL;
+  for (u32 i = 0; i < s_scene_script_count; ++i)
+    if (!strcmp(path.buf, s_scene_scripts[i]->debug_path.buf)) return s_scene_scripts[i];
+  return NULL;
+}
+
+bool ldk_script_scene_debug_info(const char *reference, bool *from_snapshot)
+{
+  LDKScriptInstance *instance = s_scene_debug_find(reference);
+  if (!instance) return false;
+  if (from_snapshot) *from_snapshot = instance->debug_snapshot;
   return true;
 }
 
-LDKScriptDebugState ldk_script_scene_debug_node(u32 node_id)
+LDKScriptDebugState ldk_script_scene_debug_node(const char *reference, u32 node_id)
 {
-  if (!s_scene_script) return LDK_SCRIPT_DEBUG_NONE;
-  u32 i = s_index(&s_scene_script->script, node_id);
-  if (i >= s_scene_script->script.node_count) return LDK_SCRIPT_DEBUG_NONE;
-  const LDKScriptExecution *execution = &s_scene_script->execution;
+  LDKScriptInstance *instance = s_scene_debug_find(reference);
+  if (!instance) return LDK_SCRIPT_DEBUG_NONE;
+  u32 i = s_index(&instance->script, node_id);
+  if (i >= instance->script.node_count) return LDK_SCRIPT_DEBUG_NONE;
+  const LDKScriptExecution *execution = &instance->execution;
   if (execution->debug_error[i]) return LDK_SCRIPT_DEBUG_ERROR;
   u64 tick = execution->debug_executed[i];
   return tick && execution->debug_tick - tick <= 15u ?
       LDK_SCRIPT_DEBUG_EXECUTED : LDK_SCRIPT_DEBUG_NONE;
 }
 #endif
-
 
 u32 ldk_script_component_type_find(const char *name)
 {
@@ -6364,9 +6444,8 @@ bool ldk_script_debug_frustum(Mat4 inverse_view_projection, u32 color, float thi
           .color = color, .thickness = thickness, .depth_test = depth_test}, 12u);
 }
 
-void ldki_script_debug_submit(bool has_main_camera)
+static void s_instance_debug_submit(LDKScriptInstance *instance, bool has_main_camera)
 {
-  LDKScriptInstance *instance = s_scene_script;
   if (!instance || !instance->debug_shape_count) return;
   LDKRenderer *renderer = has_main_camera ? ldk_module_get(LDK_MODULE_RENDERER) : NULL;
   bool ok = true;
@@ -6396,4 +6475,10 @@ void ldki_script_debug_submit(bool has_main_camera)
   }
   instance->debug_shape_count = instance->debug_line_budget = 0;
   if (!ok) ldk_log_warning("[Script] Debug Draw submission failed.\n");
+}
+
+void ldki_script_debug_submit(bool has_main_camera)
+{
+  for (u32 i = 0; i < s_scene_script_count; ++i)
+    s_instance_debug_submit(s_scene_scripts[i], has_main_camera);
 }

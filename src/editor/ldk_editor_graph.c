@@ -1575,10 +1575,12 @@ bool ldki_editor_graph_prepare_play(LDKEditorContext *editor)
   const LDKSceneProperties *properties = ldk_scene_properties_get();
   const LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
   LDKAssetPath path = {0};
-  if (!properties || !properties->script.length || !source ||
-      !ldk_asset_source_reference_resolve(source, properties->script.buf, &path) ||
-      strcmp(path.buf, s_graph.path.buf) != 0)
-    return true;
+  bool attached = false;
+  if (properties && source)
+    for (u32 i = 0; i < properties->script_count; ++i)
+      if (ldk_asset_source_reference_resolve(source, properties->scripts[i].buf, &path) &&
+          !strcmp(path.buf, s_graph.path.buf)) { attached = true; break; }
+  if (!attached) return true;
 
   LDKScript *script = calloc(1, sizeof(*script));
   if (!script)
@@ -1765,7 +1767,19 @@ static bool s_editor_graph_attach(LDKEditorContext *editor, LDKAssetPath path)
   }
 
   LDKSceneProperties properties = *ldk_scene_properties_get();
-  properties.script = path;
+  if (properties.script_count >= LDK_SCENE_SCRIPT_CAPACITY) return false;
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  for (u32 i = 0; i < properties.script_count; ++i)
+  {
+    LDKAssetPath existing = properties.scripts[i];
+    if (source) ldk_asset_source_reference_resolve(source, properties.scripts[i].buf, &existing);
+    if (!strcmp(path.buf, existing.buf))
+    {
+      ldki_editor_log_warning(editor, "Script is already attached to this scene.");
+      return false;
+    }
+  }
+  properties.scripts[properties.script_count++] = path;
   if (!ldk_scene_properties_set(&properties))
   {
     ldki_editor_log_error(editor, "Failed to update scene script association.");
@@ -1783,7 +1797,7 @@ bool ldki_editor_graph_scene_attach(LDKEditorContext *editor)
   LDKScriptResult result = {0};
 
   if (!s_editor_graph_scene_can_edit(editor) ||
-      ldk_scene_properties_get()->script.length ||
+      ldk_scene_properties_get()->script_count >= LDK_SCENE_SCRIPT_CAPACITY ||
       !s_editor_graph_choose(editor, &path))
   {
     return false;
@@ -1799,11 +1813,17 @@ bool ldki_editor_graph_scene_attach(LDKEditorContext *editor)
   return s_editor_graph_attach(editor, path);
 }
 
-bool ldki_editor_graph_scene_detach(LDKEditorContext *editor)
+bool ldki_editor_graph_scene_detach(LDKEditorContext *editor, u32 index)
 {
-  return s_editor_graph_scene_can_edit(editor) &&
-         ldk_scene_properties_get()->script.length &&
-         s_editor_graph_attach(editor, (LDKAssetPath){0});
+  if (!s_editor_graph_scene_can_edit(editor)) return false;
+  LDKSceneProperties properties = *ldk_scene_properties_get();
+  if (index >= properties.script_count) return false;
+  for (u32 i = index + 1u; i < properties.script_count; ++i)
+    properties.scripts[i - 1u] = properties.scripts[i];
+  properties.scripts[--properties.script_count] = (LDKAssetPath){0};
+  if (!ldk_scene_properties_set(&properties)) return false;
+  ldki_editor_scene_dirty_set(editor, true);
+  return true;
 }
 
 bool ldki_editor_graph_open(LDKEditorContext *editor, const char *reference)
@@ -1821,14 +1841,6 @@ bool ldki_editor_graph_open(LDKEditorContext *editor, const char *reference)
   return true;
 }
 
-bool ldki_editor_graph_scene_open(LDKEditorContext *editor)
-{
-  if (!s_editor_graph_scene_can_edit(editor))
-    return false;
-
-  return ldki_editor_graph_open(editor, ldk_scene_properties_get()->script.buf);
-}
-
 static void s_editor_graph_window_prepare(LDKEditorContext *editor)
 {
   if (s_graph_window_ready)
@@ -1838,8 +1850,8 @@ static void s_editor_graph_window_prepare(LDKEditorContext *editor)
    * load or a cancelled discard must not keep prompting every frame. */
   s_graph_window_ready = true;
   const LDKSceneProperties *properties = ldk_scene_properties_get();
-  if (properties && properties->script.length)
-    s_editor_graph_open(editor, properties->script.buf, true);
+  if (properties && properties->script_count)
+    s_editor_graph_open(editor, properties->scripts[0].buf, true);
 }
 
 static float s_editor_graph_remaining_height(const LDKUIContext *ui)
@@ -2782,7 +2794,7 @@ void ldki_editor_graph_window_show(LDKEditor *opaque_editor, void *data)
         (!graph->dirty || snapshot);
     for (u32 i = 0; i < graph->node_count; ++i)
     {
-      LDKScriptDebugState state = active ? ldk_script_scene_debug_node(graph->nodes[i].id) : LDK_SCRIPT_DEBUG_NONE;
+      LDKScriptDebugState state = active ? ldk_script_scene_debug_node(graph->path.buf, graph->nodes[i].id) : LDK_SCRIPT_DEBUG_NONE;
       graph->nodes[i].highlight = state == LDK_SCRIPT_DEBUG_ERROR ? ui->theme.colors[LDK_UI_COLOR_ICON_ERROR] :
           state == LDK_SCRIPT_DEBUG_EXECUTED ? ui->theme.colors[LDK_UI_COLOR_ICON_SUCCESS] : 0;
     }
