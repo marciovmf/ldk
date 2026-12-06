@@ -12,6 +12,8 @@
 #include <component/ldk_instanced_mesh_source.h>
 #include <ldk_mesh_asset.h>
 #include <ldk_image.h>
+#include <component/ldk_terrain_component.h>
+#include <ldk_debug_draw.h>
 #include <module/ldk_audio.h>
 #include <module/ldk_renderer.h>
 #include <ldk_material_asset.h>
@@ -1615,8 +1617,34 @@ typedef struct LDKScriptProceduralAsset
   u8 *pending_pixels; /* Image-only, allocated on first edit. */
 } LDKScriptProceduralAsset;
 
+typedef struct LDKScriptAudioVoice
+{
+  struct LDKScriptAudioVoice *next;
+  u64 id;
+  LDKAudioVoice voice;
+} LDKScriptAudioVoice;
+
+typedef enum LDKScriptDebugKind
+{
+  S_DEBUG_LINE, S_DEBUG_ARROW, S_DEBUG_BOX, S_DEBUG_SPHERE,
+  S_DEBUG_CIRCLE, S_DEBUG_CONE, S_DEBUG_AXES, S_DEBUG_FRUSTUM
+} LDKScriptDebugKind;
+
+typedef struct LDKScriptDebugShape
+{
+  LDKScriptDebugKind kind;
+  Vec3 a, b;
+  Mat4 matrix;
+  float height, radius, thickness;
+  u32 segments, color;
+  bool depth_test;
+} LDKScriptDebugShape;
+
 struct LDKScriptInstance
 {
+  LDKScriptAudioVoice *voices;
+  LDKScriptDebugShape *debug_shapes;
+  u32 debug_shape_count, debug_shape_capacity, debug_line_budget;
   LDKScriptMeshBuilder *builders;
   LDKScriptProceduralAsset *procedural_assets;
   u32 joystick_vibration_mask;
@@ -1638,6 +1666,8 @@ struct LDKScriptInstance
  * previous owner, so unrelated instances never share procedural resources. */
 static LDKScriptInstance *s_procedural_owner;
 static u64 s_builder_next_id;
+static u64 s_voice_next_id;
+static LDKAudio *s_script_audio(void);
 static void s_procedural_clear(LDKScriptInstance *instance);
 
 #define S_SCRIPT_NESTING_LIMIT 64u
@@ -3028,6 +3058,18 @@ static void s_builder_free(LDKScriptMeshBuilder *builder)
 
 static void s_procedural_clear(LDKScriptInstance *instance)
 {
+  LDKAudio *audio = instance->voices ? s_script_audio() : NULL;
+  while (instance->voices)
+  {
+    LDKScriptAudioVoice *entry = instance->voices;
+    instance->voices = entry->next;
+    if (audio && ldk_audio_voice_is_alive(audio, entry->voice))
+      ldk_audio_voice_stop(audio, entry->voice);
+    free(entry);
+  }
+  free(instance->debug_shapes);
+  instance->debug_shapes = NULL;
+  instance->debug_shape_count = instance->debug_shape_capacity = instance->debug_line_budget = 0;
   for (u32 i = 0; i < LDK_JOYSTICK_MAX; ++i)
   {
     if (!(instance->joystick_vibration_mask & (1u << i))) continue;
@@ -4117,4 +4159,393 @@ bool ldk_script_particle_clear(LDKEntity entity)
   if (!emitter) return false;
   ldk_particle_emitter_clear(emitter);
   return true;
+}
+
+static LDKAudio *s_script_audio(void)
+{
+  return ldk_engine_is_initialized() ? ldk_module_get(LDK_MODULE_AUDIO) : NULL;
+}
+
+/* Remove retired native voices before resolving an ID or allocating another.
+ * The monotonic script ID is never reused, even if the native slot is reused. */
+static LDKScriptAudioVoice *s_script_voice_find(LDKAudio *audio, u64 id)
+{
+  if (!audio || !s_procedural_owner) return NULL;
+  LDKScriptAudioVoice *found = NULL;
+  LDKScriptAudioVoice **link = &s_procedural_owner->voices;
+  while (*link)
+  {
+    LDKScriptAudioVoice *entry = *link;
+    if (!ldk_audio_voice_is_alive(audio, entry->voice))
+    {
+      *link = entry->next;
+      free(entry);
+      continue;
+    }
+    if (entry->id == id) found = entry;
+    link = &entry->next;
+  }
+  return found;
+}
+
+u64 ldk_script_audio_voice_play(LDKAssetAudio asset, float volume, bool loop,
+    bool spatialized, Vec3 position, float range)
+{
+  LDKAudio *audio = s_script_audio();
+  if (!audio || !s_procedural_owner || s_voice_next_id == UINT64_MAX ||
+      !isfinite(volume) || volume < 0.0f || !isfinite(range) || range <= 0.0f ||
+      !s_script_vec3_finite(position)) return 0;
+  (void)s_script_voice_find(audio, 0);
+  LDKScriptAudioVoice *entry = calloc(1, sizeof(*entry));
+  if (!entry) return 0;
+  LDKAudioPlayDesc desc = ldk_audio_play_desc_default();
+  desc.volume = volume;
+  desc.loop = loop;
+  desc.spatialized = spatialized;
+  desc.position = position;
+  desc.range = range;
+  entry->voice = ldk_audio_asset_play(audio, asset, &desc);
+  if (!ldk_audio_voice_is_alive(audio, entry->voice))
+  {
+    free(entry);
+    return 0;
+  }
+  entry->id = ++s_voice_next_id;
+  entry->next = s_procedural_owner->voices;
+  s_procedural_owner->voices = entry;
+  return entry->id;
+}
+
+bool ldk_script_audio_voice_stop(u64 voice)
+{
+  LDKAudio *audio = s_script_audio();
+  LDKScriptAudioVoice *entry = s_script_voice_find(audio, voice);
+  if (!entry) return false;
+  ldk_audio_voice_stop(audio, entry->voice);
+  (void)s_script_voice_find(audio, 0);
+  return true;
+}
+
+bool ldk_script_audio_voice_is_alive(u64 voice)
+{
+  return s_script_voice_find(s_script_audio(), voice) != NULL;
+}
+
+bool ldk_script_audio_voice_is_playing(u64 voice)
+{
+  LDKAudio *audio = s_script_audio();
+  LDKScriptAudioVoice *entry = s_script_voice_find(audio, voice);
+  return entry && ldk_audio_voice_is_playing(audio, entry->voice);
+}
+
+bool ldk_script_audio_voice_volume_set(u64 voice, float volume)
+{
+  if (!isfinite(volume) || volume < 0.0f) return false;
+  LDKAudio *audio = s_script_audio();
+  LDKScriptAudioVoice *entry = s_script_voice_find(audio, voice);
+  return entry && ldk_audio_voice_volume_set(audio, entry->voice, volume);
+}
+
+bool ldk_script_audio_voice_position_set(u64 voice, Vec3 position)
+{
+  if (!s_script_vec3_finite(position)) return false;
+  LDKAudio *audio = s_script_audio();
+  LDKScriptAudioVoice *entry = s_script_voice_find(audio, voice);
+  return entry && ldk_audio_voice_position_set(audio, entry->voice, position);
+}
+
+bool ldk_script_audio_voice_range_set(u64 voice, float range)
+{
+  if (!isfinite(range) || range <= 0.0f) return false;
+  LDKAudio *audio = s_script_audio();
+  LDKScriptAudioVoice *entry = s_script_voice_find(audio, voice);
+  return entry && ldk_audio_voice_range_set(audio, entry->voice, range);
+}
+
+bool ldk_script_audio_voice_loop_set(u64 voice, bool loop)
+{
+  LDKAudio *audio = s_script_audio();
+  LDKScriptAudioVoice *entry = s_script_voice_find(audio, voice);
+  return entry && ldk_audio_voice_loop_set(audio, entry->voice, loop);
+}
+
+bool ldk_script_audio_voice_priority_set(u64 voice, const char *priority)
+{
+  if (!priority) return false;
+  LDKAudioPriority value;
+  if (!strcmp(priority, "LDK_AUDIO_PRIORITY_LOW")) value = LDK_AUDIO_PRIORITY_LOW;
+  else if (!strcmp(priority, "LDK_AUDIO_PRIORITY_NORMAL")) value = LDK_AUDIO_PRIORITY_NORMAL;
+  else if (!strcmp(priority, "LDK_AUDIO_PRIORITY_HIGH")) value = LDK_AUDIO_PRIORITY_HIGH;
+  else if (!strcmp(priority, "LDK_AUDIO_PRIORITY_CRITICAL")) value = LDK_AUDIO_PRIORITY_CRITICAL;
+  else return false;
+  LDKAudio *audio = s_script_audio();
+  LDKScriptAudioVoice *entry = s_script_voice_find(audio, voice);
+  return entry && ldk_audio_voice_priority_set(audio, entry->voice, value);
+}
+
+static LDKTerrainComponent *s_script_terrain(LDKEntity entity)
+{
+  return ldk_engine_is_initialized() && ldk_ecs_entity_is_alive(entity) ?
+      ldk_ecs_component_get(entity, LDK_COMPONENT_TYPE_TERRAIN) : NULL;
+}
+
+bool ldk_script_terrain_heightmap_info(LDKEntity entity, u32 *width,
+    u32 *height, bool *has_heightmap)
+{
+  if (width) *width = 0;
+  if (height) *height = 0;
+  if (has_heightmap) *has_heightmap = false;
+  const LDKTerrainComponent *terrain = s_script_terrain(entity);
+  if (!terrain) return false;
+  if (width) *width = terrain->terrain.width;
+  if (height) *height = terrain->terrain.height;
+  if (has_heightmap) *has_heightmap = terrain->heightmap != NULL;
+  return true;
+}
+
+bool ldk_script_terrain_heightmap_set(LDKEntity entity, LDKAssetImage image)
+{
+  LDKTerrainComponent *component = s_script_terrain(entity);
+  LDKImageInfo info;
+  if (!component || !s_script_image_info(s_procedural_manager(), image, &info)) return false;
+  LDKTerrain terrain = component->terrain;
+  terrain.heightmap_path = (LDKAssetPath){0};
+  terrain.width = info.width;
+  terrain.height = info.height;
+  return ldk_terrain_component_set(component, &terrain, &info);
+}
+
+bool ldk_script_terrain_heightmap_region_set(LDKEntity entity, LDKAssetImage image,
+    u32 x, u32 y, u32 width, u32 height)
+{
+  LDKTerrainComponent *terrain = s_script_terrain(entity);
+  LDKImageInfo info;
+  return terrain && s_script_image_info(s_procedural_manager(), image, &info) &&
+      ldk_terrain_component_heightmap_region_set(terrain, &info, x, y, width, height);
+}
+
+/* Read published image data only, matching the Apply Image Changes contract. */
+static bool s_script_terrain_mask(const LDKTerrainComponent *terrain,
+    LDKAssetImage mask, LDKImageInfo *info, size_t *count)
+{
+  if (!terrain || !terrain->terrain.width || !terrain->terrain.height ||
+      (u64)terrain->terrain.width * terrain->terrain.height > SIZE_MAX / 8u) return false;
+  *count = (size_t)terrain->terrain.width * terrain->terrain.height;
+  *info = (LDKImageInfo){0};
+  return x_handle_is_null(mask.h) ||
+      (s_script_image_info(s_procedural_manager(), mask, info) &&
+       info->width == terrain->terrain.width && info->height == terrain->terrain.height);
+}
+
+static u8 s_script_terrain_mask_weight(const LDKImageInfo *info, size_t i)
+{
+  if (!info->pixels) return 0;
+  if (info->bytes_per_channel == 1u) return info->pixels[i * 4u];
+  u16 value;
+  memcpy(&value, info->pixels + i * 8u, sizeof(value));
+  return (u8)(((u32)value * 255u + 32767u) / 65535u);
+}
+
+bool ldk_script_terrain_surface_paint_set(LDKEntity entity, u32 surface, LDKAssetImage mask)
+{
+  LDKTerrainComponent *terrain = s_script_terrain(entity);
+  LDKImageInfo info;
+  size_t count;
+  if (!terrain || surface >= terrain->terrain.surface_count ||
+      surface >= LDK_TERRAIN_SURFACE_COUNT || !s_script_terrain_mask(terrain, mask, &info, &count)) return false;
+  u8 *samples = calloc(count, LDK_TERRAIN_SURFACE_COUNT);
+  if (!samples) return false;
+  if (terrain->surface_paint)
+    memcpy(samples, terrain->surface_paint, count * LDK_TERRAIN_SURFACE_COUNT);
+  for (size_t i = 0; i < count; ++i)
+  {
+    u8 *weights = samples + i * LDK_TERRAIN_SURFACE_COUNT;
+    u32 used = 0;
+    for (u32 j = 0; j < LDK_TERRAIN_SURFACE_COUNT; ++j)
+      if (j != surface) used += weights[j];
+    if (used > 255u) { free(samples); return false; }
+    u8 weight = s_script_terrain_mask_weight(&info, i);
+    weights[surface] = weight > 255u - used ? (u8)(255u - used) : weight;
+  }
+  bool ok = ldk_terrain_component_surface_paint_set(terrain, samples);
+  free(samples);
+  return ok;
+}
+
+bool ldk_script_terrain_vegetation_density_set(LDKEntity entity, u64 layer, LDKAssetImage mask)
+{
+  LDKTerrainComponent *terrain = s_script_terrain(entity);
+  LDKImageInfo info;
+  size_t count;
+  if (!s_script_terrain_mask(terrain, mask, &info, &count)) return false;
+  if (!info.pixels) return ldk_terrain_component_vegetation_density_set(terrain, layer, NULL);
+  u8 *samples = malloc(count);
+  if (!samples) return false;
+  for (size_t i = 0; i < count; ++i) samples[i] = s_script_terrain_mask_weight(&info, i);
+  bool ok = ldk_terrain_component_vegetation_density_set(terrain, layer, samples);
+  free(samples);
+  return ok;
+}
+
+u64 ldk_script_terrain_vegetation_layer_add(LDKEntity entity, const char *name,
+    float density_scale, u32 seed)
+{
+  LDKTerrainComponent *terrain = s_script_terrain(entity);
+  if (!terrain || !name || !isfinite(density_scale) || density_scale < 0.0f) return 0;
+  LDKGrassTypeDesc type;
+  ldk_grass_type_desc_defaults(&type);
+  if (strlen(name) >= sizeof(type.name.buf)) return 0;
+  x_smallstr_from_cstr(&type.name, name);
+  u64 id = 0;
+  return ldk_terrain_component_vegetation_layer_add(terrain, &type, density_scale, seed, &id) ? id : 0;
+}
+
+bool ldk_script_terrain_vegetation_layer_remove(LDKEntity entity, u64 layer)
+{
+  LDKTerrainComponent *terrain = s_script_terrain(entity);
+  return terrain && ldk_terrain_component_vegetation_layer_remove(terrain, layer);
+}
+
+u32 ldk_script_terrain_vegetation_layer_count(LDKEntity entity)
+{
+  const LDKTerrainComponent *terrain = s_script_terrain(entity);
+  return terrain ? terrain->terrain.vegetation_layer_count : 0;
+}
+
+u64 ldk_script_terrain_vegetation_layer_id(LDKEntity entity, u32 index)
+{
+  const LDKTerrainComponent *terrain = s_script_terrain(entity);
+  return terrain && index < terrain->terrain.vegetation_layer_count ?
+      terrain->terrain.vegetation_layers[index].id : 0;
+}
+
+/* Bound queued geometry, not only shape count: a sphere expands to 3 rings. */
+#define S_SCRIPT_DEBUG_LINE_LIMIT 16384u
+
+static bool s_script_debug_push(LDKScriptDebugShape shape, u32 lines)
+{
+  LDKScriptInstance *instance = s_procedural_owner;
+  if (!instance || !lines || lines > S_SCRIPT_DEBUG_LINE_LIMIT - instance->debug_line_budget ||
+      !isfinite(shape.thickness) || shape.thickness <= 0.0f) return false;
+  if (instance->debug_shape_count == instance->debug_shape_capacity)
+  {
+    u32 capacity = instance->debug_shape_capacity ? instance->debug_shape_capacity * 2u : 32u;
+    LDKScriptDebugShape *shapes = realloc(instance->debug_shapes, (size_t)capacity * sizeof(*shapes));
+    if (!shapes) return false;
+    instance->debug_shapes = shapes;
+    instance->debug_shape_capacity = capacity;
+  }
+  instance->debug_shapes[instance->debug_shape_count++] = shape;
+  instance->debug_line_budget += lines;
+  return true;
+}
+
+static bool s_script_debug_two_points(LDKScriptDebugKind kind, Vec3 a, Vec3 b,
+    u32 color, float thickness, bool depth_test, u32 lines)
+{
+  return s_script_vec3_finite(a) && s_script_vec3_finite(b) &&
+      s_script_debug_push((LDKScriptDebugShape){.kind = kind, .a = a, .b = b,
+          .color = color, .thickness = thickness, .depth_test = depth_test}, lines);
+}
+
+bool ldk_script_debug_line(Vec3 start, Vec3 end, u32 color, float thickness, bool depth_test)
+{
+  return s_script_debug_two_points(S_DEBUG_LINE, start, end, color, thickness, depth_test, 1u);
+}
+
+bool ldk_script_debug_arrow(Vec3 start, Vec3 end, u32 color, float thickness, bool depth_test)
+{
+  return s_script_debug_two_points(S_DEBUG_ARROW, start, end, color, thickness, depth_test, 5u);
+}
+
+bool ldk_script_debug_box(Vec3 minimum, Vec3 maximum, u32 color, float thickness, bool depth_test)
+{
+  return minimum.x <= maximum.x && minimum.y <= maximum.y && minimum.z <= maximum.z &&
+      s_script_debug_two_points(S_DEBUG_BOX, minimum, maximum, color, thickness, depth_test, 12u);
+}
+
+static bool s_script_debug_round(LDKScriptDebugKind kind, Vec3 a, Vec3 b,
+    float height, float radius, u32 segments, u32 color, float thickness, bool depth_test)
+{
+  if (!s_script_vec3_finite(a) || !s_script_vec3_finite(b) || !isfinite(radius) ||
+      radius <= 0.0f || segments < 3u || segments > 4096u ||
+      (kind != S_DEBUG_SPHERE && b.x == 0.0f && b.y == 0.0f && b.z == 0.0f) ||
+      (kind == S_DEBUG_CONE && (!isfinite(height) || height <= 0.0f))) return false;
+  u32 lines = kind == S_DEBUG_SPHERE ? segments * 3u :
+      kind == S_DEBUG_CONE ? segments + 4u : segments;
+  return s_script_debug_push((LDKScriptDebugShape){.kind = kind, .a = a, .b = b,
+      .height = height, .radius = radius, .segments = segments, .color = color,
+      .thickness = thickness, .depth_test = depth_test}, lines);
+}
+
+bool ldk_script_debug_sphere(Vec3 center, float radius, u32 segments, u32 color,
+    float thickness, bool depth_test)
+{
+  return s_script_debug_round(S_DEBUG_SPHERE, center, (Vec3){0}, 0, radius, segments, color, thickness, depth_test);
+}
+
+bool ldk_script_debug_circle(Vec3 center, Vec3 normal, float radius, u32 segments,
+    u32 color, float thickness, bool depth_test)
+{
+  return s_script_debug_round(S_DEBUG_CIRCLE, center, normal, 0, radius, segments, color, thickness, depth_test);
+}
+
+bool ldk_script_debug_cone(Vec3 apex, Vec3 direction, float height, float radius,
+    u32 segments, u32 color, float thickness, bool depth_test)
+{
+  return s_script_debug_round(S_DEBUG_CONE, apex, direction, height, radius, segments, color, thickness, depth_test);
+}
+
+static bool s_script_debug_matrix_finite(Mat4 matrix)
+{
+  for (u32 i = 0; i < 16u; ++i) if (!isfinite(matrix.m[i])) return false;
+  return true;
+}
+
+bool ldk_script_debug_axes(Mat4 world, float length, float thickness, bool depth_test)
+{
+  return isfinite(length) && length > 0.0f && s_script_debug_matrix_finite(world) &&
+      s_script_debug_push((LDKScriptDebugShape){.kind = S_DEBUG_AXES, .matrix = world,
+          .height = length, .thickness = thickness, .depth_test = depth_test}, 15u);
+}
+
+bool ldk_script_debug_frustum(Mat4 inverse_view_projection, u32 color, float thickness, bool depth_test)
+{
+  return s_script_debug_matrix_finite(inverse_view_projection) &&
+      s_script_debug_push((LDKScriptDebugShape){.kind = S_DEBUG_FRUSTUM, .matrix = inverse_view_projection,
+          .color = color, .thickness = thickness, .depth_test = depth_test}, 12u);
+}
+
+void ldki_script_debug_submit(bool has_main_camera)
+{
+  LDKScriptInstance *instance = s_scene_script;
+  if (!instance || !instance->debug_shape_count) return;
+  LDKRenderer *renderer = has_main_camera ? ldk_module_get(LDK_MODULE_RENDERER) : NULL;
+  bool ok = true;
+  if (renderer)
+  {
+    LDKDebugDraw draw = ldk_debug_draw_make(renderer, renderer->game_view);
+    for (u32 i = 0; i < instance->debug_shape_count; ++i)
+    {
+      const LDKScriptDebugShape *shape = &instance->debug_shapes[i];
+      draw.color = shape->color;
+      draw.thickness = shape->thickness;
+      draw.depth_test = shape->depth_test;
+      bool submitted = false;
+      switch (shape->kind)
+      {
+        case S_DEBUG_LINE: submitted = ldk_debug_draw_line(&draw, shape->a, shape->b); break;
+        case S_DEBUG_ARROW: submitted = ldk_debug_draw_arrow(&draw, shape->a, shape->b); break;
+        case S_DEBUG_BOX: submitted = ldk_debug_draw_box(&draw, shape->a, shape->b); break;
+        case S_DEBUG_SPHERE: submitted = ldk_debug_draw_sphere(&draw, shape->a, shape->radius, shape->segments); break;
+        case S_DEBUG_CIRCLE: submitted = ldk_debug_draw_circle(&draw, shape->a, shape->b, shape->radius, shape->segments); break;
+        case S_DEBUG_CONE: submitted = ldk_debug_draw_cone(&draw, shape->a, shape->b, shape->height, shape->radius, shape->segments); break;
+        case S_DEBUG_AXES: submitted = ldk_debug_draw_axes(&draw, shape->matrix, shape->height); break;
+        case S_DEBUG_FRUSTUM: submitted = ldk_debug_draw_frustum(&draw, shape->matrix); break;
+      }
+      if (!submitted) ok = false;
+    }
+  }
+  instance->debug_shape_count = instance->debug_line_budget = 0;
+  if (!ok) ldk_log_warning("[Script] Debug Draw submission failed.\n");
 }

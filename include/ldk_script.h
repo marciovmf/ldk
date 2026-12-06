@@ -435,6 +435,70 @@ LDK_API float ldk_script_joystick_axis_get(u32 joystick, const char *axis);
 //@function category=Gamepad
 LDK_API bool ldk_script_joystick_vibration_set(u32 joystick, float left, float right);
 
+/* Audio voice IDs are instance-owned runtime u64 tokens (zero is invalid).
+ * Play Audio retains its original signature. Tracked voices stop at Scene.Stop. */
+//@function category=Audio
+LDK_API u64 ldk_script_audio_voice_play(LDKAssetAudio asset, float volume, bool loop, bool spatialized, Vec3 position, float range);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_stop(u64 voice);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_is_alive(u64 voice);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_is_playing(u64 voice);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_volume_set(u64 voice, float volume);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_position_set(u64 voice, Vec3 position);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_range_set(u64 voice, float range);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_loop_set(u64 voice, bool loop);
+//@function category=Audio string=priority
+LDK_API bool ldk_script_audio_voice_priority_set(u64 voice, const char *priority);
+
+/* Terrain edits address a terrain entity. Masks use the published red channel
+ * of a full-size image; a null mask clears the requested layer. Surface paint
+ * preserves other weights and clamps the new weight to the remaining capacity.
+ * Layer IDs are stable; new layers use the native default grass description. */
+//@function category=Terrain out
+LDK_API bool ldk_script_terrain_heightmap_info(LDKEntity entity, u32 *width, u32 *height, bool *has_heightmap);
+/* Full assignment may resize the terrain and discard incompatible masks. */
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_heightmap_set(LDKEntity entity, LDKAssetImage image);
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_heightmap_region_set(LDKEntity entity, LDKAssetImage image, u32 x, u32 y, u32 width, u32 height);
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_surface_paint_set(LDKEntity entity, u32 surface, LDKAssetImage mask);
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_vegetation_density_set(LDKEntity entity, u64 layer, LDKAssetImage mask);
+//@function category=Terrain string=name
+LDK_API u64 ldk_script_terrain_vegetation_layer_add(LDKEntity entity, const char *name, float density_scale, u32 seed);
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_vegetation_layer_remove(LDKEntity entity, u64 layer);
+//@function category=Terrain
+LDK_API u32 ldk_script_terrain_vegetation_layer_count(LDKEntity entity);
+//@function category=Terrain
+LDK_API u64 ldk_script_terrain_vegetation_layer_id(LDKEntity entity, u32 index);
+
+/* Debug shapes are queued for one game-view submission, not persistent.
+ * Success means accepted for submission, not that GPU rendering succeeded. */
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_line(Vec3 start, Vec3 end, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_arrow(Vec3 start, Vec3 end, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_box(Vec3 minimum, Vec3 maximum, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_sphere(Vec3 center, float radius, u32 segments, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_circle(Vec3 center, Vec3 normal, float radius, u32 segments, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_cone(Vec3 apex, Vec3 direction, float height, float radius, u32 segments, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_axes(Mat4 world, float length, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_frustum(Mat4 inverse_view_projection, u32 color, float thickness, bool depth_test);
+
 /* Raycast distances are in the coordinate space of the normalized ray.
  * On failure, output values are zero. Mesh queries use indexed triangles,
  * not physics colliders. Entity queries use enabled ordinary MeshSources. */

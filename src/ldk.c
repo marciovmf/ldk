@@ -2319,6 +2319,8 @@ void ldk_engine_frame(void)
       ldk_log_error("No main camera found!\n");
     }
 
+    ldki_script_debug_submit(has_main_camera);
+
     // Collect all scene lights before editor views are submitted.
     const u32 light_types[] = {LDK_COMPONENT_TYPE_POINT_LIGHT,
         LDK_COMPONENT_TYPE_SPOT_LIGHT, LDK_COMPONENT_TYPE_DIRECTIONAL_LIGHT};

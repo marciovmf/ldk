@@ -12,6 +12,7 @@ const LDKFunctionMeta *ldki_event_lifecycle_metadata_find(const char *name);
  * stop or a scene change. Defer those requests until the callback returns. */
 bool ldki_script_lifecycle_is_executing(void);
 void ldki_script_current_scene_update(float delta_time);
+void ldki_script_debug_submit(bool has_main_camera);
 void ldki_script_current_scene_tick_begin(void);
 bool ldki_script_current_scene_tick_can_dispatch(void);
 void ldki_script_current_scene_tick_end(void);

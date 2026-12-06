@@ -1314,6 +1314,112 @@ static int test_script_runtime_material(void)
   return 0;
 }
 
+static int test_script_audio_terrain_debug_catalog(void)
+{
+  const char *names[] = {
+      "ldk_script_audio_voice_play",
+      "ldk_script_audio_voice_stop",
+      "ldk_script_audio_voice_is_alive",
+      "ldk_script_audio_voice_is_playing",
+      "ldk_script_audio_voice_volume_set",
+      "ldk_script_audio_voice_position_set",
+      "ldk_script_audio_voice_range_set",
+      "ldk_script_audio_voice_loop_set",
+      "ldk_script_audio_voice_priority_set",
+      "ldk_script_terrain_heightmap_info",
+      "ldk_script_terrain_heightmap_set",
+      "ldk_script_terrain_heightmap_region_set",
+      "ldk_script_terrain_surface_paint_set",
+      "ldk_script_terrain_vegetation_density_set",
+      "ldk_script_terrain_vegetation_layer_add",
+      "ldk_script_terrain_vegetation_layer_remove",
+      "ldk_script_terrain_vegetation_layer_count",
+      "ldk_script_terrain_vegetation_layer_id",
+      "ldk_script_debug_line",
+      "ldk_script_debug_arrow",
+      "ldk_script_debug_box",
+      "ldk_script_debug_sphere",
+      "ldk_script_debug_circle",
+      "ldk_script_debug_cone",
+      "ldk_script_debug_axes",
+      "ldk_script_debug_frustum",
+  };
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+  {
+    const LDKFunctionMeta *meta = ldk_script_callable_find(names[i]);
+    ASSERT_TRUE(meta && meta->invoke && !meta->pure && !meta->event);
+  }
+  const LDKFunctionMeta *play = ldk_script_callable_find("ldk_script_audio_voice_play");
+  ASSERT_EQ(play->return_type, LDK_FIELD_U64);
+  ASSERT_EQ(play->parameters[0].type, LDK_FIELD_ASSET_AUDIO);
+  ASSERT_EQ(ldk_script_callable_find("ldk_script_audio_play")->return_type, LDK_FIELD_BOOL);
+  const LDKEnumMeta *priority = ldk_script_callable_input_enum(
+      ldk_script_callable_find("ldk_script_audio_voice_priority_set"), 1u);
+  ASSERT_TRUE(priority && priority->count == 4u);
+  const LDKFunctionMeta *info = ldk_script_callable_find("ldk_script_terrain_heightmap_info");
+  ASSERT_EQ(info->output_count, 3u);
+  ASSERT_EQ(info->outputs[0].type, LDK_FIELD_U32);
+  ASSERT_EQ(info->outputs[2].type, LDK_FIELD_BOOL);
+  ASSERT_EQ(ldk_script_callable_find("ldk_script_debug_axes")->parameters[0].type, LDK_FIELD_MAT4);
+  ASSERT_FALSE(ldk_script_audio_voice_is_alive(0u));
+  ASSERT_FALSE(ldk_script_audio_voice_stop(UINT64_MAX));
+  ASSERT_FALSE(ldk_script_audio_voice_priority_set(0u, "invalid"));
+  ASSERT_FALSE(ldk_script_audio_voice_volume_set(0u, NAN));
+  ASSERT_FALSE(ldk_script_audio_voice_range_set(0u, 0.0f));
+  u32 width = 1u, height = 1u;
+  bool has_heightmap = true;
+  LDKEntity invalid = {.index = X_HPOOL_NULL_INDEX};
+  ASSERT_FALSE(ldk_script_terrain_heightmap_info(invalid, &width, &height, &has_heightmap));
+  ASSERT_EQ(width, 0u);
+  ASSERT_EQ(height, 0u);
+  ASSERT_FALSE(has_heightmap);
+  ASSERT_FALSE(ldk_script_debug_line((Vec3){0}, (Vec3){1, 0, 0}, 0xffffffffu, 0.02f, true));
+  return 0;
+}
+
+/* Queue capacity is scoped to the script instance, even without a renderer. */
+static int test_script_debug_queue_scope(void)
+{
+  LDKScript *graph = s_fixture_create();
+  ASSERT_TRUE(graph != NULL);
+  graph->nodes[0] = (LDKScriptNode){1, LDK_SCRIPT_NODE_SCENE_START};
+  for (u32 i = 0; i < 2u; ++i)
+  {
+    LDKScriptNode *node = &graph->nodes[1u + i * 4u];
+    const u32 id = 2u + i * 4u;
+    ASSERT_TRUE(s_native_node(node, id, "ldk_script_debug_sphere"));
+    strcpy(node->literals[0], "0, 0, 0");
+    strcpy(node->literals[1], "1");
+    strcpy(node->literals[2], "4096");
+    strcpy(node->literals[3], "4294967295");
+    strcpy(node->literals[4], "0.02");
+    strcpy(node->literals[5], "true");
+    node[1] = (LDKScriptNode){id + 1u, LDK_SCRIPT_NODE_BRANCH};
+    node[2] = (LDKScriptNode){id + 2u, LDK_SCRIPT_NODE_PRINT};
+    node[3] = (LDKScriptNode){id + 3u, LDK_SCRIPT_NODE_PRINT};
+    strcpy(node[2].literals[0], "1");
+    strcpy(node[3].literals[0], "0");
+    const u32 link = 10u + i * 5u;
+    graph->links[graph->link_count++] = (LDKScriptLink){link, id, LDK_SCRIPT_PIN_EXEC_OUT, id + 1u, LDK_SCRIPT_PIN_EXEC_IN};
+    graph->links[graph->link_count++] = (LDKScriptLink){link + 1u, id, LDK_SCRIPT_PIN_FUNCTION_RESULT, id + 1u, LDK_SCRIPT_PIN_FLOAT_A};
+    graph->links[graph->link_count++] = (LDKScriptLink){link + 2u, id + 1u, LDK_SCRIPT_PIN_EXEC_OUT, id + 2u, LDK_SCRIPT_PIN_EXEC_IN};
+    graph->links[graph->link_count++] = (LDKScriptLink){link + 3u, id + 1u, LDK_SCRIPT_PIN_EXEC_FALSE, id + 3u, LDK_SCRIPT_PIN_EXEC_IN};
+    graph->links[graph->link_count++] = (LDKScriptLink){link + 4u, i ? 4u : 1u, LDK_SCRIPT_PIN_EXEC_OUT, id, LDK_SCRIPT_PIN_EXEC_IN};
+  }
+  graph->node_count = 9u;
+  LDKScriptResult result = {0};
+  ASSERT_TRUE(ldk_script_validate(graph, &result));
+  for (u32 i = 0; i < 2u; ++i)
+  {
+    ScriptLoopPrints prints = {0};
+    ASSERT_TRUE(s_run_loop(graph, &result, &prints));
+    ASSERT_EQ(prints.count, 2u);
+    ASSERT_TRUE(prints.values[0] == 1.0f && prints.values[1] == 0.0f);
+  }
+  s_fixture_destroy(graph);
+  return 0;
+}
+
 static int test_script_image_gamepad_catalog(void)
 {
   const char *names[] = {
@@ -2184,6 +2290,8 @@ int main(void)
       X_TEST(test_script_rendering_catalog),
       X_TEST(test_script_procedural_catalog),
       X_TEST(test_script_image_gamepad_catalog),
+      X_TEST(test_script_audio_terrain_debug_catalog),
+      X_TEST(test_script_debug_queue_scope),
       X_TEST(test_script_mesh_builder_scope),
       X_TEST(test_script_runtime_material),
       X_TEST(test_script_raycast_outputs),

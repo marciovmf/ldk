@@ -8,6 +8,7 @@
 #include <ldk_scene.h>
 #include <module/ldk_ecs.h>
 #include <module/ldk_asset_manager.h>
+#include <module/ldk_audio.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <limits.h>
@@ -425,6 +426,16 @@ static const LDKEnumMeta s_script_joystick_axis_enum = {
     .name = "LDKJoystickAxis", .options = s_script_joystick_axis_options,
     .count = sizeof(s_script_joystick_axis_options) / sizeof(s_script_joystick_axis_options[0])};
 
+static const LDKEnumOption s_script_audio_priority_options[] = {
+    {"LDK_AUDIO_PRIORITY_LOW", "Low", LDK_AUDIO_PRIORITY_LOW},
+    {"LDK_AUDIO_PRIORITY_NORMAL", "Normal", LDK_AUDIO_PRIORITY_NORMAL},
+    {"LDK_AUDIO_PRIORITY_HIGH", "High", LDK_AUDIO_PRIORITY_HIGH},
+    {"LDK_AUDIO_PRIORITY_CRITICAL", "Critical", LDK_AUDIO_PRIORITY_CRITICAL},
+};
+static const LDKEnumMeta s_script_audio_priority_enum = {
+    .name = "LDKAudioPriority", .options = s_script_audio_priority_options,
+    .count = sizeof(s_script_audio_priority_options) / sizeof(s_script_audio_priority_options[0])};
+
 const LDKEnumMeta *ldk_script_callable_input_enum(const LDKFunctionMeta *meta, u32 parameter)
 {
   if (!meta) return NULL;
@@ -447,6 +458,8 @@ const LDKEnumMeta *ldk_script_callable_input_enum(const LDKFunctionMeta *meta, u
       return &s_script_joystick_button_enum;
     if (!strcmp(meta->name, "ldk_script_joystick_axis_get"))
       return &s_script_joystick_axis_enum;
+    if (!strcmp(meta->name, "ldk_script_audio_voice_priority_set"))
+      return &s_script_audio_priority_enum;
   }
   if (meta->invoke || !s_property_catalog_build()) return NULL;
   for (u32 i = 0; i < s_property_catalog_count; ++i)
