@@ -50,7 +50,7 @@ static const char *s_kinds[] = {
     "Xor", "BoolEqual", "Not", "EntityEqual", "I32ToFloat", "U32ToFloat", "U64ToFloat",
     "Branch", "ForRange", "ForEachEntity", "ForEachComponent", "GetVariable", "SetVariable", "OnEvent", "TriggerEvent",
     "ArrayCreate", "ArrayDestroy", "ArrayIsAlive", "ArrayCount", "ArrayClear", "ArrayAdd", "ArrayInsert", "ArrayRemove", "ArrayGet", "ArraySet", "ArrayForEach",
-    "UIWindow", "UIHorizontal", "UIVertical", "UIPanel", "UIScrollview", "UIFont", "UITextColor", "UICombo",
+    "UIWindow", "UIHorizontal", "UIVertical", "UIPanel", "UIScrollview", "UIFont", "UITextColor", "UICombo", "Sequence",
 };
 
 typedef char LDKScriptNodeKindCoverage[
@@ -391,6 +391,7 @@ const char *ldk_script_builtin_name(LDKScriptNodeKind kind)
   case LDK_SCRIPT_NODE_ARRAY_FOR_EACH: return "For Each Array";
   case LDK_SCRIPT_NODE_VARIABLE_GET: return "Get Variable";
   case LDK_SCRIPT_NODE_VARIABLE_SET: return "Set Variable";
+  case LDK_SCRIPT_NODE_SEQUENCE: return "Sequence";
   case LDK_SCRIPT_NODE_BRANCH: return "Branch";
   case LDK_SCRIPT_NODE_FOR_RANGE: return "For Range";
   case LDK_SCRIPT_NODE_FOR_EACH_ENTITY: return "For Each Entity";
@@ -401,6 +402,8 @@ const char *ldk_script_builtin_name(LDKScriptNodeKind kind)
 
 const char *ldk_script_builtin_pin_name(LDKScriptNodeKind kind, u32 pin, bool output)
 {
+  if (kind == LDK_SCRIPT_NODE_SEQUENCE)
+    return !output && pin == LDK_SCRIPT_PIN_EXEC_IN ? "Exec" : NULL;
   if (ldk_script_node_is_collection(kind)) return s_collection_pin_name(kind, pin, output);
   if (ldk_script_node_is_ui(kind)) return s_ui_pin_name(kind, pin, output);
   const LDKScriptOperator *op = s_operator(kind);
@@ -446,6 +449,14 @@ bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
 {
   if (!node || !type) return false;
   *type = LDK_FIELD_FLOAT;
+  if (node->kind == LDK_SCRIPT_NODE_SEQUENCE)
+  {
+    u32 count = node->sequence_count ? node->sequence_count : 2u;
+    *type = LDK_FIELD_VOID;
+    return output ? pin >= LDK_SCRIPT_PIN_SEQUENCE_FIRST &&
+        pin - LDK_SCRIPT_PIN_SEQUENCE_FIRST < count && count <= LDK_SCRIPT_SEQUENCE_CAPACITY :
+        pin == LDK_SCRIPT_PIN_EXEC_IN;
+  }
   if (ldk_script_node_is_collection(node->kind)) return s_collection_pin_type(node, pin, output, type);
   if (ldk_script_node_is_ui(node->kind)) return s_ui_pin_type(node->kind, pin, output, type);
   const LDKScriptOperator *op = s_operator(node->kind);
@@ -1025,6 +1036,8 @@ static bool s_graph_storage_valid(const LDKScript *script)
   return script && script->node_count <= script->node_capacity &&
       script->link_count <= script->link_capacity &&
       script->variable_count <= script->variable_capacity &&
+      script->group_count <= script->group_capacity &&
+      (!script->group_capacity || script->groups) &&
       (!script->node_capacity || script->nodes) &&
       (!script->link_capacity || script->links) &&
       (!script->variable_capacity || script->variables);
@@ -1069,12 +1082,24 @@ bool ldk_script_reserve(LDKScript *script, u32 nodes, u32 links, u32 variables)
   return true;
 }
 
+bool ldk_script_reserve_groups(LDKScript *script, u32 groups)
+{
+  if (!s_graph_storage_valid(script)) return false;
+  if (groups <= script->group_capacity) return true;
+  LDKScriptGroup *data = s_reserve_array(script->groups, &script->group_capacity,
+      groups, sizeof(*data));
+  if (!data) return false;
+  script->groups = data;
+  return true;
+}
+
 void ldk_script_clear(LDKScript *script)
 {
   if (!script) return;
   free(script->nodes);
   free(script->links);
   free(script->variables);
+  free(script->groups);
   *script = (LDKScript){0};
 }
 
@@ -1084,7 +1109,7 @@ bool ldk_script_copy(LDKScript *out, const LDKScript *script)
   if (out == script) return true;
   LDKScript copy = {0};
   if (!ldk_script_reserve(&copy, script->node_count, script->link_count,
-          script->variable_count))
+          script->variable_count) || !ldk_script_reserve_groups(&copy, script->group_count))
   {
     ldk_script_clear(&copy);
     return false;
@@ -1092,6 +1117,8 @@ bool ldk_script_copy(LDKScript *out, const LDKScript *script)
   copy.node_count = script->node_count;
   copy.link_count = script->link_count;
   copy.variable_count = script->variable_count;
+  copy.group_count = script->group_count;
+  if (copy.group_count) memcpy(copy.groups, script->groups, (size_t)copy.group_count * sizeof(*copy.groups));
   if (copy.node_count) memcpy(copy.nodes, script->nodes, (size_t)copy.node_count * sizeof(*copy.nodes));
   if (copy.link_count) memcpy(copy.links, script->links, (size_t)copy.link_count * sizeof(*copy.links));
   if (copy.variable_count) memcpy(copy.variables, script->variables, (size_t)copy.variable_count * sizeof(*copy.variables));
@@ -1138,6 +1165,15 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
   if (result) result->error[0] = 0;
   if (!s_graph_storage_valid(script))
     return s_error(result, "Invalid script graph storage.");
+  for (u32 i = 0; i < script->group_count; ++i)
+  {
+    const LDKScriptGroup *g = &script->groups[i];
+    if (!g->id || g->id == UINT32_MAX || !memchr(g->title, 0, sizeof(g->title)) ||
+        !memchr(g->description, 0, sizeof(g->description)))
+      return s_error(result, "Invalid editor group.");
+    for (u32 j = 0; j < i; ++j)
+      if (script->groups[j].id == g->id) return s_error(result, "Duplicate editor group.");
+  }
   for (u32 i = 0; i < script->variable_count; ++i)
   {
     const LDKScriptVariable *v = &script->variables[i];
@@ -1157,6 +1193,12 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
         !isfinite(n->x) || !isfinite(n->y) || !isfinite(n->value) ||
         s_index(script, n->id) != i)
       return s_error(result, "Invalid or duplicate script node.");
+    if (n->editor_group)
+    {
+      u32 g = 0;
+      while (g < script->group_count && script->groups[g].id != n->editor_group) ++g;
+      if (g == script->group_count) return s_error(result, "Missing editor group.");
+    }
     if (n->kind == LDK_SCRIPT_NODE_VARIABLE_GET || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET)
     {
       u32 v = s_variable_index(script, n->variable_id);
@@ -1165,6 +1207,9 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
     }
     if (ldk_script_node_is_collection(n->kind) && !s_collection_type_valid(n->variable_type))
       return s_error(result, "Invalid collection element type.");
+    if (n->sequence_count && (n->kind != LDK_SCRIPT_NODE_SEQUENCE ||
+        n->sequence_count < 2u || n->sequence_count > LDK_SCRIPT_SEQUENCE_CAPACITY))
+      return s_error(result, "Invalid Sequence output count.");
     if (n->input_count && (ldk_script_node_variadic_count(n) < 2u ||
         n->input_count > LDK_FUNCTION_PARAMETER_CAPACITY))
       return s_error(result, "Invalid variadic input count.");
@@ -1230,10 +1275,15 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
         from_type != to_type)
       return s_error(result, "Invalid or incompatible script link.");
     for (u32 j = 0; j < i; ++j)
-      if (script->links[j].id == l->id ||
-          (script->links[j].to_node == l->to_node &&
-              script->links[j].to_pin == l->to_pin))
-        return s_error(result, "Duplicate link or multiple sources for an input.");
+    {
+      const LDKScriptLink *previous = &script->links[j];
+      bool same_source = previous->from_node == l->from_node && previous->from_pin == l->from_pin;
+      bool same_target = previous->to_node == l->to_node && previous->to_pin == l->to_pin;
+      if (previous->id == l->id || (same_target && (same_source || to_type != LDK_FIELD_VOID)))
+        return s_error(result, "Duplicate link or multiple sources for a data input.");
+      if (same_source && from_type == LDK_FIELD_VOID)
+        return s_error(result, "Execution output has multiple connections. Use Sequence.");
+    }
   }
   return s_validate_acyclic(script, result);
 }
@@ -1405,6 +1455,30 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
   if (ok)
     ok = ldk_script_reserve(script, nodes->child_count, links->child_count,
         variables ? variables->child_count : 0u);
+  const TMLNode *groups = ok ? tml_node_find_child(doc, root, "editor_groups") : NULL;
+  if (groups)
+  {
+    ok = ldk_script_reserve_groups(script, groups->child_count);
+    for (u32 i = 0; ok && i < groups->child_count; ++i)
+    {
+      const TMLNode *child = tml_node_child_at(doc, groups, i);
+      LDKScriptGroup *g = &script->groups[script->group_count++];
+      TMLString title, description;
+      i64 folded;
+      ok = s_read_id(doc, child, "id", &g->id) &&
+          tml_node_get_i64(doc, child, "folded", &folded) && (folded == 0 || folded == 1) &&
+          ldki_tml_read_string(tml_node_find_entry(doc, child, "title"), sizeof(g->title)-1u, &title) &&
+          ldki_tml_read_string(tml_node_find_entry(doc, child, "description"), sizeof(g->description)-1u, &description);
+      if (ok)
+      {
+        g->folded = folded != 0;
+        if (title.size) memcpy(g->title, title.data, title.size);
+        g->title[title.size] = 0;
+        if (description.size) memcpy(g->description, description.data, description.size);
+        g->description[description.size] = 0;
+      }
+    }
+  }
   if (variables)
   {
     ok = ok && version >= 3;
@@ -1429,6 +1503,8 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
     ok = s_read_id(doc, child, "id", &n->id) &&
         tml_node_get_string(doc, child, "kind", &kind) &&
         s_read_float(doc, child, "x", &n->x) && s_read_float(doc, child, "y", &n->y);
+    if (ok && tml_node_find_entry(doc, child, "editor_group"))
+      ok = s_read_id(doc, child, "editor_group", &n->editor_group);
     if (!ok) break;
     u32 k = 0;
     while (k < LDK_SCRIPT_NODE_COUNT && strcmp(kind.data, s_kinds[k]) != 0) ++k;
@@ -1468,6 +1544,10 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
     if (ok && ldk_script_node_is_collection(n->kind))
       ok = version >= 8 && s_read_type(doc, child, "collection_type", "collection_element_type",
           version, &n->variable_type) && s_collection_type_valid(n->variable_type);
+    if (ok && tml_node_find_entry(doc, child, "sequence_count"))
+      ok = n->kind == LDK_SCRIPT_NODE_SEQUENCE &&
+          s_read_id(doc, child, "sequence_count", &n->sequence_count) &&
+          n->sequence_count >= 2u && n->sequence_count <= LDK_SCRIPT_SEQUENCE_CAPACITY;
     if (ok && tml_node_find_entry(doc, child, "input_count"))
       ok = version >= 5 && s_read_id(doc, child, "input_count", &n->input_count) &&
           n->input_count >= 2u && n->input_count <= LDK_FUNCTION_PARAMETER_CAPACITY &&
@@ -1598,6 +1678,14 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
         s_write_string(file, builder, v->name) && fputs("\n      initial: ", file) != EOF &&
         s_write_literal(file, builder, v->type, v->initial) && fputc('\n', file) != EOF;
   }
+  if (ok && script->group_count) ok = fputs("  editor_groups:\n", file) != EOF;
+  for (u32 i = 0; ok && i < script->group_count; ++i)
+  {
+    const LDKScriptGroup *g = &script->groups[i];
+    ok = fprintf(file, "    - id: %u\n      folded: %u\n      title: ", g->id, (u32)g->folded) >= 0 &&
+        s_write_string(file, builder, g->title) && fputs("\n      description: ", file) != EOF &&
+        s_write_string(file, builder, g->description) && fputc('\n', file) != EOF;
+  }
   if (ok) ok = fputs("  nodes:\n", file) != EOF;
   for (u32 i = 0; ok && i < script->node_count; ++i)
   {
@@ -1614,6 +1702,8 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
     }
     ok = fprintf(file, "    - id: %u\n      kind: \"%s\"\n      x: %#.9g\n      y: %#.9g\n",
         n->id, s_kinds[n->kind], (double)n->x, (double)n->y) >= 0;
+    if (ok && n->editor_group)
+      ok = fprintf(file, "      editor_group: %u\n", n->editor_group) >= 0;
     if (ok && n->kind == LDK_SCRIPT_NODE_FLOAT)
       ok = fprintf(file, "      value: %#.9g\n", (double)n->value) >= 0;
     if (ok && n->kind == LDK_SCRIPT_NODE_STRING)
@@ -1627,6 +1717,8 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
           s_write_type(file, "variable_type", "variable_element_type", n->variable_type);
     if (ok && ldk_script_node_is_collection(n->kind))
       ok = s_write_type(file, "collection_type", "collection_element_type", n->variable_type);
+    if (ok && n->sequence_count)
+      ok = fprintf(file, "      sequence_count: %u\n", n->sequence_count) >= 0;
     if (ok && n->input_count)
       ok = fprintf(file, "      input_count: %u\n", n->input_count) >= 0;
     for (u32 p = 0; ok && p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
@@ -2909,6 +3001,13 @@ static bool s_execute_inner(LDKScriptExecution *execution, u32 i, u32 *next_pin)
     LDKFunctionValue value;
     if (!s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_A, &value)) return false;
     execution->variables[execution->prepared->nodes[i].variable_index] = value;
+  }
+  else if (node->kind == LDK_SCRIPT_NODE_SEQUENCE)
+  {
+    u32 count = node->sequence_count ? node->sequence_count : 2u;
+    for (u32 p = 0; p < count; ++p)
+      if (!s_follow(execution, i, LDK_SCRIPT_PIN_SEQUENCE_FIRST + p)) return false;
+    *next_pin = 0;
   }
   else if (node->kind == LDK_SCRIPT_NODE_BRANCH)
   {

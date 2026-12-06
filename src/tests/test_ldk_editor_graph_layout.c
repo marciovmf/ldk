@@ -44,8 +44,8 @@ static bool s_editor_graph_pin_type(LDKEditorGraphDemo *graph,
 #include "../editor/ldk_editor_graph_layout.h"
 
 static const LDKUIGraphPin s_exec_pins[] = {
-    {.id = LDK_SCRIPT_PIN_EXEC_IN},
-    {.id = LDK_SCRIPT_PIN_EXEC_OUT, .output = true},
+    {.id = LDK_SCRIPT_PIN_EXEC_IN, .execution = true},
+    {.id = LDK_SCRIPT_PIN_EXEC_OUT, .output = true, .execution = true},
     {.id = LDK_SCRIPT_PIN_FLOAT_A},
 };
 static const LDKUIGraphPin s_data_pins[] = {
@@ -109,6 +109,7 @@ static int s_test_layout(bool vertical)
   ASSERT_TRUE(s_editor_graph_auto_layout(&graph, vertical));
   ASSERT_TRUE(s_test_no_overlap(&graph, false));
   ASSERT_TRUE(graph.dirty);
+  for (u32 i = 0; i < 7u; ++i) ASSERT_TRUE(nodes[i].vertical_execution == vertical);
   if (vertical)
   {
     ASSERT_TRUE(nodes[0].position.y < nodes[1].position.y);
@@ -155,12 +156,15 @@ static int s_test_subset(bool vertical)
   s_test_node(&graph, 2, false, 0, 0, 250);
   s_test_node(&graph, 3, false, 50, 50, 300);
   s_test_node(&graph, 4, false, 400, 0, 100);
+  for (u32 i = 0; i < 5u; ++i) nodes[i].vertical_execution = !vertical;
   for (u32 i = 0; i < 3u; ++i) nodes[i].selected = true;
   LDKUIPoint p4 = nodes[3].position, p5 = nodes[4].position;
   ASSERT_TRUE(s_editor_graph_auto_layout(&graph, vertical));
   ASSERT_TRUE(s_test_no_overlap(&graph, true));
   ASSERT_TRUE(s_test_same_position(p4, nodes[3].position));
   ASSERT_TRUE(s_test_same_position(p5, nodes[4].position));
+  for (u32 i = 0; i < 5u; ++i)
+    ASSERT_TRUE(nodes[i].vertical_execution == (i < 3u ? vertical : !vertical));
   ASSERT_TRUE(graph.view.box_selection && nodes[0].selected && nodes[1].selected && nodes[2].selected);
   return 0;
 }
@@ -168,19 +172,19 @@ static int s_test_subset(bool vertical)
 static int test_subset_vertical(void) { return s_test_subset(true); }
 static int test_subset_horizontal(void) { return s_test_subset(false); }
 
-static int test_layout_vertical_columns(void)
+static int test_layout_vertical_branches(void)
 {
   enum { N = 17 };
   LDKUIGraphNode nodes[N];
   LDKScriptNode definitions[N];
   static const LDKUIGraphPin branch_pins[] = {
-      {.id = LDK_SCRIPT_PIN_EXEC_IN},
-      {.id = LDK_SCRIPT_PIN_EXEC_OUT, .output = true},
-      {.id = LDK_SCRIPT_PIN_EXEC_FALSE, .output = true},
+      {.id = LDK_SCRIPT_PIN_EXEC_IN, .execution = true},
+      {.id = LDK_SCRIPT_PIN_EXEC_OUT, .output = true, .execution = true},
+      {.id = LDK_SCRIPT_PIN_EXEC_FALSE, .output = true, .execution = true},
       {.id = LDK_SCRIPT_PIN_FLOAT_A},
   };
   static const LDKUIGraphPin event_pins[] = {
-      {.id = LDK_SCRIPT_PIN_EXEC_OUT, .output = true},
+      {.id = LDK_SCRIPT_PIN_EXEC_OUT, .output = true, .execution = true},
   };
   /* Event A -> Branch -> True A -> True B -> nested branch
    *                   -> False A -> False B -> False C -> Join
@@ -230,17 +234,14 @@ static int test_layout_vertical_columns(void)
   ASSERT_TRUE(nodes[5].position.x == nodes[14].position.x);
   ASSERT_TRUE(nodes[6].position.x == nodes[7].position.x);
   ASSERT_TRUE(nodes[7].position.x == nodes[8].position.x);
-  /* All seven execution blocks have distinct left-edge X coordinates. */
-  const u32 starts[] = {0, 2, 4, 6, 13, 15, 16};
-  for (u32 i = 0; i < sizeof(starts) / sizeof(starts[0]); ++i)
-    for (u32 j = i + 1u; j < sizeof(starts) / sizeof(starts[0]); ++j)
-      ASSERT_TRUE(nodes[starts[i]].position.x != nodes[starts[j]].position.x);
   for (u32 e = 0; e < graph.link_count; ++e)
   {
     const LDKUIGraphLink *link = &links[e];
     const LDKUIGraphNode *a = &nodes[link->from.node - 1u];
     const LDKUIGraphNode *b = &nodes[link->to.node - 1u];
-    ASSERT_TRUE(a->position.y + ldk_ui_graph_node_size(a).h <= b->position.y);
+    /* Cross-tree links need not constrain independent vertical origins. */
+    if (link->from.node != 11u || link->to.node != 8u)
+      ASSERT_TRUE(a->position.y + ldk_ui_graph_node_size(a).h <= b->position.y);
   }
   ASSERT_TRUE(nodes[9].position.y == nodes[11].position.y);
   ASSERT_TRUE(nodes[11].position.y < nodes[10].position.y);
@@ -257,6 +258,224 @@ static int test_layout_vertical_columns(void)
   ASSERT_TRUE(s_test_no_overlap(&graph, true));
   ASSERT_TRUE(nodes[2].position.x == nodes[3].position.x);
   ASSERT_TRUE(nodes[3].position.x == nodes[12].position.x);
+  for (u32 i = 0; i < N; ++i)
+    if (!nodes[i].selected) ASSERT_TRUE(s_test_same_position(nodes[i].position, positions[i]));
+  return 0;
+}
+
+/* Independent trees must stay separated and binary forks centered. */
+static int test_layout_vertical_trees(void)
+{
+  enum { N = 10 };
+  LDKUIGraphNode nodes[N];
+  LDKScriptNode definitions[N];
+  static const LDKUIGraphPin branch_pins[] = {
+      {.id = LDK_SCRIPT_PIN_EXEC_IN, .execution = true},
+      {.id = LDK_SCRIPT_PIN_EXEC_OUT, .output = true, .execution = true},
+      {.id = LDK_SCRIPT_PIN_EXEC_FALSE, .output = true, .execution = true},
+  };
+  static const LDKUIGraphPin event_pins[] = {
+      {.id = LDK_SCRIPT_PIN_EXEC_OUT, .output = true, .execution = true},
+  };
+  LDKUIGraphLink links[] = {
+      s_test_link(1, 2, true), s_test_link(2, 3, true), s_test_link(2, 4, true),
+      s_test_link(3, 5, true), s_test_link(4, 6, true),
+      s_test_link(7, 8, true), s_test_link(8, 9, true), s_test_link(9, 10, true),
+  };
+  links[2].from.pin = LDK_SCRIPT_PIN_EXEC_FALSE;
+  LDKEditorGraphDemo graph = {.nodes = nodes, .definitions = definitions,
+      .links = links, .node_count = N,
+      .link_count = sizeof(links) / sizeof(links[0])};
+  for (u32 i = 0; i < N; ++i)
+    s_test_node(&graph, i, true, 0.0f, 0.0f, 220.0f + (float)(i % 3u) * 40.0f);
+  definitions[0].kind = definitions[6].kind = LDK_SCRIPT_NODE_SCENE_START;
+  nodes[0].pins = nodes[6].pins = event_pins;
+  nodes[0].pin_count = nodes[6].pin_count = sizeof(event_pins) / sizeof(event_pins[0]);
+  definitions[1].kind = LDK_SCRIPT_NODE_BRANCH;
+  nodes[1].pins = branch_pins;
+  nodes[1].pin_count = sizeof(branch_pins) / sizeof(branch_pins[0]);
+  ASSERT_TRUE(s_editor_graph_auto_layout(&graph, true));
+  ASSERT_TRUE(s_test_no_overlap(&graph, false));
+  ASSERT_TRUE(nodes[0].position.x == nodes[1].position.x);
+  ASSERT_TRUE(nodes[2].position.x < nodes[1].position.x);
+  ASSERT_TRUE(nodes[3].position.x > nodes[1].position.x);
+  ASSERT_TRUE(fabsf(((nodes[2].position.x + nodes[3].position.x) * 0.5f) - nodes[1].position.x) < 48.0f);
+  float tree_a_max = -INFINITY, tree_b_min = INFINITY;
+  for (u32 i = 0; i < 6u; ++i)
+  {
+    LDKUISize size = ldk_ui_graph_node_size(&nodes[i]);
+    tree_a_max = fmaxf(tree_a_max, nodes[i].position.x + size.w);
+  }
+  for (u32 i = 6u; i < N; ++i)
+    tree_b_min = fminf(tree_b_min, nodes[i].position.x);
+  ASSERT_TRUE(tree_b_min - tree_a_max >= 80.0f);
+  ASSERT_TRUE(nodes[7].position.x == nodes[8].position.x);
+  ASSERT_TRUE(nodes[8].position.x == nodes[9].position.x);
+  return 0;
+}
+
+/* Links are deliberately stored in reverse output order. */
+static int test_layout_vertical_sequence(void)
+{
+  enum { BRANCHES = 16, LENGTH = 3, N = 1 + BRANCHES * LENGTH };
+  LDKUIGraphNode nodes[N];
+  static LDKScriptNode definitions[N];
+  LDKUIGraphLink links[N - 1];
+  LDKUIGraphPin pins[BRANCHES + 1] = {{.id = LDK_SCRIPT_PIN_EXEC_IN, .execution = true}};
+  LDKEditorGraphDemo graph = {.nodes = nodes, .definitions = definitions,
+      .links = links, .node_count = N, .link_count = N - 1};
+  for (u32 i = 0; i < N; ++i)
+    s_test_node(&graph, i, true, 0.0f, 0.0f, 320.0f);
+  definitions[0].kind = LDK_SCRIPT_NODE_SEQUENCE;
+  definitions[0].sequence_count = BRANCHES;
+  nodes[0].pins = pins;
+  nodes[0].pin_count = BRANCHES + 1;
+  for (u32 b = 0; b < BRANCHES; ++b)
+  {
+    pins[b + 1u] = (LDKUIGraphPin){.id = LDK_SCRIPT_PIN_SEQUENCE_FIRST + b,
+        .output = true, .execution = true};
+    u32 start = 2u + b * LENGTH;
+    links[BRANCHES - 1u - b] = s_test_link(1u, start, true);
+    links[BRANCHES - 1u - b].from.pin = pins[b + 1u].id;
+    for (u32 j = 0; j < LENGTH - 1u; ++j)
+      links[BRANCHES + b * (LENGTH - 1u) + j] = s_test_link(start + j, start + j + 1u, true);
+  }
+  ASSERT_TRUE(s_editor_graph_auto_layout(&graph, true));
+  ASSERT_TRUE(s_test_no_overlap(&graph, false));
+  float min_x = INFINITY, max_x = -INFINITY, min_y = INFINITY, max_y = -INFINITY;
+  for (u32 i = 0; i < N; ++i)
+  {
+    LDKUISize size = ldk_ui_graph_node_size(&nodes[i]);
+    min_x = fminf(min_x, nodes[i].position.x);
+    max_x = fmaxf(max_x, nodes[i].position.x + size.w);
+    min_y = fminf(min_y, nodes[i].position.y);
+    max_y = fmaxf(max_y, nodes[i].position.y + size.h);
+  }
+  ASSERT_TRUE(nodes[0].width == 640.0f);
+  float children_left = INFINITY, children_right = -INFINITY;
+  float previous_right = -INFINITY;
+  for (u32 b = 0; b < BRANCHES; ++b)
+  {
+    u32 start = 1u + b * LENGTH;
+    float left = INFINITY, right = -INFINITY;
+    ASSERT_TRUE(nodes[start].position.y > nodes[0].position.y);
+    ASSERT_TRUE(nodes[start].position.y == nodes[1].position.y);
+    for (u32 j = 0; j < LENGTH; ++j)
+    {
+      LDKUIGraphNode *n = &nodes[start + j];
+      left = fminf(left, n->position.x);
+      right = fmaxf(right, n->position.x + ldk_ui_graph_node_size(n).w);
+      if (j) ASSERT_TRUE(n->position.y > nodes[start + j - 1u].position.y);
+    }
+    if (b) ASSERT_TRUE(left - previous_right >= 64.0f - 0.01f);
+    previous_right = right;
+    children_left = fminf(children_left, left);
+    children_right = fmaxf(children_right, right);
+  }
+  ASSERT_TRUE(fabsf((children_left + children_right) * 0.5f -
+      (nodes[0].position.x + nodes[0].width * 0.5f)) < 0.01f);
+  LDKUIPoint positions[N];
+  for (u32 i = 0; i < N; ++i) positions[i] = nodes[i].position;
+  ASSERT_TRUE(s_editor_graph_auto_layout(&graph, true));
+  for (u32 i = 0; i < N; ++i)
+    ASSERT_TRUE(fabsf(nodes[i].position.x - positions[i].x) < 0.01f &&
+        fabsf(nodes[i].position.y - positions[i].y) < 0.01f);
+  return 0;
+}
+
+static int test_layout_nested_sequence(void)
+{
+  enum { N = 9 };
+  LDKUIGraphNode nodes[N];
+  LDKScriptNode definitions[N];
+  LDKUIGraphLink links[] = {
+      s_test_link(1, 2, true), s_test_link(1, 3, true), s_test_link(1, 4, true),
+      s_test_link(2, 5, true), s_test_link(2, 6, true), s_test_link(3, 7, true),
+      s_test_link(8, 5, false), s_test_link(9, 7, false)};
+  LDKUIGraphPin sequence_pins[] = {
+      {.id = LDK_SCRIPT_PIN_EXEC_IN, .execution = true},
+      {.id = LDK_SCRIPT_PIN_SEQUENCE_FIRST, .output = true, .execution = true},
+      {.id = LDK_SCRIPT_PIN_SEQUENCE_FIRST + 1u, .output = true, .execution = true},
+      {.id = LDK_SCRIPT_PIN_SEQUENCE_FIRST + 2u, .output = true, .execution = true}};
+  static const LDKUIGraphPin branch_pins[] = {
+      {.id = LDK_SCRIPT_PIN_EXEC_IN, .execution = true},
+      {.id = LDK_SCRIPT_PIN_EXEC_OUT, .output = true, .execution = true},
+      {.id = LDK_SCRIPT_PIN_EXEC_FALSE, .output = true, .execution = true}};
+  LDKEditorGraphDemo graph = {.nodes = nodes, .definitions = definitions,
+      .links = links, .node_count = N, .link_count = sizeof(links) / sizeof(links[0])};
+  for (u32 i = 0; i < N; ++i)
+    s_test_node(&graph, i, i < 7u, 0.0f, 0.0f, 180.0f + 70.0f * i);
+  definitions[0].kind = LDK_SCRIPT_NODE_SEQUENCE;
+  definitions[0].sequence_count = 3u;
+  nodes[0].pins = sequence_pins;
+  nodes[0].pin_count = 4u;
+  definitions[1].kind = LDK_SCRIPT_NODE_BRANCH;
+  nodes[1].pins = branch_pins;
+  nodes[1].pin_count = 3u;
+  for (u32 i = 0; i < 3u; ++i) links[i].from.pin = LDK_SCRIPT_PIN_SEQUENCE_FIRST + i;
+  links[4].from.pin = LDK_SCRIPT_PIN_EXEC_FALSE;
+  ASSERT_TRUE(s_editor_graph_auto_layout(&graph, true));
+  ASSERT_TRUE(s_test_no_overlap(&graph, false));
+  const u32 branch[] = {0, 1, 2, 3, 1, 1, 2, 1, 2};
+  float left[3] = {INFINITY, INFINITY, INFINITY};
+  float right[3] = {-INFINITY, -INFINITY, -INFINITY};
+  for (u32 i = 1; i < N; ++i)
+  {
+    u32 b = branch[i] - 1u;
+    left[b] = fminf(left[b], nodes[i].position.x);
+    right[b] = fmaxf(right[b], nodes[i].position.x + ldk_ui_graph_node_size(&nodes[i]).w);
+  }
+  ASSERT_TRUE(left[1] - right[0] >= 63.99f);
+  ASSERT_TRUE(left[2] - right[1] >= 63.99f);
+  ASSERT_TRUE(fabsf((left[0] + right[2]) * 0.5f -
+      (nodes[0].position.x + nodes[0].width * 0.5f)) < 0.01f);
+  return 0;
+}
+
+static int test_layout_vertical_groups(void)
+{
+  enum { N = 6 };
+  LDKUIGraphNode nodes[N];
+  LDKScriptNode definitions[N];
+  LDKUIGraphLink links[N - 1];
+  LDKUIGraphGroup groups[] = {{.id = 10u, .folded = true}, {.id = 11u}};
+  LDKEditorGraphDemo graph = {.nodes = nodes, .definitions = definitions,
+      .links = links, .node_count = N, .link_count = N - 1,
+      .view = {.groups = groups, .group_count = 2u}};
+  for (u32 i = 0; i < N; ++i)
+  {
+    s_test_node(&graph, i, true, 1000.0f + 320.0f * (float)i,
+        100.0f + 60.0f * (float)i, 220.0f);
+    if (i < N - 1u) links[i] = s_test_link(i + 1u, i + 2u, true);
+  }
+  nodes[1].group_id = nodes[2].group_id = 10u;
+  nodes[3].group_id = nodes[4].group_id = 11u;
+  ASSERT_TRUE(s_editor_graph_auto_layout(&graph, true));
+  ASSERT_TRUE(s_test_no_overlap(&graph, false));
+  for (u32 i = 1u; i <= 3u; i += 2u)
+  {
+    ASSERT_TRUE(nodes[i + 1u].position.x - nodes[i].position.x == 320.0f);
+    ASSERT_TRUE(nodes[i + 1u].position.y - nodes[i].position.y == 60.0f);
+    ASSERT_TRUE(!nodes[i].vertical_execution && !nodes[i + 1u].vertical_execution);
+    /* The group header and its fully expanded bounds also stay clear. */
+    float previous_bottom = nodes[i - 1u].position.y + ldk_ui_graph_node_size(&nodes[i - 1u]).h;
+    ASSERT_TRUE(previous_bottom <= nodes[i].position.y - 72.0f);
+    float bottom = fmaxf(nodes[i].position.y + ldk_ui_graph_node_size(&nodes[i]).h,
+        nodes[i + 1u].position.y + ldk_ui_graph_node_size(&nodes[i + 1u]).h) + 20.0f;
+    ASSERT_TRUE(bottom <= nodes[i + 2u].position.y - (i == 1u ? 72.0f : 0.0f));
+  }
+  ASSERT_TRUE(groups[0].folded && nodes[1].group_id == 10u && nodes[3].group_id == 11u);
+  ASSERT_TRUE(nodes[0].vertical_execution && nodes[5].vertical_execution);
+  LDKUIPoint positions[N];
+  for (u32 i = 0; i < N; ++i) positions[i] = nodes[i].position;
+  ASSERT_TRUE(s_editor_graph_auto_layout(&graph, true));
+  for (u32 i = 0; i < N; ++i)
+    ASSERT_TRUE(fabsf(nodes[i].position.x - positions[i].x) < 0.01f &&
+        fabsf(nodes[i].position.y - positions[i].y) < 0.01f);
+  graph.view.box_selection = true;
+  nodes[1].selected = true;
+  ASSERT_TRUE(s_editor_graph_auto_layout(&graph, true));
+  ASSERT_TRUE(s_test_no_overlap(&graph, true));
   for (u32 i = 0; i < N; ++i)
     if (!nodes[i].selected) ASSERT_TRUE(s_test_same_position(nodes[i].position, positions[i]));
   return 0;
@@ -287,6 +506,7 @@ static int test_layout_random(void)
     ASSERT_TRUE(s_editor_graph_auto_layout(&graph, t % 2u != 0u));
     ASSERT_TRUE(s_test_no_overlap(&graph, false));
     LDKUIPoint positions[N];
+    bool previous_vertical = t % 2u != 0u;
     for (u32 i = 0; i < N; ++i)
     {
       nodes[i].selected = i == 0u || rand() % 3 == 0;
@@ -296,8 +516,34 @@ static int test_layout_random(void)
     ASSERT_TRUE(s_editor_graph_auto_layout(&graph, t % 2u == 0u));
     ASSERT_TRUE(s_test_no_overlap(&graph, true));
     for (u32 i = 0; i < N; ++i)
-      if (!nodes[i].selected) ASSERT_TRUE(s_test_same_position(positions[i], nodes[i].position));
+      if (!nodes[i].selected)
+      {
+        ASSERT_TRUE(s_test_same_position(positions[i], nodes[i].position));
+        ASSERT_TRUE(nodes[i].vertical_execution == previous_vertical);
+      }
+      else ASSERT_TRUE(nodes[i].vertical_execution != previous_vertical);
   }
+  return 0;
+}
+
+static int test_execution_pin_measurement(void)
+{
+  const LDKUIGraphPin pins[] = {
+      {.id = LDK_SCRIPT_PIN_EXEC_IN, .execution = true},
+      {.id = LDK_SCRIPT_PIN_EXEC_OUT, .output = true, .execution = true},
+      {.id = LDK_SCRIPT_PIN_EXEC_FALSE, .output = true, .execution = true},
+      {.id = LDK_SCRIPT_PIN_EXEC_BODY, .output = true, .execution = true},
+      {.id = LDK_SCRIPT_PIN_FLOAT_A},
+  };
+  LDKUIGraphNode node = {.width = 320.0f, .body_height = 30.0f,
+      .pins = pins, .pin_count = sizeof(pins) / sizeof(pins[0])};
+  LDKUISize horizontal = ldk_ui_graph_node_size(&node);
+  node.vertical_execution = true;
+  LDKUISize vertical = ldk_ui_graph_node_size(&node);
+  ASSERT_TRUE(horizontal.w == vertical.w);
+  ASSERT_TRUE(vertical.h < horizontal.h);
+  node.body_before_pins = true;
+  ASSERT_TRUE(ldk_ui_graph_node_size(&node).h == vertical.h);
   return 0;
 }
 
@@ -308,8 +554,13 @@ int main(void)
       X_TEST(test_layout_horizontal),
       X_TEST(test_subset_vertical),
       X_TEST(test_subset_horizontal),
-      X_TEST(test_layout_vertical_columns),
+      X_TEST(test_layout_vertical_branches),
+      X_TEST(test_layout_vertical_trees),
+      X_TEST(test_layout_vertical_sequence),
+      X_TEST(test_layout_nested_sequence),
+      X_TEST(test_layout_vertical_groups),
       X_TEST(test_layout_random),
+      X_TEST(test_execution_pin_measurement),
   };
   return x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
 }

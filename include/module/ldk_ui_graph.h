@@ -28,6 +28,7 @@ extern "C"
     rgba32 color;
     bool output;
     float widget_width; /* optional inline input widget, in graph units */
+    bool execution; /* Semantic execution pin, independent of color. */
   } LDKUIGraphPin;
 
   typedef struct LDKUIGraphNode
@@ -42,7 +43,17 @@ extern "C"
     bool body_before_pins; /* Optional configuration area above the pins. */
     rgba32 highlight; /* Optional header accent. Zero means no highlight. */
     bool selected; /* Transient membership in the box selection. */
+    bool vertical_execution; /* Execution inputs at top, outputs at bottom. */
+    u32 group_id; /* Optional presentation-only membership. */
   } LDKUIGraphNode;
+
+  typedef struct LDKUIGraphGroup
+  {
+    u32 id;
+    const char *title;
+    const char *description;
+    bool folded;
+  } LDKUIGraphGroup;
 
   typedef struct LDKUIGraphLink
   {
@@ -75,6 +86,28 @@ extern "C"
     u32 last_frame;
     bool box_selection; /* True when selected flags define the selection. */
     LDKUIPoint box_origin;
+    u32 branch_click_node;
+    u32 branch_last_click_node;
+    u64 branch_last_click_ticks;
+    LDKUIPoint branch_last_click;
+    LDKUIId branch_canvas_id;
+    bool fit_requested;
+    u32 link_click_id;
+    u64 link_click_ticks;
+    LDKUIPoint link_click_position;
+    bool link_click_shift;
+    u64 focus_ticks;
+    LDKUIPoint focus_from, focus_to;
+    bool pan_dragged;
+    bool group_header_pressed;
+    LDKUIPoint drag_origin;
+    /* Optional platform capture, configured by the host in physical pixels. */
+    LDKWindow mouse_window;
+    float mouse_scale;
+    bool mouse_captured;
+    LDKUIGraphGroup *groups; /* Borrowed for the duration of a draw. */
+    u32 group_count;
+    u32 selected_group;
   } LDKUIGraphState;
 
   typedef struct LDKUIGraphResult
@@ -83,6 +116,8 @@ extern "C"
     bool link_requested;
     LDKUIGraphPinRef from;
     LDKUIGraphPinRef to;
+    bool group_changed;
+    bool execution_conflict; /* Occupied execution output; no link requested. */
   } LDKUIGraphResult;
 
   /** Draw existing explicit-rectangle UI widgets inside the node body.
@@ -103,6 +138,8 @@ extern "C"
   /** @group ldk.module.ui
    * Draw a graph within the current layout. Node positions are updated in place.
    * The caller adds requested links and removes selected nodes/links itself.
+   * Occupied execution outputs report execution_conflict instead of link_requested;
+   * the caller may explicitly replace the existing connection.
    * Arrays must stay valid for the duration of this call. IDs must be unique
    * within each node/link array and within each node's pins.
    */

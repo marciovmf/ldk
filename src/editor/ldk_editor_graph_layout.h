@@ -1,5 +1,6 @@
 /* Internal graph layout. Coordinates p/c mean primary flow / cross axis.
- * Only positions are changed; selection, links and script data are untouched. */
+ * Positions and execution-pin presentation of arranged nodes may change;
+ * selection, links and script data are untouched. */
 #ifndef LDK_EDITOR_GRAPH_LAYOUT_H
 #define LDK_EDITOR_GRAPH_LAYOUT_H
 
@@ -18,23 +19,37 @@
 #define S_GRAPH_LAYOUT_GAP 24.0f
 #define S_GRAPH_LAYOUT_FLOW_GAP 36.0f
 #define S_GRAPH_LAYOUT_COMPONENT_GAP 64.0f
+#define S_GRAPH_LAYOUT_TREE_GAP 112.0f
+#define S_GRAPH_LAYOUT_BRANCH_GAP 64.0f
 
 typedef struct SGraphLayoutNode
 {
   bool active, anchor, done;
-  u32 component, owner, order, incoming, rank, depth;
+  u32 component, owner, order, incoming, rank, depth, priority;
   float p, c, dp, dc, row_c;
   float group_p, group_c, component_p, component_c;
-  u32 column, exec_in, exec_out, exec_parent;
+  u32 exec_in, exec_parent, group_id, unit, tree;
+  u32 first_child, next_sibling, parent_pin;
+  float subtree_left, subtree_right, child_offset, fork_gap;
+  bool rigid, sequence;
+  float original_p, original_c;
   float group_left, group_start;
-  float column_left, column_right, column_c, column_end;
+
 } SGraphLayoutNode;
 
 typedef struct SGraphLayoutEdge
 {
-  u32 from, to;
+  u32 from, to, pin;
   bool execution;
 } SGraphLayoutEdge;
+
+/* Keep measurement and presentation refresh in agreement when changing
+ * orientation, particularly for a Sequence with many execution outputs. */
+static float s_editor_graph_sequence_width(const LDKScriptNode *definition, bool vertical)
+{
+  u32 count = definition->sequence_count ? definition->sequence_count : 2u;
+  return vertical ? fmaxf(320.0f, 40.0f * count) : 320.0f;
+}
 
 static u32 s_editor_graph_layout_root(SGraphLayoutNode *nodes, u32 i)
 {
@@ -52,84 +67,122 @@ static bool s_editor_graph_layout_overlap(float a, float da, float b, float db)
       b < a + da + S_GRAPH_LAYOUT_GAP;
 }
 
-/* Vertical layout uses maximal linear execution chains as columns, not
- * topological bands. Only execution links can continue a column; a fork,
- * join, or independent entry starts a new one. Reserve the entire column's
- * data-row envelope before placing any nodes, so different node widths and
- * dependency rows cannot shift the execution nodes away from their fixed X. */
+/* Build a deterministic spanning forest of execution edges. Shared nodes
+ * belong to their first earlier execution parent; other links stay intact.
+ * Back edges cannot introduce cycles in this layout-only forest. */
 static void s_editor_graph_layout_vertical(SGraphLayoutNode *nodes, u32 count,
     const SGraphLayoutEdge *edges, u32 edge_count, const u32 *order,
     u32 active_count, float origin_p, float origin_c)
 {
+  for (u32 k = 0; k < active_count; ++k)
+  {
+    SGraphLayoutNode *n = &nodes[order[k]];
+    n->first_child = n->next_sibling = S_GRAPH_LAYOUT_NONE;
+    n->parent_pin = UINT32_MAX;
+  }
   for (u32 e = 0; e < edge_count; ++e)
   {
     if (!edges[e].execution) continue;
-    u32 a = edges[e].from, b = edges[e].to;
-    ++nodes[a].exec_out;
-    ++nodes[b].exec_in;
-    nodes[b].exec_parent = a;
-  }
-
-  /* Assign columns in stable topological order. Back edges in an invalid
-   * cyclic graph do not join a column that has not been assigned yet. */
-  for (u32 k = 0; k < active_count; ++k)
-  {
-    u32 i = order[k];
-    SGraphLayoutNode *n = &nodes[i];
-    if (!n->anchor) continue;
-    n->column = i;
-    if (n->exec_in == 1u)
+    u32 a = nodes[edges[e].from].owner, b = nodes[edges[e].to].owner;
+    if (nodes[a].order >= nodes[b].order) continue;
+    SGraphLayoutNode *n = &nodes[b];
+    if (n->exec_parent == S_GRAPH_LAYOUT_NONE ||
+        nodes[a].order < nodes[n->exec_parent].order ||
+        (a == n->exec_parent && edges[e].pin < n->parent_pin))
     {
-      SGraphLayoutNode *parent = &nodes[n->exec_parent];
-      if (parent->exec_out == 1u && parent->order < n->order)
-        n->column = parent->column;
+      n->exec_parent = a;
+      n->parent_pin = edges[e].pin;
     }
-    n->group_left = n->c;
-    SGraphLayoutNode *column = &nodes[n->column];
-    column->column_left = fmaxf(column->column_left, n->group_left);
-    column->column_right = fmaxf(column->column_right, n->group_c - n->group_left);
   }
-
-  /* Pack the reserved column envelopes side by side, without wrapping
-   * independent execution blocks onto another shelf. */
-  float c = 0.0f;
-  for (u32 k = 0; k < active_count; ++k)
-  {
-    u32 i = order[k];
-    SGraphLayoutNode *n = &nodes[i];
-    if (!n->anchor || n->column != i) continue;
-    n->column_c = c + n->column_left;
-    c += n->column_left + n->column_right + S_GRAPH_LAYOUT_GAP;
-  }
-
-  /* Advance each column independently. Execution links and dependencies
-   * between groups impose a minimum Y, but never change the column's X. */
   for (u32 k = 0; k < active_count; ++k)
   {
     u32 i = order[k];
     SGraphLayoutNode *n = &nodes[i];
     if (!n->anchor) continue;
-    SGraphLayoutNode *column = &nodes[n->column];
-    float p = column->column_end;
+    n->group_left = n->c;
+    n->subtree_left = -n->group_left;
+    n->subtree_right = n->group_c - n->group_left;
+    u32 parent = n->exec_parent;
+    n->tree = parent == S_GRAPH_LAYOUT_NONE ? i : nodes[parent].tree;
+    if (parent == S_GRAPH_LAYOUT_NONE) continue;
+    u32 *at = &nodes[parent].first_child;
+    while (*at != S_GRAPH_LAYOUT_NONE &&
+        (nodes[*at].parent_pin < n->parent_pin ||
+         (nodes[*at].parent_pin == n->parent_pin && *at < i)))
+      at = &nodes[*at].next_sibling;
+    n->next_sibling = *at;
+    *at = i;
+  }
+
+  /* Measure complete child envelopes bottom-up. Sibling envelopes never
+   * interleave, even when their heights differ. A single child preserves
+   * the existing execution-lane alignment. */
+  for (u32 k = active_count; k > 0; --k)
+  {
+    SGraphLayoutNode *n = &nodes[order[k - 1u]];
+    if (!n->anchor || n->first_child == S_GRAPH_LAYOUT_NONE) continue;
+    u32 first = n->first_child;
+    if (nodes[first].next_sibling == S_GRAPH_LAYOUT_NONE)
+    {
+      nodes[first].child_offset = 0.0f;
+      n->subtree_left = fminf(n->subtree_left, nodes[first].subtree_left);
+      n->subtree_right = fmaxf(n->subtree_right, nodes[first].subtree_right);
+      continue;
+    }
+    float width = 0.0f;
+    for (u32 j = first; j != S_GRAPH_LAYOUT_NONE; j = nodes[j].next_sibling)
+      width += nodes[j].subtree_right - nodes[j].subtree_left + S_GRAPH_LAYOUT_BRANCH_GAP;
+    width -= S_GRAPH_LAYOUT_BRANCH_GAP;
+    float left = (n->dc - width) * 0.5f;
+    for (u32 j = first; j != S_GRAPH_LAYOUT_NONE; j = nodes[j].next_sibling)
+    {
+      SGraphLayoutNode *child = &nodes[j];
+      child->child_offset = left - child->subtree_left;
+      /* Give wide forks more vertical room, equally for all siblings. */
+      float distance = fabsf(child->child_offset + child->dc * 0.5f - n->dc * 0.5f);
+      n->fork_gap = fmaxf(n->fork_gap, distance * 0.35f);
+      n->subtree_left = fminf(n->subtree_left, left);
+      left += child->subtree_right - child->subtree_left;
+      n->subtree_right = fmaxf(n->subtree_right, left);
+      left += S_GRAPH_LAYOUT_BRANCH_GAP;
+    }
+  }
+
+  /* Place independent trees side by side, with their own vertical origin.
+   * Only dependencies inside a tree constrain its vertical spacing. */
+  float next_tree = origin_c;
+  for (u32 k = 0; k < active_count; ++k)
+  {
+    u32 i = order[k];
+    SGraphLayoutNode *n = &nodes[i];
+    if (!n->anchor) continue;
+    u32 parent = n->exec_parent;
+    if (parent == S_GRAPH_LAYOUT_NONE)
+    {
+      n->child_offset = next_tree - n->subtree_left;
+      next_tree += n->subtree_right - n->subtree_left + S_GRAPH_LAYOUT_TREE_GAP;
+    }
+    else
+      n->child_offset += nodes[parent].child_offset;
+    float p = 0.0f;
     for (u32 e = 0; e < edge_count; ++e)
     {
-      u32 a = nodes[edges[e].from].owner;
-      u32 b = nodes[edges[e].to].owner;
-      if (b == i && a != b && nodes[a].order < n->order)
-        p = fmaxf(p, nodes[a].group_start + nodes[a].group_p + S_GRAPH_LAYOUT_FLOW_GAP);
+      u32 a = nodes[edges[e].from].owner, b = nodes[edges[e].to].owner;
+      if (b != i || nodes[a].tree != n->tree || nodes[a].order >= n->order) continue;
+      p = fmaxf(p, nodes[a].group_start + nodes[a].group_p + S_GRAPH_LAYOUT_FLOW_GAP);
     }
+    if (parent != S_GRAPH_LAYOUT_NONE)
+      p = fmaxf(p, nodes[parent].group_start + nodes[parent].group_p +
+          S_GRAPH_LAYOUT_FLOW_GAP + nodes[parent].fork_gap);
     n->group_start = p;
-    column->column_end = p + n->group_p + S_GRAPH_LAYOUT_FLOW_GAP;
   }
-
   for (u32 i = 0; i < count; ++i)
   {
     SGraphLayoutNode *n = &nodes[i];
     if (!n->active) continue;
     const SGraphLayoutNode *owner = &nodes[n->owner];
-    const SGraphLayoutNode *column = &nodes[owner->column];
     n->p += origin_p + owner->group_start;
-    n->c = origin_c + column->column_c + (n->c - owner->group_left);
+    n->c += owner->child_offset - owner->group_left;
   }
 }
 
@@ -153,21 +206,31 @@ static bool s_editor_graph_auto_layout(LDKEditorGraphDemo *graph, bool vertical)
   {
     SGraphLayoutNode *n = &nodes[i];
     const LDKUIGraphNode *view = &graph->nodes[i];
-    LDKUISize size = ldk_ui_graph_node_size(view);
+    n->active = !subset || view->selected;
+    n->group_id = view->group_id;
+    n->unit = i;
+    n->sequence = graph->definitions[i].kind == LDK_SCRIPT_NODE_SEQUENCE;
+    LDKUIGraphNode measured = *view;
+    if (n->active)
+    {
+      measured.vertical_execution = vertical;
+      if (n->sequence) measured.width = s_editor_graph_sequence_width(&graph->definitions[i], vertical);
+    }
+    LDKUISize size = ldk_ui_graph_node_size(&measured);
     n->component = i;
     n->owner = S_GRAPH_LAYOUT_NONE;
     n->order = S_GRAPH_LAYOUT_NONE;
-    n->active = !subset || view->selected;
+    n->exec_parent = S_GRAPH_LAYOUT_NONE;
+    n->tree = S_GRAPH_LAYOUT_NONE;
     n->dp = vertical ? size.h : size.w;
     n->dc = vertical ? size.w : size.h;
     n->p = vertical ? view->position.y : view->position.x;
     n->c = vertical ? view->position.x : view->position.y;
     if (!isfinite(n->p) || !isfinite(n->c) || !isfinite(n->dp) ||
         !isfinite(n->dc) || n->dp <= 0.0f || n->dc <= 0.0f) goto cleanup;
+    n->original_p = n->p;
+    n->original_c = n->c;
     if (!n->active) continue;
-    ++active_count;
-    origin_p = fminf(origin_p, n->p);
-    origin_c = fminf(origin_c, n->c);
     for (u32 p = 0; p < view->pin_count; ++p)
     {
       LDKTypeRef type;
@@ -179,16 +242,60 @@ static bool s_editor_graph_auto_layout(LDKEditorGraphDemo *graph, bool vertical)
       }
     }
   }
+  /* A complete presentation group is a rigid layout unit. Reserve its
+   * unfolded bounds (including the graph widget's header and padding) even
+   * when folded, so unfolding cannot collide with another arranged unit.
+   * A partial box selection must never move its unselected members. */
+  if (vertical)
+    for (u32 i = 0; i < count; ++i)
+    {
+      SGraphLayoutNode *n = &nodes[i];
+      if (!n->group_id || n->unit != i) continue;
+      bool complete = true;
+      for (u32 j = 0; j < count; ++j)
+        if (nodes[j].group_id == n->group_id && nodes[j].active != n->active)
+          complete = false;
+      if (!complete) continue;
+      float min_p = INFINITY, min_c = INFINITY, max_p = -INFINITY, max_c = -INFINITY;
+      for (u32 j = i; j < count; ++j)
+      {
+        SGraphLayoutNode *member = &nodes[j];
+        if (member->group_id != n->group_id) continue;
+        LDKUISize size = ldk_ui_graph_node_size(&graph->nodes[j]);
+        min_p = fminf(min_p, member->p);
+        min_c = fminf(min_c, member->c);
+        max_p = fmaxf(max_p, member->p + size.h);
+        max_c = fmaxf(max_c, member->c + size.w);
+        member->unit = i;
+        if (j != i) member->active = false;
+      }
+      n->rigid = true;
+      n->anchor = true;
+      n->p = n->original_p = min_p - 72.0f;
+      n->c = n->original_c = min_c - 20.0f;
+      n->dp = max_p - min_p + 92.0f;
+      n->dc = fmaxf(240.0f, max_c - min_c + 40.0f);
+    }
+  for (u32 i = 0; i < count; ++i)
+  {
+    if (!nodes[i].active) continue;
+    ++active_count;
+    origin_p = fminf(origin_p, nodes[i].p);
+    origin_c = fminf(origin_c, nodes[i].c);
+  }
   for (u32 i = 0; i < graph->link_count; ++i)
   {
     const LDKUIGraphLink *link = &graph->links[i];
     u32 a = s_editor_graph_index(graph, link->from.node);
     u32 b = s_editor_graph_index(graph, link->to.node);
-    if (a >= count || b >= count || !nodes[a].active || !nodes[b].active) continue;
+    if (a >= count || b >= count) continue;
+    a = nodes[a].unit;
+    b = nodes[b].unit;
+    if (!nodes[a].active || !nodes[b].active || (a == b && nodes[a].rigid)) continue;
     LDKTypeRef type;
     bool execution = s_editor_graph_pin_type(graph, link->from, true, &type) && type == LDK_FIELD_VOID;
     if (execution) nodes[a].anchor = nodes[b].anchor = true;
-    edges[edge_count++] = (SGraphLayoutEdge){a, b, execution};
+    edges[edge_count++] = (SGraphLayoutEdge){a, b, link->from.pin, execution};
     ++nodes[b].incoming;
     u32 ra = s_editor_graph_layout_root(nodes, a);
     u32 rb = s_editor_graph_layout_root(nodes, b);
@@ -197,16 +304,60 @@ static bool s_editor_graph_auto_layout(LDKEditorGraphDemo *graph, bool vertical)
   for (u32 i = 0; i < count; ++i)
     if (nodes[i].active) nodes[i].component = s_editor_graph_layout_root(nodes, i);
 
+  /* Prefer execution branches in output-pin order, including Sequence's
+   * numbered outputs. This is a layout priority, never an execution change.
+   * The topological pass below still waits for data dependencies. */
+  if (vertical)
+  {
+    u32 priority = 0;
+    for (u32 e = 0; e < edge_count; ++e)
+      if (edges[e].execution) ++nodes[edges[e].to].exec_in;
+    for (u32 pass = 0; pass < 2u; ++pass)
+      for (u32 i = 0; i < count; ++i)
+      {
+        if (!nodes[i].active || nodes[i].done || (pass == 0u && nodes[i].exec_in)) continue;
+        u32 depth = 1u;
+        order[0] = i;
+        nodes[i].done = true;
+        nodes[i].priority = priority++;
+        while (depth)
+        {
+          u32 parent = order[depth - 1u], next = S_GRAPH_LAYOUT_NONE, pin = UINT32_MAX;
+          for (u32 e = 0; e < edge_count; ++e)
+          {
+            const SGraphLayoutEdge *edge = &edges[e];
+            if (!edge->execution || edge->from != parent || nodes[edge->to].done) continue;
+            if (next == S_GRAPH_LAYOUT_NONE || edge->pin < pin ||
+                (edge->pin == pin && edge->to < next))
+            {
+              next = edge->to;
+              pin = edge->pin;
+            }
+          }
+          if (next == S_GRAPH_LAYOUT_NONE) { --depth; continue; }
+          nodes[next].done = true;
+          nodes[next].priority = priority++;
+          order[depth++] = next;
+        }
+      }
+    for (u32 i = 0; i < count; ++i)
+    {
+      nodes[i].done = false;
+      nodes[i].exec_in = 0u;
+    }
+  }
+
   /* Stable topological order. Invalid/cyclic graphs remain arrangeable:
    * break cycles for layout purposes only, without modifying their links. */
   for (u32 k = 0; k < active_count; ++k)
   {
     u32 next = S_GRAPH_LAYOUT_NONE;
     for (u32 i = 0; i < count; ++i)
-      if (nodes[i].active && !nodes[i].done && !nodes[i].incoming)
+      if (nodes[i].active && !nodes[i].done && !nodes[i].incoming &&
+          (next == S_GRAPH_LAYOUT_NONE || nodes[i].priority < nodes[next].priority))
       {
         next = i;
-        break;
+        if (!vertical) break;
       }
     if (next == S_GRAPH_LAYOUT_NONE)
       for (u32 i = 0; i < count; ++i)
@@ -392,7 +543,7 @@ static bool s_editor_graph_auto_layout(LDKEditorGraphDemo *graph, bool vertical)
         if (!nodes[i].active) continue;
         for (u32 j = 0; j < count; ++j)
         {
-          if (nodes[j].active) continue;
+          if (nodes[j].active || nodes[j].unit != j) continue;
           if (s_editor_graph_layout_overlap(nodes[i].p, nodes[i].dp, nodes[j].p, nodes[j].dp) &&
               s_editor_graph_layout_overlap(nodes[i].c + shift, nodes[i].dc, nodes[j].c, nodes[j].dc))
           {
@@ -408,11 +559,33 @@ static bool s_editor_graph_auto_layout(LDKEditorGraphDemo *graph, bool vertical)
   }
   for (u32 i = 0; i < count; ++i)
     if (nodes[i].active && (!isfinite(nodes[i].p) || !isfinite(nodes[i].c + shift))) goto cleanup;
+  /* Check all member translations before committing any position. */
   for (u32 i = 0; i < count; ++i)
   {
-    if (!nodes[i].active) continue;
-    LDKUIPoint position = vertical ? (LDKUIPoint){nodes[i].c + shift, nodes[i].p} :
-        (LDKUIPoint){nodes[i].p, nodes[i].c + shift};
+    const SGraphLayoutNode *unit = &nodes[nodes[i].unit];
+    if (!unit->active || !unit->rigid) continue;
+    float x = graph->nodes[i].position.x + (unit->c + shift - unit->original_c);
+    float y = graph->nodes[i].position.y + (unit->p - unit->original_p);
+    if (!isfinite(x) || !isfinite(y)) goto cleanup;
+  }
+  for (u32 i = 0; i < count; ++i)
+  {
+    const SGraphLayoutNode *unit = &nodes[nodes[i].unit];
+    if (!unit->active) continue;
+    LDKUIPoint position;
+    if (unit->rigid)
+    {
+      position = (LDKUIPoint){graph->nodes[i].position.x + (unit->c + shift - unit->original_c),
+          graph->nodes[i].position.y + (unit->p - unit->original_p)};
+    }
+    else
+    {
+      position = vertical ? (LDKUIPoint){unit->c + shift, unit->p} :
+          (LDKUIPoint){unit->p, unit->c + shift};
+      if (graph->nodes[i].vertical_execution != vertical) graph->dirty = true;
+      graph->nodes[i].vertical_execution = vertical;
+      if (unit->sequence) graph->nodes[i].width = s_editor_graph_sequence_width(&graph->definitions[i], vertical);
+    }
     if (graph->nodes[i].position.x != position.x || graph->nodes[i].position.y != position.y)
     {
       graph->nodes[i].position = position;
@@ -431,4 +604,6 @@ cleanup:
 #undef S_GRAPH_LAYOUT_GAP
 #undef S_GRAPH_LAYOUT_FLOW_GAP
 #undef S_GRAPH_LAYOUT_COMPONENT_GAP
+#undef S_GRAPH_LAYOUT_TREE_GAP
+#undef S_GRAPH_LAYOUT_BRANCH_GAP
 #endif

@@ -106,8 +106,11 @@ typedef enum LDKScriptNodeKind
   LDK_SCRIPT_NODE_UI_FONT,
   LDK_SCRIPT_NODE_UI_TEXT_COLOR,
   LDK_SCRIPT_NODE_UI_COMBO,
+  LDK_SCRIPT_NODE_SEQUENCE,
   LDK_SCRIPT_NODE_COUNT
 } LDKScriptNodeKind;
+
+#define LDK_SCRIPT_SEQUENCE_CAPACITY 16u
 
 typedef enum LDKScriptPin
 {
@@ -123,7 +126,8 @@ typedef enum LDKScriptPin
   LDK_SCRIPT_PIN_FUNCTION_ARGUMENT = 16,
   LDK_SCRIPT_PIN_FUNCTION_RESULT = 32,
   LDK_SCRIPT_PIN_EXTRA_ARGUMENT = 64,
-  LDK_SCRIPT_PIN_EVENT_ARGUMENT = 96
+  LDK_SCRIPT_PIN_EVENT_ARGUMENT = 96,
+  LDK_SCRIPT_PIN_SEQUENCE_FIRST = 128
 } LDKScriptPin;
 
 typedef struct LDKScriptNode
@@ -141,6 +145,8 @@ typedef struct LDKScriptNode
   u32 variable_id;
   LDKTypeRef variable_type; /* Also configured collection type on Array nodes. */
   u32 input_count; /* zero means the original binary signature */
+  u32 sequence_count; /* Zero means two ordered execution outputs. */
+  u32 editor_group; /* Optional presentation-only group ID. */
 } LDKScriptNode;
 
 typedef struct LDKScriptLink
@@ -158,6 +164,14 @@ typedef struct LDKScriptVariable
   char initial[LDK_FUNCTION_STRING_CAPACITY];
 } LDKScriptVariable;
 
+typedef struct LDKScriptGroup
+{
+  u32 id;
+  bool folded;
+  char title[128];
+  char description[512];
+} LDKScriptGroup;
+
 /** Owning graph. Zero-initialize before use; clear when finished.
  * Do not shallow-copy. Reserve before writing elements, then update counts. */
 typedef struct LDKScript
@@ -167,6 +181,8 @@ typedef struct LDKScript
   LDKScriptVariable *variables;
   u32 node_count, link_count, variable_count;
   u32 node_capacity, link_capacity, variable_capacity;
+  LDKScriptGroup *groups;
+  u32 group_count, group_capacity;
 } LDKScript;
 
 typedef struct LDKScriptResult
@@ -813,6 +829,7 @@ LDK_API bool ldk_script_particle_clear(LDKEntity entity);
 /** Grow storage without changing counts. Existing elements remain valid by
  * index, not by address. On failure the graph still owns all allocated storage. */
 LDK_API bool ldk_script_reserve(LDKScript *script, u32 nodes, u32 links, u32 variables);
+LDK_API bool ldk_script_reserve_groups(LDKScript *script, u32 groups);
 /** Free owned storage and zero the graph. */
 LDK_API void ldk_script_clear(LDKScript *script);
 /** Replace a zero-initialized or owned destination with an independent copy.

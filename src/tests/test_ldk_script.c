@@ -123,6 +123,59 @@ static int test_script_roundtrip(void)
   return 0;
 }
 
+static int test_script_editor_groups(void)
+{
+  LDKScript graph = {0}, copy = {0}, loaded = {0};
+  LDKScriptResult result = {0};
+  ASSERT_TRUE(s_example(&graph));
+  ASSERT_TRUE(ldk_script_reserve_groups(&graph, 2u));
+  graph.group_count = 2u;
+  graph.groups[0] = (LDKScriptGroup){.id = 20u, .folded = true,
+      .title = "Calculate", .description = "Data and computation"};
+  graph.groups[1] = (LDKScriptGroup){.id = 21u, .title = "Output",
+      .description = ""};
+  graph.nodes[1].editor_group = 20u;
+  graph.nodes[2].editor_group = 20u;
+  graph.nodes[3].editor_group = 21u;
+  ASSERT_TRUE(ldk_script_validate(&graph, &result));
+  ASSERT_TRUE(ldk_script_copy(&copy, &graph));
+  ASSERT_TRUE(copy.groups != graph.groups);
+  ldk_script_clear(&graph);
+  ASSERT_EQ(copy.group_count, 2u);
+  ASSERT_EQ(copy.nodes[2].editor_group, 20u);
+  ASSERT_TRUE(copy.groups[0].folded);
+  const char *path = "ldk_script_editor_groups_test.script";
+  ASSERT_TRUE(ldk_script_save_file(path, &copy, &result));
+  FILE *file = fopen(path, "rb");
+  ASSERT_TRUE(file != NULL);
+  char text[8192];
+  size_t size = fread(text, 1, sizeof(text)-1u, file);
+  fclose(file);
+  remove(path);
+  text[size] = 0;
+  ASSERT_TRUE(ldk_script_from_tml(text, &loaded, &result));
+  ASSERT_EQ(loaded.group_count, 2u);
+  ASSERT_EQ(loaded.nodes[0].editor_group, 0u);
+  ASSERT_EQ(loaded.nodes[1].editor_group, 20u);
+  ASSERT_EQ(loaded.nodes[3].editor_group, 21u);
+  ASSERT_TRUE(loaded.groups[0].folded);
+  ASSERT_FALSE(loaded.groups[1].folded);
+  ASSERT_TRUE(!strcmp(loaded.groups[0].title, "Calculate"));
+  ASSERT_TRUE(!strcmp(loaded.groups[0].description, "Data and computation"));
+  ASSERT_TRUE(!strcmp(loaded.groups[1].title, "Output"));
+  ASSERT_EQ(loaded.groups[1].description[0], 0);
+  ASSERT_EQ(loaded.link_count, copy.link_count);
+  ASSERT_TRUE(!memcmp(loaded.links, copy.links, copy.link_count * sizeof(*copy.links)));
+  loaded.nodes[1].editor_group = 99u;
+  ASSERT_FALSE(ldk_script_validate(&loaded, &result));
+  loaded.nodes[1].editor_group = 20u;
+  loaded.groups[1].id = 20u;
+  ASSERT_FALSE(ldk_script_validate(&loaded, &result));
+  ldk_script_clear(&copy);
+  ldk_script_clear(&loaded);
+  return 0;
+}
+
 typedef struct TestPrints
 {
   u32 count;
@@ -145,9 +198,13 @@ static int test_script_execute(void)
   ASSERT_TRUE(s_example(&script));
   script.nodes[4] = (LDKScriptNode){9, LDK_SCRIPT_NODE_PRINT, 520, 140, 0};
   script.node_count++;
-  script.links[4] = (LDKScriptLink){10, 1, LDK_SCRIPT_PIN_EXEC_OUT, 9, LDK_SCRIPT_PIN_EXEC_IN};
+  script.nodes[script.node_count++] = (LDKScriptNode){.id = 12, .kind = LDK_SCRIPT_NODE_SEQUENCE};
+  script.links[0].from_node = 12;
+  script.links[0].from_pin = LDK_SCRIPT_PIN_SEQUENCE_FIRST;
+  script.links[4] = (LDKScriptLink){10, 12, LDK_SCRIPT_PIN_SEQUENCE_FIRST + 1u, 9, LDK_SCRIPT_PIN_EXEC_IN};
+  script.links[6] = (LDKScriptLink){13, 1, LDK_SCRIPT_PIN_EXEC_OUT, 12, LDK_SCRIPT_PIN_EXEC_IN};
   script.links[5] = (LDKScriptLink){11, 3, LDK_SCRIPT_PIN_FLOAT_OUT, 9, LDK_SCRIPT_PIN_FLOAT_A};
-  script.link_count += 2;
+  script.link_count += 3;
   XLogger *logger = ldk_module_get(LDK_MODULE_LOG);
   XLogger saved = *logger;
   TestPrints prints = {0};
@@ -554,6 +611,43 @@ static bool s_run_loop(const LDKScript *graph, LDKScriptResult *result, ScriptLo
   return ok;
 }
 
+static int test_script_sequence(void)
+{
+  LDKScript *graph = s_fixture_create(), *loaded = s_fixture_create();
+  ASSERT_TRUE(graph && loaded);
+  graph->nodes[0] = (LDKScriptNode){1, LDK_SCRIPT_NODE_SCENE_START};
+  graph->nodes[1] = (LDKScriptNode){.id = 2, .kind = LDK_SCRIPT_NODE_SEQUENCE, .sequence_count = 3};
+  graph->nodes[2] = (LDKScriptNode){3, LDK_SCRIPT_NODE_PRINT};
+  graph->nodes[3] = (LDKScriptNode){4, LDK_SCRIPT_NODE_PRINT};
+  strcpy(graph->nodes[2].literals[0], "1");
+  strcpy(graph->nodes[3].literals[0], "2");
+  graph->node_count = 4;
+  graph->links[0] = (LDKScriptLink){5, 1, LDK_SCRIPT_PIN_EXEC_OUT, 2, LDK_SCRIPT_PIN_EXEC_IN};
+  graph->links[1] = (LDKScriptLink){6, 2, LDK_SCRIPT_PIN_SEQUENCE_FIRST + 1u, 4, LDK_SCRIPT_PIN_EXEC_IN};
+  graph->links[2] = (LDKScriptLink){7, 2, LDK_SCRIPT_PIN_SEQUENCE_FIRST, 3, LDK_SCRIPT_PIN_EXEC_IN};
+  graph->links[3] = (LDKScriptLink){8, 2, LDK_SCRIPT_PIN_SEQUENCE_FIRST + 2u, 3, LDK_SCRIPT_PIN_EXEC_IN};
+  graph->link_count = 4;
+  LDKScriptResult result;
+  ASSERT_TRUE(ldk_script_validate(graph, &result));
+  graph->links[3].from_pin = LDK_SCRIPT_PIN_SEQUENCE_FIRST + 1u;
+  ASSERT_FALSE(ldk_script_validate(graph, &result));
+  ASSERT_TRUE(strstr(result.error, "Execution output") != NULL);
+  graph->links[3].from_pin = LDK_SCRIPT_PIN_SEQUENCE_FIRST + 2u;
+  const char *path = "ldk_script_sequence_test.script";
+  ASSERT_TRUE(ldk_script_save_file(path, graph, &result));
+  bool ok = ldk_script_load(path, loaded, &result);
+  remove(path);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(loaded->nodes[1].sequence_count, 3u);
+  ScriptLoopPrints prints = {0};
+  ASSERT_TRUE(s_run_loop(loaded, &result, &prints));
+  ASSERT_EQ(prints.count, 3u);
+  ASSERT_TRUE(prints.values[0] == 1 && prints.values[1] == 2 && prints.values[2] == 1);
+  s_fixture_destroy(loaded);
+  s_fixture_destroy(graph);
+  return 0;
+}
+
 static int test_script_range_branch(void)
 {
   LDKScript *graph = s_fixture_create();
@@ -635,16 +729,18 @@ static int test_script_prepared_inputs(void)
   graph->nodes[5] = (LDKScriptNode){6, LDK_SCRIPT_NODE_PRINT};
   graph->nodes[6] = (LDKScriptNode){7, LDK_SCRIPT_NODE_PRINT};
   strcpy(graph->nodes[6].literals[0], "99");
-  graph->node_count = 7u;
+  graph->nodes[7] = (LDKScriptNode){.id = 8, .kind = LDK_SCRIPT_NODE_SEQUENCE};
+  graph->node_count = 8u;
   const LDKScriptLink links[] = {
       {10, 1, LDK_SCRIPT_PIN_EXEC_OUT, 2, LDK_SCRIPT_PIN_EXEC_IN},
       {11, 2, LDK_SCRIPT_PIN_EXEC_BODY, 3, LDK_SCRIPT_PIN_EXEC_IN},
-      {12, 3, LDK_SCRIPT_PIN_EXEC_BODY, 6, LDK_SCRIPT_PIN_EXEC_IN},
+      {12, 8, LDK_SCRIPT_PIN_SEQUENCE_FIRST, 6, LDK_SCRIPT_PIN_EXEC_IN},
       {13, 3, LDK_SCRIPT_PIN_FLOAT_OUT, 4, LDK_SCRIPT_PIN_EXTRA_ARGUMENT},
       {14, 2, LDK_SCRIPT_PIN_FLOAT_OUT, 4, LDK_SCRIPT_PIN_FLOAT_A},
       {15, 4, LDK_SCRIPT_PIN_FLOAT_OUT, 5, LDK_SCRIPT_PIN_FLOAT_A},
       {16, 5, LDK_SCRIPT_PIN_FLOAT_OUT, 6, LDK_SCRIPT_PIN_FLOAT_A},
-      {17, 3, LDK_SCRIPT_PIN_EXEC_BODY, 7, LDK_SCRIPT_PIN_EXEC_IN},
+      {17, 8, LDK_SCRIPT_PIN_SEQUENCE_FIRST + 1u, 7, LDK_SCRIPT_PIN_EXEC_IN},
+      {18, 3, LDK_SCRIPT_PIN_EXEC_BODY, 8, LDK_SCRIPT_PIN_EXEC_IN},
   };
   memcpy(graph->links, links, sizeof(links));
   graph->link_count = sizeof(links) / sizeof(links[0]);
@@ -3276,6 +3372,7 @@ int main(void)
       X_TEST(test_script_dynamic_string_array),
       X_TEST(test_script_empty_roundtrip),
       X_TEST(test_script_roundtrip),
+      X_TEST(test_script_editor_groups),
       X_TEST(test_script_execute),
       X_TEST(test_script_invalid),
       X_TEST(test_script_reflected_functions),
@@ -3301,6 +3398,7 @@ int main(void)
       X_TEST(test_script_rhi_without_engine),
       X_TEST(test_script_reference_literals),
       X_TEST(test_script_entity_audio_nodes),
+      X_TEST(test_script_sequence),
       X_TEST(test_script_range_branch),
       X_TEST(test_script_prepared_inputs),
       X_TEST(test_script_operators),

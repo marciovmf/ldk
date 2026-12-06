@@ -25,7 +25,8 @@
 #define S_GRAPH_FUNCTION_PIN_CAPACITY (LDK_FUNCTION_PARAMETER_CAPACITY + LDK_FUNCTION_OUTPUT_CAPACITY + 2u)
 
 static const LDKUIGraphPin s_start_pins[] = {
-    {LDK_SCRIPT_PIN_EXEC_OUT, "Exec", S_GRAPH_EXEC_COLOR, true},
+    {.id = LDK_SCRIPT_PIN_EXEC_OUT, .label = "Exec",
+        .color = S_GRAPH_EXEC_COLOR, .output = true, .execution = true},
 };
 static const LDKUIGraphPin s_float_pins[] = {
     {LDK_SCRIPT_PIN_FLOAT_OUT, "Value", S_GRAPH_FLOAT_COLOR, true},
@@ -39,8 +40,10 @@ static const LDKUIGraphPin s_add_pins[] = {
     {LDK_SCRIPT_PIN_FLOAT_OUT, "Result", S_GRAPH_FLOAT_COLOR, true},
 };
 static const LDKUIGraphPin s_print_pins[] = {
-    {LDK_SCRIPT_PIN_EXEC_IN, "Exec", S_GRAPH_EXEC_COLOR, false},
-    {LDK_SCRIPT_PIN_EXEC_OUT, "Then", S_GRAPH_EXEC_COLOR, true},
+    {.id = LDK_SCRIPT_PIN_EXEC_IN, .label = "Exec",
+        .color = S_GRAPH_EXEC_COLOR, .execution = true},
+    {.id = LDK_SCRIPT_PIN_EXEC_OUT, .label = "Then",
+        .color = S_GRAPH_EXEC_COLOR, .output = true, .execution = true},
     {LDK_SCRIPT_PIN_FLOAT_A, "Value", S_GRAPH_FLOAT_COLOR, false},
 };
 
@@ -86,10 +89,13 @@ typedef struct LDKEditorGraphDemo
   LDKUIGraphState view;
   LDKEditorContext *editor;
   bool readonly;
+  bool horizontal_execution; /* Default presentation for newly added nodes. */
   LDKEditorGraphValueInput value_input;
   LDKEditorGraphQuickAdd quick_add;
   LDKUIGraphNode *nodes;
   LDKScriptNode *definitions;
+  LDKScriptGroup *groups;
+  u32 group_count, group_capacity;
   LDKUIGraphPin (*function_pins)[S_GRAPH_FUNCTION_PIN_CAPACITY];
   char (*function_labels)[S_GRAPH_FUNCTION_PIN_CAPACITY][160];
   LDKUIGraphLink *links;
@@ -99,6 +105,7 @@ typedef struct LDKEditorGraphDemo
   u32 variable_menu_id;
   u32 variable_count;
   char (*variable_titles)[LDK_FUNCTION_NAME_CAPACITY + 32u];
+  LDKUIGraphPinRef pending_from, pending_to;
   u32 configure_node;
   LDKScriptNode configure_definition;
   u32 node_count;
@@ -115,16 +122,32 @@ static bool s_graph_window_ready;
 static float s_graph_sidebar_width;
 static float s_graph_variable_type_width = 100.0f;
 
+#define S_GRAPH_CONNECTION_POPUP_ID 0x4752434Eu
 #define S_GRAPH_VARIABLE_POPUP_ID 0x47525641u
 #define S_GRAPH_VARIABLE_CREATE_POPUP_ID 0x47525642u
 
 /* Presentation arrays are owned by the editor. Grow them together so that
  * allocation failure cannot leave parallel arrays with different capacities.
  * Pins and labels are rebuilt immediately before each graph draw. */
+static void s_editor_graph_release_capture(LDKEditorGraphDemo *graph)
+{
+  if (graph->view.mouse_captured)
+  {
+    ldk_os_mouse_capture_end();
+    graph->view.mouse_captured = false;
+    graph->view.interaction = LDK_UI_GRAPH_IDLE;
+    if (graph->editor && graph->editor->ui.active_id == graph->view.capture_id)
+      graph->editor->ui.active_id = 0;
+    graph->view.capture_id = 0;
+  }
+}
+
 static void s_editor_graph_clear(LDKEditorGraphDemo *graph)
 {
+  s_editor_graph_release_capture(graph);
   free(graph->nodes);
   free(graph->definitions);
+  free(graph->groups);
   free(graph->function_pins);
   free(graph->function_labels);
   free(graph->links);
@@ -143,7 +166,21 @@ void ldki_editor_graph_terminate(void)
 
 void ldki_editor_graph_window_closed(void)
 {
+  s_editor_graph_release_capture(&s_graph);
+  if (s_graph.editor) ldk_ui_close_popup(&s_graph.editor->ui, S_GRAPH_CONNECTION_POPUP_ID);
   s_graph_window_ready = false;
+}
+
+void ldki_editor_graph_capture_stop(void)
+{
+  s_editor_graph_release_capture(&s_graph);
+}
+
+void ldki_editor_graph_frame_end(LDKEditorContext *editor)
+{
+  if (s_graph.view.last_frame != editor->ui.frame_index ||
+      !ldki_editor_window_is_focused(editor, LDK_EDITOR_WINDOW_GRAPH))
+    s_editor_graph_release_capture(&s_graph);
 }
 
 static u32 s_editor_graph_grow_capacity(u32 capacity, u32 required)
@@ -161,6 +198,20 @@ static u32 s_editor_graph_grow_capacity(u32 capacity, u32 required)
 static void *s_editor_graph_allocate(u32 count, size_t stride)
 {
   return count && (size_t)count <= SIZE_MAX / stride ? calloc(count, stride) : NULL;
+}
+
+static bool s_editor_graph_reserve_groups(LDKEditorGraphDemo *graph, u32 required)
+{
+  if (required <= graph->group_capacity) return true;
+  u32 capacity = s_editor_graph_grow_capacity(graph->group_capacity, required);
+  LDKScriptGroup *groups = s_editor_graph_allocate(capacity, sizeof(*groups));
+  if (!groups) return false;
+  if (graph->group_count)
+    memcpy(groups, graph->groups, (size_t)graph->group_count * sizeof(*groups));
+  free(graph->groups);
+  graph->groups = groups;
+  graph->group_capacity = capacity;
+  return true;
 }
 
 static bool s_editor_graph_reserve_nodes(LDKEditorGraphDemo *graph, u32 required)
@@ -293,7 +344,8 @@ static bool s_editor_graph_add(LDKEditorGraphDemo *graph,
   u32 index = graph->node_count++;
   LDKUIGraphNode *node = &graph->nodes[index];
   *node = (LDKUIGraphNode){.id = ++graph->next_id,
-      .position = position, .width = 180.0f};
+      .position = position, .width = 180.0f,
+      .vertical_execution = !graph->horizontal_execution};
   graph->values[index][0] = 0;
   graph->definitions[index] = (LDKScriptNode){.kind = kind};
   if (ldk_script_node_is_collection(kind))
@@ -351,6 +403,7 @@ static bool s_editor_graph_add(LDKEditorGraphDemo *graph,
   }
   graph->dirty = true;
   graph->view.box_selection = false;
+  graph->view.selected_group = 0;
   graph->view.selected_node = node->id;
   graph->view.selected_link = 0;
   return true;
@@ -622,6 +675,8 @@ static bool s_editor_graph_pin_type(LDKEditorGraphDemo *graph, LDKUIGraphPinRef 
       ldk_script_node_pin_type(&graph->definitions[i], ref.pin, output, type);
 }
 
+#include "ldk_editor_graph_layout.h"
+
 static rgba32 s_editor_graph_link_color(LDKEditorGraphDemo *graph, LDKUIGraphPinRef from)
 {
   LDKTypeRef type;
@@ -664,8 +719,9 @@ static void s_editor_graph_function_pin(LDKEditorGraphDemo *graph, u32 index,
   else
     snprintf(label, sizeof(graph->function_labels[index][p]), "%s (%s)", name,
         s_editor_graph_type_name(type));
-  graph->function_pins[index][p] = (LDKUIGraphPin){id, label,
-      s_editor_graph_type_color(type), output, 0.0f};
+  graph->function_pins[index][p] = (LDKUIGraphPin){.id = id, .label = label,
+      .color = s_editor_graph_type_color(type), .output = output,
+      .execution = type == LDK_FIELD_VOID};
   if (!output && !s_editor_graph_pin_connected(graph, node->id, id))
     graph->function_pins[index][p].widget_width = s_editor_graph_widget_width(type);
 }
@@ -747,6 +803,23 @@ static void s_editor_graph_functions_refresh(LDKEditorGraphDemo *graph)
         if (trigger)
           s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_FUNCTION_RESULT,
               "Success", LDK_FIELD_BOOL, true);
+      }
+      continue;
+    }
+    if (definition->kind == LDK_SCRIPT_NODE_SEQUENCE)
+    {
+      node->title = "Sequence";
+      node->width = s_editor_graph_sequence_width(definition, node->vertical_execution);
+      node->body_height = 30.0f;
+      node->pins = graph->function_pins[i];
+      node->pin_count = 0;
+      s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_EXEC_IN, "Exec", LDK_FIELD_VOID, false);
+      u32 count = definition->sequence_count ? definition->sequence_count : 2u;
+      for (u32 p = 0; p < count && p < LDK_SCRIPT_SEQUENCE_CAPACITY; ++p)
+      {
+        char label[16];
+        snprintf(label, sizeof(label), "%u", p + 1u);
+        s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_SEQUENCE_FIRST + p, label, LDK_FIELD_VOID, true);
       }
       continue;
     }
@@ -870,11 +943,108 @@ static bool s_editor_graph_can_connect(
   for (u32 i = 0; i < graph->link_count; ++i)
   {
     const LDKUIGraphLink *link = &graph->links[i];
-    // Input pins accept one source; output pins can fan out.
-    if (link->to.node == to.node && link->to.pin == to.pin)
+    if (link->to.node == to.node && link->to.pin == to.pin &&
+        (to_type != LDK_FIELD_VOID || (link->from.node == from.node && link->from.pin == from.pin)))
       return false;
   }
   return true;
+}
+
+/* Return the occupied execution output, if any. */
+static u32 s_editor_graph_execution_link(LDKEditorGraphDemo *graph, LDKUIGraphPinRef from)
+{
+  LDKTypeRef type;
+  if (s_editor_graph_pin_type(graph, from, true, &type) && type == LDK_FIELD_VOID)
+    for (u32 i = 0; i < graph->link_count; ++i)
+      if (graph->links[i].from.node == from.node && graph->links[i].from.pin == from.pin)
+        return i;
+  return graph->link_count;
+}
+
+static bool s_editor_graph_append_link(LDKEditorGraphDemo *graph, LDKUIGraphPinRef from,
+    LDKUIGraphPinRef to)
+{
+  if (graph->link_count == UINT32_MAX || graph->next_id >= UINT32_MAX - 1u ||
+      !s_editor_graph_reserve_links(graph, graph->link_count + 1u)) return false;
+  graph->links[graph->link_count++] = (LDKUIGraphLink){.id = ++graph->next_id,
+      .from = from, .to = to, .color = s_editor_graph_link_color(graph, from)};
+  graph->dirty = true;
+  return true;
+}
+
+static void s_editor_graph_connection_popup(LDKEditorGraphDemo *graph, LDKUIContext *ui, bool readonly)
+{
+  if (readonly || (ui->keyboard && ldk_os_keyboard_key_down((LDKKeyboardState *)ui->keyboard, LDK_KEYCODE_ESCAPE)))
+    ldk_ui_close_popup(ui, S_GRAPH_CONNECTION_POPUP_ID);
+  if (!ldk_ui_begin_popup(ui, S_GRAPH_CONNECTION_POPUP_ID)) return;
+  LDKUIGraphPinRef from = graph->pending_from, to = graph->pending_to;
+  u32 occupied = s_editor_graph_execution_link(graph, from);
+  if (occupied == graph->link_count || !s_editor_graph_can_connect(from, to, graph))
+  {
+    ldk_ui_close_current_popup(ui);
+    ldk_ui_end_popup(ui);
+    return;
+  }
+  LDKUIGraphLink old = graph->links[occupied];
+  u32 index = s_editor_graph_index(graph, old.to.node);
+  bool append = index < graph->node_count && graph->definitions[index].kind == LDK_SCRIPT_NODE_SEQUENCE;
+  u32 count = append ? graph->definitions[index].sequence_count : 0u;
+  if (!count) count = 2u;
+  /* Appending to a shared Sequence would also change its other callers. */
+  if (append)
+  {
+    u32 sources = 0;
+    for (u32 i = 0; i < graph->link_count; ++i)
+      if (graph->links[i].to.node == old.to.node && graph->links[i].to.pin == old.to.pin)
+        ++sources;
+    append = sources == 1u && count < LDK_SCRIPT_SEQUENCE_CAPACITY && old.to.node != to.node;
+  }
+  ldk_ui_label(ui, "Execution output already connected");
+  if (ldk_ui_button(ui, "Replace Connection"))
+  {
+    graph->links[occupied].to = to;
+    graph->dirty = true;
+    ldk_ui_close_current_popup(ui);
+  }
+  else
+  {
+    bool insert = ldk_ui_button(ui, append ? "Append to Sequence" : "Insert Sequence");
+    if (insert)
+    {
+      bool ok = false;
+      if (append && count < LDK_SCRIPT_SEQUENCE_CAPACITY)
+      {
+        LDKUIGraphPinRef next = {old.to.node, LDK_SCRIPT_PIN_SEQUENCE_FIRST + count};
+        if (next.node != to.node && s_editor_graph_append_link(graph, next, to))
+        {
+          graph->definitions[index].sequence_count = count + 1u;
+          graph->links[graph->link_count - 1u].color = S_GRAPH_EXEC_COLOR;
+          ok = true;
+        }
+      }
+      else if (!append && graph->next_id <= UINT32_MAX - 4u && graph->link_count <= UINT32_MAX - 2u &&
+          s_editor_graph_reserve_links(graph, graph->link_count + 2u))
+      {
+        u32 source = s_editor_graph_index(graph, from.node);
+        LDKUIPoint pos = graph->nodes[source].position;
+        if (graph->nodes[source].vertical_execution)
+          pos.y += ldk_ui_graph_node_size(&graph->nodes[source]).h + 60.0f;
+        else pos.x += graph->nodes[source].width + 60.0f;
+        if (s_editor_graph_add(graph, LDK_SCRIPT_NODE_SEQUENCE, pos))
+        {
+          u32 id = graph->nodes[graph->node_count - 1u].id;
+          graph->links[occupied].to = (LDKUIGraphPinRef){id, LDK_SCRIPT_PIN_EXEC_IN};
+          s_editor_graph_append_link(graph, (LDKUIGraphPinRef){id, LDK_SCRIPT_PIN_SEQUENCE_FIRST}, old.to);
+          s_editor_graph_append_link(graph, (LDKUIGraphPinRef){id, LDK_SCRIPT_PIN_SEQUENCE_FIRST + 1u}, to);
+          ok = true;
+        }
+      }
+      if (!ok) ldk_log_error("[Graph] Cannot insert execution sequence.\n");
+      ldk_ui_close_current_popup(ui);
+    }
+    else if (ldk_ui_button(ui, "Cancel")) ldk_ui_close_current_popup(ui);
+  }
+  ldk_ui_end_popup(ui);
 }
 
 /* The graph only adapts its temporary call-value representation and the
@@ -1095,6 +1265,33 @@ static void s_editor_graph_configure_builtin(LDKUIContext *ui, LDKUIId id,
 {
   const LDKScriptNode *node = &graph->definitions[index];
   LDKScriptNode candidate = *node;
+  if (node->kind == LDK_SCRIPT_NODE_SEQUENCE)
+  {
+    const char *labels[LDK_SCRIPT_SEQUENCE_CAPACITY];
+    char text[LDK_SCRIPT_SEQUENCE_CAPACITY][24];
+    u32 counts[LDK_SCRIPT_SEQUENCE_CAPACITY], count = 0, selected = 0;
+    u32 current = node->sequence_count ? node->sequence_count : 2u;
+    for (u32 n = 2; n <= LDK_SCRIPT_SEQUENCE_CAPACITY; ++n)
+    {
+      candidate.sequence_count = n;
+      if (!s_editor_graph_configuration_compatible(graph, index, &candidate)) continue;
+      if (n == current) selected = count;
+      counts[count] = n;
+      snprintf(text[count], sizeof(text[count]), "Outputs: %u", n);
+      labels[count] = text[count];
+      ++count;
+    }
+    if (count)
+    {
+      u32 next = ldk_ui_widget_combo_box(ui, id, labels, count, selected, rect);
+      if (next < count && next != selected)
+      {
+        candidate.sequence_count = counts[next];
+        s_editor_graph_configure(graph, index, &candidate);
+      }
+    }
+    return;
+  }
   if (ldk_script_node_is_collection(node->kind))
   {
     u32 available = ldk_script_collection_element_type_count();
@@ -1463,6 +1660,46 @@ static bool s_editor_graph_has_selection(const LDKEditorGraphDemo *graph)
   return false;
 }
 
+static void s_editor_graph_groups_prune(LDKEditorGraphDemo *graph)
+{
+  for (u32 g = graph->group_count; g > 0; --g)
+  {
+    u32 index = g - 1u;
+    u32 id = graph->groups[index].id;
+    bool used = false;
+    for (u32 i = 0; i < graph->node_count; ++i)
+      if (graph->nodes[i].group_id == id) { used = true; break; }
+    if (used) continue;
+    if (graph->view.selected_group == id) graph->view.selected_group = 0;
+    --graph->group_count;
+    memmove(&graph->groups[index], &graph->groups[index+1u],
+        (size_t)(graph->group_count-index) * sizeof(*graph->groups));
+    graph->dirty = true;
+  }
+}
+
+static bool s_editor_graph_group_selection(LDKEditorGraphDemo *graph)
+{
+  if (!graph->view.box_selection) return false;
+  u32 count = 0;
+  for (u32 i = 0; i < graph->node_count; ++i)
+  {
+    if (!graph->nodes[i].selected) continue;
+    if (graph->nodes[i].group_id) return false; /* No nested/overlapping membership. */
+    ++count;
+  }
+  if (!count || graph->next_id >= UINT32_MAX-1u ||
+      !s_editor_graph_reserve_groups(graph, graph->group_count+1u)) return false;
+  LDKScriptGroup *group = &graph->groups[graph->group_count++];
+  *group = (LDKScriptGroup){.id = ++graph->next_id};
+  snprintf(group->title, sizeof(group->title), "Group %u", group->id);
+  for (u32 i = 0; i < graph->node_count; ++i)
+    if (graph->nodes[i].selected) graph->nodes[i].group_id = group->id;
+  graph->view.selected_group = group->id;
+  graph->dirty = true;
+  return true;
+}
+
 static void s_editor_graph_delete(LDKEditorGraphDemo *graph)
 {
   bool removed = false;
@@ -1503,6 +1740,8 @@ static void s_editor_graph_delete(LDKEditorGraphDemo *graph)
   graph->view.box_selection = false;
   graph->view.selected_node = 0;
   graph->view.selected_link = 0;
+  graph->view.selected_group = 0;
+  s_editor_graph_groups_prune(graph);
 }
 
 static bool s_editor_graph_spawn(LDKEditorGraphDemo *graph,
@@ -1547,11 +1786,15 @@ static bool s_editor_graph_discard(LDKEditorContext *editor)
 
 static bool s_editor_graph_export(const LDKEditorGraphDemo *graph, LDKScript *script)
 {
-  if (!ldk_script_reserve(script, graph->node_count, graph->link_count, graph->variable_count))
+  if (!ldk_script_reserve(script, graph->node_count, graph->link_count, graph->variable_count) ||
+      !ldk_script_reserve_groups(script, graph->group_count))
     return false;
   script->node_count = graph->node_count;
   script->link_count = graph->link_count;
   script->variable_count = graph->variable_count;
+  script->group_count = graph->group_count;
+  if (graph->group_count)
+    memcpy(script->groups, graph->groups, (size_t)graph->group_count * sizeof(*script->groups));
   if (graph->variable_count)
     memcpy(script->variables, graph->variables, (size_t)graph->variable_count * sizeof(graph->variables[0]));
   for (u32 i = 0; i < graph->node_count; ++i)
@@ -1562,6 +1805,7 @@ static bool s_editor_graph_export(const LDKEditorGraphDemo *graph, LDKScript *sc
     out->id = n->id;
     out->x = n->position.x;
     out->y = n->position.y;
+    out->editor_group = n->group_id;
     if (out->kind == LDK_SCRIPT_NODE_FLOAT)
     {
       char *end;
@@ -1624,7 +1868,8 @@ static bool s_editor_graph_import(LDKEditorGraphDemo *graph,
   graph = &imported;
   if (!s_editor_graph_reserve_nodes(graph, script->node_count) ||
       !s_editor_graph_reserve_links(graph, script->link_count) ||
-      !s_editor_graph_reserve_variables(graph, script->variable_count))
+      !s_editor_graph_reserve_variables(graph, script->variable_count) ||
+      !s_editor_graph_reserve_groups(graph, script->group_count))
   {
     s_editor_graph_clear(graph);
     return false;
@@ -1633,6 +1878,11 @@ static bool s_editor_graph_import(LDKEditorGraphDemo *graph,
   graph->view.zoom = 1.0f;
   graph->path = path;
   u32 max_id = 0;
+  graph->group_count = script->group_count;
+  if (script->group_count)
+    memcpy(graph->groups, script->groups, (size_t)script->group_count * sizeof(*graph->groups));
+  for (u32 i = 0; i < graph->group_count; ++i)
+    if (graph->groups[i].id > max_id) max_id = graph->groups[i].id;
   graph->variable_count = script->variable_count;
   if (script->variable_count)
     memcpy(graph->variables, script->variables, (size_t)script->variable_count * sizeof(script->variables[0]));
@@ -1647,6 +1897,7 @@ static bool s_editor_graph_import(LDKEditorGraphDemo *graph,
       return false;
     }
     graph->nodes[i].id = n->id;
+    graph->nodes[i].group_id = n->editor_group;
     graph->definitions[i] = *n;
     if (n->id > max_id) max_id = n->id;
     if (n->kind == LDK_SCRIPT_NODE_FLOAT)
@@ -1664,6 +1915,7 @@ static bool s_editor_graph_import(LDKEditorGraphDemo *graph,
   }
   graph->next_id = max_id;
   graph->view.selected_node = 0;
+  graph->view.fit_requested = true;
   graph->dirty = false;
   s_editor_graph_clear(destination);
   *destination = imported;
@@ -2496,11 +2748,11 @@ static void s_editor_graph_quick_add_show(LDKEditorContext *editor,
     bool double_click = false;
     /* A left-button pan may capture the canvas on mouse-down. Count only
      * completed clicks that did not become drags. */
-    bool canvas_target = available && over && ui->hot_id == canvas_id &&
-        ui->focused_id == canvas_id && !graph->view.selected_node &&
-        !graph->view.selected_link;
     bool canvas_pan = graph->view.interaction == LDK_UI_GRAPH_PAN &&
         graph->view.capture_id == canvas_id && ui->active_id == canvas_id;
+    bool canvas_target = available && over && ui->hot_id == canvas_id &&
+        ui->focused_id == canvas_id && (canvas_pan ||
+        (!graph->view.selected_node && !graph->view.selected_link));
     if (!available || !mouse ||
         graph->view.interaction == LDK_UI_GRAPH_BOX_SELECT ||
         (keyboard && ldk_os_keyboard_key_is_pressed(keyboard, LDK_KEYCODE_SHIFT)) ||
@@ -2524,7 +2776,7 @@ static void s_editor_graph_quick_add_show(LDKEditorContext *editor,
       {
         float dx = cursor.x - quick->click_origin.x;
         float dy = cursor.y - quick->click_origin.y;
-        if (!canvas_target || (!idle && !canvas_pan) ||
+        if (graph->view.pan_dragged || !canvas_target || (!idle && !canvas_pan) ||
             (ui->active_id && !canvas_pan) || dx * dx + dy * dy > 36.0f)
         {
           quick->last_click_ticks = 0;
@@ -2683,12 +2935,38 @@ static void s_editor_graph_sidebar_show(LDKEditorContext *editor,
     ldk_ui_set_next_height(ui, ldk_ui_px(height));
     scroll = ldk_ui_begin_scrollview(ui, scroll,
         LDK_UI_SCROLL_VERTICAL | LDK_UI_SCROLL_IF_NEEDED);
+    for (u32 i = 0; i < graph->group_count; ++i)
+    {
+      LDKScriptGroup *group = &graph->groups[i];
+      if (group->id != graph->view.selected_group) continue;
+      ldk_ui_push_id_u32(ui, group->id);
+      ldk_ui_begin_disabled(ui, readonly);
+      ldk_ui_label(ui, "Group title");
+      if (ldk_ui_input_box(ui, group->title, sizeof(group->title)) & LDK_UI_INPUT_BOX_CHANGED)
+        graph->dirty = true;
+      ldk_ui_label(ui, "Group description");
+      if (ldk_ui_input_box(ui, group->description, sizeof(group->description)) & LDK_UI_INPUT_BOX_CHANGED)
+        graph->dirty = true;
+      if (ldk_ui_button(ui, group->folded ? "Unfold group" : "Fold group"))
+      {
+        group->folded = !group->folded;
+        graph->dirty = true;
+      }
+      if (ldk_ui_button(ui, "Ungroup"))
+      {
+        for (u32 n = 0; n < graph->node_count; ++n)
+          if (graph->nodes[n].group_id == group->id) graph->nodes[n].group_id = 0;
+        s_editor_graph_groups_prune(graph);
+      }
+      ldk_ui_end_disabled(ui);
+      ldk_ui_pop_id(ui);
+      ldk_ui_horizontal_line(ui);
+      break;
+    }
     s_editor_graph_variables_show(editor, graph, ui, readonly);
     ldk_ui_end_scrollview(ui);
   }
 }
-
-#include "ldk_editor_graph_layout.h"
 
 static void s_editor_graph_toolbar_show(LDKEditorContext *editor,
     LDKEditorGraphDemo *graph, bool readonly)
@@ -2728,11 +3006,8 @@ static void s_editor_graph_toolbar_show(LDKEditorContext *editor,
     s_editor_graph_delete(graph);
   ldk_ui_end_disabled(ui);
   ldk_ui_set_next_width(ui, ldk_ui_px(button_width));
-  if (ldk_ui_button(ui, "Reset view"))
-  {
-    graph->view.pan = (LDKUIPoint){0};
-    graph->view.zoom = 1.0f;
-  }
+  if (ldk_ui_button(ui, "Fit View"))
+    graph->view.fit_requested = true;
   ldk_ui_end_disabled(ui);
   ldk_ui_end_horizontal(ui);
 
@@ -2740,11 +3015,20 @@ static void s_editor_graph_toolbar_show(LDKEditorContext *editor,
   ldk_ui_begin_horizontal(ui);
   ldk_ui_begin_disabled(ui, readonly || !graph->node_count ||
       graph->view.interaction != LDK_UI_GRAPH_IDLE);
-  float layout_width = fmaxf(0.0f, fminf(168.0f, (width - spacing) * 0.5f));
+  float layout_width = fmaxf(0.0f, fminf(168.0f, (width - 2.0f * spacing) / 3.0f));
   ldk_ui_set_next_width(ui, ldk_ui_px(layout_width));
   bool vertical = ldk_ui_button(ui, "Auto Layout V");
   ldk_ui_set_next_width(ui, ldk_ui_px(layout_width));
   bool horizontal = ldk_ui_button(ui, "Auto Layout H");
+  ldk_ui_set_next_width(ui, ldk_ui_px(layout_width));
+  if (ldk_ui_button(ui, "Reset view"))
+  {
+    graph->view.pan = (LDKUIPoint){0};
+    graph->view.zoom = 1.0f;
+    graph->view.fit_requested = false;
+    graph->view.focus_ticks = 0;
+    graph->view.link_click_ticks = 0;
+  }
   ldk_ui_end_disabled(ui);
   ldk_ui_end_horizontal(ui);
   if (vertical || horizontal)
@@ -2752,6 +3036,8 @@ static void s_editor_graph_toolbar_show(LDKEditorContext *editor,
     s_editor_graph_functions_refresh(graph);
     if (!s_editor_graph_auto_layout(graph, vertical))
       ldki_editor_log_error(editor, "Cannot arrange graph nodes.");
+    else if (!graph->view.box_selection)
+      graph->horizontal_execution = !vertical;
   }
 }
 
@@ -2835,27 +3121,55 @@ void ldki_editor_graph_window_show(LDKEditor *opaque_editor, void *data)
           state == LDK_SCRIPT_DEBUG_EXECUTED ? ui->theme.colors[LDK_UI_COLOR_ICON_SUCCESS] : 0;
     }
     ldk_ui_set_next_height(ui, ldk_ui_px(canvas_height));
+    graph->view.mouse_window = editor->camera_navigation_captured ? NULL : editor->window;
+    graph->view.mouse_scale = editor->ui_frame_scale;
+    LDKUIGraphGroup *groups = graph->group_count ? x_arena_alloc(ui->frame_arena,
+        (size_t)graph->group_count * sizeof(*groups)) : NULL;
+    if (groups)
+      for (u32 i = 0; i < graph->group_count; ++i)
+        groups[i] = (LDKUIGraphGroup){graph->groups[i].id, graph->groups[i].title,
+            graph->groups[i].description, graph->groups[i].folded};
+    graph->view.groups = groups;
+    graph->view.group_count = groups ? graph->group_count : 0;
     LDKUIGraphResult result = ldk_ui_graph_ex(ui, &graph->view, graph->nodes,
         graph->node_count, graph->links, graph->link_count, s_editor_graph_body,
         s_editor_graph_pin_widget, s_editor_graph_can_connect, graph);
     LDKUIRect canvas_rect = ui->last_rect;
     LDKUIId canvas_id = ui->last_id;
     s_editor_graph_apply_configuration(graph);
+    if (result.group_changed && groups)
+    {
+      for (u32 i = 0; i < graph->group_count; ++i)
+        graph->groups[i].folded = groups[i].folded;
+      graph->dirty = true;
+    }
+    graph->view.groups = NULL;
+    graph->view.group_count = 0;
     if (result.node_moved)
       graph->dirty = true;
-    if (result.link_requested &&
+    if (!readonly && graph->view.interaction == LDK_UI_GRAPH_IDLE &&
+        ui->focused_id == canvas_id && !ui->input_box_id && !ui->active_id && ui->keyboard &&
+        (!ui->open_popups || x_array_ldk_ui_id_is_empty(ui->open_popups)) &&
+        ldk_os_keyboard_key_is_pressed((LDKKeyboardState *)ui->keyboard, LDK_KEYCODE_CONTROL) &&
+        ldk_os_keyboard_key_down((LDKKeyboardState *)ui->keyboard, LDK_KEYCODE_G))
+    {
+      if (!s_editor_graph_group_selection(graph))
+        ldki_editor_log_warning(editor, "Select ungrouped nodes to create a group.");
+    }
+    if (!readonly && (result.link_requested || result.execution_conflict) &&
         s_editor_graph_can_connect(result.from, result.to, graph))
     {
-      if (s_editor_graph_reserve_links(graph, graph->link_count + 1u))
+      if (result.execution_conflict)
       {
-        graph->dirty = true;
-        graph->links[graph->link_count++] = (LDKUIGraphLink){
-            .id = ++graph->next_id, .from = result.from, .to = result.to,
-            .color = s_editor_graph_link_color(graph, result.from)};
+        graph->pending_from = result.from;
+        graph->pending_to = result.to;
+        ldk_ui_open_popup(ui, S_GRAPH_CONNECTION_POPUP_ID);
       }
-      else ldk_log_error("[Graph] Cannot allocate link storage.\n");
+      else if (!s_editor_graph_append_link(graph, result.from, result.to))
+        ldk_log_error("[Graph] Cannot allocate link storage.\n");
     }
     ldk_ui_end_disabled(ui);
+    s_editor_graph_connection_popup(graph, ui, readonly);
     /* A hierarchy drop not consumed by an inline field creates a data-only
      * entity reference at the cursor. Store the authored name, not the handle. */
     if (!readonly && graph->view.last_frame == ui->frame_index &&
