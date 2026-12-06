@@ -2787,9 +2787,266 @@ static int test_script_collection_scope(void)
   return 0;
 }
 
+static bool s_timer_test_event_node(LDKScript *graph, u32 id, const char *name)
+{
+  const LDKFunctionMeta *meta = ldk_event_metadata_find(name);
+  if (!meta) return false;
+  LDKScriptNode *node = &graph->nodes[graph->node_count++];
+  *node = (LDKScriptNode){.id = id, .kind = LDK_SCRIPT_NODE_ON_EVENT,
+      .signature = meta->signature};
+  snprintf(node->function, sizeof(node->function), "%s", meta->name);
+  return true;
+}
+
+static bool s_timer_test_start_node(LDKScript *graph, u32 id,
+    const char *seconds, bool repeat, const char *tag)
+{
+  LDKScriptNode *node = &graph->nodes[graph->node_count++];
+  if (!s_native_node(node, id, "ldk_script_timer_start")) return false;
+  snprintf(node->literals[0], sizeof(node->literals[0]), "%s", seconds);
+  snprintf(node->literals[1], sizeof(node->literals[1]), "%s", repeat ? "true" : "false");
+  snprintf(node->string, sizeof(node->string), "%s", tag);
+  return true;
+}
+
+static int test_script_timer_catalog(void)
+{
+  const char *names[] = {"ldk_script_timer_start", "ldk_script_timer_cancel",
+      "ldk_script_timer_pause", "ldk_script_timer_resume", "ldk_script_timer_is_alive",
+      "ldk_script_timer_is_paused", "ldk_script_timer_remaining"};
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+  {
+    const LDKFunctionMeta *meta = ldk_script_callable_find(names[i]);
+    ASSERT_TRUE(meta && meta->invoke && !meta->event);
+    ASSERT_EQ(meta->pure, i >= 4u);
+  }
+  const LDKFunctionMeta *elapsed = ldk_event_metadata_find(LDK_EVENT_TIMER_ELAPSED_NAME);
+  ASSERT_TRUE(elapsed && !ldk_event_metadata_can_emit(elapsed));
+  ASSERT_EQ(elapsed->parameter_count, 2u);
+  ASSERT_EQ(elapsed->parameters[0].type, LDK_FIELD_U64);
+  ASSERT_EQ(elapsed->parameters[1].type, LDK_FIELD_STRING);
+  LDKFunctionValue args[] = {{.type = LDK_FIELD_U64, .uint64 = 1u},
+      {.type = LDK_FIELD_STRING, .string = "fake"}};
+  LDKEventQueue queue;
+  ASSERT_TRUE(ldk_event_queue_initialize(&queue));
+  ASSERT_FALSE(ldk_event_queue_push_typed(&queue, elapsed->name, elapsed->signature, args, 2u));
+  ASSERT_EQ(ldk_event_queue_count(&queue), 0u);
+  ldk_event_queue_terminate(&queue);
+  ASSERT_EQ(ldk_script_timer_start(1.0f, true, "outside"), 0u);
+  ASSERT_FALSE(ldk_script_timer_cancel(1u));
+  ASSERT_FALSE(ldk_script_timer_pause(1u));
+  ASSERT_FALSE(ldk_script_timer_resume(1u));
+  ASSERT_FALSE(ldk_script_timer_is_alive(1u));
+  ASSERT_FALSE(ldk_script_timer_is_paused(1u));
+  ASSERT_TRUE(ldk_script_timer_remaining(1u) == 0.0f);
+  return 0;
+}
+
+static int test_script_timer_dispatch(void)
+{
+  LDKScript *graph = s_fixture_create();
+  ASSERT_TRUE(graph);
+  ASSERT_TRUE(s_timer_test_event_node(graph, 1, LDK_EVENT_SCENE_START_NAME));
+  ASSERT_TRUE(s_timer_test_start_node(graph, 2, "0.25", false, "1"));
+  ASSERT_TRUE(s_timer_test_start_node(graph, 3, "0.5", false, "2"));
+  ASSERT_TRUE(s_timer_test_start_node(graph, 4, "0.5", true, "3"));
+  ASSERT_TRUE(s_timer_test_event_node(graph, 5, LDK_EVENT_TIMER_ELAPSED_NAME));
+  ASSERT_TRUE(s_native_node(&graph->nodes[graph->node_count++], 6, "ldk_script_string_to_float"));
+  s_array_test_node(graph, 7, LDK_SCRIPT_NODE_PRINT, 0);
+  for (u32 i = 1; i < 4; ++i) s_array_test_exec(graph, i, i + 1u);
+  s_array_test_exec(graph, 5, 7);
+  s_array_test_link(graph, 5, LDK_SCRIPT_PIN_EVENT_ARGUMENT + 1u, 6, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT);
+  s_array_test_link(graph, 6, LDK_SCRIPT_PIN_FUNCTION_RESULT + 1u, 7, LDK_SCRIPT_PIN_FLOAT_A);
+  LDKScriptResult result = {0};
+  ASSERT_TRUE(ldk_script_validate(graph, &result));
+  const char *path = "ldk_script_timers_test.script";
+  ASSERT_TRUE(ldk_script_save_file(path, graph, &result));
+  FILE *file = fopen(path, "rb");
+  ASSERT_TRUE(file);
+  char text[8192];
+  size_t size = fread(text, 1, sizeof(text) - 1u, file);
+  fclose(file);
+  remove(path);
+  text[size] = 0;
+  LDKScript loaded = {0};
+  ASSERT_TRUE(ldk_script_from_tml(text, &loaded, &result));
+  LDKScriptInstance *a = ldk_script_instance_create(&loaded, &result);
+  LDKScriptInstance *b = ldk_script_instance_create(&loaded, &result);
+  ASSERT_TRUE(a && b);
+  ASSERT_TRUE(ldk_script_instance_start(a, &result));
+  ASSERT_TRUE(ldk_script_instance_start(b, &result));
+  const LDKFunctionMeta *elapsed = ldk_event_metadata_find(LDK_EVENT_TIMER_ELAPSED_NAME);
+  LDKTypedEvent forged = {.signature = elapsed->signature, .count = 2u};
+  snprintf(forged.name, sizeof(forged.name), "%s", elapsed->name);
+  forged.args[0].type = LDK_FIELD_U64;
+  forged.args[1].type = LDK_FIELD_STRING;
+  ASSERT_FALSE(ldk_script_instance_event(a, &forged, &result));
+  ASSERT_FALSE(ldk_script_instance_update(a, NAN, &result));
+  ASSERT_FALSE(ldk_script_instance_update(a, -1.0f, &result));
+  XLogger *logger = ldk_module_get(LDK_MODULE_LOG);
+  XLogger saved = *logger;
+  ScriptLoopPrints prints = {0};
+  logger->outputs = XLOG_OUTPUT_NONE;
+  logger->level = XLOG_LEVEL_INFO;
+  logger->listener = s_loop_observe;
+  logger->listener_user = &prints;
+  bool ok = ldk_script_instance_update(a, 0.125f, &result);
+  ok = ok && prints.count == 0u;
+  ok = ok && ldk_script_instance_update(a, 0.125f, &result);
+  ok = ok && ldk_script_instance_update(a, 0.25f, &result);
+  ok = ok && ldk_script_instance_update(a, 1.25f, &result); /* coalesce missed periods */
+  ok = ok && ldk_script_instance_update(a, 0.0f, &result);
+  ok = ok && ldk_script_instance_update(a, 0.25f, &result); /* retain phase */
+  ok = ok && ldk_script_instance_update(b, 0.25f, &result);
+  ldk_script_instance_destroy(a);
+  ok = ok && ldk_script_instance_update(b, 0.25f, &result);
+  *logger = saved;
+  ldk_script_instance_destroy(b);
+  ldk_script_clear(&loaded);
+  s_fixture_destroy(graph);
+  ASSERT_TRUE(ok);
+  const float expected[] = {1, 2, 3, 3, 3, 1, 2, 3};
+  ASSERT_EQ(prints.count, sizeof(expected) / sizeof(expected[0]));
+  for (u32 i = 0; i < prints.count; ++i) ASSERT_TRUE(prints.values[i] == expected[i]);
+  return 0;
+}
+
+static int test_script_timer_control(void)
+{
+  LDKScript *graph = s_fixture_create();
+  ASSERT_TRUE(graph);
+  graph->variable_count = 1u;
+  graph->variables[0] = (LDKScriptVariable){.id = 70u, .type = LDK_FIELD_U64, .name = "Timer"};
+  ASSERT_TRUE(s_timer_test_event_node(graph, 1, LDK_EVENT_SCENE_START_NAME));
+  ASSERT_TRUE(s_timer_test_start_node(graph, 2, "0.5", true, "repeat"));
+  s_array_test_node(graph, 3, LDK_SCRIPT_NODE_VARIABLE_SET, LDK_FIELD_U64);
+  graph->nodes[2].variable_id = 70u;
+  ASSERT_TRUE(s_native_node(&graph->nodes[graph->node_count++], 4, "ldk_script_timer_pause"));
+  s_array_test_node(graph, 5, LDK_SCRIPT_NODE_VARIABLE_GET, LDK_FIELD_U64);
+  graph->nodes[4].variable_id = 70u;
+  ASSERT_TRUE(s_timer_test_event_node(graph, 6, "ldk_animation_event_integer"));
+  ASSERT_TRUE(s_native_node(&graph->nodes[graph->node_count++], 7, "ldk_script_timer_resume"));
+  ASSERT_TRUE(s_timer_test_event_node(graph, 8, LDK_EVENT_TIMER_ELAPSED_NAME));
+  ASSERT_TRUE(s_native_node(&graph->nodes[graph->node_count++], 9, "ldk_script_timer_cancel"));
+  s_array_test_node(graph, 10, LDK_SCRIPT_NODE_BRANCH, 0);
+  s_array_test_node(graph, 11, LDK_SCRIPT_NODE_PRINT, 0);
+  strcpy(graph->nodes[10].literals[0], "1");
+  s_array_test_node(graph, 12, LDK_SCRIPT_NODE_PRINT, 0);
+  strcpy(graph->nodes[11].literals[0], "999");
+  ASSERT_TRUE(s_native_node(&graph->nodes[graph->node_count++], 13, "ldk_script_timer_is_paused"));
+  ASSERT_TRUE(s_native_node(&graph->nodes[graph->node_count++], 14, "ldk_script_timer_remaining"));
+  s_array_test_node(graph, 15, LDK_SCRIPT_NODE_PRINT, 0);
+  s_array_test_node(graph, 16, LDK_SCRIPT_NODE_BRANCH, 0);
+  s_array_test_node(graph, 17, LDK_SCRIPT_NODE_PRINT, 0);
+  strcpy(graph->nodes[16].literals[0], "999");
+  for (u32 i = 1; i < 4; ++i) s_array_test_exec(graph, i, i + 1u);
+  s_array_test_link(graph, 2, LDK_SCRIPT_PIN_FUNCTION_RESULT, 3, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 5, LDK_SCRIPT_PIN_FLOAT_OUT, 4, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT);
+  s_array_test_exec(graph, 6, 16);
+  s_array_test_link(graph, 5, LDK_SCRIPT_PIN_FLOAT_OUT, 13, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT);
+  s_array_test_link(graph, 5, LDK_SCRIPT_PIN_FLOAT_OUT, 14, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT);
+  s_array_test_link(graph, 13, LDK_SCRIPT_PIN_FUNCTION_RESULT, 16, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_exec(graph, 16, 15);
+  s_array_test_link(graph, 16, LDK_SCRIPT_PIN_EXEC_FALSE, 17, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_link(graph, 14, LDK_SCRIPT_PIN_FUNCTION_RESULT, 15, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_exec(graph, 15, 7);
+  s_array_test_link(graph, 5, LDK_SCRIPT_PIN_FLOAT_OUT, 7, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT);
+  s_array_test_exec(graph, 8, 9);
+  s_array_test_link(graph, 8, LDK_SCRIPT_PIN_EVENT_ARGUMENT, 9, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT);
+  s_array_test_exec(graph, 9, 10);
+  s_array_test_link(graph, 9, LDK_SCRIPT_PIN_FUNCTION_RESULT, 10, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_exec(graph, 10, 11);
+  s_array_test_link(graph, 10, LDK_SCRIPT_PIN_EXEC_FALSE, 12, LDK_SCRIPT_PIN_EXEC_IN);
+  LDKScriptResult result = {0};
+  LDKScriptInstance *instance = ldk_script_instance_create(graph, &result);
+  ASSERT_TRUE(instance);
+  ASSERT_TRUE(ldk_script_instance_start(instance, &result));
+  XLogger *logger = ldk_module_get(LDK_MODULE_LOG);
+  XLogger saved = *logger;
+  ScriptLoopPrints prints = {0};
+  logger->outputs = XLOG_OUTPUT_NONE;
+  logger->level = XLOG_LEVEL_INFO;
+  logger->listener = s_loop_observe;
+  logger->listener_user = &prints;
+  bool ok = ldk_script_instance_update(instance, 10.0f, &result);
+  ok = ok && prints.count == 0u;
+  const LDKFunctionMeta *meta = ldk_event_metadata_find("ldk_animation_event_integer");
+  LDKTypedEvent event = {.signature = meta->signature, .count = 3u};
+  snprintf(event.name, sizeof(event.name), "%s", meta->name);
+  event.args[0].type = LDK_FIELD_ENTITY;
+  event.args[1].type = LDK_FIELD_FLOAT;
+  event.args[2].type = LDK_FIELD_I32;
+  ok = ok && ldk_script_instance_event(instance, &event, &result);
+  ok = ok && ldk_script_instance_update(instance, 0.25f, &result);
+  ok = ok && prints.count == 1u;
+  ok = ok && ldk_script_instance_update(instance, 0.25f, &result);
+  ok = ok && ldk_script_instance_update(instance, 10.0f, &result);
+  *logger = saved;
+  ldk_script_instance_destroy(instance);
+  s_fixture_destroy(graph);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(prints.count, 2u);
+  ASSERT_TRUE(prints.values[0] == 0.5f && prints.values[1] == 1.0f);
+  return 0;
+}
+
+static int test_script_timer_reschedule(void)
+{
+  LDKScript *graph = s_fixture_create();
+  ASSERT_TRUE(graph);
+  ASSERT_TRUE(s_timer_test_event_node(graph, 1, LDK_EVENT_SCENE_START_NAME));
+  ASSERT_TRUE(s_timer_test_start_node(graph, 2, "0", false, "invalid"));
+  ASSERT_TRUE(s_timer_test_start_node(graph, 3, "0.25", false, "first"));
+  ASSERT_TRUE(s_timer_test_event_node(graph, 4, LDK_EVENT_TIMER_ELAPSED_NAME));
+  ASSERT_TRUE(s_native_node(&graph->nodes[graph->node_count++], 5, "ldk_script_timer_is_alive"));
+  s_array_test_node(graph, 6, LDK_SCRIPT_NODE_BRANCH, 0);
+  s_array_test_node(graph, 7, LDK_SCRIPT_NODE_PRINT, 0);
+  strcpy(graph->nodes[6].literals[0], "999");
+  ASSERT_TRUE(s_timer_test_start_node(graph, 8, "0.125", false, "next"));
+  s_array_test_node(graph, 9, LDK_SCRIPT_NODE_PRINT, 0);
+  strcpy(graph->nodes[8].literals[0], "1");
+  s_array_test_exec(graph, 1, 2);
+  s_array_test_exec(graph, 2, 3);
+  s_array_test_exec(graph, 4, 6);
+  s_array_test_link(graph, 4, LDK_SCRIPT_PIN_EVENT_ARGUMENT, 5, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT);
+  s_array_test_link(graph, 5, LDK_SCRIPT_PIN_FUNCTION_RESULT, 6, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_exec(graph, 6, 7);
+  s_array_test_link(graph, 6, LDK_SCRIPT_PIN_EXEC_FALSE, 8, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_exec(graph, 8, 9);
+  LDKScriptResult result = {0};
+  LDKScriptInstance *instance = ldk_script_instance_create(graph, &result);
+  ASSERT_TRUE(instance);
+  ASSERT_TRUE(ldk_script_instance_start(instance, &result));
+  XLogger *logger = ldk_module_get(LDK_MODULE_LOG);
+  XLogger saved = *logger;
+  ScriptLoopPrints prints = {0};
+  logger->outputs = XLOG_OUTPUT_NONE;
+  logger->level = XLOG_LEVEL_INFO;
+  logger->listener = s_loop_observe;
+  logger->listener_user = &prints;
+  bool ok = ldk_script_instance_update(instance, 1.0f, &result);
+  ok = ok && prints.count == 1u;
+  ok = ok && ldk_script_instance_update(instance, 0.0f, &result);
+  ok = ok && prints.count == 1u;
+  ok = ok && ldk_script_instance_update(instance, 0.125f, &result);
+  ok = ok && prints.count == 2u;
+  ok = ok && ldk_script_instance_update(instance, 0.125f, &result);
+  *logger = saved;
+  ldk_script_instance_destroy(instance);
+  s_fixture_destroy(graph);
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(prints.count, 3u);
+  for (u32 i = 0; i < prints.count; ++i) ASSERT_TRUE(prints.values[i] == 1.0f);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
+      X_TEST(test_script_timer_catalog),
+      X_TEST(test_script_timer_dispatch),
+      X_TEST(test_script_timer_control),
+      X_TEST(test_script_timer_reschedule),
       X_TEST(test_script_collection_scope),
       X_TEST(test_script_collection_types),
       X_TEST(test_script_dynamic_arrays),

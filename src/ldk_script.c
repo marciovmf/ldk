@@ -1862,8 +1862,22 @@ typedef struct LDKScriptCollection
   u32 limit;
 } LDKScriptCollection;
 
+typedef struct LDKScriptTimer
+{
+  struct LDKScriptTimer *next;
+  u64 id;
+  double interval, remaining;
+  bool repeat, paused;
+  char tag[LDK_FUNCTION_STRING_CAPACITY];
+} LDKScriptTimer;
+
+#define S_SCRIPT_TIMER_LIMIT 1024u
+#define S_SCRIPT_TIMER_DISPATCH_LIMIT 1024u
+
 struct LDKScriptInstance
 {
+  LDKScriptTimer *timers;
+  u32 timer_count;
   LDKScriptCollection *collections;
   size_t collection_snapshot_bytes;
   LDKScriptRandomGenerator *random_generators;
@@ -1890,6 +1904,7 @@ struct LDKScriptInstance
 /* The interpreter runs on the gameplay thread. Nested calls restore the
  * previous owner, so unrelated instances never share procedural resources. */
 static LDKScriptInstance *s_procedural_owner;
+static u64 s_timer_next_id;
 static u64 s_collection_next_id;
 static u64 s_builder_next_id;
 static u64 s_random_next_id;
@@ -2802,6 +2817,160 @@ static bool s_instance_lifecycle(LDKScriptInstance *instance,
   return ok;
 }
 
+static LDKScriptTimer **s_timer_find(LDKScriptInstance *instance, u64 id)
+{
+  if (!instance || !id) return NULL;
+  for (LDKScriptTimer **link = &instance->timers; *link; link = &(*link)->next)
+    if ((*link)->id == id) return link;
+  return NULL;
+}
+
+static void s_timer_remove(LDKScriptInstance *instance, LDKScriptTimer **link)
+{
+  LDKScriptTimer *timer = *link;
+  *link = timer->next;
+  free(timer);
+  --instance->timer_count;
+}
+
+u64 ldk_script_timer_start(float seconds, bool repeat, const char *tag)
+{
+  LDKScriptInstance *instance = s_procedural_owner;
+  if (!instance || instance->timer_count >= S_SCRIPT_TIMER_LIMIT ||
+      s_timer_next_id == UINT64_MAX || !isfinite(seconds) || seconds <= 0.0f ||
+      !tag || strlen(tag) >= LDK_FUNCTION_STRING_CAPACITY) return 0;
+  LDKScriptTimer *timer = calloc(1, sizeof(*timer));
+  if (!timer) return 0;
+  timer->id = ++s_timer_next_id;
+  timer->interval = timer->remaining = seconds;
+  timer->repeat = repeat;
+  memcpy(timer->tag, tag, strlen(tag) + 1u);
+  timer->next = instance->timers;
+  instance->timers = timer;
+  ++instance->timer_count;
+  return timer->id;
+}
+
+bool ldk_script_timer_cancel(u64 timer)
+{
+  LDKScriptTimer **link = s_timer_find(s_procedural_owner, timer);
+  if (!link) return false;
+  s_timer_remove(s_procedural_owner, link);
+  return true;
+}
+
+bool ldk_script_timer_pause(u64 timer)
+{
+  LDKScriptTimer **link = s_timer_find(s_procedural_owner, timer);
+  if (!link) return false;
+  (*link)->paused = true;
+  return true;
+}
+
+bool ldk_script_timer_resume(u64 timer)
+{
+  LDKScriptTimer **link = s_timer_find(s_procedural_owner, timer);
+  if (!link) return false;
+  (*link)->paused = false;
+  return true;
+}
+
+bool ldk_script_timer_is_alive(u64 timer)
+{
+  return s_timer_find(s_procedural_owner, timer) != NULL;
+}
+
+bool ldk_script_timer_is_paused(u64 timer)
+{
+  LDKScriptTimer **link = s_timer_find(s_procedural_owner, timer);
+  return link && (*link)->paused;
+}
+
+float ldk_script_timer_remaining(u64 timer)
+{
+  LDKScriptTimer **link = s_timer_find(s_procedural_owner, timer);
+  return link && (*link)->remaining > 0.0 ? (float)(*link)->remaining : 0.0f;
+}
+
+/* Called once at the beginning of a simulation tick, before any callbacks.
+ * A timer created by an event or Scene.Update starts aging next tick. */
+static void s_instance_timers_advance(LDKScriptInstance *instance, float delta_time)
+{
+  if (!instance || !isfinite(delta_time) || delta_time < 0.0f) return;
+  for (LDKScriptTimer *timer = instance->timers; timer; timer = timer->next)
+    if (!timer->paused) timer->remaining -= (double)delta_time;
+}
+
+/* Due timers are a private pending queue. Select the earliest deadline, with
+ * creation order breaking ties. Never keep a pointer across dispatch: a
+ * handler may cancel, pause, or create any timer owned by this instance. */
+static bool s_instance_timer_dispatch(LDKScriptInstance *instance, LDKScriptResult *result)
+{
+  if (result) result->error[0] = 0;
+  if (!instance || !instance->started || instance->executing || s_lifecycle_executing)
+    return false;
+  LDKScriptTimer **due = NULL;
+  for (LDKScriptTimer **link = &instance->timers; *link; link = &(*link)->next)
+  {
+    LDKScriptTimer *timer = *link;
+    if (timer->paused || timer->remaining > 0.0) continue;
+    if (!due || timer->remaining < (*due)->remaining ||
+        (timer->remaining == (*due)->remaining && timer->id < (*due)->id)) due = link;
+  }
+  if (!due) return false;
+  const LDKFunctionMeta *meta = ldki_event_lifecycle_metadata_find(LDK_EVENT_TIMER_ELAPSED_NAME);
+  if (!meta) return false;
+  LDKScriptTimer *timer = *due;
+  LDKTypedEvent event = {.signature = meta->signature, .count = 2u};
+  snprintf(event.name, sizeof(event.name), "%s", meta->name);
+  event.args[0] = (LDKFunctionValue){.type = LDK_FIELD_U64, .uint64 = timer->id};
+  event.args[1].type = LDK_FIELD_STRING;
+  memcpy(event.args[1].string, timer->tag, strlen(timer->tag) + 1u);
+  if (timer->repeat)
+    timer->remaining = timer->interval - fmod(-timer->remaining, timer->interval);
+  else
+    s_timer_remove(instance, due);
+  s_lifecycle_executing = true;
+  if (!s_instance_dispatch(instance, &event, result) && result && !result->error[0])
+    s_error(result, "Timer handler failed.");
+  s_lifecycle_executing = false;
+  return true;
+}
+
+bool ldk_script_instance_update(LDKScriptInstance *instance, float delta_time,
+    LDKScriptResult *result)
+{
+  if (result) result->error[0] = 0;
+  if (!instance || !instance->started || instance->executing || s_lifecycle_executing ||
+      instance->tick_budget_active || !isfinite(delta_time) || delta_time < 0.0f)
+    return s_error(result, "Invalid or reentrant script instance update.");
+  s_instance_timers_advance(instance, delta_time);
+  instance->tick_steps = 0;
+  instance->tick_budget_active = true;
+#ifdef LDK_EDITOR
+  ++instance->execution.debug_tick;
+#endif
+  bool ok = true;
+  for (u32 i = 0; i < S_SCRIPT_TIMER_DISPATCH_LIMIT && instance->tick_steps < S_SCRIPT_EXECUTION_BUDGET; ++i)
+  {
+    LDKScriptResult timer_result = {0};
+    if (!s_instance_timer_dispatch(instance, &timer_result)) break;
+    if (timer_result.error[0])
+    {
+      if (ok && result) *result = timer_result;
+      ok = false;
+    }
+  }
+  instance->tick_budget_active = false;
+  LDKScriptResult update_result = {0};
+  if (!s_instance_lifecycle(instance, LDK_EVENT_SCENE_UPDATE_NAME, delta_time, &update_result))
+  {
+    if (ok && result) *result = update_result;
+    ok = false;
+  }
+  return ok;
+}
+
 bool ldk_script_instance_start(LDKScriptInstance *instance, LDKScriptResult *result)
 {
   if (!instance || instance->started)
@@ -2910,9 +3079,10 @@ static bool s_scene_script_event(const LDKEvent *event, void *user)
   return false;
 }
 
-void ldki_script_current_scene_tick_begin(void)
+void ldki_script_current_scene_tick_begin(float delta_time)
 {
   if (!s_scene_script) return;
+  s_instance_timers_advance(s_scene_script, delta_time);
   s_scene_script->tick_steps = 0;
 #ifdef LDK_EDITOR
   ++s_scene_script->execution.debug_tick;
@@ -2923,6 +3093,16 @@ void ldki_script_current_scene_tick_begin(void)
 bool ldki_script_current_scene_tick_can_dispatch(void)
 {
   return !s_scene_script || s_scene_script->tick_steps < S_SCRIPT_EXECUTION_BUDGET;
+}
+
+bool ldki_script_current_scene_timer_dispatch(void)
+{
+  if (!s_scene_script || !s_scene_script->tick_budget_active ||
+      !ldki_script_current_scene_tick_can_dispatch()) return false;
+  LDKScriptResult result = {0};
+  bool dispatched = s_instance_timer_dispatch(s_scene_script, &result);
+  if (result.error[0]) ldk_log_error("[Script] Timer.Elapsed: %s\n", result.error);
+  return dispatched;
 }
 
 void ldki_script_current_scene_tick_end(void)
@@ -3500,6 +3680,13 @@ static bool s_procedural_asset_destroy(LDKAssetManager *assets,
 
 static void s_procedural_clear(LDKScriptInstance *instance)
 {
+  while (instance->timers)
+  {
+    LDKScriptTimer *timer = instance->timers;
+    instance->timers = timer->next;
+    free(timer);
+  }
+  instance->timer_count = 0;
   while (instance->collections)
   {
     LDKScriptCollection *entry = instance->collections;

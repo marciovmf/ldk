@@ -107,6 +107,8 @@ LDK_API bool ldk_function_invoke_outputs(const LDKFunctionMeta *meta,
 #define LDK_EVENT_SCENE_START_NAME "Scene.Start"
 #define LDK_EVENT_SCENE_UPDATE_NAME "Scene.Update"
 #define LDK_EVENT_SCENE_STOP_NAME "Scene.Stop"
+/* Instance-owned notification; cannot be emitted by the global event queue. */
+#define LDK_EVENT_TIMER_ELAPSED_NAME "Timer.Elapsed"
 
 /** Event declarations share the native parameter metadata and type identities.
  * Bool-returning events have emitters; void-returning events are receive-only. */

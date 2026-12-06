@@ -2,7 +2,7 @@
 #include "ldk_engine_internal.h"
 #include <string.h>
 
-/* Engine-owned lifecycle schemas are not C emitters. Keep their stable names
+/* Engine-owned receive-only schemas are not C emitters. Keep their stable names
  * and signature hashes in the same catalog as generated declarations. */
 static const LDKFunctionMeta s_lifecycle_events[] = {
     {.name = LDK_EVENT_SCENE_START_NAME, .signature = 3785029463u,
@@ -12,6 +12,9 @@ static const LDKFunctionMeta s_lifecycle_events[] = {
         .parameter_count = 1u, .parameters = {{"delta_time", LDK_FIELD_FLOAT}}},
     {.name = LDK_EVENT_SCENE_STOP_NAME, .signature = 2147316065u,
         .return_type = LDK_FIELD_VOID, .category = "Events", .event = true},
+    {.name = LDK_EVENT_TIMER_ELAPSED_NAME, .signature = 2131040957u,
+        .return_type = LDK_FIELD_VOID, .category = "Timers", .event = true,
+        .parameter_count = 2u, .parameters = {{"timer", LDK_FIELD_U64}, {"tag", LDK_FIELD_STRING}}},
 };
 
 static u32 s_lifecycle_count(void)

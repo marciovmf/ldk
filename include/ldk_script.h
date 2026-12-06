@@ -588,6 +588,30 @@ LDK_API const char * ldk_script_string_from_integer(i32 value);
 //@function pure category=Strings string=format string=a string=b string=c
 LDK_API const char * ldk_script_string_format(const char *format, const char *a, const char *b, const char *c);
 
+/* Instance-owned simulation timers. Zero is an invalid ID; a one-shot
+ * expires before Timer.Elapsed is dispatched. Repeating timers emit at most
+ * once per tick, skipping missed periods while preserving their phase.
+ * Delay must be finite and positive. Timer.Elapsed carries the ID and tag.
+ * Cancel and pause can suppress a due notification not yet dispatched.
+ * Invalid IDs return false or zero; paused timers remain alive.
+ * Timers advance only on simulation ticks. New timers start aging on the
+ * next tick. Notifications are deferred if the event step budget is exhausted.
+ * Maximum 1024 live timers per instance, automatically freed at destruction. */
+//@function category=Timers string=tag
+LDK_API u64 ldk_script_timer_start(float seconds, bool repeat, const char *tag);
+//@function category=Timers
+LDK_API bool ldk_script_timer_cancel(u64 timer);
+//@function category=Timers
+LDK_API bool ldk_script_timer_pause(u64 timer);
+//@function category=Timers
+LDK_API bool ldk_script_timer_resume(u64 timer);
+//@function pure category=Timers
+LDK_API bool ldk_script_timer_is_alive(u64 timer);
+//@function pure category=Timers
+LDK_API bool ldk_script_timer_is_paused(u64 timer);
+//@function pure category=Timers
+LDK_API float ldk_script_timer_remaining(u64 timer);
+
 /* Independent deterministic PCG32 generators owned by the executing instance.
  * Zero is an invalid ID; automatically released with the instance. Invalid
  * sampling inputs return zero without advancing state. Integers are inclusive,
@@ -752,7 +776,11 @@ LDK_API LDKScriptInstance *ldk_script_instance_create(const LDKScript *script,
     LDKScriptResult *result);
 LDK_API void ldk_script_instance_destroy(LDKScriptInstance *instance);
 LDK_API bool ldk_script_instance_start(LDKScriptInstance *instance, LDKScriptResult *result);
-/** Deliver a queued, emittable event. Lifecycle hooks are engine-owned. */
+/** Advance a standalone started instance by one simulation tick, dispatching
+ * due timers before Scene.Update. The engine drives its scene instance itself. */
+LDK_API bool ldk_script_instance_update(LDKScriptInstance *instance, float delta_time,
+    LDKScriptResult *result);
+/** Deliver a queued, emittable event. Receive-only hooks are engine-owned. */
 LDK_API bool ldk_script_instance_event(LDKScriptInstance *instance,
     const struct LDKTypedEvent *event, LDKScriptResult *result);
 

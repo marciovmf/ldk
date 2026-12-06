@@ -13,7 +13,8 @@ const LDKFunctionMeta *ldki_event_lifecycle_metadata_find(const char *name);
 bool ldki_script_lifecycle_is_executing(void);
 void ldki_script_current_scene_update(float delta_time);
 void ldki_script_debug_submit(bool has_main_camera);
-void ldki_script_current_scene_tick_begin(void);
+void ldki_script_current_scene_tick_begin(float delta_time);
+bool ldki_script_current_scene_timer_dispatch(void);
 bool ldki_script_current_scene_tick_can_dispatch(void);
 void ldki_script_current_scene_tick_end(void);
 

@@ -1984,9 +1984,15 @@ void ldk_engine_frame(void)
      * During PAUSE/STOP, discard the batch instead of replaying old clicks. */
     if (tick && !e->game_stop_requested)
     {
-      ldki_script_current_scene_tick_begin();
+      ldki_script_current_scene_tick_begin(delta_time);
       bool complete = ldk_event_queue_broadcast_typed_limited(&e->event_queue,
           1024u, s_typed_dispatch_continue, e);
+      /* Instance-local timers use the same event dispatch budget. No timer
+       * notification survives destruction of its owning script. */
+      while (!e->game_stop_requested && ldki_script_current_scene_timer_dispatch())
+      {
+        /* Each dispatch may cancel timers or request game stop. */
+      }
       ldki_script_current_scene_tick_end();
       if (!complete && !e->typed_backlog_reported && !e->game_stop_requested)
         ldk_log_warning("[Event] Tick budget exhausted; pending typed events deferred.\n");
