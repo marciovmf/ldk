@@ -41,6 +41,7 @@ extern "C"
     u32 pin_count;
     bool body_before_pins; /* Optional configuration area above the pins. */
     rgba32 highlight; /* Optional header accent. Zero means no highlight. */
+    bool selected; /* Transient membership in the box selection. */
   } LDKUIGraphNode;
 
   typedef struct LDKUIGraphLink
@@ -57,6 +58,7 @@ extern "C"
     LDK_UI_GRAPH_MOVE,
     LDK_UI_GRAPH_PAN,
     LDK_UI_GRAPH_CONNECT,
+    LDK_UI_GRAPH_BOX_SELECT,
   } LDKUIGraphInteraction;
 
   /** Zero-initialize before first use. All node, pin and link IDs are nonzero. */
@@ -71,6 +73,8 @@ extern "C"
     LDKUIPoint previous_cursor;
     LDKUIId capture_id;
     u32 last_frame;
+    bool box_selection; /* True when selected flags define the selection. */
+    LDKUIPoint box_origin;
   } LDKUIGraphState;
 
   typedef struct LDKUIGraphResult
@@ -107,7 +111,7 @@ extern "C"
       const LDKUIGraphLink *links, u32 link_count,
       LDKUIGraphBodyFn body, LDKUIGraphConnectFn can_connect, void *user);
 
-  /** Unscaled size used by rendering and hit testing. */
+  /** Dimensions in graph coordinates, matching the canvas node rectangle. */
   LDK_API LDKUISize ldk_ui_graph_node_size(const LDKUIGraphNode *node);
 
   /** Extended graph rendering with optional widgets on input pins. */

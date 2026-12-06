@@ -44,6 +44,62 @@ static LDKUIRect s_ui_graph_node_rect(const LDKUIGraphNode *node,
       canvas.y + state->pan.y + node->position.y * z, size.w * z, size.h * z};
 }
 
+static bool s_ui_graph_selected(const LDKUIGraphState *state,
+    const LDKUIGraphNode *node)
+{
+  return state->box_selection ? node->selected : state->selected_node == node->id;
+}
+
+static void s_ui_graph_select_one(LDKUIGraphState *state, LDKUIGraphNode *nodes,
+    u32 count, u32 id)
+{
+  for (u32 i = 0; i < count; ++i) nodes[i].selected = false;
+  state->box_selection = false;
+  state->selected_node = id;
+  state->selected_link = 0;
+}
+
+static LDKUIRect s_ui_graph_box_rect(LDKUIPoint a, LDKUIPoint b)
+{
+  return (LDKUIRect){fminf(a.x, b.x), fminf(a.y, b.y),
+      fabsf(a.x - b.x), fabsf(a.y - b.y)};
+}
+
+static bool s_ui_graph_box_hit(const LDKUIGraphNode *node,
+    const LDKUIGraphState *state, LDKUIRect canvas, LDKUIRect box)
+{
+  LDKUIRect rect = s_ui_graph_node_rect(node, state, canvas);
+  LDKUIRect overlap = s_ui_rect_intersect(&rect, &box);
+  return overlap.w > 0.0f && overlap.h > 0.0f;
+}
+
+static void s_ui_graph_box_commit(LDKUIGraphState *state, LDKUIGraphNode *nodes,
+    u32 count, LDKUIRect canvas, LDKUIRect box)
+{
+  s_ui_graph_select_one(state, nodes, count, 0);
+  for (u32 i = 0; i < count; ++i)
+  {
+    nodes[i].selected = s_ui_graph_box_hit(&nodes[i], state, canvas, box);
+    if (nodes[i].selected) state->selected_node = nodes[i].id;
+  }
+  state->box_selection = state->selected_node != 0;
+}
+
+static bool s_ui_graph_move_selected(LDKUIGraphState *state,
+    LDKUIGraphNode *nodes, u32 count, float dx, float dy)
+{
+  if (dx == 0.0f && dy == 0.0f) return false;
+  bool moved = false;
+  for (u32 i = 0; i < count; ++i)
+  {
+    if (!s_ui_graph_selected(state, &nodes[i])) continue;
+    nodes[i].position.x += dx / state->zoom;
+    nodes[i].position.y += dy / state->zoom;
+    moved = true;
+  }
+  return moved;
+}
+
 static LDKUIPoint s_ui_graph_pin_position(const LDKUIGraphNode *node,
     u32 index, const LDKUIGraphState *state, LDKUIRect canvas)
 {
@@ -270,8 +326,9 @@ static void s_ui_graph_draw_node(LDKUIContext *ctx, LDKUIId id,
     s_ui_add_hit_candidate(ctx, id, bounds, visible);
   s_ui_render_quad(ctx, rect, ctx->theme.colors[LDK_UI_COLOR_PANEL_BG], clip, 0);
   s_ui_render_quad(ctx, header, ctx->theme.colors[LDK_UI_COLOR_TITLE_BAR], clip, 0);
-  s_ui_render_border(ctx, rect, state->selected_node == node->id ? 2.0f : 1.0f,
-      ctx->theme.colors[state->selected_node == node->id ? LDK_UI_COLOR_FOCUS : LDK_UI_COLOR_BORDER], clip);
+  bool selected = s_ui_graph_selected(state, node);
+  s_ui_render_border(ctx, rect, selected ? 2.0f : 1.0f,
+      ctx->theme.colors[selected ? LDK_UI_COLOR_FOCUS : LDK_UI_COLOR_BORDER], clip);
   if (node->highlight)
     s_ui_render_quad(ctx, (LDKUIRect){header.x, header.y, header.w, s_ui_maxf(2.0f, 3.0f * z)},
         node->highlight, clip, 0);
@@ -394,40 +451,52 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
     if (state->interaction == LDK_UI_GRAPH_IDLE && hot && ctx->active_id == 0 &&
         ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_LEFT))
     {
-      bool content = false;
-      state->drag_pin = s_ui_graph_pin_at(nodes, node_count, state, canvas, cursor);
-      if (state->drag_pin.node)
+      bool shift = ctx->keyboard && ldk_os_keyboard_key_is_pressed(
+          (LDKKeyboardState *)ctx->keyboard, LDK_KEYCODE_SHIFT);
+      if (shift)
       {
-        content = true;
-        state->interaction = LDK_UI_GRAPH_CONNECT;
-        state->selected_node = state->drag_pin.node;
-        state->selected_link = 0;
+        state->interaction = LDK_UI_GRAPH_BOX_SELECT;
+        state->box_origin = cursor;
       }
       else
       {
-        state->selected_node = 0;
-        state->selected_link = 0;
-        for (u32 i = node_count; i > 0; --i)
+        bool content = false;
+        state->drag_pin = s_ui_graph_pin_at(nodes, node_count, state, canvas, cursor);
+        if (state->drag_pin.node)
         {
-          LDKUIRect rect = s_ui_graph_node_rect(&nodes[i-1], state, canvas);
-          if (s_ui_rect_contains(&rect, cursor.x, cursor.y))
+          content = true;
+          state->interaction = LDK_UI_GRAPH_CONNECT;
+          s_ui_graph_select_one(state, nodes, node_count, state->drag_pin.node);
+        }
+        else
+        {
+          for (u32 i = node_count; i > 0; --i)
           {
+            LDKUIGraphNode *node = &nodes[i - 1u];
+            LDKUIRect rect = s_ui_graph_node_rect(node, state, canvas);
+            if (!s_ui_rect_contains(&rect, cursor.x, cursor.y)) continue;
             content = true;
-            state->selected_node = nodes[i-1].id;
+            if (!s_ui_graph_selected(state, node))
+              s_ui_graph_select_one(state, nodes, node_count, node->id);
+            else
+            {
+              state->selected_node = node->id;
+              state->selected_link = 0;
+            }
             if (cursor.y <= rect.y + S_GRAPH_HEADER * state->zoom)
               state->interaction = LDK_UI_GRAPH_MOVE;
             break;
           }
+          if (!content)
+          {
+            s_ui_graph_select_one(state, nodes, node_count, 0);
+            state->selected_link = s_ui_graph_link_at(nodes, node_count, links,
+                link_count, state, canvas, cursor);
+            content = state->selected_link != 0;
+          }
         }
-        if (!state->selected_node)
-        {
-          state->selected_link = s_ui_graph_link_at(nodes, node_count, links,
-              link_count, state, canvas, cursor);
-          content = state->selected_link != 0;
-        }
+        if (!content) state->interaction = LDK_UI_GRAPH_PAN;
       }
-      if (!content)
-        state->interaction = LDK_UI_GRAPH_PAN;
       ctx->focused_id = id;
       if (ctx->current_window)
         ctx->current_window->focused_id = id;
@@ -445,7 +514,9 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
       LDKMouseButton button = LDK_MOUSE_BUTTON_LEFT;
       bool released = ldk_os_mouse_button_up(mouse, button);
       bool pressed = ldk_os_mouse_button_is_pressed(mouse, button);
-      if (pressed || released)
+      bool escape = ctx->keyboard && ldk_os_keyboard_key_down(
+          (LDKKeyboardState *)ctx->keyboard, LDK_KEYCODE_ESCAPE);
+      if (!escape && (pressed || released))
       {
         float dx = cursor.x - state->previous_cursor.x;
         float dy = cursor.y - state->previous_cursor.y;
@@ -456,24 +527,24 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
         }
         else if (state->interaction == LDK_UI_GRAPH_MOVE)
         {
-          LDKUIGraphNode *node = s_ui_graph_node_find(nodes, node_count, state->selected_node);
-          if (node && (dx != 0 || dy != 0))
-          {
-            node->position.x += dx / state->zoom;
-            node->position.y += dy / state->zoom;
-            result.node_moved = true;
-          }
+          result.node_moved = s_ui_graph_move_selected(state, nodes,
+              node_count, dx, dy);
         }
       }
-      if (released && over && state->interaction == LDK_UI_GRAPH_CONNECT)
+      if (released && !escape && state->interaction == LDK_UI_GRAPH_BOX_SELECT)
+      {
+        LDKUIRect box = s_ui_graph_box_rect(state->box_origin, cursor);
+        box = s_ui_rect_intersect(&box, &clip);
+        s_ui_graph_box_commit(state, nodes, node_count, canvas, box);
+      }
+      if (released && !escape && over && state->interaction == LDK_UI_GRAPH_CONNECT)
       {
         LDKUIGraphPinRef target = s_ui_graph_pin_at(nodes, node_count, state, canvas, cursor);
         s_ui_graph_connection(nodes, node_count, state, canvas, state->drag_pin,
             target, can_connect, user, &result);
       }
       state->previous_cursor = cursor;
-      if (released || !pressed || (ctx->keyboard && ldk_os_keyboard_key_down(
-              (LDKKeyboardState *)ctx->keyboard, LDK_KEYCODE_ESCAPE)))
+      if (released || !pressed || escape)
         s_ui_graph_cancel(ctx, state);
     }
   }
@@ -517,6 +588,14 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
   for (u32 i = 0; i < node_count; ++i)
     s_ui_graph_draw_node(ctx, id, &nodes[i], state, canvas, clip, hover,
         compatible, body, pin_widget, user, disabled);
+  if (state->interaction == LDK_UI_GRAPH_BOX_SELECT)
+  {
+    LDKUIRect box = s_ui_graph_box_rect(state->box_origin, cursor);
+    box = s_ui_rect_intersect(&box, &clip);
+    rgba32 color = ctx->theme.colors[LDK_UI_COLOR_FOCUS];
+    s_ui_render_quad(ctx, box, (color & 0xFFFFFF00u) | 0x30u, clip, 0);
+    s_ui_render_border(ctx, box, 1.0f, color, clip);
+  }
   ctx->last_rect = canvas;
   ctx->last_bounding_rect = canvas;
   ctx->last_id = id;
