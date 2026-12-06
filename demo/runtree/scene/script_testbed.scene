@@ -1,0 +1,24 @@
+scene:
+  version: 1
+  properties:
+    ambient_sky_color: 3302817791
+    ambient_ground_color: 2020360447
+    ambient_intensity: 0.3
+    fog_enabled: false
+    fog_color: 2965690623
+    fog_density: 0.01
+    fog_start: 10.0
+    scripts:
+      - path: "asset/script/testbed_core.script"
+      - path: "asset/script/testbed_resources.script"
+      - path: "asset/script/testbed_events_input.script"
+  entities:
+    - entity: 0
+      name: "Testbed Camera"
+      components:
+        - type: 4294967293
+          fields:
+            role: "LDK_CAMERA_ROLE_MAIN"
+            enabled: true
+            background_mode: "LDK_CAMERA_BACKGROUND_COLOR"
+            background_color: 269686271

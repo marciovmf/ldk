@@ -1,0 +1,1518 @@
+script:
+  version: 9
+  variables:
+    - id: 1000
+      type: 17
+      name: "Lifecycle"
+      initial: "NOT STARTED"
+    - id: 1001
+      type: 17
+      name: "Entity_lifecycle"
+      initial: "READY"
+    - id: 1002
+      type: 17
+      name: "World_transform"
+      initial: "READY"
+    - id: 1003
+      type: 17
+      name: "Procedural_image"
+      initial: "READY"
+    - id: 1004
+      type: 17
+      name: "Material"
+      initial: "READY"
+    - id: 1005
+      type: 17
+      name: "Procedural_mesh"
+      initial: "READY"
+    - id: 1006
+      type: 17
+      name: "CrossScriptEvent"
+      initial: "WAITING: event"
+  nodes:
+    - id: 1
+      kind: "OnEvent"
+      x: 0.00000000
+      y: 0.00000000
+      function: "Scene.UI"
+      signature: 2766608113
+    - id: 2
+      kind: "UIWindow"
+      x: 280.000000
+      y: 0.00000000
+      input_1: 326.000000, 8.00000000, 306.000000, 490.000000
+      input_2: true
+      input_string: "02  Runtime resources"
+    - id: 3
+      kind: "GetVariable"
+      x: 260.000000
+      y: 0.00000000
+      variable: 1000
+      variable_type: 17
+    - id: 4
+      kind: "Function"
+      x: 520.000000
+      y: 0.00000000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 5
+      kind: "OnEvent"
+      x: 0.00000000
+      y: -300.000000
+      function: "Scene.Start"
+      signature: 3785029463
+    - id: 6
+      kind: "SetVariable"
+      x: 780.000000
+      y: 0.00000000
+      variable: 1000
+      variable_type: 17
+      input_string: "PASS: Scene.Start"
+    - id: 7
+      kind: "UIHorizontal"
+      x: 520.000000
+      y: 340.000000
+    - id: 8
+      kind: "Function"
+      x: 780.000000
+      y: 340.000000
+      function: "ldk_script_ui_width"
+      signature: 1370091815
+      input_0: 170.000000
+    - id: 9
+      kind: "Function"
+      x: 1040.00000
+      y: 340.000000
+      function: "ldk_script_ui_button"
+      signature: 949993280
+      input_string: "Entity lifecycle"
+    - id: 10
+      kind: "Branch"
+      x: 1300.00000
+      y: 340.000000
+    - id: 11
+      kind: "GetVariable"
+      x: 1560.00000
+      y: 340.000000
+      variable: 1001
+      variable_type: 17
+    - id: 12
+      kind: "Function"
+      x: 1820.00000
+      y: 340.000000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 13
+      kind: "SetVariable"
+      x: 2080.00000
+      y: 340.000000
+      variable: 1001
+      variable_type: 17
+      input_string: "RUNNING"
+    - id: 14
+      kind: "Function"
+      x: 2340.00000
+      y: 340.000000
+      function: "ldk_ecs_entity_create"
+      signature: 1650551593
+    - id: 15
+      kind: "Function"
+      x: 2600.00000
+      y: 340.000000
+      function: "ldk_ecs_entity_is_alive"
+      signature: 817448636
+    - id: 16
+      kind: "Function"
+      x: 2860.00000
+      y: 340.000000
+      function: "ldk_ecs_entity_destroy"
+      signature: 506628064
+    - id: 17
+      kind: "Function"
+      x: 3120.00000
+      y: 340.000000
+      function: "ldk_ecs_entity_is_alive"
+      signature: 817448636
+    - id: 18
+      kind: "Not"
+      x: 3380.00000
+      y: 340.000000
+    - id: 19
+      kind: "And"
+      x: 3640.00000
+      y: 340.000000
+    - id: 20
+      kind: "Branch"
+      x: 3900.00000
+      y: 340.000000
+    - id: 21
+      kind: "SetVariable"
+      x: 4160.00000
+      y: 340.000000
+      variable: 1001
+      variable_type: 17
+      input_string: "PASS"
+    - id: 22
+      kind: "SetVariable"
+      x: 4420.00000
+      y: 340.000000
+      variable: 1001
+      variable_type: 17
+      input_string: "FAIL"
+    - id: 23
+      kind: "UIHorizontal"
+      x: 520.000000
+      y: 680.000000
+    - id: 24
+      kind: "Function"
+      x: 780.000000
+      y: 680.000000
+      function: "ldk_script_ui_width"
+      signature: 1370091815
+      input_0: 170.000000
+    - id: 25
+      kind: "Function"
+      x: 1040.00000
+      y: 680.000000
+      function: "ldk_script_ui_button"
+      signature: 949993280
+      input_string: "World transform"
+    - id: 26
+      kind: "Branch"
+      x: 1300.00000
+      y: 680.000000
+    - id: 27
+      kind: "GetVariable"
+      x: 1560.00000
+      y: 680.000000
+      variable: 1002
+      variable_type: 17
+    - id: 28
+      kind: "Function"
+      x: 1820.00000
+      y: 680.000000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 29
+      kind: "SetVariable"
+      x: 2080.00000
+      y: 680.000000
+      variable: 1002
+      variable_type: 17
+      input_string: "RUNNING"
+    - id: 30
+      kind: "Function"
+      x: 2340.00000
+      y: 680.000000
+      function: "ldk_ecs_entity_create"
+      signature: 1650551593
+    - id: 31
+      kind: "Function"
+      x: 2600.00000
+      y: 680.000000
+      function: "ldk_script_world_position_set"
+      signature: 1558343813
+      input_1: 3.00000000, 4.00000000, 0.00000000
+    - id: 32
+      kind: "Function"
+      x: 2860.00000
+      y: 680.000000
+      function: "ldk_script_world_position_get"
+      signature: 1807072895
+    - id: 33
+      kind: "Function"
+      x: 3120.00000
+      y: 680.000000
+      function: "ldk_ecs_entity_destroy"
+      signature: 506628064
+    - id: 34
+      kind: "Function"
+      x: 3380.00000
+      y: 680.000000
+      function: "vec3_len"
+      signature: 2543879493
+    - id: 35
+      kind: "FloatEqual"
+      x: 3640.00000
+      y: 680.000000
+      input_1: 5.00000000
+    - id: 36
+      kind: "And"
+      x: 3900.00000
+      y: 680.000000
+    - id: 37
+      kind: "And"
+      x: 4160.00000
+      y: 680.000000
+    - id: 38
+      kind: "Branch"
+      x: 4420.00000
+      y: 680.000000
+    - id: 39
+      kind: "SetVariable"
+      x: 4680.00000
+      y: 680.000000
+      variable: 1002
+      variable_type: 17
+      input_string: "PASS"
+    - id: 40
+      kind: "SetVariable"
+      x: 4940.00000
+      y: 680.000000
+      variable: 1002
+      variable_type: 17
+      input_string: "FAIL"
+    - id: 41
+      kind: "UIHorizontal"
+      x: 520.000000
+      y: 1020.00000
+    - id: 42
+      kind: "Function"
+      x: 780.000000
+      y: 1020.00000
+      function: "ldk_script_ui_width"
+      signature: 1370091815
+      input_0: 170.000000
+    - id: 43
+      kind: "Function"
+      x: 1040.00000
+      y: 1020.00000
+      function: "ldk_script_ui_button"
+      signature: 949993280
+      input_string: "Procedural image"
+    - id: 44
+      kind: "Branch"
+      x: 1300.00000
+      y: 1020.00000
+    - id: 45
+      kind: "GetVariable"
+      x: 1560.00000
+      y: 1020.00000
+      variable: 1003
+      variable_type: 17
+    - id: 46
+      kind: "Function"
+      x: 1820.00000
+      y: 1020.00000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 47
+      kind: "SetVariable"
+      x: 2080.00000
+      y: 1020.00000
+      variable: 1003
+      variable_type: 17
+      input_string: "RUNNING"
+    - id: 48
+      kind: "Function"
+      x: 2340.00000
+      y: 1020.00000
+      function: "ldk_script_image_create"
+      signature: 4279297230
+      input_0: 4
+      input_1: 4
+      input_2: true
+      input_3: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+    - id: 49
+      kind: "Function"
+      x: 2600.00000
+      y: 1020.00000
+      function: "ldk_script_image_fill"
+      signature: 4086289146
+      input_1: 1.00000000, 0.00000000, 0.00000000, 1.00000000
+    - id: 50
+      kind: "Function"
+      x: 2860.00000
+      y: 1020.00000
+      function: "ldk_script_image_apply"
+      signature: 2179083362
+    - id: 51
+      kind: "Function"
+      x: 3120.00000
+      y: 1020.00000
+      function: "ldk_script_image_size"
+      signature: 877942071
+    - id: 52
+      kind: "Function"
+      x: 3380.00000
+      y: 1020.00000
+      function: "ldk_script_image_pixel_get"
+      signature: 1640479453
+      input_1: 1
+      input_2: 1
+    - id: 53
+      kind: "Function"
+      x: 3640.00000
+      y: 1020.00000
+      function: "vec4_dot"
+      signature: 2123129707
+      input_1: 1.00000000, 0.00000000, 0.00000000, 0.00000000
+    - id: 54
+      kind: "Function"
+      x: 3900.00000
+      y: 1020.00000
+      function: "ldk_script_image_destroy"
+      signature: 2585620956
+    - id: 55
+      kind: "U32Equal"
+      x: 4160.00000
+      y: 1020.00000
+      input_1: 4
+    - id: 56
+      kind: "U32Equal"
+      x: 4420.00000
+      y: 1020.00000
+      input_1: 4
+    - id: 57
+      kind: "FloatEqual"
+      x: 4680.00000
+      y: 1020.00000
+      input_1: 1.00000000
+    - id: 58
+      kind: "And"
+      x: 4940.00000
+      y: 1020.00000
+    - id: 59
+      kind: "And"
+      x: 5200.00000
+      y: 1020.00000
+    - id: 60
+      kind: "And"
+      x: 5460.00000
+      y: 1020.00000
+    - id: 61
+      kind: "And"
+      x: 5720.00000
+      y: 1020.00000
+    - id: 62
+      kind: "And"
+      x: 5980.00000
+      y: 1020.00000
+    - id: 63
+      kind: "And"
+      x: 6240.00000
+      y: 1020.00000
+    - id: 64
+      kind: "And"
+      x: 6500.00000
+      y: 1020.00000
+    - id: 65
+      kind: "Branch"
+      x: 6760.00000
+      y: 1020.00000
+    - id: 66
+      kind: "SetVariable"
+      x: 7020.00000
+      y: 1020.00000
+      variable: 1003
+      variable_type: 17
+      input_string: "PASS"
+    - id: 67
+      kind: "SetVariable"
+      x: 7280.00000
+      y: 1020.00000
+      variable: 1003
+      variable_type: 17
+      input_string: "FAIL"
+    - id: 68
+      kind: "UIHorizontal"
+      x: 520.000000
+      y: 1360.00000
+    - id: 69
+      kind: "Function"
+      x: 780.000000
+      y: 1360.00000
+      function: "ldk_script_ui_width"
+      signature: 1370091815
+      input_0: 170.000000
+    - id: 70
+      kind: "Function"
+      x: 1040.00000
+      y: 1360.00000
+      function: "ldk_script_ui_button"
+      signature: 949993280
+      input_string: "Material"
+    - id: 71
+      kind: "Branch"
+      x: 1300.00000
+      y: 1360.00000
+    - id: 72
+      kind: "GetVariable"
+      x: 1560.00000
+      y: 1360.00000
+      variable: 1004
+      variable_type: 17
+    - id: 73
+      kind: "Function"
+      x: 1820.00000
+      y: 1360.00000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 74
+      kind: "SetVariable"
+      x: 2080.00000
+      y: 1360.00000
+      variable: 1004
+      variable_type: 17
+      input_string: "RUNNING"
+    - id: 75
+      kind: "Function"
+      x: 2340.00000
+      y: 1360.00000
+      function: "ldk_script_material_create"
+      signature: 704171909
+      input_0: false
+      input_1: true
+    - id: 76
+      kind: "Function"
+      x: 2600.00000
+      y: 1360.00000
+      function: "ldk_script_material_color_set"
+      signature: 3495733815
+      input_1: 4278190335
+    - id: 77
+      kind: "Function"
+      x: 2860.00000
+      y: 1360.00000
+      function: "ldk_script_material_is_alive"
+      signature: 2205748961
+    - id: 78
+      kind: "Function"
+      x: 3120.00000
+      y: 1360.00000
+      function: "ldk_script_material_destroy"
+      signature: 1101363232
+    - id: 79
+      kind: "Function"
+      x: 3380.00000
+      y: 1360.00000
+      function: "ldk_script_material_is_alive"
+      signature: 2205748961
+    - id: 80
+      kind: "Not"
+      x: 3640.00000
+      y: 1360.00000
+    - id: 81
+      kind: "And"
+      x: 3900.00000
+      y: 1360.00000
+    - id: 82
+      kind: "And"
+      x: 4160.00000
+      y: 1360.00000
+    - id: 83
+      kind: "And"
+      x: 4420.00000
+      y: 1360.00000
+    - id: 84
+      kind: "Branch"
+      x: 4680.00000
+      y: 1360.00000
+    - id: 85
+      kind: "SetVariable"
+      x: 4940.00000
+      y: 1360.00000
+      variable: 1004
+      variable_type: 17
+      input_string: "PASS"
+    - id: 86
+      kind: "SetVariable"
+      x: 5200.00000
+      y: 1360.00000
+      variable: 1004
+      variable_type: 17
+      input_string: "FAIL"
+    - id: 87
+      kind: "UIHorizontal"
+      x: 520.000000
+      y: 1700.00000
+    - id: 88
+      kind: "Function"
+      x: 780.000000
+      y: 1700.00000
+      function: "ldk_script_ui_width"
+      signature: 1370091815
+      input_0: 170.000000
+    - id: 89
+      kind: "Function"
+      x: 1040.00000
+      y: 1700.00000
+      function: "ldk_script_ui_button"
+      signature: 949993280
+      input_string: "Procedural mesh"
+    - id: 90
+      kind: "Branch"
+      x: 1300.00000
+      y: 1700.00000
+    - id: 91
+      kind: "GetVariable"
+      x: 1560.00000
+      y: 1700.00000
+      variable: 1005
+      variable_type: 17
+    - id: 92
+      kind: "Function"
+      x: 1820.00000
+      y: 1700.00000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 93
+      kind: "SetVariable"
+      x: 2080.00000
+      y: 1700.00000
+      variable: 1005
+      variable_type: 17
+      input_string: "RUNNING"
+    - id: 94
+      kind: "Function"
+      x: 2340.00000
+      y: 1700.00000
+      function: "ldk_script_mesh_builder_create"
+      signature: 1703057002
+    - id: 95
+      kind: "Function"
+      x: 2600.00000
+      y: 1700.00000
+      function: "ldk_script_mesh_builder_vertex_add"
+      signature: 1290979801
+      input_1: 0.00000000, 0.00000000, 0.00000000
+      input_2: 0.00000000, 0.00000000, 1.00000000
+      input_3: 0.00000000, 0.00000000
+      input_4: 4294967295
+    - id: 96
+      kind: "Function"
+      x: 2860.00000
+      y: 1700.00000
+      function: "ldk_script_mesh_builder_vertex_add"
+      signature: 1290979801
+      input_1: 1.00000000, 0.00000000, 0.00000000
+      input_2: 0.00000000, 0.00000000, 1.00000000
+      input_3: 0.00000000, 0.00000000
+      input_4: 4294967295
+    - id: 97
+      kind: "Function"
+      x: 3120.00000
+      y: 1700.00000
+      function: "ldk_script_mesh_builder_vertex_add"
+      signature: 1290979801
+      input_1: 0.00000000, 1.00000000, 0.00000000
+      input_2: 0.00000000, 0.00000000, 1.00000000
+      input_3: 0.00000000, 0.00000000
+      input_4: 4294967295
+    - id: 98
+      kind: "Function"
+      x: 3380.00000
+      y: 1700.00000
+      function: "ldk_script_mesh_builder_triangle_add"
+      signature: 1393280463
+    - id: 99
+      kind: "Function"
+      x: 3640.00000
+      y: 1700.00000
+      function: "ldk_script_mesh_builder_normals_recalculate"
+      signature: 1963603679
+    - id: 100
+      kind: "Function"
+      x: 3900.00000
+      y: 1700.00000
+      function: "ldk_script_mesh_builder_build"
+      signature: 834691401
+    - id: 101
+      kind: "Function"
+      x: 4160.00000
+      y: 1700.00000
+      function: "ldk_script_mesh_destroy"
+      signature: 2178839436
+    - id: 102
+      kind: "Function"
+      x: 4420.00000
+      y: 1700.00000
+      function: "ldk_script_mesh_builder_destroy"
+      signature: 1385659729
+    - id: 103
+      kind: "And"
+      x: 4680.00000
+      y: 1700.00000
+    - id: 104
+      kind: "And"
+      x: 4940.00000
+      y: 1700.00000
+    - id: 105
+      kind: "And"
+      x: 5200.00000
+      y: 1700.00000
+    - id: 106
+      kind: "Branch"
+      x: 5460.00000
+      y: 1700.00000
+    - id: 107
+      kind: "SetVariable"
+      x: 5720.00000
+      y: 1700.00000
+      variable: 1005
+      variable_type: 17
+      input_string: "PASS"
+    - id: 108
+      kind: "SetVariable"
+      x: 5980.00000
+      y: 1700.00000
+      variable: 1005
+      variable_type: 17
+      input_string: "FAIL"
+    - id: 109
+      kind: "GetVariable"
+      x: 6240.00000
+      y: 1700.00000
+      variable: 1006
+      variable_type: 17
+    - id: 110
+      kind: "Function"
+      x: 6500.00000
+      y: 1700.00000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 111
+      kind: "OnEvent"
+      x: 0.00000000
+      y: -600.000000
+      function: "ldk_animation_event_string"
+      signature: 2655937909
+    - id: 112
+      kind: "Function"
+      x: 6760.00000
+      y: 1700.00000
+      function: "ldk_script_string_equal"
+      signature: 1718513965
+      input_1: "LDK_TESTBED_PING"
+    - id: 113
+      kind: "Branch"
+      x: 7020.00000
+      y: 1700.00000
+    - id: 114
+      kind: "SetVariable"
+      x: 7280.00000
+      y: 1700.00000
+      variable: 1006
+      variable_type: 17
+      input_string: "PASS: event received"
+  links:
+    - id: 2000
+      from_node: 1
+      from_pin: 2
+      to_node: 2
+      to_pin: 1
+    - id: 2001
+      from_node: 3
+      from_pin: 5
+      to_node: 4
+      to_pin: 16
+    - id: 2002
+      from_node: 2
+      from_pin: 7
+      to_node: 4
+      to_pin: 1
+    - id: 2003
+      from_node: 5
+      from_pin: 2
+      to_node: 6
+      to_pin: 1
+    - id: 2004
+      from_node: 4
+      from_pin: 2
+      to_node: 7
+      to_pin: 1
+    - id: 2005
+      from_node: 9
+      from_pin: 32
+      to_node: 10
+      to_pin: 3
+    - id: 2006
+      from_node: 7
+      from_pin: 7
+      to_node: 8
+      to_pin: 1
+    - id: 2007
+      from_node: 8
+      from_pin: 2
+      to_node: 9
+      to_pin: 1
+    - id: 2008
+      from_node: 9
+      from_pin: 2
+      to_node: 10
+      to_pin: 1
+    - id: 2009
+      from_node: 11
+      from_pin: 5
+      to_node: 12
+      to_pin: 16
+    - id: 2010
+      from_node: 7
+      from_pin: 7
+      to_node: 12
+      to_pin: 1
+    - id: 2011
+      from_node: 10
+      from_pin: 2
+      to_node: 13
+      to_pin: 1
+    - id: 2012
+      from_node: 14
+      from_pin: 32
+      to_node: 15
+      to_pin: 16
+    - id: 2013
+      from_node: 14
+      from_pin: 32
+      to_node: 16
+      to_pin: 16
+    - id: 2014
+      from_node: 14
+      from_pin: 32
+      to_node: 17
+      to_pin: 16
+    - id: 2015
+      from_node: 13
+      from_pin: 2
+      to_node: 14
+      to_pin: 1
+    - id: 2016
+      from_node: 14
+      from_pin: 2
+      to_node: 15
+      to_pin: 1
+    - id: 2017
+      from_node: 15
+      from_pin: 2
+      to_node: 16
+      to_pin: 1
+    - id: 2018
+      from_node: 16
+      from_pin: 2
+      to_node: 17
+      to_pin: 1
+    - id: 2019
+      from_node: 17
+      from_pin: 32
+      to_node: 18
+      to_pin: 3
+    - id: 2020
+      from_node: 15
+      from_pin: 32
+      to_node: 19
+      to_pin: 3
+    - id: 2021
+      from_node: 18
+      from_pin: 5
+      to_node: 19
+      to_pin: 4
+    - id: 2022
+      from_node: 19
+      from_pin: 5
+      to_node: 20
+      to_pin: 3
+    - id: 2023
+      from_node: 17
+      from_pin: 2
+      to_node: 20
+      to_pin: 1
+    - id: 2024
+      from_node: 20
+      from_pin: 2
+      to_node: 21
+      to_pin: 1
+    - id: 2025
+      from_node: 20
+      from_pin: 8
+      to_node: 22
+      to_pin: 1
+    - id: 2026
+      from_node: 7
+      from_pin: 2
+      to_node: 23
+      to_pin: 1
+    - id: 2027
+      from_node: 25
+      from_pin: 32
+      to_node: 26
+      to_pin: 3
+    - id: 2028
+      from_node: 23
+      from_pin: 7
+      to_node: 24
+      to_pin: 1
+    - id: 2029
+      from_node: 24
+      from_pin: 2
+      to_node: 25
+      to_pin: 1
+    - id: 2030
+      from_node: 25
+      from_pin: 2
+      to_node: 26
+      to_pin: 1
+    - id: 2031
+      from_node: 27
+      from_pin: 5
+      to_node: 28
+      to_pin: 16
+    - id: 2032
+      from_node: 23
+      from_pin: 7
+      to_node: 28
+      to_pin: 1
+    - id: 2033
+      from_node: 26
+      from_pin: 2
+      to_node: 29
+      to_pin: 1
+    - id: 2034
+      from_node: 30
+      from_pin: 32
+      to_node: 31
+      to_pin: 16
+    - id: 2035
+      from_node: 30
+      from_pin: 32
+      to_node: 32
+      to_pin: 16
+    - id: 2036
+      from_node: 30
+      from_pin: 32
+      to_node: 33
+      to_pin: 16
+    - id: 2037
+      from_node: 32
+      from_pin: 33
+      to_node: 34
+      to_pin: 16
+    - id: 2038
+      from_node: 29
+      from_pin: 2
+      to_node: 30
+      to_pin: 1
+    - id: 2039
+      from_node: 30
+      from_pin: 2
+      to_node: 31
+      to_pin: 1
+    - id: 2040
+      from_node: 31
+      from_pin: 2
+      to_node: 32
+      to_pin: 1
+    - id: 2041
+      from_node: 32
+      from_pin: 2
+      to_node: 33
+      to_pin: 1
+    - id: 2042
+      from_node: 34
+      from_pin: 32
+      to_node: 35
+      to_pin: 3
+    - id: 2043
+      from_node: 31
+      from_pin: 32
+      to_node: 36
+      to_pin: 3
+    - id: 2044
+      from_node: 32
+      from_pin: 32
+      to_node: 36
+      to_pin: 4
+    - id: 2045
+      from_node: 36
+      from_pin: 5
+      to_node: 37
+      to_pin: 3
+    - id: 2046
+      from_node: 35
+      from_pin: 5
+      to_node: 37
+      to_pin: 4
+    - id: 2047
+      from_node: 37
+      from_pin: 5
+      to_node: 38
+      to_pin: 3
+    - id: 2048
+      from_node: 33
+      from_pin: 2
+      to_node: 38
+      to_pin: 1
+    - id: 2049
+      from_node: 38
+      from_pin: 2
+      to_node: 39
+      to_pin: 1
+    - id: 2050
+      from_node: 38
+      from_pin: 8
+      to_node: 40
+      to_pin: 1
+    - id: 2051
+      from_node: 23
+      from_pin: 2
+      to_node: 41
+      to_pin: 1
+    - id: 2052
+      from_node: 43
+      from_pin: 32
+      to_node: 44
+      to_pin: 3
+    - id: 2053
+      from_node: 41
+      from_pin: 7
+      to_node: 42
+      to_pin: 1
+    - id: 2054
+      from_node: 42
+      from_pin: 2
+      to_node: 43
+      to_pin: 1
+    - id: 2055
+      from_node: 43
+      from_pin: 2
+      to_node: 44
+      to_pin: 1
+    - id: 2056
+      from_node: 45
+      from_pin: 5
+      to_node: 46
+      to_pin: 16
+    - id: 2057
+      from_node: 41
+      from_pin: 7
+      to_node: 46
+      to_pin: 1
+    - id: 2058
+      from_node: 44
+      from_pin: 2
+      to_node: 47
+      to_pin: 1
+    - id: 2059
+      from_node: 48
+      from_pin: 32
+      to_node: 49
+      to_pin: 16
+    - id: 2060
+      from_node: 48
+      from_pin: 32
+      to_node: 50
+      to_pin: 16
+    - id: 2061
+      from_node: 48
+      from_pin: 32
+      to_node: 51
+      to_pin: 16
+    - id: 2062
+      from_node: 48
+      from_pin: 32
+      to_node: 52
+      to_pin: 16
+    - id: 2063
+      from_node: 52
+      from_pin: 33
+      to_node: 53
+      to_pin: 16
+    - id: 2064
+      from_node: 48
+      from_pin: 32
+      to_node: 54
+      to_pin: 16
+    - id: 2065
+      from_node: 47
+      from_pin: 2
+      to_node: 48
+      to_pin: 1
+    - id: 2066
+      from_node: 48
+      from_pin: 2
+      to_node: 49
+      to_pin: 1
+    - id: 2067
+      from_node: 49
+      from_pin: 2
+      to_node: 50
+      to_pin: 1
+    - id: 2068
+      from_node: 50
+      from_pin: 2
+      to_node: 51
+      to_pin: 1
+    - id: 2069
+      from_node: 51
+      from_pin: 2
+      to_node: 52
+      to_pin: 1
+    - id: 2070
+      from_node: 52
+      from_pin: 2
+      to_node: 54
+      to_pin: 1
+    - id: 2071
+      from_node: 51
+      from_pin: 33
+      to_node: 55
+      to_pin: 3
+    - id: 2072
+      from_node: 51
+      from_pin: 34
+      to_node: 56
+      to_pin: 3
+    - id: 2073
+      from_node: 53
+      from_pin: 32
+      to_node: 57
+      to_pin: 3
+    - id: 2074
+      from_node: 49
+      from_pin: 32
+      to_node: 58
+      to_pin: 3
+    - id: 2075
+      from_node: 50
+      from_pin: 32
+      to_node: 58
+      to_pin: 4
+    - id: 2076
+      from_node: 58
+      from_pin: 5
+      to_node: 59
+      to_pin: 3
+    - id: 2077
+      from_node: 51
+      from_pin: 32
+      to_node: 59
+      to_pin: 4
+    - id: 2078
+      from_node: 59
+      from_pin: 5
+      to_node: 60
+      to_pin: 3
+    - id: 2079
+      from_node: 52
+      from_pin: 32
+      to_node: 60
+      to_pin: 4
+    - id: 2080
+      from_node: 60
+      from_pin: 5
+      to_node: 61
+      to_pin: 3
+    - id: 2081
+      from_node: 54
+      from_pin: 32
+      to_node: 61
+      to_pin: 4
+    - id: 2082
+      from_node: 61
+      from_pin: 5
+      to_node: 62
+      to_pin: 3
+    - id: 2083
+      from_node: 55
+      from_pin: 5
+      to_node: 62
+      to_pin: 4
+    - id: 2084
+      from_node: 62
+      from_pin: 5
+      to_node: 63
+      to_pin: 3
+    - id: 2085
+      from_node: 56
+      from_pin: 5
+      to_node: 63
+      to_pin: 4
+    - id: 2086
+      from_node: 63
+      from_pin: 5
+      to_node: 64
+      to_pin: 3
+    - id: 2087
+      from_node: 57
+      from_pin: 5
+      to_node: 64
+      to_pin: 4
+    - id: 2088
+      from_node: 64
+      from_pin: 5
+      to_node: 65
+      to_pin: 3
+    - id: 2089
+      from_node: 54
+      from_pin: 2
+      to_node: 65
+      to_pin: 1
+    - id: 2090
+      from_node: 65
+      from_pin: 2
+      to_node: 66
+      to_pin: 1
+    - id: 2091
+      from_node: 65
+      from_pin: 8
+      to_node: 67
+      to_pin: 1
+    - id: 2092
+      from_node: 41
+      from_pin: 2
+      to_node: 68
+      to_pin: 1
+    - id: 2093
+      from_node: 70
+      from_pin: 32
+      to_node: 71
+      to_pin: 3
+    - id: 2094
+      from_node: 68
+      from_pin: 7
+      to_node: 69
+      to_pin: 1
+    - id: 2095
+      from_node: 69
+      from_pin: 2
+      to_node: 70
+      to_pin: 1
+    - id: 2096
+      from_node: 70
+      from_pin: 2
+      to_node: 71
+      to_pin: 1
+    - id: 2097
+      from_node: 72
+      from_pin: 5
+      to_node: 73
+      to_pin: 16
+    - id: 2098
+      from_node: 68
+      from_pin: 7
+      to_node: 73
+      to_pin: 1
+    - id: 2099
+      from_node: 71
+      from_pin: 2
+      to_node: 74
+      to_pin: 1
+    - id: 2100
+      from_node: 75
+      from_pin: 32
+      to_node: 76
+      to_pin: 16
+    - id: 2101
+      from_node: 75
+      from_pin: 32
+      to_node: 77
+      to_pin: 16
+    - id: 2102
+      from_node: 75
+      from_pin: 32
+      to_node: 78
+      to_pin: 16
+    - id: 2103
+      from_node: 75
+      from_pin: 32
+      to_node: 79
+      to_pin: 16
+    - id: 2104
+      from_node: 74
+      from_pin: 2
+      to_node: 75
+      to_pin: 1
+    - id: 2105
+      from_node: 75
+      from_pin: 2
+      to_node: 76
+      to_pin: 1
+    - id: 2106
+      from_node: 76
+      from_pin: 2
+      to_node: 77
+      to_pin: 1
+    - id: 2107
+      from_node: 77
+      from_pin: 2
+      to_node: 78
+      to_pin: 1
+    - id: 2108
+      from_node: 78
+      from_pin: 2
+      to_node: 79
+      to_pin: 1
+    - id: 2109
+      from_node: 79
+      from_pin: 32
+      to_node: 80
+      to_pin: 3
+    - id: 2110
+      from_node: 76
+      from_pin: 32
+      to_node: 81
+      to_pin: 3
+    - id: 2111
+      from_node: 77
+      from_pin: 32
+      to_node: 81
+      to_pin: 4
+    - id: 2112
+      from_node: 81
+      from_pin: 5
+      to_node: 82
+      to_pin: 3
+    - id: 2113
+      from_node: 78
+      from_pin: 32
+      to_node: 82
+      to_pin: 4
+    - id: 2114
+      from_node: 82
+      from_pin: 5
+      to_node: 83
+      to_pin: 3
+    - id: 2115
+      from_node: 80
+      from_pin: 5
+      to_node: 83
+      to_pin: 4
+    - id: 2116
+      from_node: 83
+      from_pin: 5
+      to_node: 84
+      to_pin: 3
+    - id: 2117
+      from_node: 79
+      from_pin: 2
+      to_node: 84
+      to_pin: 1
+    - id: 2118
+      from_node: 84
+      from_pin: 2
+      to_node: 85
+      to_pin: 1
+    - id: 2119
+      from_node: 84
+      from_pin: 8
+      to_node: 86
+      to_pin: 1
+    - id: 2120
+      from_node: 68
+      from_pin: 2
+      to_node: 87
+      to_pin: 1
+    - id: 2121
+      from_node: 89
+      from_pin: 32
+      to_node: 90
+      to_pin: 3
+    - id: 2122
+      from_node: 87
+      from_pin: 7
+      to_node: 88
+      to_pin: 1
+    - id: 2123
+      from_node: 88
+      from_pin: 2
+      to_node: 89
+      to_pin: 1
+    - id: 2124
+      from_node: 89
+      from_pin: 2
+      to_node: 90
+      to_pin: 1
+    - id: 2125
+      from_node: 91
+      from_pin: 5
+      to_node: 92
+      to_pin: 16
+    - id: 2126
+      from_node: 87
+      from_pin: 7
+      to_node: 92
+      to_pin: 1
+    - id: 2127
+      from_node: 90
+      from_pin: 2
+      to_node: 93
+      to_pin: 1
+    - id: 2128
+      from_node: 94
+      from_pin: 32
+      to_node: 95
+      to_pin: 16
+    - id: 2129
+      from_node: 94
+      from_pin: 32
+      to_node: 96
+      to_pin: 16
+    - id: 2130
+      from_node: 94
+      from_pin: 32
+      to_node: 97
+      to_pin: 16
+    - id: 2131
+      from_node: 94
+      from_pin: 32
+      to_node: 98
+      to_pin: 16
+    - id: 2132
+      from_node: 95
+      from_pin: 32
+      to_node: 98
+      to_pin: 17
+    - id: 2133
+      from_node: 96
+      from_pin: 32
+      to_node: 98
+      to_pin: 18
+    - id: 2134
+      from_node: 97
+      from_pin: 32
+      to_node: 98
+      to_pin: 19
+    - id: 2135
+      from_node: 94
+      from_pin: 32
+      to_node: 99
+      to_pin: 16
+    - id: 2136
+      from_node: 94
+      from_pin: 32
+      to_node: 100
+      to_pin: 16
+    - id: 2137
+      from_node: 100
+      from_pin: 32
+      to_node: 101
+      to_pin: 16
+    - id: 2138
+      from_node: 94
+      from_pin: 32
+      to_node: 102
+      to_pin: 16
+    - id: 2139
+      from_node: 93
+      from_pin: 2
+      to_node: 94
+      to_pin: 1
+    - id: 2140
+      from_node: 94
+      from_pin: 2
+      to_node: 95
+      to_pin: 1
+    - id: 2141
+      from_node: 95
+      from_pin: 2
+      to_node: 96
+      to_pin: 1
+    - id: 2142
+      from_node: 96
+      from_pin: 2
+      to_node: 97
+      to_pin: 1
+    - id: 2143
+      from_node: 97
+      from_pin: 2
+      to_node: 98
+      to_pin: 1
+    - id: 2144
+      from_node: 98
+      from_pin: 2
+      to_node: 99
+      to_pin: 1
+    - id: 2145
+      from_node: 99
+      from_pin: 2
+      to_node: 100
+      to_pin: 1
+    - id: 2146
+      from_node: 100
+      from_pin: 2
+      to_node: 101
+      to_pin: 1
+    - id: 2147
+      from_node: 101
+      from_pin: 2
+      to_node: 102
+      to_pin: 1
+    - id: 2148
+      from_node: 98
+      from_pin: 32
+      to_node: 103
+      to_pin: 3
+    - id: 2149
+      from_node: 99
+      from_pin: 32
+      to_node: 103
+      to_pin: 4
+    - id: 2150
+      from_node: 103
+      from_pin: 5
+      to_node: 104
+      to_pin: 3
+    - id: 2151
+      from_node: 101
+      from_pin: 32
+      to_node: 104
+      to_pin: 4
+    - id: 2152
+      from_node: 104
+      from_pin: 5
+      to_node: 105
+      to_pin: 3
+    - id: 2153
+      from_node: 102
+      from_pin: 32
+      to_node: 105
+      to_pin: 4
+    - id: 2154
+      from_node: 105
+      from_pin: 5
+      to_node: 106
+      to_pin: 3
+    - id: 2155
+      from_node: 102
+      from_pin: 2
+      to_node: 106
+      to_pin: 1
+    - id: 2156
+      from_node: 106
+      from_pin: 2
+      to_node: 107
+      to_pin: 1
+    - id: 2157
+      from_node: 106
+      from_pin: 8
+      to_node: 108
+      to_pin: 1
+    - id: 2158
+      from_node: 109
+      from_pin: 5
+      to_node: 110
+      to_pin: 16
+    - id: 2159
+      from_node: 87
+      from_pin: 2
+      to_node: 110
+      to_pin: 1
+    - id: 2160
+      from_node: 111
+      from_pin: 98
+      to_node: 112
+      to_pin: 16
+    - id: 2161
+      from_node: 112
+      from_pin: 32
+      to_node: 113
+      to_pin: 3
+    - id: 2162
+      from_node: 111
+      from_pin: 2
+      to_node: 113
+      to_pin: 1
+    - id: 2163
+      from_node: 113
+      from_pin: 2
+      to_node: 114
+      to_pin: 1

@@ -46,7 +46,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#define LDK_GAME_UI_DEFAULT_FONT "assets/InterDisplay-Regular.ttf"
+#define LDK_GAME_UI_DEFAULT_FONT "asset/InterDisplay-Regular.ttf"
 #define LDK_GAME_UI_DEFAULT_FONT_SIZE 18
 
 struct LDKRoot

@@ -1,0 +1,884 @@
+script:
+  version: 9
+  variables:
+    - id: 1000
+      type: 17
+      name: "Lifecycle"
+      initial: "NOT STARTED"
+    - id: 1001
+      type: 17
+      name: "Timer_(1_second)"
+      initial: "READY"
+    - id: 1002
+      type: 21
+      name: "TimerID"
+      initial: "0"
+    - id: 1003
+      type: 17
+      name: "Send_cross_script_event"
+      initial: "READY"
+    - id: 1004
+      type: 10
+      name: "EventRoot"
+      initial: ""
+    - id: 1005
+      type: 17
+      name: "Keyboard_(hold_SPACE)"
+      initial: "READY"
+    - id: 1006
+      type: 17
+      name: "Gamepad_count"
+      initial: "READY"
+    - id: 1007
+      type: 3
+      name: "SliderValue"
+      initial: 0.500000000
+    - id: 1008
+      type: 17
+      name: "EditableText"
+      initial: "Edit this text"
+  nodes:
+    - id: 1
+      kind: "OnEvent"
+      x: 0.00000000
+      y: 0.00000000
+      function: "Scene.UI"
+      signature: 2766608113
+    - id: 2
+      kind: "UIWindow"
+      x: 280.000000
+      y: 0.00000000
+      input_1: 644.000000, 8.00000000, 306.000000, 490.000000
+      input_2: true
+      input_string: "03  Events and input"
+    - id: 3
+      kind: "GetVariable"
+      x: 260.000000
+      y: 0.00000000
+      variable: 1000
+      variable_type: 17
+    - id: 4
+      kind: "Function"
+      x: 520.000000
+      y: 0.00000000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 5
+      kind: "OnEvent"
+      x: 0.00000000
+      y: -300.000000
+      function: "Scene.Start"
+      signature: 3785029463
+    - id: 6
+      kind: "SetVariable"
+      x: 780.000000
+      y: 0.00000000
+      variable: 1000
+      variable_type: 17
+      input_string: "PASS: Scene.Start"
+    - id: 7
+      kind: "UIHorizontal"
+      x: 520.000000
+      y: 340.000000
+    - id: 8
+      kind: "Function"
+      x: 780.000000
+      y: 340.000000
+      function: "ldk_script_ui_width"
+      signature: 1370091815
+      input_0: 170.000000
+    - id: 9
+      kind: "Function"
+      x: 1040.00000
+      y: 340.000000
+      function: "ldk_script_ui_button"
+      signature: 949993280
+      input_string: "Timer (1 second)"
+    - id: 10
+      kind: "Branch"
+      x: 1300.00000
+      y: 340.000000
+    - id: 11
+      kind: "GetVariable"
+      x: 1560.00000
+      y: 340.000000
+      variable: 1001
+      variable_type: 17
+    - id: 12
+      kind: "Function"
+      x: 1820.00000
+      y: 340.000000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 13
+      kind: "SetVariable"
+      x: 2080.00000
+      y: 340.000000
+      variable: 1001
+      variable_type: 17
+      input_string: "RUNNING"
+    - id: 14
+      kind: "Function"
+      x: 2340.00000
+      y: 340.000000
+      function: "ldk_script_timer_start"
+      signature: 3472629589
+      input_0: 1.00000000
+      input_1: false
+      input_string: "LDK_TESTBED_TIMER"
+    - id: 15
+      kind: "SetVariable"
+      x: 2600.00000
+      y: 340.000000
+      variable: 1002
+      variable_type: 21
+    - id: 16
+      kind: "U64NotEqual"
+      x: 2860.00000
+      y: 340.000000
+      input_1: "0"
+    - id: 17
+      kind: "Branch"
+      x: 3120.00000
+      y: 340.000000
+    - id: 18
+      kind: "SetVariable"
+      x: 3380.00000
+      y: 340.000000
+      variable: 1001
+      variable_type: 17
+      input_string: "WAIT 1s"
+    - id: 19
+      kind: "SetVariable"
+      x: 3640.00000
+      y: 340.000000
+      variable: 1001
+      variable_type: 17
+      input_string: "FAIL"
+    - id: 20
+      kind: "OnEvent"
+      x: 0.00000000
+      y: -600.000000
+      function: "Timer.Elapsed"
+      signature: 2131040957
+    - id: 21
+      kind: "GetVariable"
+      x: 3900.00000
+      y: 340.000000
+      variable: 1002
+      variable_type: 21
+    - id: 22
+      kind: "U64Equal"
+      x: 4160.00000
+      y: 340.000000
+    - id: 23
+      kind: "Function"
+      x: 4420.00000
+      y: 340.000000
+      function: "ldk_script_string_equal"
+      signature: 1718513965
+      input_1: "LDK_TESTBED_TIMER"
+    - id: 24
+      kind: "And"
+      x: 4680.00000
+      y: 340.000000
+    - id: 25
+      kind: "Branch"
+      x: 4940.00000
+      y: 340.000000
+    - id: 26
+      kind: "SetVariable"
+      x: 5200.00000
+      y: 340.000000
+      variable: 1001
+      variable_type: 17
+      input_string: "PASS"
+    - id: 27
+      kind: "UIHorizontal"
+      x: 520.000000
+      y: 680.000000
+    - id: 28
+      kind: "Function"
+      x: 780.000000
+      y: 680.000000
+      function: "ldk_script_ui_width"
+      signature: 1370091815
+      input_0: 170.000000
+    - id: 29
+      kind: "Function"
+      x: 1040.00000
+      y: 680.000000
+      function: "ldk_script_ui_button"
+      signature: 949993280
+      input_string: "Send cross-script event"
+    - id: 30
+      kind: "Branch"
+      x: 1300.00000
+      y: 680.000000
+    - id: 31
+      kind: "GetVariable"
+      x: 1560.00000
+      y: 680.000000
+      variable: 1003
+      variable_type: 17
+    - id: 32
+      kind: "Function"
+      x: 1820.00000
+      y: 680.000000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 33
+      kind: "SetVariable"
+      x: 2080.00000
+      y: 680.000000
+      variable: 1003
+      variable_type: 17
+      input_string: "RUNNING"
+    - id: 34
+      kind: "TriggerEvent"
+      x: 2340.00000
+      y: 680.000000
+      function: "ldk_animation_event_string"
+      signature: 2655937909
+      input_1: 0.00000000
+      input_string: "LDK_TESTBED_PING"
+    - id: 35
+      kind: "GetVariable"
+      x: 2600.00000
+      y: 680.000000
+      variable: 1004
+      variable_type: 10
+    - id: 36
+      kind: "Branch"
+      x: 2860.00000
+      y: 680.000000
+    - id: 37
+      kind: "SetVariable"
+      x: 3120.00000
+      y: 680.000000
+      variable: 1003
+      variable_type: 17
+      input_string: "QUEUED"
+    - id: 38
+      kind: "SetVariable"
+      x: 3380.00000
+      y: 680.000000
+      variable: 1003
+      variable_type: 17
+      input_string: "FAIL"
+    - id: 39
+      kind: "UIHorizontal"
+      x: 520.000000
+      y: 1020.00000
+    - id: 40
+      kind: "Function"
+      x: 780.000000
+      y: 1020.00000
+      function: "ldk_script_ui_width"
+      signature: 1370091815
+      input_0: 170.000000
+    - id: 41
+      kind: "Function"
+      x: 1040.00000
+      y: 1020.00000
+      function: "ldk_script_ui_button"
+      signature: 949993280
+      input_string: "Keyboard (hold SPACE)"
+    - id: 42
+      kind: "Branch"
+      x: 1300.00000
+      y: 1020.00000
+    - id: 43
+      kind: "GetVariable"
+      x: 1560.00000
+      y: 1020.00000
+      variable: 1005
+      variable_type: 17
+    - id: 44
+      kind: "Function"
+      x: 1820.00000
+      y: 1020.00000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 45
+      kind: "SetVariable"
+      x: 2080.00000
+      y: 1020.00000
+      variable: 1005
+      variable_type: 17
+      input_string: "RUNNING"
+    - id: 46
+      kind: "Function"
+      x: 2340.00000
+      y: 1020.00000
+      function: "ldk_script_key_is_pressed"
+      signature: 3631722894
+      input_string: "LDK_KEYCODE_SPACE"
+    - id: 47
+      kind: "Branch"
+      x: 2600.00000
+      y: 1020.00000
+    - id: 48
+      kind: "SetVariable"
+      x: 2860.00000
+      y: 1020.00000
+      variable: 1005
+      variable_type: 17
+      input_string: "PASS"
+    - id: 49
+      kind: "SetVariable"
+      x: 3120.00000
+      y: 1020.00000
+      variable: 1005
+      variable_type: 17
+      input_string: "NOT HELD"
+    - id: 50
+      kind: "UIHorizontal"
+      x: 520.000000
+      y: 1360.00000
+    - id: 51
+      kind: "Function"
+      x: 780.000000
+      y: 1360.00000
+      function: "ldk_script_ui_width"
+      signature: 1370091815
+      input_0: 170.000000
+    - id: 52
+      kind: "Function"
+      x: 1040.00000
+      y: 1360.00000
+      function: "ldk_script_ui_button"
+      signature: 949993280
+      input_string: "Gamepad count"
+    - id: 53
+      kind: "Branch"
+      x: 1300.00000
+      y: 1360.00000
+    - id: 54
+      kind: "GetVariable"
+      x: 1560.00000
+      y: 1360.00000
+      variable: 1006
+      variable_type: 17
+    - id: 55
+      kind: "Function"
+      x: 1820.00000
+      y: 1360.00000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+    - id: 56
+      kind: "SetVariable"
+      x: 2080.00000
+      y: 1360.00000
+      variable: 1006
+      variable_type: 17
+      input_string: "RUNNING"
+    - id: 57
+      kind: "Function"
+      x: 2340.00000
+      y: 1360.00000
+      function: "ldk_script_joystick_count"
+      signature: 405030765
+    - id: 58
+      kind: "U32Greater"
+      x: 2600.00000
+      y: 1360.00000
+      input_1: 0
+    - id: 59
+      kind: "Branch"
+      x: 2860.00000
+      y: 1360.00000
+    - id: 60
+      kind: "SetVariable"
+      x: 3120.00000
+      y: 1360.00000
+      variable: 1006
+      variable_type: 17
+      input_string: "CONNECTED"
+    - id: 61
+      kind: "SetVariable"
+      x: 3380.00000
+      y: 1360.00000
+      variable: 1006
+      variable_type: 17
+      input_string: "NO PAD"
+    - id: 62
+      kind: "Function"
+      x: 520.000000
+      y: 2000.00000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+      input_string: "Drag slider (progress follows)"
+    - id: 63
+      kind: "GetVariable"
+      x: 780.000000
+      y: 2000.00000
+      variable: 1007
+      variable_type: 3
+    - id: 64
+      kind: "Function"
+      x: 1040.00000
+      y: 2000.00000
+      function: "ldk_script_ui_slider"
+      signature: 2086399534
+      input_1: 0.00000000
+      input_2: 1.00000000
+    - id: 65
+      kind: "SetVariable"
+      x: 1300.00000
+      y: 2000.00000
+      variable: 1007
+      variable_type: 3
+    - id: 66
+      kind: "GetVariable"
+      x: 1560.00000
+      y: 2000.00000
+      variable: 1007
+      variable_type: 3
+    - id: 67
+      kind: "Function"
+      x: 1820.00000
+      y: 2000.00000
+      function: "ldk_script_ui_progress"
+      signature: 3331804929
+    - id: 68
+      kind: "GetVariable"
+      x: 2080.00000
+      y: 2000.00000
+      variable: 1008
+      variable_type: 17
+    - id: 69
+      kind: "Function"
+      x: 2340.00000
+      y: 2000.00000
+      function: "ldk_script_ui_text_input"
+      signature: 2886127963
+    - id: 70
+      kind: "SetVariable"
+      x: 2600.00000
+      y: 2000.00000
+      variable: 1008
+      variable_type: 17
+    - id: 71
+      kind: "GetVariable"
+      x: 2860.00000
+      y: 2000.00000
+      variable: 1008
+      variable_type: 17
+    - id: 72
+      kind: "Function"
+      x: 3120.00000
+      y: 2000.00000
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+  links:
+    - id: 2000
+      from_node: 1
+      from_pin: 2
+      to_node: 2
+      to_pin: 1
+    - id: 2001
+      from_node: 3
+      from_pin: 5
+      to_node: 4
+      to_pin: 16
+    - id: 2002
+      from_node: 2
+      from_pin: 7
+      to_node: 4
+      to_pin: 1
+    - id: 2003
+      from_node: 5
+      from_pin: 2
+      to_node: 6
+      to_pin: 1
+    - id: 2004
+      from_node: 4
+      from_pin: 2
+      to_node: 7
+      to_pin: 1
+    - id: 2005
+      from_node: 9
+      from_pin: 32
+      to_node: 10
+      to_pin: 3
+    - id: 2006
+      from_node: 7
+      from_pin: 7
+      to_node: 8
+      to_pin: 1
+    - id: 2007
+      from_node: 8
+      from_pin: 2
+      to_node: 9
+      to_pin: 1
+    - id: 2008
+      from_node: 9
+      from_pin: 2
+      to_node: 10
+      to_pin: 1
+    - id: 2009
+      from_node: 11
+      from_pin: 5
+      to_node: 12
+      to_pin: 16
+    - id: 2010
+      from_node: 7
+      from_pin: 7
+      to_node: 12
+      to_pin: 1
+    - id: 2011
+      from_node: 10
+      from_pin: 2
+      to_node: 13
+      to_pin: 1
+    - id: 2012
+      from_node: 14
+      from_pin: 32
+      to_node: 15
+      to_pin: 3
+    - id: 2013
+      from_node: 13
+      from_pin: 2
+      to_node: 14
+      to_pin: 1
+    - id: 2014
+      from_node: 14
+      from_pin: 2
+      to_node: 15
+      to_pin: 1
+    - id: 2015
+      from_node: 14
+      from_pin: 32
+      to_node: 16
+      to_pin: 3
+    - id: 2016
+      from_node: 16
+      from_pin: 5
+      to_node: 17
+      to_pin: 3
+    - id: 2017
+      from_node: 15
+      from_pin: 2
+      to_node: 17
+      to_pin: 1
+    - id: 2018
+      from_node: 17
+      from_pin: 2
+      to_node: 18
+      to_pin: 1
+    - id: 2019
+      from_node: 17
+      from_pin: 8
+      to_node: 19
+      to_pin: 1
+    - id: 2020
+      from_node: 20
+      from_pin: 96
+      to_node: 22
+      to_pin: 3
+    - id: 2021
+      from_node: 21
+      from_pin: 5
+      to_node: 22
+      to_pin: 4
+    - id: 2022
+      from_node: 20
+      from_pin: 97
+      to_node: 23
+      to_pin: 16
+    - id: 2023
+      from_node: 22
+      from_pin: 5
+      to_node: 24
+      to_pin: 3
+    - id: 2024
+      from_node: 23
+      from_pin: 32
+      to_node: 24
+      to_pin: 4
+    - id: 2025
+      from_node: 24
+      from_pin: 5
+      to_node: 25
+      to_pin: 3
+    - id: 2026
+      from_node: 20
+      from_pin: 2
+      to_node: 25
+      to_pin: 1
+    - id: 2027
+      from_node: 25
+      from_pin: 2
+      to_node: 26
+      to_pin: 1
+    - id: 2028
+      from_node: 7
+      from_pin: 2
+      to_node: 27
+      to_pin: 1
+    - id: 2029
+      from_node: 29
+      from_pin: 32
+      to_node: 30
+      to_pin: 3
+    - id: 2030
+      from_node: 27
+      from_pin: 7
+      to_node: 28
+      to_pin: 1
+    - id: 2031
+      from_node: 28
+      from_pin: 2
+      to_node: 29
+      to_pin: 1
+    - id: 2032
+      from_node: 29
+      from_pin: 2
+      to_node: 30
+      to_pin: 1
+    - id: 2033
+      from_node: 31
+      from_pin: 5
+      to_node: 32
+      to_pin: 16
+    - id: 2034
+      from_node: 27
+      from_pin: 7
+      to_node: 32
+      to_pin: 1
+    - id: 2035
+      from_node: 30
+      from_pin: 2
+      to_node: 33
+      to_pin: 1
+    - id: 2036
+      from_node: 35
+      from_pin: 5
+      to_node: 34
+      to_pin: 16
+    - id: 2037
+      from_node: 33
+      from_pin: 2
+      to_node: 34
+      to_pin: 1
+    - id: 2038
+      from_node: 34
+      from_pin: 32
+      to_node: 36
+      to_pin: 3
+    - id: 2039
+      from_node: 34
+      from_pin: 2
+      to_node: 36
+      to_pin: 1
+    - id: 2040
+      from_node: 36
+      from_pin: 2
+      to_node: 37
+      to_pin: 1
+    - id: 2041
+      from_node: 36
+      from_pin: 8
+      to_node: 38
+      to_pin: 1
+    - id: 2042
+      from_node: 27
+      from_pin: 2
+      to_node: 39
+      to_pin: 1
+    - id: 2043
+      from_node: 41
+      from_pin: 32
+      to_node: 42
+      to_pin: 3
+    - id: 2044
+      from_node: 39
+      from_pin: 7
+      to_node: 40
+      to_pin: 1
+    - id: 2045
+      from_node: 40
+      from_pin: 2
+      to_node: 41
+      to_pin: 1
+    - id: 2046
+      from_node: 41
+      from_pin: 2
+      to_node: 42
+      to_pin: 1
+    - id: 2047
+      from_node: 43
+      from_pin: 5
+      to_node: 44
+      to_pin: 16
+    - id: 2048
+      from_node: 39
+      from_pin: 7
+      to_node: 44
+      to_pin: 1
+    - id: 2049
+      from_node: 42
+      from_pin: 2
+      to_node: 45
+      to_pin: 1
+    - id: 2050
+      from_node: 45
+      from_pin: 2
+      to_node: 46
+      to_pin: 1
+    - id: 2051
+      from_node: 46
+      from_pin: 32
+      to_node: 47
+      to_pin: 3
+    - id: 2052
+      from_node: 46
+      from_pin: 2
+      to_node: 47
+      to_pin: 1
+    - id: 2053
+      from_node: 47
+      from_pin: 2
+      to_node: 48
+      to_pin: 1
+    - id: 2054
+      from_node: 47
+      from_pin: 8
+      to_node: 49
+      to_pin: 1
+    - id: 2055
+      from_node: 39
+      from_pin: 2
+      to_node: 50
+      to_pin: 1
+    - id: 2056
+      from_node: 52
+      from_pin: 32
+      to_node: 53
+      to_pin: 3
+    - id: 2057
+      from_node: 50
+      from_pin: 7
+      to_node: 51
+      to_pin: 1
+    - id: 2058
+      from_node: 51
+      from_pin: 2
+      to_node: 52
+      to_pin: 1
+    - id: 2059
+      from_node: 52
+      from_pin: 2
+      to_node: 53
+      to_pin: 1
+    - id: 2060
+      from_node: 54
+      from_pin: 5
+      to_node: 55
+      to_pin: 16
+    - id: 2061
+      from_node: 50
+      from_pin: 7
+      to_node: 55
+      to_pin: 1
+    - id: 2062
+      from_node: 53
+      from_pin: 2
+      to_node: 56
+      to_pin: 1
+    - id: 2063
+      from_node: 56
+      from_pin: 2
+      to_node: 57
+      to_pin: 1
+    - id: 2064
+      from_node: 57
+      from_pin: 32
+      to_node: 58
+      to_pin: 3
+    - id: 2065
+      from_node: 58
+      from_pin: 5
+      to_node: 59
+      to_pin: 3
+    - id: 2066
+      from_node: 57
+      from_pin: 2
+      to_node: 59
+      to_pin: 1
+    - id: 2067
+      from_node: 59
+      from_pin: 2
+      to_node: 60
+      to_pin: 1
+    - id: 2068
+      from_node: 59
+      from_pin: 8
+      to_node: 61
+      to_pin: 1
+    - id: 2069
+      from_node: 50
+      from_pin: 2
+      to_node: 62
+      to_pin: 1
+    - id: 2070
+      from_node: 63
+      from_pin: 5
+      to_node: 64
+      to_pin: 16
+    - id: 2071
+      from_node: 62
+      from_pin: 2
+      to_node: 64
+      to_pin: 1
+    - id: 2072
+      from_node: 64
+      from_pin: 32
+      to_node: 65
+      to_pin: 3
+    - id: 2073
+      from_node: 64
+      from_pin: 2
+      to_node: 65
+      to_pin: 1
+    - id: 2074
+      from_node: 66
+      from_pin: 5
+      to_node: 67
+      to_pin: 16
+    - id: 2075
+      from_node: 65
+      from_pin: 2
+      to_node: 67
+      to_pin: 1
+    - id: 2076
+      from_node: 68
+      from_pin: 5
+      to_node: 69
+      to_pin: 16
+    - id: 2077
+      from_node: 67
+      from_pin: 2
+      to_node: 69
+      to_pin: 1
+    - id: 2078
+      from_node: 69
+      from_pin: 32
+      to_node: 70
+      to_pin: 3
+    - id: 2079
+      from_node: 69
+      from_pin: 2
+      to_node: 70
+      to_pin: 1
+    - id: 2080
+      from_node: 71
+      from_pin: 5
+      to_node: 72
+      to_pin: 16
+    - id: 2081
+      from_node: 70
+      from_pin: 2
+      to_node: 72
+      to_pin: 1
