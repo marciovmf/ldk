@@ -1464,6 +1464,214 @@ static int test_script_image_gamepad_catalog(void)
   return 0;
 }
 
+static int test_script_string_random_noise_catalog(void)
+{
+  const char *names[] = {
+      "ldk_script_string_length",
+      "ldk_script_string_equal",
+      "ldk_script_string_concat",
+      "ldk_script_string_contains",
+      "ldk_script_string_starts_with",
+      "ldk_script_string_ends_with",
+      "ldk_script_string_substring",
+      "ldk_script_string_replace",
+      "ldk_script_string_upper",
+      "ldk_script_string_lower",
+      "ldk_script_string_to_float",
+      "ldk_script_string_to_integer",
+      "ldk_script_string_from_float",
+      "ldk_script_string_from_integer",
+      "ldk_script_string_format",
+      "ldk_script_random_create",
+      "ldk_script_random_seed_set",
+      "ldk_script_random_destroy",
+      "ldk_script_random_float",
+      "ldk_script_random_float_range",
+      "ldk_script_random_integer",
+      "ldk_script_random_boolean",
+      "ldk_script_random_vec2",
+      "ldk_script_random_vec3",
+      "ldk_script_random_circle",
+      "ldk_script_random_sphere",
+      "ldk_script_noise_value2",
+      "ldk_script_noise_value3",
+      "ldk_script_noise_perlin2",
+      "ldk_script_noise_perlin3",
+      "ldk_script_noise_simplex2",
+      "ldk_script_noise_simplex3",
+      "ldk_script_noise_voronoi2",
+      "ldk_script_noise_voronoi3",
+      "ldk_script_noise_fbm2",
+      "ldk_script_noise_fbm3",
+  };
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+  {
+    const LDKFunctionMeta *meta = ldk_script_callable_find(names[i]);
+    ASSERT_TRUE(meta && meta->invoke && !meta->event);
+    ASSERT_TRUE(meta->pure == (strstr(names[i], "ldk_script_random_") == NULL));
+  }
+  const LDKFunctionMeta *format = ldk_script_callable_find("ldk_script_string_format");
+  ASSERT_EQ(format->parameter_count, 4u);
+  LDKFunctionValue args[4] = {
+      {.type = LDK_FIELD_STRING, .string = "{0}: {1} {{ {2} }}"},
+      {.type = LDK_FIELD_STRING, .string = "HP"},
+      {.type = LDK_FIELD_STRING, .string = "10"},
+      {.type = LDK_FIELD_STRING, .string = "max"},
+  };
+  LDKFunctionValue out;
+  ASSERT_TRUE(ldk_function_invoke(format, args, 4u, &out));
+  ASSERT_TRUE(!strcmp(out.string, "HP: 10 { max }"));
+  memset(args[3].string, 'a', sizeof(args[3].string));
+  ASSERT_FALSE(ldk_function_invoke(format, args, 4u, &out));
+  ASSERT_EQ(ldk_script_string_length("A\xc3\xa9\xf0\x9f\x8c\x8d"), 3u);
+  ASSERT_TRUE(!strcmp(ldk_script_string_substring("A\xc3\xa9\xf0\x9f\x8c\x8d", 1u, 2u), "\xc3\xa9\xf0\x9f\x8c\x8d"));
+  ASSERT_EQ(ldk_script_string_length("\xc0\x80"), 0u);
+  ASSERT_TRUE(ldk_script_string_ends_with("ab-ab", "ab"));
+  ASSERT_TRUE(ldk_script_string_starts_with("abc", ""));
+  ASSERT_TRUE(!strcmp(ldk_script_string_replace("aba aba", "aba", "X"), "X X"));
+  ASSERT_TRUE(!strcmp(ldk_script_string_upper("\xc3\xa9" "aZ"), "\xc3\xa9" "AZ"));
+  ASSERT_TRUE(!strcmp(ldk_script_string_lower("AbC"), "abc"));
+  char long_text[LDK_FUNCTION_STRING_CAPACITY];
+  memset(long_text, 'a', sizeof(long_text) - 1u);
+  long_text[sizeof(long_text) - 1u] = 0;
+  ASSERT_EQ(strlen(ldk_script_string_concat(long_text, "")), sizeof(long_text) - 1u);
+  ASSERT_TRUE(!ldk_script_string_concat(long_text, "x")[0]);
+  ASSERT_TRUE(!ldk_script_string_replace(long_text, "a", "bb")[0]);
+  i32 integer;
+  float number;
+  ASSERT_TRUE(ldk_script_string_to_integer("-2147483648", &integer) && integer == INT32_MIN);
+  ASSERT_FALSE(ldk_script_string_to_integer("2147483648", &integer));
+  ASSERT_FALSE(ldk_script_string_to_integer("42x", &integer));
+  ASSERT_TRUE(ldk_script_string_to_float(" 1.25 ", &number) && number == 1.25f);
+  ASSERT_FALSE(ldk_script_string_to_float("nan", &number));
+  ASSERT_FALSE(ldk_script_string_to_float("1e1000", &number));
+  ASSERT_TRUE(!strcmp(ldk_script_string_from_integer(INT32_MIN), "-2147483648"));
+  ASSERT_TRUE(!strcmp(ldk_script_string_from_float(1.25f, 2u), "1.25"));
+  ASSERT_EQ(ldk_script_random_create(1u), 0u);
+  ASSERT_FALSE(ldk_script_random_seed_set(1u, 1u));
+  ASSERT_FALSE(ldk_script_random_destroy(1u));
+  for (u32 i = 0; i < 50u; ++i)
+  {
+    Vec2 p = {(float)i * 0.23f - 6.0f, (float)i * 0.17f};
+    Vec3 q = {p.x, p.y, 0.37f};
+    float samples[] = {ldk_script_noise_value2(p, 42), ldk_script_noise_value3(q, 42),
+        ldk_script_noise_perlin2(p, 42), ldk_script_noise_perlin3(q, 42),
+        ldk_script_noise_simplex2(p, 42), ldk_script_noise_simplex3(q, 42),
+        ldk_script_noise_voronoi2(p, 42), ldk_script_noise_voronoi3(q, 42),
+        ldk_script_noise_fbm2(p, 42, 4, 2.0f, 0.5f), ldk_script_noise_fbm3(q, 42, 4, 2.0f, 0.5f)};
+    for (u32 j = 0; j < sizeof(samples) / sizeof(samples[0]); ++j)
+      ASSERT_TRUE(isfinite(samples[j]) && samples[j] >= 0.0f && samples[j] <= 1.0f);
+    ASSERT_TRUE(samples[0] == ldk_script_noise_value2(p, 42));
+    ASSERT_TRUE(samples[5] == ldk_script_noise_simplex3(q, 42));
+  }
+  Vec2 p = {0.37f, -0.81f};
+  ASSERT_TRUE(ldk_script_noise_value2(p, 42) != ldk_script_noise_value2(p, 43));
+  ASSERT_TRUE(ldk_script_noise_perlin2(p, 42) == ldk_script_noise_fbm2(p, 42, 1, 2.0f, 0.5f));
+  ASSERT_TRUE(ldk_script_noise_simplex3((Vec3){NAN, 0, 0}, 42) == 0.0f);
+  ASSERT_TRUE(ldk_script_noise_fbm2(p, 42, 17, 2.0f, 0.5f) == 0.0f);
+  return 0;
+}
+
+/* Distinct inline strings must survive save/load and the prepared executor. */
+static int test_script_multiple_string_literals(void)
+{
+  LDKScript *graph = s_fixture_create(), *loaded = s_fixture_create();
+  ASSERT_TRUE(graph && loaded);
+  graph->nodes[0] = (LDKScriptNode){1, LDK_SCRIPT_NODE_SCENE_START};
+  ASSERT_TRUE(s_native_node(&graph->nodes[1], 2, "ldk_script_string_format"));
+  strcpy(graph->nodes[1].string, "{0}|{1}|{2}");
+  strcpy(graph->nodes[1].literals[1], "A");
+  strcpy(graph->nodes[1].literals[2], "BC");
+  strcpy(graph->nodes[1].literals[3], "D\"E\\F");
+  ASSERT_TRUE(ldk_script_node_string_input_is_primary(&graph->nodes[1], 0u));
+  ASSERT_FALSE(ldk_script_node_string_input_is_primary(&graph->nodes[1], 1u));
+  ASSERT_TRUE(s_native_node(&graph->nodes[2], 3, "ldk_script_string_equal"));
+  strcpy(graph->nodes[2].literals[1], "A|BC|D\"E\\F");
+  graph->nodes[3] = (LDKScriptNode){4, LDK_SCRIPT_NODE_BRANCH};
+  graph->nodes[4] = (LDKScriptNode){5, LDK_SCRIPT_NODE_PRINT};
+  graph->nodes[5] = (LDKScriptNode){6, LDK_SCRIPT_NODE_PRINT};
+  strcpy(graph->nodes[4].literals[0], "1");
+  strcpy(graph->nodes[5].literals[0], "0");
+  graph->node_count = 6u;
+  const LDKScriptLink links[] = {
+      {10, 1, LDK_SCRIPT_PIN_EXEC_OUT, 4, LDK_SCRIPT_PIN_EXEC_IN},
+      {11, 2, LDK_SCRIPT_PIN_FUNCTION_RESULT, 3, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT},
+      {12, 3, LDK_SCRIPT_PIN_FUNCTION_RESULT, 4, LDK_SCRIPT_PIN_FLOAT_A},
+      {13, 4, LDK_SCRIPT_PIN_EXEC_OUT, 5, LDK_SCRIPT_PIN_EXEC_IN},
+      {14, 4, LDK_SCRIPT_PIN_EXEC_FALSE, 6, LDK_SCRIPT_PIN_EXEC_IN},
+  };
+  memcpy(graph->links, links, sizeof(links));
+  graph->link_count = sizeof(links) / sizeof(links[0]);
+  LDKScriptResult result = {0};
+  ASSERT_TRUE(ldk_script_validate(graph, &result));
+  const char *path = "ldk_script_multiple_strings_test.script";
+  ASSERT_TRUE(ldk_script_save_file(path, graph, &result));
+  FILE *file = fopen(path, "rb");
+  ASSERT_TRUE(file != NULL);
+  char text[8192];
+  size_t size = fread(text, 1, sizeof(text) - 1u, file);
+  fclose(file);
+  remove(path);
+  text[size] = 0;
+  ASSERT_TRUE(ldk_script_from_tml(text, loaded, &result));
+  ASSERT_TRUE(!strcmp(loaded->nodes[1].string, graph->nodes[1].string));
+  for (u32 i = 1u; i <= 3u; ++i)
+    ASSERT_TRUE(!strcmp(loaded->nodes[1].literals[i], graph->nodes[1].literals[i]));
+  ScriptLoopPrints prints = {0};
+  ASSERT_TRUE(s_run_loop(loaded, &result, &prints));
+  ASSERT_EQ(prints.count, 1u);
+  ASSERT_TRUE(prints.values[0] == 1.0f);
+  s_fixture_destroy(graph);
+  s_fixture_destroy(loaded);
+  return 0;
+}
+
+static int test_script_random_generator_scope(void)
+{
+  LDKScript *graph = s_fixture_create();
+  ASSERT_TRUE(graph != NULL);
+  graph->nodes[0] = (LDKScriptNode){1, LDK_SCRIPT_NODE_SCENE_START};
+  ASSERT_TRUE(s_native_node(&graph->nodes[1], 2, "ldk_script_random_create"));
+  ASSERT_TRUE(s_native_node(&graph->nodes[2], 3, "ldk_script_random_create"));
+  strcpy(graph->nodes[1].literals[0], "12345");
+  strcpy(graph->nodes[2].literals[0], "12345");
+  ASSERT_TRUE(s_native_node(&graph->nodes[3], 4, "ldk_script_random_float"));
+  graph->nodes[4] = (LDKScriptNode){5, LDK_SCRIPT_NODE_PRINT};
+  ASSERT_TRUE(s_native_node(&graph->nodes[5], 6, "ldk_script_random_float"));
+  graph->nodes[6] = (LDKScriptNode){7, LDK_SCRIPT_NODE_PRINT};
+  ASSERT_TRUE(s_native_node(&graph->nodes[7], 8, "ldk_script_random_seed_set"));
+  strcpy(graph->nodes[7].literals[1], "12345");
+  ASSERT_TRUE(s_native_node(&graph->nodes[8], 9, "ldk_script_random_float"));
+  graph->nodes[9] = (LDKScriptNode){10, LDK_SCRIPT_NODE_PRINT};
+  graph->node_count = 10u;
+  for (u32 i = 1; i < graph->node_count; ++i)
+    graph->links[graph->link_count++] = (LDKScriptLink){20u + i,
+        i, LDK_SCRIPT_PIN_EXEC_OUT, i + 1u, LDK_SCRIPT_PIN_EXEC_IN};
+  const LDKScriptLink links[] = {
+      {40, 2, LDK_SCRIPT_PIN_FUNCTION_RESULT, 4, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT},
+      {41, 3, LDK_SCRIPT_PIN_FUNCTION_RESULT, 6, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT},
+      {42, 2, LDK_SCRIPT_PIN_FUNCTION_RESULT, 8, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT},
+      {43, 2, LDK_SCRIPT_PIN_FUNCTION_RESULT, 9, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT},
+      {44, 4, LDK_SCRIPT_PIN_FUNCTION_RESULT, 5, LDK_SCRIPT_PIN_FLOAT_A},
+      {45, 6, LDK_SCRIPT_PIN_FUNCTION_RESULT, 7, LDK_SCRIPT_PIN_FLOAT_A},
+      {46, 9, LDK_SCRIPT_PIN_FUNCTION_RESULT, 10, LDK_SCRIPT_PIN_FLOAT_A},
+  };
+  memcpy(graph->links + graph->link_count, links, sizeof(links));
+  graph->link_count += sizeof(links) / sizeof(links[0]);
+  LDKScriptResult result = {0};
+  ASSERT_TRUE(ldk_script_validate(graph, &result));
+  ScriptLoopPrints a = {0}, b = {0};
+  ASSERT_TRUE(s_run_loop(graph, &result, &a));
+  ASSERT_TRUE(s_run_loop(graph, &result, &b));
+  ASSERT_EQ(a.count, 3u);
+  ASSERT_EQ(b.count, 3u);
+  ASSERT_TRUE(a.values[0] >= 0.0f && a.values[0] < 1.0f);
+  ASSERT_TRUE(a.values[0] == a.values[1] && a.values[0] == a.values[2]);
+  ASSERT_TRUE(a.values[0] == b.values[0] && a.values[1] == b.values[1] && a.values[2] == b.values[2]);
+  s_fixture_destroy(graph);
+  return 0;
+}
+
 static int test_script_terrain_atlas_resource_catalog(void)
 {
   const char *names[] = {
@@ -2338,6 +2546,9 @@ int main(void)
       X_TEST(test_script_rendering_catalog),
       X_TEST(test_script_procedural_catalog),
       X_TEST(test_script_terrain_atlas_resource_catalog),
+      X_TEST(test_script_string_random_noise_catalog),
+      X_TEST(test_script_multiple_string_literals),
+      X_TEST(test_script_random_generator_scope),
       X_TEST(test_script_image_gamepad_catalog),
       X_TEST(test_script_audio_terrain_debug_catalog),
       X_TEST(test_script_debug_queue_scope),

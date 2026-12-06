@@ -83,11 +83,17 @@ bool ldk_meta_parse_function_at(LDKMetaState *state, const char *marker)
       memcpy(f.array_count_parameter, begin + 12, size - 12);
       f.array_count_parameter[size - 12] = 0;
     }
-    else if (size > 7 && size - 7 < sizeof(f.string_parameter) &&
-        !strncmp(begin, "string=", 7) && !f.string_parameter[0])
+    else if (size > 7 && size - 7 < sizeof(f.string_parameters[0]) &&
+        !strncmp(begin, "string=", 7) &&
+        f.string_parameter_count < LDK_META_FUNCTION_PARAMETER_CAPACITY)
     {
-      memcpy(f.string_parameter, begin + 7, size - 7);
-      f.string_parameter[size - 7] = 0;
+      char *name = f.string_parameters[f.string_parameter_count];
+      memcpy(name, begin + 7, size - 7);
+      name[size - 7] = 0;
+      for (u32 j = 0; j < f.string_parameter_count; ++j)
+        if (!strcmp(name, f.string_parameters[j]))
+          return s_error(state, "duplicate string parameter annotation");
+      ++f.string_parameter_count;
     }
     else return s_error(state, "unsupported or duplicate function annotation option");
   }
@@ -144,8 +150,13 @@ bool ldk_meta_parse_function_at(LDKMetaState *state, const char *marker)
     }
     if (!s_word(&p, param->name, sizeof(param->name)))
       return s_error(state, "reflected parameters must be named values; pointers require an explicit supported adapter");
-    if (!strcmp(param->type, "const char *") && strcmp(param->name, f.string_parameter))
-      return s_error(state, "const char * requires string=parameter_name");
+    if (!strcmp(param->type, "const char *"))
+    {
+      bool found = false;
+      for (u32 j = 0; j < f.string_parameter_count; ++j)
+        if (!strcmp(param->name, f.string_parameters[j])) found = true;
+      if (!found) return s_error(state, "const char * requires string=parameter_name");
+    }
     for (u32 i = 0; i < f.parameter_count; ++i)
       if (!strcmp(param->name, f.parameters[i].name)) return s_error(state, "duplicate reflected parameter name");
     if (f.array_count_parameter[0] && !strcmp(param->name, f.array_count_parameter))
@@ -183,11 +194,11 @@ end:
   if ((trailing_out && !f.output_count) || (f.pure && !strcmp(f.return_type, "void") && !f.output_count))
     return s_error(state, "missing function output");
   if (!s_take(&p, ';')) return s_error(state, "expected a reflected function prototype");
-  if (f.string_parameter[0])
+  for (u32 j = 0; j < f.string_parameter_count; ++j)
   {
     bool found = false;
     for (u32 i = 0; i < f.parameter_count; ++i)
-      if (!strcmp(f.parameters[i].name, f.string_parameter) && !strcmp(f.parameters[i].type, "const char *"))
+      if (!strcmp(f.parameters[i].name, f.string_parameters[j]) && !strcmp(f.parameters[i].type, "const char *"))
         found = true;
     if (!found) return s_error(state, "string option must name a const char * parameter");
   }

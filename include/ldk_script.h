@@ -114,8 +114,8 @@ typedef struct LDKScriptNode
   float value;
   char function[LDK_FUNCTION_NAME_CAPACITY];
   u32 signature;
-  char string[LDK_FUNCTION_STRING_CAPACITY]; /* string node or the single reflected string argument */
-  char literals[LDK_FUNCTION_PARAMETER_CAPACITY][LDK_SCRIPT_LITERAL_CAPACITY];
+  char string[LDK_FUNCTION_STRING_CAPACITY]; /* string node or first string input */
+  char literals[LDK_FUNCTION_PARAMETER_CAPACITY][LDK_SCRIPT_LITERAL_CAPACITY]; /* includes additional string inputs */
   char float_array[LDK_FUNCTION_STRING_CAPACITY];
   char quat_array[LDK_FUNCTION_STRING_CAPACITY];
   u32 variable_id;
@@ -188,6 +188,10 @@ LDK_API const LDKFunctionMeta *ldk_script_node_event(const LDKScriptNode *node);
 /** Execution pins have type LDK_FIELD_VOID; false means unknown pin. */
 LDK_API bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
     bool output, LDKTypeRef *type);
+/** True for the first string input, which uses node->string. Additional
+ * string inputs use node->literals[index]; linked strings always have full
+ * LDK_FUNCTION_STRING_CAPACITY. The index is the input parameter index. */
+LDK_API bool ldk_script_node_string_input_is_primary(const LDKScriptNode *node, u32 index);
 /** Names and pins of additional intrinsic nodes; NULL for legacy/native nodes. */
 LDK_API const char *ldk_script_builtin_name(LDKScriptNodeKind kind);
 LDK_API const char *ldk_script_builtin_pin_name(LDKScriptNodeKind kind, u32 pin, bool output);
@@ -523,6 +527,97 @@ LDK_API bool ldk_script_debug_cone(Vec3 apex, Vec3 direction, float height, floa
 LDK_API bool ldk_script_debug_axes(Mat4 world, float length, float thickness, bool depth_test);
 //@function category=Debug_Draw
 LDK_API bool ldk_script_debug_frustum(Mat4 inverse_view_projection, u32 color, float thickness, bool depth_test);
+
+/* Strings are bounded by LDK_FUNCTION_STRING_CAPACITY (including NUL).
+ * Length and substring use UTF-8 codepoints, comparisons are case-sensitive,
+ * and case conversion is ASCII-only. String results are borrowed until the
+ * next string-producing call on the gameplay thread (Comet copies immediately).
+ * Invalid input or oversized string results return an empty string. Numeric
+ * parsers return false on invalid input/overflow. Float To String supports
+ * 0..9 decimals. Format substitutes {0}, {1},
+ * {2}; double braces escape braces. It is not a printf format string. */
+//@function pure category=Strings string=text
+LDK_API u32 ldk_script_string_length(const char *text);
+//@function pure category=Strings string=a string=b
+LDK_API bool ldk_script_string_equal(const char *a, const char *b);
+//@function pure category=Strings string=a string=b
+LDK_API const char * ldk_script_string_concat(const char *a, const char *b);
+//@function pure category=Strings string=text string=needle
+LDK_API bool ldk_script_string_contains(const char *text, const char *needle);
+//@function pure category=Strings string=text string=prefix
+LDK_API bool ldk_script_string_starts_with(const char *text, const char *prefix);
+//@function pure category=Strings string=text string=suffix
+LDK_API bool ldk_script_string_ends_with(const char *text, const char *suffix);
+//@function pure category=Strings string=text
+LDK_API const char * ldk_script_string_substring(const char *text, u32 start, u32 count);
+//@function pure category=Strings string=text string=needle string=replacement
+LDK_API const char * ldk_script_string_replace(const char *text, const char *needle, const char *replacement);
+//@function pure category=Strings string=text
+LDK_API const char * ldk_script_string_upper(const char *text);
+//@function pure category=Strings string=text
+LDK_API const char * ldk_script_string_lower(const char *text);
+//@function pure category=Strings string=text out
+LDK_API bool ldk_script_string_to_float(const char *text, float *value);
+//@function pure category=Strings string=text out
+LDK_API bool ldk_script_string_to_integer(const char *text, i32 *value);
+//@function pure category=Strings
+LDK_API const char * ldk_script_string_from_float(float value, u32 decimals);
+//@function pure category=Strings
+LDK_API const char * ldk_script_string_from_integer(i32 value);
+//@function pure category=Strings string=format string=a string=b string=c
+LDK_API const char * ldk_script_string_format(const char *format, const char *a, const char *b, const char *c);
+
+/* Independent deterministic PCG32 generators owned by the executing instance.
+ * Zero is an invalid ID; automatically released with the instance. Invalid
+ * sampling inputs return zero without advancing state. Integers are inclusive,
+ * Random Float is in [0,1); point samples are uniform inside the shape. */
+//@function category=Random
+LDK_API u64 ldk_script_random_create(u64 seed);
+//@function category=Random
+LDK_API bool ldk_script_random_seed_set(u64 generator, u64 seed);
+//@function category=Random
+LDK_API bool ldk_script_random_destroy(u64 generator);
+//@function category=Random
+LDK_API float ldk_script_random_float(u64 generator);
+//@function category=Random
+LDK_API float ldk_script_random_float_range(u64 generator, float minimum, float maximum);
+//@function category=Random
+LDK_API i32 ldk_script_random_integer(u64 generator, i32 minimum, i32 maximum);
+//@function category=Random
+LDK_API bool ldk_script_random_boolean(u64 generator);
+//@function category=Random
+LDK_API Vec2 ldk_script_random_vec2(u64 generator, Vec2 minimum, Vec2 maximum);
+//@function category=Random
+LDK_API Vec3 ldk_script_random_vec3(u64 generator, Vec3 minimum, Vec3 maximum);
+//@function category=Random
+LDK_API Vec2 ldk_script_random_circle(u64 generator, float radius);
+//@function category=Random
+LDK_API Vec3 ldk_script_random_sphere(u64 generator, float radius);
+
+/* Stateless seeded noise in [0,1]. Voronoi returns normalized nearest-point
+ * distance. FBM combines Perlin octaves (1..16), lacunarity >= 1, gain [0,1].
+ * Non-finite or out-of-range coordinates (absolute value > 1000000) and
+ * invalid FBM settings return zero. */
+//@function pure category=Noise
+LDK_API float ldk_script_noise_value2(Vec2 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_value3(Vec3 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_perlin2(Vec2 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_perlin3(Vec3 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_simplex2(Vec2 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_simplex3(Vec3 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_voronoi2(Vec2 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_voronoi3(Vec3 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_fbm2(Vec2 position, u32 seed, u32 octaves, float lacunarity, float gain);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_fbm3(Vec3 position, u32 seed, u32 octaves, float lacunarity, float gain);
 
 /* Raycast distances are in the coordinate space of the normalized ray.
  * On failure, output values are zero. Mesh queries use indexed triangles,

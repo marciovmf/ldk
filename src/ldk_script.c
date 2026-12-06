@@ -26,6 +26,8 @@
 #include <module/ldk_eventqueue.h>
 #include <module/ldk_asset_source.h>
 #include <stdx/stdx_tml.h>
+#include <stdx/stdx_string.h>
+#include <inttypes.h>
 #include <math.h>
 #include <ctype.h>
 #include <errno.h>
@@ -561,6 +563,16 @@ static bool s_literal_pin(const LDKScriptNode *node, u32 index, LDKTypeRef *type
   return false;
 }
 
+bool ldk_script_node_string_input_is_primary(const LDKScriptNode *node, u32 index)
+{
+  LDKTypeRef type;
+  if (!node || index >= LDK_FUNCTION_PARAMETER_CAPACITY ||
+      !s_literal_pin(node, index, &type) || type != LDK_FIELD_STRING) return false;
+  for (u32 p = 0; p < index; ++p)
+    if (s_literal_pin(node, p, &type) && type == LDK_FIELD_STRING) return false;
+  return true;
+}
+
 static u32 s_variable_index(const LDKScript *script, u32 id)
 {
   for (u32 i = 0; i < script->variable_count; ++i)
@@ -981,7 +993,8 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
         return s_error(result, "Unterminated input literal.");
       if (!n->literals[p][0]) continue;
       LDKFunctionValue value;
-      if (!s_literal_pin(n, p, &type) || type == LDK_FIELD_STRING ||
+      if (!s_literal_pin(n, p, &type) ||
+          (type == LDK_FIELD_STRING && ldk_script_node_string_input_is_primary(n, p)) ||
           type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) || type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ||
           !(s_reference_type(type) ? s_reference_initial(type, n->literals[p], &value) :
               ldk_script_literal_parse(type, n->literals[p], &value)))
@@ -1491,7 +1504,8 @@ static bool s_prepare_literals(const LDKScript *script,
       if (!ldk_script_literal_default(type) &&
           !(s_reference_type(type) && node->literals[p][0])) continue;
       resolved->literal_mask |= 1u << p;
-      const char *literal = type == LDK_FIELD_STRING ? node->string :
+      const char *literal = type == LDK_FIELD_STRING &&
+          ldk_script_node_string_input_is_primary(node, p) ? node->string :
           type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ? node->float_array :
           type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ? node->quat_array :
           node->literals[p];
@@ -1690,8 +1704,16 @@ typedef struct LDKScriptDebugShape
   bool depth_test;
 } LDKScriptDebugShape;
 
+typedef struct LDKScriptRandomGenerator
+{
+  struct LDKScriptRandomGenerator *next;
+  u64 id;
+  u64 state;
+} LDKScriptRandomGenerator;
+
 struct LDKScriptInstance
 {
+  LDKScriptRandomGenerator *random_generators;
   LDKScriptAudioVoice *voices;
   LDKScriptDebugShape *debug_shapes;
   u32 debug_shape_count, debug_shape_capacity, debug_line_budget;
@@ -1716,6 +1738,7 @@ struct LDKScriptInstance
  * previous owner, so unrelated instances never share procedural resources. */
 static LDKScriptInstance *s_procedural_owner;
 static u64 s_builder_next_id;
+static u64 s_random_next_id;
 static u64 s_voice_next_id;
 static LDKAudio *s_script_audio(void);
 static void s_procedural_clear(LDKScriptInstance *instance);
@@ -3131,6 +3154,12 @@ static bool s_procedural_asset_destroy(LDKAssetManager *assets,
 
 static void s_procedural_clear(LDKScriptInstance *instance)
 {
+  while (instance->random_generators)
+  {
+    LDKScriptRandomGenerator *entry = instance->random_generators;
+    instance->random_generators = entry->next;
+    free(entry);
+  }
   LDKAudio *audio = instance->voices ? s_script_audio() : NULL;
   while (instance->voices)
   {
@@ -3238,6 +3267,578 @@ bool ldk_script_image_destroy(LDKAssetImage image)
 static float s_script_unit(float value)
 {
   return value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+}
+
+/* String results are copied by the generated invoker before another node
+ * executes. Build in a local buffer so native callers can reuse a previous
+ * result as an argument without aliasing the destination. */
+static char s_string_result[LDK_FUNCTION_STRING_CAPACITY];
+
+static const char *s_string_publish(const char *text, size_t length)
+{
+  if (!text || length >= sizeof(s_string_result)) length = 0;
+  if (length) memmove(s_string_result, text, length);
+  s_string_result[length] = 0;
+  return s_string_result;
+}
+
+static bool s_string_append(char *buffer, size_t *used, const char *text, size_t length)
+{
+  if (length >= LDK_FUNCTION_STRING_CAPACITY - *used) return false;
+  memcpy(buffer + *used, text, length);
+  *used += length;
+  return true;
+}
+
+static bool s_string_valid(const char *text)
+{
+  if (!text) return false;
+  size_t length = strlen(text);
+  if (length >= LDK_FUNCTION_STRING_CAPACITY) return false;
+  const char *end = text + length;
+  while (text < end)
+  {
+    size_t bytes = 0;
+    if (x_utf8_decode(text, end, &bytes) < 0 || !bytes) return false;
+    text += bytes;
+  }
+  return true;
+}
+
+u32 ldk_script_string_length(const char *text)
+{
+  return s_string_valid(text) ? (u32)x_utf8_strlen(text) : 0u;
+}
+
+bool ldk_script_string_equal(const char *a, const char *b)
+{
+  return s_string_valid(a) && s_string_valid(b) && !strcmp(a, b);
+}
+
+const char *ldk_script_string_concat(const char *a, const char *b)
+{
+  char buffer[LDK_FUNCTION_STRING_CAPACITY];
+  size_t used = 0;
+  if (!s_string_valid(a) || !s_string_valid(b) ||
+      !s_string_append(buffer, &used, a, strlen(a)) ||
+      !s_string_append(buffer, &used, b, strlen(b))) return s_string_publish(NULL, 0);
+  return s_string_publish(buffer, used);
+}
+
+bool ldk_script_string_contains(const char *text, const char *needle)
+{
+  return s_string_valid(text) && s_string_valid(needle) && strstr(text, needle) != NULL;
+}
+
+bool ldk_script_string_starts_with(const char *text, const char *prefix)
+{
+  return s_string_valid(text) && s_string_valid(prefix) &&
+      !strncmp(text, prefix, strlen(prefix));
+}
+
+bool ldk_script_string_ends_with(const char *text, const char *suffix)
+{
+  if (!s_string_valid(text) || !s_string_valid(suffix)) return false;
+  size_t length = strlen(text), suffix_length = strlen(suffix);
+  return suffix_length <= length && !strcmp(text + length - suffix_length, suffix);
+}
+
+const char *ldk_script_string_substring(const char *text, u32 start, u32 count)
+{
+  if (!s_string_valid(text)) return s_string_publish(NULL, 0);
+  u32 offset = 0;
+  while (start && text[offset])
+  {
+    offset = x_utf8_next(text, offset);
+    --start;
+  }
+  u32 end = offset;
+  while (count && text[end])
+  {
+    end = x_utf8_next(text, end);
+    --count;
+  }
+  return s_string_publish(text + offset, end - offset);
+}
+
+const char *ldk_script_string_replace(const char *text, const char *needle, const char *replacement)
+{
+  char buffer[LDK_FUNCTION_STRING_CAPACITY];
+  size_t used = 0;
+  if (!s_string_valid(text) || !s_string_valid(needle) || !s_string_valid(replacement))
+    return s_string_publish(NULL, 0);
+  size_t length = strlen(needle);
+  if (!length) return s_string_publish(text, strlen(text));
+  size_t replacement_length = strlen(replacement);
+  const char *match;
+  while ((match = strstr(text, needle)) != NULL)
+  {
+    if (!s_string_append(buffer, &used, text, (size_t)(match - text)) ||
+        !s_string_append(buffer, &used, replacement, replacement_length))
+      return s_string_publish(NULL, 0);
+    text = match + length;
+  }
+  if (!s_string_append(buffer, &used, text, strlen(text))) return s_string_publish(NULL, 0);
+  return s_string_publish(buffer, used);
+}
+
+static const char *s_string_case(const char *text, bool upper)
+{
+  char buffer[LDK_FUNCTION_STRING_CAPACITY];
+  if (!s_string_valid(text)) return s_string_publish(NULL, 0);
+  size_t length = strlen(text);
+  for (size_t i = 0; i < length; ++i)
+  {
+    unsigned char c = (unsigned char)text[i];
+    if (upper && c >= 'a' && c <= 'z') c -= 'a' - 'A';
+    if (!upper && c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    buffer[i] = (char)c;
+  }
+  return s_string_publish(buffer, length);
+}
+
+const char *ldk_script_string_upper(const char *text)
+{
+  return s_string_case(text, true);
+}
+
+const char *ldk_script_string_lower(const char *text)
+{
+  return s_string_case(text, false);
+}
+
+bool ldk_script_string_to_float(const char *text, float *value)
+{
+  if (!value) return false;
+  *value = 0.0f;
+  if (!s_string_valid(text)) return false;
+  char *end;
+  errno = 0;
+  float parsed = strtof(text, &end);
+  if (end == text || errno == ERANGE || !isfinite(parsed)) return false;
+  while (isspace((unsigned char)*end)) ++end;
+  if (*end) return false;
+  *value = parsed;
+  return true;
+}
+
+bool ldk_script_string_to_integer(const char *text, i32 *value)
+{
+  if (!value) return false;
+  *value = 0;
+  if (!s_string_valid(text)) return false;
+  char *end;
+  errno = 0;
+  long long parsed = strtoll(text, &end, 10);
+  if (end == text || errno == ERANGE || parsed < INT32_MIN || parsed > INT32_MAX) return false;
+  while (isspace((unsigned char)*end)) ++end;
+  if (*end) return false;
+  *value = (i32)parsed;
+  return true;
+}
+
+const char *ldk_script_string_from_float(float value, u32 decimals)
+{
+  char buffer[LDK_FUNCTION_STRING_CAPACITY];
+  if (!isfinite(value) || decimals > 9u) return s_string_publish(NULL, 0);
+  int count = snprintf(buffer, sizeof(buffer), "%.*f", (int)decimals, (double)value);
+  return count < 0 ? s_string_publish(NULL, 0) : s_string_publish(buffer, (size_t)count);
+}
+
+const char *ldk_script_string_from_integer(i32 value)
+{
+  char buffer[LDK_FUNCTION_STRING_CAPACITY];
+  int count = snprintf(buffer, sizeof(buffer), "%" PRId32, value);
+  return count < 0 ? s_string_publish(NULL, 0) : s_string_publish(buffer, (size_t)count);
+}
+
+const char *ldk_script_string_format(const char *format, const char *a, const char *b, const char *c)
+{
+  char buffer[LDK_FUNCTION_STRING_CAPACITY];
+  size_t used = 0;
+  const char *args[] = {a, b, c};
+  if (!s_string_valid(format) || !s_string_valid(a) || !s_string_valid(b) || !s_string_valid(c))
+    return s_string_publish(NULL, 0);
+  while (*format)
+  {
+    if ((*format == '{' || *format == '}') && format[1] == *format)
+    {
+      if (!s_string_append(buffer, &used, format, 1u)) return s_string_publish(NULL, 0);
+      format += 2;
+    }
+    else if (*format == '{' && format[1] >= '0' && format[1] <= '2' && format[2] == '}')
+    {
+      const char *arg = args[format[1] - '0'];
+      if (!s_string_append(buffer, &used, arg, strlen(arg))) return s_string_publish(NULL, 0);
+      format += 3;
+    }
+    else
+    {
+      if (*format == '{' || *format == '}' || !s_string_append(buffer, &used, format, 1u))
+        return s_string_publish(NULL, 0);
+      ++format;
+    }
+  }
+  return s_string_publish(buffer, used);
+}
+
+/* PCG XSH RR 64/32, fixed odd increment. Separate state per generator. */
+static u32 s_script_random_next(LDKScriptRandomGenerator *generator)
+{
+  u64 old = generator->state;
+  generator->state = old * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+  u32 bits = (u32)(((old >> 18u) ^ old) >> 27u);
+  u32 rotation = (u32)(old >> 59u);
+  return (bits >> rotation) | (bits << ((0u - rotation) & 31u));
+}
+
+static void s_script_random_seed(LDKScriptRandomGenerator *generator, u64 seed)
+{
+  generator->state = 0;
+  (void)s_script_random_next(generator);
+  generator->state += seed;
+  (void)s_script_random_next(generator);
+}
+
+static LDKScriptRandomGenerator *s_script_random_find(u64 id)
+{
+  if (!s_procedural_owner || !id) return NULL;
+  for (LDKScriptRandomGenerator *entry = s_procedural_owner->random_generators; entry; entry = entry->next)
+    if (entry->id == id) return entry;
+  return NULL;
+}
+
+u64 ldk_script_random_create(u64 seed)
+{
+  if (!s_procedural_owner || s_random_next_id == UINT64_MAX) return 0;
+  LDKScriptRandomGenerator *generator = malloc(sizeof(*generator));
+  if (!generator) return 0;
+  generator->id = ++s_random_next_id;
+  s_script_random_seed(generator, seed);
+  generator->next = s_procedural_owner->random_generators;
+  s_procedural_owner->random_generators = generator;
+  return generator->id;
+}
+
+bool ldk_script_random_seed_set(u64 generator, u64 seed)
+{
+  LDKScriptRandomGenerator *entry = s_script_random_find(generator);
+  if (!entry) return false;
+  s_script_random_seed(entry, seed);
+  return true;
+}
+
+bool ldk_script_random_destroy(u64 generator)
+{
+  if (!s_procedural_owner || !generator) return false;
+  LDKScriptRandomGenerator **link = &s_procedural_owner->random_generators;
+  while (*link && (*link)->id != generator) link = &(*link)->next;
+  if (!*link) return false;
+  LDKScriptRandomGenerator *entry = *link;
+  *link = entry->next;
+  free(entry);
+  return true;
+}
+
+static float s_script_random_unit(LDKScriptRandomGenerator *generator)
+{
+  return (float)(s_script_random_next(generator) >> 8u) * (1.0f / 16777216.0f);
+}
+
+static bool s_script_random_range_valid(float minimum, float maximum)
+{
+  return isfinite(minimum) && isfinite(maximum) && minimum <= maximum;
+}
+
+static float s_script_random_range(LDKScriptRandomGenerator *generator, float minimum, float maximum)
+{
+  return (float)((double)minimum + ((double)maximum - minimum) * s_script_random_unit(generator));
+}
+
+float ldk_script_random_float(u64 generator)
+{
+  LDKScriptRandomGenerator *entry = s_script_random_find(generator);
+  return entry ? s_script_random_unit(entry) : 0.0f;
+}
+
+float ldk_script_random_float_range(u64 generator, float minimum, float maximum)
+{
+  LDKScriptRandomGenerator *entry = s_script_random_find(generator);
+  return entry && s_script_random_range_valid(minimum, maximum) ?
+      s_script_random_range(entry, minimum, maximum) : 0.0f;
+}
+
+i32 ldk_script_random_integer(u64 generator, i32 minimum, i32 maximum)
+{
+  LDKScriptRandomGenerator *entry = s_script_random_find(generator);
+  if (!entry || maximum < minimum) return 0;
+  u64 count = (u64)((i64)maximum - minimum) + 1u;
+  /* Reject the incomplete modulo interval, including correct handling of
+   * the complete signed 32-bit range (count == 2^32). */
+  u64 limit = (UINT64_C(1) << 32u) - ((UINT64_C(1) << 32u) % count);
+  u32 value;
+  do { value = s_script_random_next(entry); } while ((u64)value >= limit);
+  return (i32)((i64)minimum + (i64)((u64)value % count));
+}
+
+bool ldk_script_random_boolean(u64 generator)
+{
+  LDKScriptRandomGenerator *entry = s_script_random_find(generator);
+  return entry && (s_script_random_next(entry) >> 31u) != 0u;
+}
+
+Vec2 ldk_script_random_vec2(u64 generator, Vec2 minimum, Vec2 maximum)
+{
+  LDKScriptRandomGenerator *entry = s_script_random_find(generator);
+  Vec2 result = {0};
+  if (!entry || !s_script_random_range_valid(minimum.x, maximum.x) ||
+      !s_script_random_range_valid(minimum.y, maximum.y)) return result;
+  result.x = s_script_random_range(entry, minimum.x, maximum.x);
+  result.y = s_script_random_range(entry, minimum.y, maximum.y);
+  return result;
+}
+
+Vec3 ldk_script_random_vec3(u64 generator, Vec3 minimum, Vec3 maximum)
+{
+  LDKScriptRandomGenerator *entry = s_script_random_find(generator);
+  Vec3 result = {0};
+  if (!entry || !s_script_random_range_valid(minimum.x, maximum.x) ||
+      !s_script_random_range_valid(minimum.y, maximum.y) ||
+      !s_script_random_range_valid(minimum.z, maximum.z)) return result;
+  result.x = s_script_random_range(entry, minimum.x, maximum.x);
+  result.y = s_script_random_range(entry, minimum.y, maximum.y);
+  result.z = s_script_random_range(entry, minimum.z, maximum.z);
+  return result;
+}
+
+Vec2 ldk_script_random_circle(u64 generator, float radius)
+{
+  LDKScriptRandomGenerator *entry = s_script_random_find(generator);
+  Vec2 p = {0};
+  if (!entry || !isfinite(radius) || radius <= 0.0f) return p;
+  do
+  {
+    p.x = s_script_random_range(entry, -1.0f, 1.0f);
+    p.y = s_script_random_range(entry, -1.0f, 1.0f);
+  } while (p.x * p.x + p.y * p.y > 1.0f);
+  return (Vec2){p.x * radius, p.y * radius};
+}
+
+Vec3 ldk_script_random_sphere(u64 generator, float radius)
+{
+  LDKScriptRandomGenerator *entry = s_script_random_find(generator);
+  Vec3 p = {0};
+  if (!entry || !isfinite(radius) || radius <= 0.0f) return p;
+  do
+  {
+    p.x = s_script_random_range(entry, -1.0f, 1.0f);
+    p.y = s_script_random_range(entry, -1.0f, 1.0f);
+    p.z = s_script_random_range(entry, -1.0f, 1.0f);
+  } while (p.x * p.x + p.y * p.y + p.z * p.z > 1.0f);
+  return (Vec3){p.x * radius, p.y * radius, p.z * radius};
+}
+
+/* Noise is stateless: the lattice hash depends only on seed and integer
+ * coordinates. All coordinate-to-integer conversions are bounded first. */
+static u32 s_noise_mix(u32 h)
+{
+  h ^= h >> 16u;
+  h *= 0x7feb352du;
+  h ^= h >> 15u;
+  h *= 0x846ca68bu;
+  return h ^ (h >> 16u);
+}
+
+static u32 s_noise_hash(i32 x, i32 y, i32 z, u32 seed)
+{
+  u32 h = s_noise_mix(seed ^ 0x9e3779b9u);
+  h = s_noise_mix(h ^ (u32)x);
+  h = s_noise_mix(h ^ (u32)y);
+  return s_noise_mix(h ^ (u32)z);
+}
+
+static float s_noise_unit(u32 h)
+{
+  return (float)(h >> 8u) * (1.0f / 16777216.0f);
+}
+
+static bool s_noise_valid(Vec3 p)
+{
+  return isfinite(p.x) && isfinite(p.y) && isfinite(p.z) &&
+      fabsf(p.x) <= 1000000.0f && fabsf(p.y) <= 1000000.0f && fabsf(p.z) <= 1000000.0f;
+}
+
+static float s_noise_lerp(float a, float b, float t)
+{
+  return a + (b - a) * t;
+}
+
+static float s_noise_fade(float t)
+{
+  return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+}
+
+static float s_noise_gradient(u32 hash, float x, float y, float z, bool three_dimensional)
+{
+  static const i32 gradients[12][3] = {
+      {1,1,0}, {-1,1,0}, {1,-1,0}, {-1,-1,0},
+      {1,0,1}, {-1,0,1}, {1,0,-1}, {-1,0,-1},
+      {0,1,1}, {0,-1,1}, {0,1,-1}, {0,-1,-1}};
+  const i32 *g = gradients[hash % 12u];
+  return g[0] * x + g[1] * y + (three_dimensional ? g[2] * z : 0.0f);
+}
+
+static float s_noise_grid(Vec3 p, u32 seed, bool three_dimensional, bool gradient)
+{
+  if (!s_noise_valid(p)) return 0.0f;
+  i32 x = (i32)floorf(p.x), y = (i32)floorf(p.y), z = (i32)floorf(p.z);
+  float dx = p.x - x, dy = p.y - y, dz = p.z - z;
+  float a[2] = {0};
+  for (i32 k = 0; k < (three_dimensional ? 2 : 1); ++k)
+  {
+    float b[2];
+    for (i32 j = 0; j < 2; ++j)
+    {
+      float c[2];
+      for (i32 i = 0; i < 2; ++i)
+      {
+        u32 h = s_noise_hash(x + i, y + j, z + k, seed);
+        c[i] = gradient ? s_noise_gradient(h, dx - i, dy - j, dz - k, three_dimensional) : s_noise_unit(h);
+      }
+      b[j] = s_noise_lerp(c[0], c[1], s_noise_fade(dx));
+    }
+    a[k] = s_noise_lerp(b[0], b[1], s_noise_fade(dy));
+  }
+  float result = three_dimensional ? s_noise_lerp(a[0], a[1], s_noise_fade(dz)) : a[0];
+  return s_script_unit(gradient ? 0.5f + 0.5f * result : result);
+}
+
+float ldk_script_noise_value2(Vec2 position, u32 seed)
+{
+  return s_noise_grid((Vec3){position.x, position.y, 0.0f}, seed, false, false);
+}
+
+float ldk_script_noise_value3(Vec3 position, u32 seed)
+{
+  return s_noise_grid(position, seed, true, false);
+}
+
+float ldk_script_noise_perlin2(Vec2 position, u32 seed)
+{
+  return s_noise_grid((Vec3){position.x, position.y, 0.0f}, seed, false, true);
+}
+
+float ldk_script_noise_perlin3(Vec3 position, u32 seed)
+{
+  return s_noise_grid(position, seed, true, true);
+}
+
+static float s_noise_simplex_corner(i32 x, i32 y, i32 z, float dx, float dy, float dz,
+    u32 seed, bool three_dimensional)
+{
+  float t = (three_dimensional ? 0.6f : 0.5f) - dx * dx - dy * dy - dz * dz;
+  if (t <= 0.0f) return 0.0f;
+  t *= t;
+  return t * t * s_noise_gradient(s_noise_hash(x, y, z, seed), dx, dy, dz, three_dimensional);
+}
+
+float ldk_script_noise_simplex2(Vec2 position, u32 seed)
+{
+  if (!s_noise_valid((Vec3){position.x, position.y, 0.0f})) return 0.0f;
+  /* Skew the square grid into equilateral triangles. Use double for the
+   * cell origin to avoid catastrophic cancellation at large coordinates. */
+  const double f = 0.36602540378443864676, g = 0.21132486540518711775;
+  double skew = ((double)position.x + position.y) * f;
+  i32 i = (i32)floor(position.x + skew), j = (i32)floor(position.y + skew);
+  double unskew = ((double)i + j) * g;
+  float x = (float)(position.x - (i - unskew)), y = (float)(position.y - (j - unskew));
+  i32 a = x > y ? 1 : 0, b = 1 - a;
+  float n = s_noise_simplex_corner(i, j, 0, x, y, 0, seed, false) +
+      s_noise_simplex_corner(i + a, j + b, 0, x - a + (float)g, y - b + (float)g, 0, seed, false) +
+      s_noise_simplex_corner(i + 1, j + 1, 0, x - 1 + (float)(2 * g), y - 1 + (float)(2 * g), 0, seed, false);
+  return s_script_unit(0.5f + 35.0f * n);
+}
+
+float ldk_script_noise_simplex3(Vec3 position, u32 seed)
+{
+  if (!s_noise_valid(position)) return 0.0f;
+  double skew = ((double)position.x + position.y + position.z) / 3.0;
+  i32 i = (i32)floor(position.x + skew), j = (i32)floor(position.y + skew), k = (i32)floor(position.z + skew);
+  double unskew = ((double)i + j + k) / 6.0;
+  float x = (float)(position.x - (i - unskew)), y = (float)(position.y - (j - unskew)), z = (float)(position.z - (k - unskew));
+  i32 rx = 0, ry = 0, rz = 0;
+  if (x >= y) ++rx; else ++ry;
+  if (x >= z) ++rx; else ++rz;
+  if (y >= z) ++ry; else ++rz;
+  i32 a = rx == 2, b = ry == 2, c = rz == 2;
+  i32 d = rx >= 1, e = ry >= 1, f = rz >= 1;
+  const float g = 1.0f / 6.0f;
+  float n = s_noise_simplex_corner(i, j, k, x, y, z, seed, true) +
+      s_noise_simplex_corner(i + a, j + b, k + c, x - a + g, y - b + g, z - c + g, seed, true) +
+      s_noise_simplex_corner(i + d, j + e, k + f, x - d + 2 * g, y - e + 2 * g, z - f + 2 * g, seed, true) +
+      s_noise_simplex_corner(i + 1, j + 1, k + 1, x - 0.5f, y - 0.5f, z - 0.5f, seed, true);
+  return s_script_unit(0.5f + 16.0f * n);
+}
+
+static float s_noise_voronoi(Vec3 p, u32 seed, bool three_dimensional)
+{
+  if (!s_noise_valid(p)) return 0.0f;
+  i32 x = (i32)floorf(p.x), y = (i32)floorf(p.y), z = (i32)floorf(p.z);
+  float dx = p.x - x, dy = p.y - y, dz = p.z - z;
+  float best = three_dimensional ? 3.0f : 2.0f;
+  /* The feature in the current cell is at most sqrt(dimension) away;
+   * cells beyond +/-2 cannot contain a closer point. */
+  for (i32 k = three_dimensional ? -2 : 0; k <= (three_dimensional ? 2 : 0); ++k)
+    for (i32 j = -2; j <= 2; ++j)
+      for (i32 i = -2; i <= 2; ++i)
+      {
+        u32 h = s_noise_hash(x + i, y + j, z + k, seed);
+        float a = i + s_noise_unit(h) - dx;
+        float b = j + s_noise_unit(s_noise_mix(h ^ 0x68bc21ebu)) - dy;
+        float c = three_dimensional ? k + s_noise_unit(s_noise_mix(h ^ 0x02e5be93u)) - dz : 0.0f;
+        float distance = a * a + b * b + c * c;
+        if (distance < best) best = distance;
+      }
+  return sqrtf(best / (three_dimensional ? 3.0f : 2.0f));
+}
+
+float ldk_script_noise_voronoi2(Vec2 position, u32 seed)
+{
+  return s_noise_voronoi((Vec3){position.x, position.y, 0.0f}, seed, false);
+}
+
+float ldk_script_noise_voronoi3(Vec3 position, u32 seed)
+{
+  return s_noise_voronoi(position, seed, true);
+}
+
+static float s_noise_fbm(Vec3 p, u32 seed, u32 octaves, float lacunarity, float gain, bool three_dimensional)
+{
+  if (!s_noise_valid(p) || !octaves || octaves > 16u || !isfinite(lacunarity) ||
+      lacunarity < 1.0f || !isfinite(gain) || gain < 0.0f || gain > 1.0f) return 0.0f;
+  double sum = 0.0, weight = 1.0, total = 0.0;
+  for (u32 i = 0; i < octaves; ++i)
+  {
+    if (!s_noise_valid(p)) return 0.0f;
+    sum += weight * s_noise_grid(p, seed + i, three_dimensional, true);
+    total += weight;
+    weight *= gain;
+    if (i + 1u == octaves || weight == 0.0) break;
+    double x = (double)p.x * lacunarity, y = (double)p.y * lacunarity, z = (double)p.z * lacunarity;
+    if (fabs(x) > 1000000.0 || fabs(y) > 1000000.0 || fabs(z) > 1000000.0) return 0.0f;
+    p = (Vec3){(float)x, (float)y, (float)z};
+  }
+  return s_script_unit((float)(sum / total));
+}
+
+float ldk_script_noise_fbm2(Vec2 position, u32 seed, u32 octaves, float lacunarity, float gain)
+{
+  return s_noise_fbm((Vec3){position.x, position.y, 0.0f}, seed, octaves, lacunarity, gain, false);
+}
+
+float ldk_script_noise_fbm3(Vec3 position, u32 seed, u32 octaves, float lacunarity, float gain)
+{
+  return s_noise_fbm(position, seed, octaves, lacunarity, gain, true);
 }
 
 static bool s_script_pixel_encode(Vec4 color, u32 bytes_per_channel, u8 *pixel)

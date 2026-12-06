@@ -431,7 +431,34 @@ static int test_comet_function_annotations(void)
   ASSERT_TRUE(strstr(generated_text, "LDK_FIELD_STRING") != NULL);
   test_comet_clear(&state);
 
+  source = "//@function pure string=a string=b string=c\n"
+      "const char *join(const char *a, const char *b, const char *c);";
+  state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  ASSERT_EQ(state.functions[0].parameter_count, 3u);
+  ASSERT_EQ(state.functions[0].string_parameter_count, 3u);
+  generated = tmpfile();
+  ASSERT_TRUE(generated != NULL);
+  ldk_meta_write_functions(generated, &state);
+  rewind(generated);
+  generated_size = fread(generated_text, 1, sizeof(generated_text) - 1u, generated);
+  fclose(generated);
+  generated_text[generated_size] = 0;
+  ASSERT_TRUE(strstr(generated_text, "join(args[0].string, args[1].string, args[2].string)") != NULL);
+  test_comet_clear(&state);
+
+  source = "//@event string=a string=b\nbool notify(const char *a, const char *b);";
+  state = (LDKMetaState){.source_path = "events.h", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  ASSERT_TRUE(state.functions[0].event);
+  ASSERT_EQ(state.functions[0].parameter_count, 2u);
+  test_comet_clear(&state);
+
   const char *invalid[] = {
+      "//@function string=a\nvoid f(const char *a, const char *b);",
+      "//@function string=a string=a\nvoid f(const char *a);",
+      "//@function string=a string=b\nvoid f(const char *a, float b);",
+      "//@function string=a string=missing\nvoid f(const char *a);",
       "//@function category=\nfloat f(float x);",
       "//@function category=A category=B\nfloat f(float x);",
       "//@function category=A/B\nfloat f(float x);",

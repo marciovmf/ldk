@@ -1306,10 +1306,12 @@ static void s_editor_graph_pin_widget(LDKUIContext *ui, LDKUIId id,
   if (p >= LDK_FUNCTION_PARAMETER_CAPACITY) return;
   const char *fallback = ldk_script_literal_default(type);
   if (!fallback && type != LDK_FIELD_ENTITY && !ldk_script_type_is_asset(type)) return;
-  char *buffer = type == LDK_FIELD_STRING ? node->string :
+  bool primary_string = type == LDK_FIELD_STRING &&
+      ldk_script_node_string_input_is_primary(node, p);
+  char *buffer = primary_string ? node->string :
       type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ? node->float_array :
       type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ? node->quat_array : node->literals[p];
-  u32 capacity = (type == LDK_FIELD_STRING || type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ||
+  u32 capacity = (primary_string || type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ||
       type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT)) ? LDK_FUNCTION_STRING_CAPACITY : LDK_SCRIPT_LITERAL_CAPACITY;
   const LDKFunctionMeta *meta = ldk_script_node_function(node);
   bool readonly = graph->readonly || graph->view.interaction != LDK_UI_GRAPH_IDLE;

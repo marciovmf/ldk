@@ -127,7 +127,8 @@ typedef struct LDKMetaFunction
   bool event;
   char context[32];
   char category[64];
-  char string_parameter[128];
+  char string_parameters[LDK_META_FUNCTION_PARAMETER_CAPACITY][128];
+  u32 string_parameter_count;
   char array_count_parameter[128];
   const char *source_path;
   u32 source_line;

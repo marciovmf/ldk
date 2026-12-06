@@ -148,7 +148,9 @@ explicit adapters. Functions have at most 16 reflected input arguments. Options:
 - `context=audio` or `context=asset_manager`: resolve the matching first
   module pointer at invocation time, without an input pin.
 - `string=parameter_name`: pass a script-owned, null-terminated string as
-  a `const char *` argument. The function must not retain this pointer.
+  a `const char *` argument. Repeat `string=` for each string parameter,
+  for example `string=a string=b`. Each name must refer to a distinct string
+  input. The function must not retain these pointers.
 - `out`: explicitly declares that trailing mutable pointer parameters are
   single-value outputs (up to three). They must not be retained by the native
   function. For example, `//@function pure out` on `mat4_decompose` produces
@@ -197,8 +199,10 @@ metadata and validates links against `LDKTypeRef`.
 
 Inline values are retained in `input_N` fields, where N is the zero-based
 reflected input index. Scalars and supported vector and quaternion values use
-the shared scene TML value codec. Strings use `input_string`; bounded lists
-retain `input_float_array` and `input_quat_array` text encoding. A link
+the shared scene TML value codec. The first string input uses `input_string`;
+additional string inputs use `input_N` (their parameter index). Additional
+inline strings have the normal `LDK_SCRIPT_LITERAL_CAPACITY`; connect a String
+node or variable for longer text. Bounded lists retain `input_float_array` and `input_quat_array` text encoding. A link
 overrides its inline value without deleting it. Unlinked scalar and vector
 inputs use zero, quaternions use identity, strings use empty text, and lists
 default to one identity quaternion / weight 1. Matrices, dual quaternions and
@@ -311,7 +315,7 @@ bool demo_finished(void);
 
 The return type must be `bool`. An event supports up to 16 named by-value
 parameters of the supported function reflection types. Zero parameters are
-written as `(void)`. Use `string=parameter_name` for one `const char *` input;
+written as `(void)`. Use one `string=parameter_name` annotation for each `const char *` input;
 the emitter rejects a null or oversized string and copies valid text into the
 payload. `category=Name` is accepted (the default is Events). `pure`, context
 parameters, output parameters and array adapters are not supported.
