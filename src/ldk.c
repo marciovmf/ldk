@@ -1213,8 +1213,15 @@ static void s_game_ui_frame(LDKRoot *e, float delta_time)
   if (!e->game_stop_requested) ldki_script_current_scene_ui(&e->game_ui, delta_time);
   e->game_updating = false;
   ldk_ui_end_frame(&e->game_ui);
-  ldki_script_ui_capture_set(e->game_ui.next_hot_id != 0 || e->game_ui.active_id != 0 ||
-      e->game_ui.hovered_window_id != 0, e->game_ui_input_focused && e->game_ui.focused_id != 0);
+  /* A focused button must not block continuous gameplay keys. Text input
+   * (including typed numeric controls) owns the keyboard while editing. */
+  bool mouse_captured = e->game_ui.next_hot_id != 0 || e->game_ui.active_id != 0 ||
+      e->game_ui.hovered_window_id != 0;
+  if (!mouse_captured && ldk_os_mouse_button_down(&mouse_state, LDK_MOUSE_BUTTON_LEFT))
+    e->game_ui.focused_id = e->game_ui.input_box_id = 0;
+  bool keyboard_captured = e->game_ui_input_focused && e->game_ui.input_box_id != 0 &&
+      e->game_ui.focused_id == e->game_ui.input_box_id;
+  ldki_script_ui_capture_set(mouse_captured, keyboard_captured);
   ldk_renderer_submit_game_ui(
       &e->renderer, ldk_ui_get_render_data(&e->game_ui));
 }

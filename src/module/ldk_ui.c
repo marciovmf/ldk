@@ -2559,7 +2559,8 @@ bool ldk_ui_theme_get(LDKUIThemeType type, LDKUITheme *theme)
   theme->colors[LDK_UI_COLOR_SLIDER_TRACK] = slider_track;
   theme->colors[LDK_UI_COLOR_SLIDER_TRACK_HOVERED] = slider_track;
   theme->colors[LDK_UI_COLOR_SLIDER_TRACK_ACTIVE] = slider_track;
-  theme->colors[LDK_UI_COLOR_SLIDER_FILL] = slider_track;
+  theme->colors[LDK_UI_COLOR_SLIDER_FILL] =
+      type == LDK_UI_THEME_DEFAULT_DARK ? 0x85BCEAFFu : 0x205A92FFu;
   theme->colors[LDK_UI_COLOR_SLIDER_THUMB] = slider_thumb;
   theme->colors[LDK_UI_COLOR_SLIDER_THUMB_HOVERED] = slider_thumb_hovered;
   theme->colors[LDK_UI_COLOR_SLIDER_THUMB_ACTIVE] = slider_thumb_hovered;

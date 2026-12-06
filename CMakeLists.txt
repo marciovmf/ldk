@@ -1155,6 +1155,7 @@ endif()
 
 # --- TESTS ------------------------------------------------------------------
 if (OPTION_BUILD_TESTS AND TARGET ldk)
+  ldk_test_build(TARGET test_ldk_editor_graph_layout SOURCES src/tests/test_ldk_editor_graph_layout.c)
   ldk_test_build(TARGET test_ldk_editor_undo SOURCES src/tests/test_ldk_editor_undo.c src/editor/ldk_editor_undo.c)
   target_include_directories(test_ldk_editor_undo PRIVATE "${LDK_ROOT_DIR}/src/editor")
   ldk_test_build(TARGET test_stdx_hashtable SOURCES src/tests/test_stdx_hashtable.c)

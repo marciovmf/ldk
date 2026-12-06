@@ -28,14 +28,20 @@ static u32 s_ui_graph_rows(const LDKUIGraphNode *node)
   return in > out ? in : out;
 }
 
+LDKUISize ldk_ui_graph_node_size(const LDKUIGraphNode *node)
+{
+  if (!node) return (LDKUISize){0};
+  return (LDKUISize){node->width, S_GRAPH_HEADER + S_GRAPH_PAD * 2.0f +
+      S_GRAPH_ROW * (float)s_ui_graph_rows(node) + node->body_height};
+}
+
 static LDKUIRect s_ui_graph_node_rect(const LDKUIGraphNode *node,
     const LDKUIGraphState *state, LDKUIRect canvas)
 {
   float z = state->zoom;
+  LDKUISize size = ldk_ui_graph_node_size(node);
   return (LDKUIRect){canvas.x + state->pan.x + node->position.x * z,
-      canvas.y + state->pan.y + node->position.y * z, node->width * z,
-      (S_GRAPH_HEADER + S_GRAPH_PAD * 2.0f +
-          S_GRAPH_ROW * (float)s_ui_graph_rows(node) + node->body_height) * z};
+      canvas.y + state->pan.y + node->position.y * z, size.w * z, size.h * z};
 }
 
 static LDKUIPoint s_ui_graph_pin_position(const LDKUIGraphNode *node,

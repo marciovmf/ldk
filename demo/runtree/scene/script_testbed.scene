@@ -3,22 +3,127 @@ scene:
   properties:
     ambient_sky_color: 3302817791
     ambient_ground_color: 2020360447
-    ambient_intensity: 0.3
+    ambient_intensity: 0.800000012
     fog_enabled: false
     fog_color: 2965690623
-    fog_density: 0.01
-    fog_start: 10.0
+    fog_density: 0.00999999978
+    fog_start: 10.0000000
     scripts:
-      - path: "asset/script/testbed_core.script"
-      - path: "asset/script/testbed_resources.script"
-      - path: "asset/script/testbed_events_input.script"
+      - path: "guid:a2118ae4b44f4b39a5ebeeb9184b4754"
+      - path: "guid:89848c49fd5c4302a9c90299b67fd9dc"
+      - path: "guid:97baf30821824a45b74c2ec557fa0507"
+      - path: "guid:e3a2e52f92ec4fa6b38d87db482adabd"
   entities:
     - entity: 0
+      parent: -1
+      flags: 0
       name: "Testbed Camera"
+      name_hash: "0xaa45591975460ec3"
       components:
-        - type: 4294967293
+        - type: 4294967294 # LDKTransform
           fields:
-            role: "LDK_CAMERA_ROLE_MAIN"
+            local_position: -4.00000000, 3.79999995, 14.0000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967293 # LDKCamera
+          fields:
+            projection: 0
+            role: 1
+            fov_y: 0.899999976
+            orthographic_height: 10.0000000
+            near_plane: 0.100000001
+            far_plane: 100.000000
             enabled: true
-            background_mode: "LDK_CAMERA_BACKGROUND_COLOR"
+            background_mode: 1
             background_color: 269686271
+            skybox_asset: -1
+    - entity: 1
+      parent: -1
+      flags: 0
+      name: "Testbed Mesh"
+      name_hash: "0x65682da07fd40109"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 4.09999990, 3.50000000, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+    - entity: 2
+      parent: -1
+      flags: 0
+      name: "Testbed Controller"
+      name_hash: "0xb31642d88299d224"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 4.09999990, -1.60000002, 0.00000000
+            local_scale: 0.800000012, 0.800000012, 0.800000012
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+    - entity: 3
+      parent: -1
+      flags: 0
+      name: "Testbed Light"
+      name_hash: "0x8449eb67689149a8"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 0.00000000, 10.0000000, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: -0.414377362, 0.143808603, -0.294642329, 0.848997295
+        - type: 4294967289 # LDKDirectionalLight
+          fields:
+            color: 4294967295
+            intensity: 0.400000006
+            enabled: true
+            casts_shadows: false
+    - entity: 4
+      parent: -1
+      flags: 0
+      name: "Testbed Animation"
+      name_hash: "0x028c9b88bb25fc32"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 4.09999990, 1.00000000, 0.00000000
+            local_scale: 2.00000000, 2.00000000, 2.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/quad"
+            mesh_index: 0
+            casts_shadows: false
+            billboard: true
+            material_asset: "guid:618187a8d1544a60b60e45b74cf0e661"
+        - type: 4294967279 # LDKMaterialInstance
+          fields:
+            sprite_id: "13"
+        - type: 4294967280 # LDKKeyFrameAnimationSource
+          fields:
+            current_animation: 0
+            play_on_start: false
+            loop: true
+            speed: 1.00000000
+            animations:
+              - path: "guid:219388b29be44b1d9ee0ed58c31306b1"

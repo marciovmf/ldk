@@ -1,6 +1,7 @@
 #include "ldk_editor_graph.h"
 #include "ldk_editor_value.h"
 #include "ldk_editor_graph_presentation.h"
+#include "ldk_editor_graph_layout.h"
 #include "ldk_editor_ui.h"
 #include "ldk_editor_console.h"
 #include "ldk_editor_asset_field.h"
@@ -2672,6 +2673,67 @@ static void s_editor_graph_sidebar_show(LDKEditorContext *editor,
   }
 }
 
+static void s_editor_graph_auto_layout(LDKEditorGraphDemo *graph)
+{
+  if (!graph->node_count) return;
+  /* Refresh pin counts and widths before measuring, including newly-added
+   * or configured nodes. Positions are committed only after success. */
+  s_editor_graph_functions_refresh(graph);
+  LDKEditorGraphLayoutNode *nodes = calloc(graph->node_count, sizeof(*nodes));
+  LDKEditorGraphLayoutEdge *edges = graph->link_count ?
+      calloc(graph->link_count, sizeof(*edges)) : NULL;
+  bool ok = nodes && (!graph->link_count || edges);
+  if (!ok) goto cleanup;
+  for (u32 i = 0; i < graph->node_count; ++i)
+  {
+    const LDKUIGraphNode *node = &graph->nodes[i];
+    nodes[i].size = ldk_ui_graph_node_size(node);
+    for (u32 p = 0; p < node->pin_count; ++p)
+    {
+      const LDKUIGraphPin *pin = &node->pins[p];
+      LDKTypeRef type;
+      if (ldk_script_node_pin_type(&graph->definitions[i], pin->id, pin->output, &type) &&
+          type == LDK_FIELD_VOID)
+      {
+        nodes[i].execution = true;
+        break;
+      }
+    }
+  }
+  u32 count = 0;
+  for (u32 i = 0; i < graph->link_count; ++i)
+  {
+    const LDKUIGraphLink *link = &graph->links[i];
+    u32 from = s_editor_graph_index(graph, link->from.node);
+    u32 to = s_editor_graph_index(graph, link->to.node);
+    LDKTypeRef type;
+    if (from >= graph->node_count || to >= graph->node_count ||
+        !s_editor_graph_pin_type(graph, link->from, true, &type)) continue;
+    bool execution = type == LDK_FIELD_VOID;
+    u32 priority = execution && link->from.pin == LDK_SCRIPT_PIN_EXEC_BODY ? 2u :
+        execution && link->from.pin == LDK_SCRIPT_PIN_EXEC_OUT ? 1u : 0u;
+    edges[count++] = (LDKEditorGraphLayoutEdge){from, to, execution, priority};
+    if (execution) nodes[from].execution = nodes[to].execution = true;
+  }
+  ok = s_editor_graph_layout(nodes, graph->node_count, edges, count);
+  if (ok)
+  {
+    for (u32 i = 0; i < graph->node_count; ++i)
+    {
+      LDKUIPoint old = graph->nodes[i].position, next = nodes[i].position;
+      if (old.x != next.x || old.y != next.y) graph->dirty = true;
+      graph->nodes[i].position = next;
+    }
+    graph->view.pan = (LDKUIPoint){0};
+    graph->view.zoom = 1.0f;
+    graph->view.interaction = LDK_UI_GRAPH_IDLE;
+  }
+cleanup:
+  free(edges);
+  free(nodes);
+  if (!ok) ldk_log_error("[Graph] Cannot arrange graph nodes.\n");
+}
+
 static void s_editor_graph_toolbar_show(LDKEditorContext *editor,
     LDKEditorGraphDemo *graph, bool readonly)
 {
@@ -2688,7 +2750,7 @@ static void s_editor_graph_toolbar_show(LDKEditorContext *editor,
       graph->dirty ? " *" : "", status);
 
   /* Keep the same controls on narrow docks, using a second row for actions. */
-  bool separate_title = width < 330.0f;
+  bool separate_title = width < 450.0f;
   if (separate_title)
   {
     ldk_ui_set_next_height(ui, ldk_ui_px(height));
@@ -2696,11 +2758,11 @@ static void s_editor_graph_toolbar_show(LDKEditorContext *editor,
   }
   ldk_ui_set_next_height(ui, ldk_ui_px(height));
   ldk_ui_begin_horizontal(ui);
-  float button_width = separate_title ? fmaxf(0.0f, (width - spacing) / 2.0f) : 100.0f;
+  float button_width = separate_title ? fmaxf(0.0f, (width - 2.0f * spacing) / 3.0f) : 100.0f;
   float delete_width = separate_title ? button_width : 128.0f;
   if (!separate_title)
   {
-    ldk_ui_set_next_width(ui, ldk_ui_px(width - button_width - delete_width - 2.0f * spacing));
+    ldk_ui_set_next_width(ui, ldk_ui_px(width - 2.0f * button_width - delete_width - 3.0f * spacing));
     ldk_ui_label(ui, title);
   }
   ldk_ui_begin_disabled(ui, readonly);
@@ -2708,6 +2770,11 @@ static void s_editor_graph_toolbar_show(LDKEditorContext *editor,
   ldk_ui_set_next_width(ui, ldk_ui_px(delete_width));
   if (ldk_ui_button(ui, "Delete selected"))
     s_editor_graph_delete(graph);
+  ldk_ui_end_disabled(ui);
+  ldk_ui_begin_disabled(ui, graph->node_count == 0);
+  ldk_ui_set_next_width(ui, ldk_ui_px(button_width));
+  if (ldk_ui_button(ui, "Auto Layout"))
+    s_editor_graph_auto_layout(graph);
   ldk_ui_end_disabled(ui);
   ldk_ui_set_next_width(ui, ldk_ui_px(button_width));
   if (ldk_ui_button(ui, "Reset view"))

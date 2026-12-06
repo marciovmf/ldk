@@ -107,6 +107,9 @@ extern "C"
       const LDKUIGraphLink *links, u32 link_count,
       LDKUIGraphBodyFn body, LDKUIGraphConnectFn can_connect, void *user);
 
+  /** Unscaled size used by rendering and hit testing. */
+  LDK_API LDKUISize ldk_ui_graph_node_size(const LDKUIGraphNode *node);
+
   /** Extended graph rendering with optional widgets on input pins. */
   LDK_API LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx,
       LDKUIGraphState *state, LDKUIGraphNode *nodes, u32 node_count,

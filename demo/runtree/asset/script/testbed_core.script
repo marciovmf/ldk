@@ -32,7 +32,7 @@ script:
     - id: 1007
       type: 3
       name: "ArraySum"
-      initial: 0.00000000
+      initial: 0.0
     - id: 1008
       type: 17
       name: "For_Range"
@@ -44,718 +44,718 @@ script:
   nodes:
     - id: 1
       kind: "OnEvent"
-      x: 0.00000000
-      y: 0.00000000
+      x: 0.0
+      y: 2255.8
       function: "Scene.UI"
       signature: 2766608113
     - id: 2
       kind: "UIWindow"
-      x: 280.000000
-      y: 0.00000000
-      input_1: 8.00000000, 8.00000000, 306.000000, 490.000000
+      x: 936.0
+      y: 2255.8
+      input_1: 8, 8, 306, 350
       input_2: true
       input_string: "01  Script fundamentals"
     - id: 3
       kind: "GetVariable"
-      x: 260.000000
-      y: 0.00000000
+      x: 936.0
+      y: 2752.8
       variable: 1000
       variable_type: 17
     - id: 4
       kind: "Function"
-      x: 520.000000
-      y: 0.00000000
+      x: 1872.0
+      y: 2255.8
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 5
       kind: "OnEvent"
-      x: 0.00000000
-      y: -300.000000
+      x: 0.0
+      y: 1758.8
       function: "Scene.Start"
       signature: 3785029463
     - id: 6
       kind: "SetVariable"
-      x: 780.000000
-      y: 0.00000000
+      x: 936.0
+      y: 1758.8
       variable: 1000
       variable_type: 17
       input_string: "PASS: Scene.Start"
     - id: 7
       kind: "UIHorizontal"
-      x: 520.000000
-      y: 340.000000
+      x: 2808.0
+      y: 2255.8
     - id: 8
       kind: "Function"
-      x: 780.000000
-      y: 340.000000
+      x: 3744.0
+      y: 1013.8
       function: "ldk_script_ui_width"
       signature: 1370091815
-      input_0: 170.000000
+      input_0: 170.0
     - id: 9
       kind: "Function"
-      x: 1040.00000
-      y: 340.000000
+      x: 4680.0
+      y: 267.8
       function: "ldk_script_ui_button"
       signature: 949993280
       input_string: "Math / branch"
     - id: 10
       kind: "Branch"
-      x: 1300.00000
-      y: 340.000000
+      x: 5616.0
+      y: 267.8
     - id: 11
       kind: "GetVariable"
-      x: 1560.00000
-      y: 340.000000
+      x: 2808.0
+      y: 2752.8
       variable: 1001
       variable_type: 17
     - id: 12
       kind: "Function"
-      x: 1820.00000
-      y: 340.000000
+      x: 3744.0
+      y: 2752.8
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 13
       kind: "SetVariable"
-      x: 2080.00000
-      y: 340.000000
+      x: 6552.0
+      y: 267.8
       variable: 1001
       variable_type: 17
       input_string: "RUNNING"
     - id: 14
       kind: "Add"
-      x: 2340.00000
-      y: 340.000000
-      input_0: 17.0000000
-      input_1: 25.0000000
+      x: 5616.0
+      y: 764.9
+      input_0: 17.0
+      input_1: 25.0
     - id: 15
       kind: "FloatEqual"
-      x: 2600.00000
-      y: 340.000000
-      input_1: 42.0000000
+      x: 6552.0
+      y: 764.9
+      input_1: 42.0
     - id: 16
       kind: "Branch"
-      x: 2860.00000
-      y: 340.000000
+      x: 7488.0
+      y: 267.8
     - id: 17
       kind: "SetVariable"
-      x: 3120.00000
-      y: 340.000000
+      x: 8424.0
+      y: 496.9
       variable: 1001
       variable_type: 17
       input_string: "PASS"
     - id: 18
       kind: "SetVariable"
-      x: 3380.00000
-      y: 340.000000
+      x: 8424.0
+      y: -0.1
       variable: 1001
       variable_type: 17
       input_string: "FAIL"
     - id: 19
       kind: "UIHorizontal"
-      x: 520.000000
-      y: 680.000000
+      x: 3744.0
+      y: 2255.8
     - id: 20
       kind: "Function"
-      x: 780.000000
-      y: 680.000000
+      x: 4680.0
+      y: 2752.8
       function: "ldk_script_ui_width"
       signature: 1370091815
-      input_0: 170.000000
+      input_0: 170.0
     - id: 21
       kind: "Function"
-      x: 1040.00000
-      y: 680.000000
+      x: 5616.0
+      y: 5237.9
       function: "ldk_script_ui_button"
       signature: 949993280
       input_string: "Vector math"
     - id: 22
       kind: "Branch"
-      x: 1300.00000
-      y: 680.000000
+      x: 6552.0
+      y: 5237.9
     - id: 23
       kind: "GetVariable"
-      x: 1560.00000
-      y: 680.000000
+      x: 3744.0
+      y: 3249.9
       variable: 1002
       variable_type: 17
     - id: 24
       kind: "Function"
-      x: 1820.00000
-      y: 680.000000
+      x: 4680.0
+      y: 3249.9
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 25
       kind: "SetVariable"
-      x: 2080.00000
-      y: 680.000000
+      x: 7488.0
+      y: 5237.9
       variable: 1002
       variable_type: 17
       input_string: "RUNNING"
     - id: 26
       kind: "Function"
-      x: 2340.00000
-      y: 680.000000
+      x: 6552.0
+      y: 5734.9
       function: "vec3_len"
       signature: 2543879493
-      input_0: 3.00000000, 4.00000000, 0.00000000
+      input_0: 3.000000000, 4.000000000, 0.000000000
     - id: 27
       kind: "FloatEqual"
-      x: 2600.00000
-      y: 680.000000
-      input_1: 5.00000000
+      x: 7488.0
+      y: 5734.9
+      input_1: 5.0
     - id: 28
       kind: "Branch"
-      x: 2860.00000
-      y: 680.000000
+      x: 8424.0
+      y: 5237.9
     - id: 29
       kind: "SetVariable"
-      x: 3120.00000
-      y: 680.000000
+      x: 9360.0
+      y: 5237.9
       variable: 1002
       variable_type: 17
       input_string: "PASS"
     - id: 30
       kind: "SetVariable"
-      x: 3380.00000
-      y: 680.000000
+      x: 9360.0
+      y: 5734.9
       variable: 1002
       variable_type: 17
       input_string: "FAIL"
     - id: 31
       kind: "UIHorizontal"
-      x: 520.000000
-      y: 1020.00000
+      x: 4680.0
+      y: 2255.8
     - id: 32
       kind: "Function"
-      x: 780.000000
-      y: 1020.00000
+      x: 5616.0
+      y: 3746.8
       function: "ldk_script_ui_width"
       signature: 1370091815
-      input_0: 170.000000
+      input_0: 170.0
     - id: 33
       kind: "Function"
-      x: 1040.00000
-      y: 1020.00000
+      x: 6552.0
+      y: 4740.8
       function: "ldk_script_ui_button"
       signature: 949993280
       input_string: "Strings"
     - id: 34
       kind: "Branch"
-      x: 1300.00000
-      y: 1020.00000
+      x: 7488.0
+      y: 4740.8
     - id: 35
       kind: "GetVariable"
-      x: 1560.00000
-      y: 1020.00000
+      x: 4680.0
+      y: 1261.9
       variable: 1003
       variable_type: 17
     - id: 36
       kind: "Function"
-      x: 1820.00000
-      y: 1020.00000
+      x: 5616.0
+      y: 1261.9
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 37
       kind: "SetVariable"
-      x: 2080.00000
-      y: 1020.00000
+      x: 8424.0
+      y: 4740.8
       variable: 1003
       variable_type: 17
       input_string: "RUNNING"
     - id: 38
       kind: "Function"
-      x: 2340.00000
-      y: 1020.00000
+      x: 7488.0
+      y: 4243.8
       function: "ldk_script_string_concat"
       signature: 331901038
       input_1: " Test"
       input_string: "LDK"
     - id: 39
       kind: "Function"
-      x: 2600.00000
-      y: 1020.00000
+      x: 8424.0
+      y: 4243.8
       function: "ldk_script_string_equal"
       signature: 1718513965
       input_1: "LDK Test"
     - id: 40
       kind: "Branch"
-      x: 2860.00000
-      y: 1020.00000
+      x: 9360.0
+      y: 4740.8
     - id: 41
       kind: "SetVariable"
-      x: 3120.00000
-      y: 1020.00000
+      x: 10296.0
+      y: 4988.8
       variable: 1003
       variable_type: 17
       input_string: "PASS"
     - id: 42
       kind: "SetVariable"
-      x: 3380.00000
-      y: 1020.00000
+      x: 10296.0
+      y: 4491.9
       variable: 1003
       variable_type: 17
       input_string: "FAIL"
     - id: 43
       kind: "UIHorizontal"
-      x: 520.000000
-      y: 1360.00000
+      x: 5616.0
+      y: 2255.8
     - id: 44
       kind: "Function"
-      x: 780.000000
-      y: 1360.00000
+      x: 6552.0
+      y: 1758.8
       function: "ldk_script_ui_width"
       signature: 1370091815
-      input_0: 170.000000
+      input_0: 170.0
     - id: 45
       kind: "Function"
-      x: 1040.00000
-      y: 1360.00000
+      x: 7488.0
+      y: 1222.8
       function: "ldk_script_ui_button"
       signature: 949993280
       input_string: "Random seed"
     - id: 46
       kind: "Branch"
-      x: 1300.00000
-      y: 1360.00000
+      x: 8424.0
+      y: 1222.8
     - id: 47
       kind: "GetVariable"
-      x: 1560.00000
-      y: 1360.00000
+      x: 5616.0
+      y: 1758.8
       variable: 1004
       variable_type: 17
     - id: 48
       kind: "Function"
-      x: 1820.00000
-      y: 1360.00000
+      x: 6552.0
+      y: 1261.9
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 49
       kind: "SetVariable"
-      x: 2080.00000
-      y: 1360.00000
+      x: 9360.0
+      y: 1202.8
       variable: 1004
       variable_type: 17
       input_string: "RUNNING"
     - id: 50
       kind: "Function"
-      x: 2340.00000
-      y: 1360.00000
+      x: 10296.0
+      y: 1182.8
       function: "ldk_script_random_create"
       signature: 2245610466
       input_0: "42"
     - id: 51
       kind: "Function"
-      x: 2600.00000
-      y: 1360.00000
+      x: 11232.0
+      y: 868.8
       function: "ldk_script_random_integer"
       signature: 2783502871
       input_1: 1
       input_2: 10000
     - id: 52
       kind: "Function"
-      x: 2860.00000
-      y: 1360.00000
+      x: 12168.0
+      y: 868.8
       function: "ldk_script_random_seed_set"
       signature: 1700910867
       input_1: "42"
     - id: 53
       kind: "Function"
-      x: 3120.00000
-      y: 1360.00000
+      x: 13104.0
+      y: 868.8
       function: "ldk_script_random_integer"
       signature: 2783502871
       input_1: 1
       input_2: 10000
     - id: 54
       kind: "Function"
-      x: 3380.00000
-      y: 1360.00000
+      x: 14976.0
+      y: 868.8
       function: "ldk_script_random_destroy"
       signature: 288841353
     - id: 55
       kind: "I32Equal"
-      x: 3640.00000
-      y: 1360.00000
+      x: 14040.0
+      y: 306.9
     - id: 56
       kind: "U64NotEqual"
-      x: 3900.00000
-      y: 1360.00000
+      x: 13104.0
+      y: 22.8
       input_1: "0"
     - id: 57
       kind: "And"
-      x: 4160.00000
-      y: 1360.00000
+      x: 14976.0
+      y: 371.8
     - id: 58
       kind: "And"
-      x: 4420.00000
-      y: 1360.00000
+      x: 15912.0
+      y: 463.8
     - id: 59
       kind: "And"
-      x: 4680.00000
-      y: 1360.00000
+      x: 16848.0
+      y: 463.8
     - id: 60
       kind: "Branch"
-      x: 4940.00000
-      y: 1360.00000
+      x: 17784.0
+      y: 868.8
     - id: 61
       kind: "SetVariable"
-      x: 5200.00000
-      y: 1360.00000
+      x: 18720.0
+      y: 1182.8
       variable: 1004
       variable_type: 17
       input_string: "PASS"
     - id: 62
       kind: "SetVariable"
-      x: 5460.00000
-      y: 1360.00000
+      x: 18720.0
+      y: 188.9
       variable: 1004
       variable_type: 17
       input_string: "FAIL"
     - id: 63
       kind: "UIHorizontal"
-      x: 520.000000
-      y: 1700.00000
+      x: 6552.0
+      y: 2752.8
     - id: 64
       kind: "Function"
-      x: 780.000000
-      y: 1700.00000
+      x: 7488.0
+      y: 3746.8
       function: "ldk_script_ui_width"
       signature: 1370091815
-      input_0: 170.000000
+      input_0: 170.0
     - id: 65
       kind: "Function"
-      x: 1040.00000
-      y: 1700.00000
+      x: 8424.0
+      y: 3746.8
       function: "ldk_script_ui_button"
       signature: 949993280
       input_string: "Noise (seeded)"
     - id: 66
       kind: "Branch"
-      x: 1300.00000
-      y: 1700.00000
+      x: 9360.0
+      y: 3746.8
     - id: 67
       kind: "GetVariable"
-      x: 1560.00000
-      y: 1700.00000
+      x: 6552.0
+      y: 2255.8
       variable: 1005
       variable_type: 17
     - id: 68
       kind: "Function"
-      x: 1820.00000
-      y: 1700.00000
+      x: 7488.0
+      y: 2255.8
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 69
       kind: "SetVariable"
-      x: 2080.00000
-      y: 1700.00000
+      x: 10296.0
+      y: 3746.8
       variable: 1005
       variable_type: 17
       input_string: "RUNNING"
     - id: 70
       kind: "Function"
-      x: 2340.00000
-      y: 1700.00000
+      x: 7488.0
+      y: 6728.8
       function: "ldk_script_noise_perlin2"
       signature: 1252148663
-      input_0: 0.370000005, 1.25000000
+      input_0: 0.370000005, 1.250000000
       input_1: 123
     - id: 71
       kind: "Function"
-      x: 2600.00000
-      y: 1700.00000
+      x: 7488.0
+      y: 6231.8
       function: "ldk_script_noise_perlin2"
       signature: 1252148663
-      input_0: 0.370000005, 1.25000000
+      input_0: 0.370000005, 1.250000000
       input_1: 123
     - id: 72
       kind: "FloatEqual"
-      x: 2860.00000
-      y: 1700.00000
+      x: 8424.0
+      y: 6231.8
     - id: 73
       kind: "FloatGreaterEqual"
-      x: 3120.00000
-      y: 1700.00000
-      input_1: 0.00000000
+      x: 8424.0
+      y: 6728.8
+      input_1: 0.0
     - id: 74
       kind: "FloatLessEqual"
-      x: 3380.00000
-      y: 1700.00000
-      input_1: 1.00000000
+      x: 9360.0
+      y: 6963.8
+      input_1: 1.0
     - id: 75
       kind: "And"
-      x: 3640.00000
-      y: 1700.00000
+      x: 9360.0
+      y: 6388.8
     - id: 76
       kind: "And"
-      x: 3900.00000
-      y: 1700.00000
+      x: 10296.0
+      y: 6388.8
     - id: 77
       kind: "Branch"
-      x: 4160.00000
-      y: 1700.00000
+      x: 11232.0
+      y: 3746.8
     - id: 78
       kind: "SetVariable"
-      x: 4420.00000
-      y: 1700.00000
+      x: 12168.0
+      y: 4151.8
       variable: 1005
       variable_type: 17
       input_string: "PASS"
     - id: 79
       kind: "SetVariable"
-      x: 4680.00000
-      y: 1700.00000
+      x: 12168.0
+      y: 3654.9
       variable: 1005
       variable_type: 17
       input_string: "FAIL"
     - id: 80
       kind: "UIHorizontal"
-      x: 520.000000
-      y: 2040.00000
+      x: 7488.0
+      y: 2752.8
     - id: 81
       kind: "Function"
-      x: 780.000000
-      y: 2040.00000
+      x: 8424.0
+      y: 1758.8
       function: "ldk_script_ui_width"
       signature: 1370091815
-      input_0: 170.000000
+      input_0: 170.0
     - id: 82
       kind: "Function"
-      x: 1040.00000
-      y: 2040.00000
+      x: 9360.0
+      y: 1758.8
       function: "ldk_script_ui_button"
       signature: 949993280
       input_string: "Array / For Each"
     - id: 83
       kind: "Branch"
-      x: 1300.00000
-      y: 2040.00000
+      x: 10296.0
+      y: 1758.8
     - id: 84
       kind: "GetVariable"
-      x: 1560.00000
-      y: 2040.00000
+      x: 7488.0
+      y: 3249.9
       variable: 1006
       variable_type: 17
     - id: 85
       kind: "Function"
-      x: 1820.00000
-      y: 2040.00000
+      x: 8424.0
+      y: 3249.9
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 86
       kind: "SetVariable"
-      x: 2080.00000
-      y: 2040.00000
+      x: 11232.0
+      y: 1758.8
       variable: 1006
       variable_type: 17
       input_string: "RUNNING"
     - id: 87
       kind: "ArrayCreate"
-      x: 2340.00000
-      y: 2040.00000
+      x: 12168.0
+      y: 1758.8
       collection_type: 28
       collection_element_type: 3
     - id: 88
       kind: "ArrayAdd"
-      x: 2600.00000
-      y: 2040.00000
+      x: 13104.0
+      y: 1758.8
       collection_type: 28
       collection_element_type: 3
-      input_1: 20.0000000
+      input_1: 20.0
     - id: 89
       kind: "ArrayAdd"
-      x: 2860.00000
-      y: 2040.00000
+      x: 14040.0
+      y: 1941.8
       collection_type: 28
       collection_element_type: 3
-      input_1: 22.0000000
+      input_1: 22.0
     - id: 90
       kind: "ArrayCount"
-      x: 3120.00000
-      y: 2040.00000
+      x: 14976.0
+      y: 2255.8
       collection_type: 28
       collection_element_type: 3
     - id: 91
       kind: "ArrayForEach"
-      x: 3380.00000
-      y: 2040.00000
+      x: 16848.0
+      y: 1862.9
       collection_type: 28
       collection_element_type: 3
     - id: 92
       kind: "ArrayDestroy"
-      x: 3640.00000
-      y: 2040.00000
+      x: 17784.0
+      y: 1993.8
       collection_type: 28
       collection_element_type: 3
     - id: 93
       kind: "SetVariable"
-      x: 3900.00000
-      y: 2040.00000
+      x: 15912.0
+      y: 2255.8
       variable: 1007
       variable_type: 3
-      input_0: 0.00000000
+      input_0: 0.0
     - id: 94
       kind: "GetVariable"
-      x: 4160.00000
-      y: 2040.00000
+      x: 16848.0
+      y: 1365.8
       variable: 1007
       variable_type: 3
     - id: 95
       kind: "Add"
-      x: 4420.00000
-      y: 2040.00000
+      x: 17784.0
+      y: 1365.8
     - id: 96
       kind: "SetVariable"
-      x: 4680.00000
-      y: 2040.00000
+      x: 18720.0
+      y: 1679.8
       variable: 1007
       variable_type: 3
     - id: 97
       kind: "U32Equal"
-      x: 4940.00000
-      y: 2040.00000
+      x: 16848.0
+      y: 2621.8
       input_1: 2
     - id: 98
       kind: "GetVariable"
-      x: 5200.00000
-      y: 2040.00000
+      x: 18720.0
+      y: 685.9
       variable: 1007
       variable_type: 3
     - id: 99
       kind: "FloatEqual"
-      x: 5460.00000
-      y: 2040.00000
-      input_1: 42.0000000
+      x: 19656.0
+      y: 1182.8
+      input_1: 42.0
     - id: 100
       kind: "And"
-      x: 5720.00000
-      y: 2040.00000
+      x: 14976.0
+      y: 1758.8
     - id: 101
       kind: "And"
-      x: 5980.00000
-      y: 2040.00000
+      x: 18720.0
+      y: 2307.8
     - id: 102
       kind: "And"
-      x: 6240.00000
-      y: 2040.00000
+      x: 19656.0
+      y: 2307.8
     - id: 103
       kind: "And"
-      x: 6500.00000
-      y: 2040.00000
+      x: 20592.0
+      y: 1679.8
     - id: 104
       kind: "Branch"
-      x: 6760.00000
-      y: 2040.00000
+      x: 21528.0
+      y: 1993.8
     - id: 105
       kind: "SetVariable"
-      x: 7020.00000
-      y: 2040.00000
+      x: 22464.0
+      y: 1744.8
       variable: 1006
       variable_type: 17
       input_string: "PASS"
     - id: 106
       kind: "SetVariable"
-      x: 7280.00000
-      y: 2040.00000
+      x: 22464.0
+      y: 2241.9
       variable: 1006
       variable_type: 17
       input_string: "FAIL"
     - id: 107
       kind: "UIHorizontal"
-      x: 520.000000
-      y: 2380.00000
+      x: 8424.0
+      y: 2752.8
     - id: 108
       kind: "Function"
-      x: 780.000000
-      y: 2380.00000
+      x: 9360.0
+      y: 3066.8
       function: "ldk_script_ui_width"
       signature: 1370091815
-      input_0: 170.000000
+      input_0: 170.0
     - id: 109
       kind: "Function"
-      x: 1040.00000
-      y: 2380.00000
+      x: 10296.0
+      y: 3066.8
       function: "ldk_script_ui_button"
       signature: 949993280
       input_string: "For Range"
     - id: 110
       kind: "Branch"
-      x: 1300.00000
-      y: 2380.00000
+      x: 11232.0
+      y: 3066.8
     - id: 111
       kind: "GetVariable"
-      x: 1560.00000
-      y: 2380.00000
+      x: 8424.0
+      y: 2255.8
       variable: 1008
       variable_type: 17
     - id: 112
       kind: "Function"
-      x: 1820.00000
-      y: 2380.00000
+      x: 9360.0
+      y: 2569.8
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 113
       kind: "SetVariable"
-      x: 2080.00000
-      y: 2380.00000
+      x: 12168.0
+      y: 3066.8
       variable: 1008
       variable_type: 17
       input_string: "RUNNING"
     - id: 114
       kind: "SetVariable"
-      x: 2340.00000
-      y: 2380.00000
+      x: 13104.0
+      y: 3066.8
       variable: 1009
       variable_type: 1
       input_0: 0
     - id: 115
       kind: "ForRange"
-      x: 2600.00000
-      y: 2380.00000
+      x: 14040.0
+      y: 3066.8
       input_0: 0
       input_1: 5
     - id: 116
       kind: "GetVariable"
-      x: 2860.00000
-      y: 2380.00000
+      x: 14040.0
+      y: 2569.8
       variable: 1009
       variable_type: 1
     - id: 117
       kind: "I32Add"
-      x: 3120.00000
-      y: 2380.00000
+      x: 14976.0
+      y: 2752.8
     - id: 118
       kind: "SetVariable"
-      x: 3380.00000
-      y: 2380.00000
+      x: 15912.0
+      y: 2974.8
       variable: 1009
       variable_type: 1
     - id: 119
       kind: "GetVariable"
-      x: 3640.00000
-      y: 2380.00000
+      x: 13104.0
+      y: 3563.9
       variable: 1009
       variable_type: 1
     - id: 120
       kind: "I32Equal"
-      x: 3900.00000
-      y: 2380.00000
+      x: 14040.0
+      y: 3563.9
       input_1: 10
     - id: 121
       kind: "Branch"
-      x: 4160.00000
-      y: 2380.00000
+      x: 14976.0
+      y: 3471.8
     - id: 122
       kind: "SetVariable"
-      x: 4420.00000
-      y: 2380.00000
+      x: 15912.0
+      y: 3968.9
       variable: 1008
       variable_type: 17
       input_string: "PASS"
     - id: 123
       kind: "SetVariable"
-      x: 4680.00000
-      y: 2380.00000
+      x: 15912.0
+      y: 3471.8
       variable: 1008
       variable_type: 17
       input_string: "FAIL"

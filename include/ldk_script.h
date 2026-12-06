@@ -627,7 +627,8 @@ LDK_API float ldk_script_timer_remaining(u64 timer);
  * Image UV is (x,y,width,height), normalized; zero size selects image size.
  * Input Box returns the edited text; store it in a script variable each frame.
  * Capture queries describe the last completed UI frame and are also valid
- * during Scene.Update. They do not automatically suppress gameplay input. */
+ * during Scene.Update. Keyboard capture means text input has focus, not a
+ * merely focused button. They do not automatically suppress gameplay input. */
 //@function category=Game_UI string=text
 LDK_API void ldk_script_ui_label(const char *text);
 //@function category=Game_UI string=text
