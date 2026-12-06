@@ -37,14 +37,16 @@ typedef enum LDKFieldType
   LDK_FIELD_MAT2,
   LDK_FIELD_MAT3,
   LDK_FIELD_QUATDUAL,
+  LDK_FIELD_COLLECTION, /* Script-owned dynamic array reference. */
 } LDKFieldType;
 
 /* A value type reference preserves the field kind in the low 16 bits.
- * For a homogeneous array, the high 16 bits contain its element kind plus one (zero means absent).
+ * For a homogeneous array or collection, the high 16 bits contain its element kind plus one (zero means absent).
  * This is a type descriptor, not the native storage representation of an array.
  * An unqualified LDK_FIELD_ARRAY is not a homogeneous value type. */
 typedef u32 LDKTypeRef;
 #define LDK_TYPE_ARRAY_OF(element) ((LDKTypeRef)LDK_FIELD_ARRAY | (((LDKTypeRef)(element) + 1u) << 16u))
+#define LDK_TYPE_COLLECTION_OF(element) ((LDKTypeRef)LDK_FIELD_COLLECTION | (((LDKTypeRef)(element) + 1u) << 16u))
 #define LDK_TYPE_KIND(type) ((LDKFieldType)((type) & 0xFFFFu))
 #define LDK_TYPE_ELEMENT(type) ((type) >> 16u ? (LDKFieldType)(((type) >> 16u) - 1u) : LDK_FIELD_VOID)
 

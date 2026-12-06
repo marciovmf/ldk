@@ -956,7 +956,7 @@ static int test_script_type_migration(void)
     fclose(file);
     remove(path);
     text[size] = 0;
-    ASSERT_TRUE(strstr(text, "version: 7") != NULL);
+    ASSERT_TRUE(strstr(text, "version: 8") != NULL);
     if (legacy[i].type == LDK_FIELD_BOOL)
     {
       ASSERT_TRUE(strstr(text, "type: 0\n") != NULL);
@@ -2529,9 +2529,271 @@ static int test_event_queue_budget(void)
   return 0;
 }
 
+static void s_array_test_node(LDKScript *graph, u32 id, LDKScriptNodeKind kind,
+    LDKTypeRef type)
+{
+  graph->nodes[graph->node_count++] = (LDKScriptNode){.id = id,
+      .kind = kind, .variable_type = type};
+}
+
+static void s_array_test_link(LDKScript *graph, u32 from, u32 from_pin,
+    u32 to, u32 to_pin)
+{
+  u32 index = graph->link_count++;
+  graph->links[index] = (LDKScriptLink){100u + index, from, from_pin, to, to_pin};
+}
+
+static void s_array_test_exec(LDKScript *graph, u32 from, u32 to)
+{
+  s_array_test_link(graph, from, LDK_SCRIPT_PIN_EXEC_OUT, to, LDK_SCRIPT_PIN_EXEC_IN);
+}
+
+static int test_script_dynamic_arrays(void)
+{
+  LDKScript *graph = s_fixture_create(), *loaded = s_fixture_create();
+  ASSERT_TRUE(graph && loaded);
+  const LDKTypeRef type = LDK_TYPE_COLLECTION_OF(LDK_FIELD_FLOAT);
+  const LDKScriptNodeKind kinds[] = {
+      LDK_SCRIPT_NODE_SCENE_START, LDK_SCRIPT_NODE_ARRAY_CREATE,
+      LDK_SCRIPT_NODE_VARIABLE_SET, LDK_SCRIPT_NODE_VARIABLE_GET,
+      LDK_SCRIPT_NODE_ARRAY_ADD, LDK_SCRIPT_NODE_ARRAY_ADD,
+      LDK_SCRIPT_NODE_ARRAY_INSERT, LDK_SCRIPT_NODE_ARRAY_SET,
+      LDK_SCRIPT_NODE_ARRAY_GET, LDK_SCRIPT_NODE_PRINT,
+      LDK_SCRIPT_NODE_ARRAY_FOR_EACH, LDK_SCRIPT_NODE_ARRAY_REMOVE,
+      LDK_SCRIPT_NODE_PRINT, LDK_SCRIPT_NODE_PRINT, LDK_SCRIPT_NODE_U32_TO_FLOAT,
+      LDK_SCRIPT_NODE_ARRAY_COUNT, LDK_SCRIPT_NODE_U32_TO_FLOAT, LDK_SCRIPT_NODE_PRINT,
+      LDK_SCRIPT_NODE_ARRAY_ADD, LDK_SCRIPT_NODE_ARRAY_CLEAR,
+      LDK_SCRIPT_NODE_ARRAY_COUNT, LDK_SCRIPT_NODE_U32_TO_FLOAT, LDK_SCRIPT_NODE_PRINT,
+      LDK_SCRIPT_NODE_ARRAY_DESTROY, LDK_SCRIPT_NODE_ARRAY_IS_ALIVE,
+      LDK_SCRIPT_NODE_BRANCH, LDK_SCRIPT_NODE_PRINT, LDK_SCRIPT_NODE_ARRAY_GET,
+      LDK_SCRIPT_NODE_PRINT, LDK_SCRIPT_NODE_BRANCH, LDK_SCRIPT_NODE_PRINT,
+  };
+  for (u32 i = 0; i < sizeof(kinds) / sizeof(kinds[0]); ++i)
+    s_array_test_node(graph, i + 1u, kinds[i], type);
+  graph->variable_count = 1u;
+  graph->variables[0] = (LDKScriptVariable){.id = 70u, .type = type, .name = "Numbers"};
+  graph->nodes[2].variable_id = graph->nodes[3].variable_id = 70u;
+  strcpy(graph->nodes[4].literals[1], "10");
+  strcpy(graph->nodes[5].literals[1], "30");
+  strcpy(graph->nodes[6].literals[1], "1");
+  strcpy(graph->nodes[6].literals[2], "20");
+  strcpy(graph->nodes[7].literals[1], "2");
+  strcpy(graph->nodes[7].literals[2], "40");
+  strcpy(graph->nodes[8].literals[1], "2");
+  strcpy(graph->nodes[18].literals[1], "50");
+  strcpy(graph->nodes[26].literals[0], "999"); /* Must not run: Alive is false. */
+  strcpy(graph->nodes[30].literals[0], "999"); /* Must not run: Get failed. */
+  s_array_test_exec(graph, 1, 2);
+  s_array_test_exec(graph, 2, 3);
+  s_array_test_exec(graph, 3, 5);
+  for (u32 i = 5; i < 11; ++i) s_array_test_exec(graph, i, i + 1u);
+  s_array_test_link(graph, 11, LDK_SCRIPT_PIN_EXEC_BODY, 12, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_exec(graph, 12, 13);
+  s_array_test_exec(graph, 13, 14);
+  s_array_test_exec(graph, 11, 16);
+  s_array_test_exec(graph, 16, 18);
+  s_array_test_exec(graph, 18, 19);
+  s_array_test_exec(graph, 19, 20);
+  s_array_test_exec(graph, 20, 21);
+  s_array_test_exec(graph, 21, 23);
+  s_array_test_exec(graph, 23, 24);
+  s_array_test_exec(graph, 24, 25);
+  s_array_test_exec(graph, 25, 26);
+  s_array_test_exec(graph, 26, 27);
+  s_array_test_link(graph, 26, LDK_SCRIPT_PIN_EXEC_FALSE, 28, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_exec(graph, 28, 29);
+  s_array_test_exec(graph, 29, 30);
+  s_array_test_exec(graph, 30, 31);
+  s_array_test_link(graph, 2, LDK_SCRIPT_PIN_FLOAT_OUT, 3, LDK_SCRIPT_PIN_FLOAT_A);
+  for (u32 i = 5; i <= graph->node_count; ++i)
+    if (ldk_script_node_is_collection(graph->nodes[i - 1u].kind))
+      s_array_test_link(graph, 4, LDK_SCRIPT_PIN_FLOAT_OUT, i, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 9, LDK_SCRIPT_PIN_FLOAT_OUT, 10, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 11, LDK_SCRIPT_PIN_FLOAT_OUT, 13, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 11, LDK_SCRIPT_PIN_ARRAY_AUX, 15, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 15, LDK_SCRIPT_PIN_FLOAT_OUT, 14, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 16, LDK_SCRIPT_PIN_FLOAT_OUT, 17, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 17, LDK_SCRIPT_PIN_FLOAT_OUT, 18, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 21, LDK_SCRIPT_PIN_FLOAT_OUT, 22, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 22, LDK_SCRIPT_PIN_FLOAT_OUT, 23, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 25, LDK_SCRIPT_PIN_FLOAT_OUT, 26, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 28, LDK_SCRIPT_PIN_FLOAT_OUT, 29, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 28, LDK_SCRIPT_PIN_ARRAY_AUX, 30, LDK_SCRIPT_PIN_FLOAT_A);
+  LDKScriptResult result = {0};
+  ASSERT_TRUE(ldk_script_validate(graph, &result));
+  ASSERT_TRUE(ldk_script_save_file("ldk_collections_test.script", graph, &result));
+  FILE *file = fopen("ldk_collections_test.script", "rb");
+  ASSERT_TRUE(file != NULL);
+  char text[32768];
+  size_t size = fread(text, 1, sizeof(text) - 1u, file);
+  fclose(file);
+  remove("ldk_collections_test.script");
+  text[size] = 0;
+  ASSERT_TRUE(strstr(text, "version: 8") != NULL);
+  ASSERT_TRUE(ldk_script_from_tml(text, loaded, &result));
+  ASSERT_EQ(loaded->variables[0].type, type);
+  ScriptLoopPrints prints = {0};
+  ASSERT_TRUE(s_run_loop(loaded, &result, &prints));
+  const float expected[] = {40, 10, 0, 20, 1, 40, 2, 0, 0, 0};
+  ASSERT_EQ(prints.count, sizeof(expected) / sizeof(expected[0]));
+  for (u32 i = 0; i < prints.count; ++i) ASSERT_TRUE(prints.values[i] == expected[i]);
+  /* Changing the element type of a connected array invalidates the graph. */
+  loaded->nodes[4].variable_type = LDK_TYPE_COLLECTION_OF(LDK_FIELD_I32);
+  ASSERT_FALSE(ldk_script_validate(loaded, &result));
+  s_fixture_destroy(loaded);
+  s_fixture_destroy(graph);
+  return 0;
+}
+
+static int test_script_dynamic_string_array(void)
+{
+  LDKScript *graph = s_fixture_create(), *loaded = s_fixture_create();
+  ASSERT_TRUE(graph && loaded);
+  LDKTypeRef type = LDK_TYPE_COLLECTION_OF(LDK_FIELD_STRING);
+  s_array_test_node(graph, 1, LDK_SCRIPT_NODE_SCENE_START, 0);
+  s_array_test_node(graph, 2, LDK_SCRIPT_NODE_ARRAY_CREATE, type);
+  s_array_test_node(graph, 3, LDK_SCRIPT_NODE_ARRAY_ADD, type);
+  s_array_test_node(graph, 4, LDK_SCRIPT_NODE_ARRAY_INSERT, type);
+  s_array_test_node(graph, 5, LDK_SCRIPT_NODE_ARRAY_FOR_EACH, type);
+  graph->node_count++;
+  ASSERT_TRUE(s_native_node(&graph->nodes[5], 6, "ldk_script_string_length"));
+  s_array_test_node(graph, 7, LDK_SCRIPT_NODE_U32_TO_FLOAT, 0);
+  s_array_test_node(graph, 8, LDK_SCRIPT_NODE_PRINT, 0);
+  strcpy(graph->nodes[2].string, "abcd");
+  strcpy(graph->nodes[3].string, "xy");
+  for (u32 i = 1; i < 5; ++i) s_array_test_exec(graph, i, i + 1u);
+  for (u32 i = 3; i <= 5; ++i)
+    s_array_test_link(graph, 2, LDK_SCRIPT_PIN_FLOAT_OUT, i, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 5, LDK_SCRIPT_PIN_EXEC_BODY, 8, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_link(graph, 5, LDK_SCRIPT_PIN_FLOAT_OUT, 6, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT);
+  s_array_test_link(graph, 6, LDK_SCRIPT_PIN_FUNCTION_RESULT, 7, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 7, LDK_SCRIPT_PIN_FLOAT_OUT, 8, LDK_SCRIPT_PIN_FLOAT_A);
+  LDKScriptResult result = {0};
+  ASSERT_TRUE(ldk_script_validate(graph, &result));
+  ASSERT_TRUE(ldk_script_save_file("ldk_string_array_test.script", graph, &result));
+  FILE *file = fopen("ldk_string_array_test.script", "rb");
+  ASSERT_TRUE(file != NULL);
+  char text[8192];
+  size_t size = fread(text, 1, sizeof(text) - 1u, file);
+  fclose(file);
+  remove("ldk_string_array_test.script");
+  text[size] = 0;
+  ASSERT_TRUE(ldk_script_from_tml(text, loaded, &result));
+  ASSERT_TRUE(!strcmp(loaded->nodes[2].string, "abcd"));
+  ASSERT_TRUE(!strcmp(loaded->nodes[3].string, "xy"));
+  ScriptLoopPrints prints = {0};
+  ASSERT_TRUE(s_run_loop(loaded, &result, &prints));
+  ASSERT_EQ(prints.count, 2u);
+  ASSERT_TRUE(prints.values[0] == 2.0f && prints.values[1] == 4.0f);
+  s_fixture_destroy(loaded);
+  s_fixture_destroy(graph);
+  return 0;
+}
+
+static int test_script_collection_types(void)
+{
+  LDKTypeRef type;
+  ASSERT_TRUE(LDK_TYPE_COLLECTION_OF(LDK_FIELD_FLOAT) != LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT));
+  for (u32 i = 0; i < ldk_script_collection_element_type_count(); ++i)
+  {
+    LDKTypeRef element = ldk_script_collection_element_type_get(i);
+    LDKTypeRef collection = LDK_TYPE_COLLECTION_OF(element);
+    LDKScriptNode node = {.kind = LDK_SCRIPT_NODE_ARRAY_CREATE, .variable_type = collection};
+    ASSERT_TRUE(ldk_script_node_pin_type(&node, LDK_SCRIPT_PIN_FLOAT_OUT, true, &type));
+    ASSERT_EQ(type, collection);
+    node.kind = LDK_SCRIPT_NODE_ARRAY_INSERT;
+    ASSERT_TRUE(ldk_script_node_pin_type(&node, LDK_SCRIPT_PIN_EXTRA_ARGUMENT, false, &type));
+    ASSERT_EQ(type, element);
+    node.kind = LDK_SCRIPT_NODE_ARRAY_GET;
+    ASSERT_TRUE(ldk_script_node_pin_type(&node, LDK_SCRIPT_PIN_FLOAT_OUT, true, &type));
+    ASSERT_EQ(type, element);
+    ASSERT_TRUE(ldk_script_node_pin_type(&node, LDK_SCRIPT_PIN_ARRAY_AUX, true, &type));
+    ASSERT_EQ(type, LDK_FIELD_BOOL);
+  }
+  ASSERT_EQ(ldk_script_collection_element_type_get(ldk_script_collection_element_type_count()), LDK_FIELD_VOID);
+  LDKScriptNode invalid = {.kind = LDK_SCRIPT_NODE_ARRAY_CREATE,
+      .variable_type = LDK_TYPE_COLLECTION_OF(LDK_FIELD_ARRAY)};
+  ASSERT_FALSE(ldk_script_node_pin_type(&invalid, LDK_SCRIPT_PIN_FLOAT_OUT, true, &type));
+  LDKScript graph = {0};
+  LDKScriptResult result = {0};
+  ASSERT_TRUE(ldk_script_from_tml("script:\n  version: 7\n  variables:\n  nodes:\n  links:\n", &graph, &result));
+  ldk_script_clear(&graph);
+  return 0;
+}
+
+static int test_script_collection_scope(void)
+{
+  LDKScript *graph = s_fixture_create();
+  ASSERT_TRUE(graph != NULL);
+  LDKTypeRef type = LDK_TYPE_COLLECTION_OF(LDK_FIELD_FLOAT);
+  graph->variable_count = 1u;
+  graph->variables[0] = (LDKScriptVariable){.id = 70u, .type = type, .name = "Values"};
+  s_array_test_node(graph, 1, LDK_SCRIPT_NODE_SCENE_START, 0);
+  s_array_test_node(graph, 2, LDK_SCRIPT_NODE_ARRAY_CREATE, type);
+  s_array_test_node(graph, 3, LDK_SCRIPT_NODE_VARIABLE_SET, type);
+  s_array_test_node(graph, 4, LDK_SCRIPT_NODE_VARIABLE_GET, type);
+  graph->nodes[2].variable_id = graph->nodes[3].variable_id = 70u;
+  const LDKFunctionMeta *meta = ldk_event_metadata_find("ldk_animation_event_integer");
+  ASSERT_TRUE(meta && ldk_event_metadata_can_emit(meta));
+  s_array_test_node(graph, 5, LDK_SCRIPT_NODE_ON_EVENT, 0);
+  graph->nodes[4].signature = meta->signature;
+  snprintf(graph->nodes[4].function, sizeof(graph->nodes[4].function), "%s", meta->name);
+  s_array_test_node(graph, 6, LDK_SCRIPT_NODE_ARRAY_ADD, type);
+  s_array_test_node(graph, 7, LDK_SCRIPT_NODE_ARRAY_FOR_EACH, type);
+  s_array_test_node(graph, 8, LDK_SCRIPT_NODE_PRINT, 0);
+  s_array_test_exec(graph, 1, 2);
+  s_array_test_exec(graph, 2, 3);
+  s_array_test_link(graph, 2, LDK_SCRIPT_PIN_FLOAT_OUT, 3, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_exec(graph, 5, 6);
+  s_array_test_exec(graph, 6, 7);
+  s_array_test_link(graph, 4, LDK_SCRIPT_PIN_FLOAT_OUT, 6, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 4, LDK_SCRIPT_PIN_FLOAT_OUT, 7, LDK_SCRIPT_PIN_FLOAT_A);
+  s_array_test_link(graph, 5, LDK_SCRIPT_PIN_EVENT_ARGUMENT + 1u, 6, LDK_SCRIPT_PIN_FLOAT_B);
+  s_array_test_link(graph, 7, LDK_SCRIPT_PIN_EXEC_BODY, 8, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_link(graph, 7, LDK_SCRIPT_PIN_FLOAT_OUT, 8, LDK_SCRIPT_PIN_FLOAT_A);
+  LDKScriptResult result = {0};
+  LDKScriptInstance *a = ldk_script_instance_create(graph, &result);
+  LDKScriptInstance *b = ldk_script_instance_create(graph, &result);
+  ASSERT_TRUE(a && b);
+  ASSERT_TRUE(ldk_script_instance_start(a, &result));
+  ASSERT_TRUE(ldk_script_instance_start(b, &result));
+  XLogger *logger = ldk_module_get(LDK_MODULE_LOG);
+  XLogger saved = *logger;
+  ScriptLoopPrints prints = {0};
+  logger->outputs = XLOG_OUTPUT_NONE;
+  logger->level = XLOG_LEVEL_INFO;
+  logger->listener = s_loop_observe;
+  logger->listener_user = &prints;
+  LDKTypedEvent event = {.signature = meta->signature, .count = 3u};
+  snprintf(event.name, sizeof(event.name), "%s", meta->name);
+  event.args[0] = (LDKFunctionValue){.type = LDK_FIELD_ENTITY};
+  event.args[1] = (LDKFunctionValue){.type = LDK_FIELD_FLOAT, .f32 = 0.25f};
+  event.args[2] = (LDKFunctionValue){.type = LDK_FIELD_I32};
+  bool ok = ldk_script_instance_event(a, &event, &result);
+  event.args[1].f32 = 0.5f;
+  ok = ok && ldk_script_instance_event(a, &event, &result);
+  event.args[1].f32 = 1.0f;
+  ok = ok && ldk_script_instance_event(b, &event, &result);
+  ldk_script_instance_destroy(b);
+  event.args[1].f32 = 0.75f;
+  ok = ok && ldk_script_instance_event(a, &event, &result);
+  *logger = saved;
+  ldk_script_instance_destroy(a);
+  s_fixture_destroy(graph);
+  ASSERT_TRUE(ok);
+  const float expected[] = {0.25f, 0.25f, 0.5f, 1.0f, 0.25f, 0.5f, 0.75f};
+  ASSERT_EQ(prints.count, sizeof(expected) / sizeof(expected[0]));
+  for (u32 i = 0; i < prints.count; ++i) ASSERT_TRUE(prints.values[i] == expected[i]);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
+      X_TEST(test_script_collection_scope),
+      X_TEST(test_script_collection_types),
+      X_TEST(test_script_dynamic_arrays),
+      X_TEST(test_script_dynamic_string_array),
       X_TEST(test_script_empty_roundtrip),
       X_TEST(test_script_roundtrip),
       X_TEST(test_script_execute),

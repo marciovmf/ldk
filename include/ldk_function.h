@@ -41,7 +41,7 @@ typedef struct LDKFunctionValue
     float f32;
     bool boolean;
     u32 uint32;
-    u64 uint64;
+    u64 uint64; /* Also the opaque token for LDK_FIELD_COLLECTION. */
     LDKEntity entity;
     Vec3 vec3;
     i32 int32;

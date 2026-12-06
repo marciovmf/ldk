@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define LDK_SCRIPT_TML_VERSION 7u
+#define LDK_SCRIPT_TML_VERSION 8u
 #define LDK_SCRIPT_VARIABLE_NAME_CAPACITY 64u
 #define LDK_SCRIPT_LITERAL_CAPACITY 96u
 
@@ -87,6 +87,17 @@ typedef enum LDKScriptNodeKind
   LDK_SCRIPT_NODE_VARIABLE_SET,
   LDK_SCRIPT_NODE_ON_EVENT,
   LDK_SCRIPT_NODE_TRIGGER_EVENT,
+  LDK_SCRIPT_NODE_ARRAY_CREATE,
+  LDK_SCRIPT_NODE_ARRAY_DESTROY,
+  LDK_SCRIPT_NODE_ARRAY_IS_ALIVE,
+  LDK_SCRIPT_NODE_ARRAY_COUNT,
+  LDK_SCRIPT_NODE_ARRAY_CLEAR,
+  LDK_SCRIPT_NODE_ARRAY_ADD,
+  LDK_SCRIPT_NODE_ARRAY_INSERT,
+  LDK_SCRIPT_NODE_ARRAY_REMOVE,
+  LDK_SCRIPT_NODE_ARRAY_GET,
+  LDK_SCRIPT_NODE_ARRAY_SET,
+  LDK_SCRIPT_NODE_ARRAY_FOR_EACH,
   LDK_SCRIPT_NODE_COUNT
 } LDKScriptNodeKind;
 
@@ -100,6 +111,7 @@ typedef enum LDKScriptPin
   LDK_SCRIPT_PIN_STRING_OUT = 6,
   LDK_SCRIPT_PIN_EXEC_BODY = 7,
   LDK_SCRIPT_PIN_EXEC_FALSE = 8,
+  LDK_SCRIPT_PIN_ARRAY_AUX = 9, /* Get: Success; For Each: Index. */
   LDK_SCRIPT_PIN_FUNCTION_ARGUMENT = 16,
   LDK_SCRIPT_PIN_FUNCTION_RESULT = 32,
   LDK_SCRIPT_PIN_EXTRA_ARGUMENT = 64,
@@ -119,7 +131,7 @@ typedef struct LDKScriptNode
   char float_array[LDK_FUNCTION_STRING_CAPACITY];
   char quat_array[LDK_FUNCTION_STRING_CAPACITY];
   u32 variable_id;
-  LDKTypeRef variable_type;
+  LDKTypeRef variable_type; /* Also configured collection type on Array nodes. */
   u32 input_count; /* zero means the original binary signature */
 } LDKScriptNode;
 
@@ -197,6 +209,15 @@ LDK_API const char *ldk_script_builtin_name(LDKScriptNodeKind kind);
 LDK_API const char *ldk_script_builtin_pin_name(LDKScriptNodeKind kind, u32 pin, bool output);
 /** True for reflected asset handles supported by script variables. */
 LDK_API bool ldk_script_type_is_asset(LDKTypeRef type);
+/** Dynamic arrays are script-owned, homogeneous and reference-semantic.
+ * Their tokens are not serializable values and do not own contained assets.
+ * A variable starts with a null token; Create Array allocates storage.
+ * For Each visits a snapshot in index order; Get reports Success separately.
+ * Each array is limited to 1,048,576 elements and 64 MiB of backing storage.
+ * Nested arrays are not supported. The existing native fixed arrays are unchanged. */
+LDK_API bool ldk_script_node_is_collection(LDKScriptNodeKind kind);
+LDK_API u32 ldk_script_collection_element_type_count(void);
+LDK_API LDKTypeRef ldk_script_collection_element_type_get(u32 index);
 /** Types supported by the current script value storage, excluding execution. */
 LDK_API u32 ldk_script_variable_type_count(void);
 LDK_API LDKTypeRef ldk_script_variable_type_get(u32 index);

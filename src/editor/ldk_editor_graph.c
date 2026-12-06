@@ -296,6 +296,8 @@ static bool s_editor_graph_add(LDKEditorGraphDemo *graph,
       .position = position, .width = 180.0f};
   graph->values[index][0] = 0;
   graph->definitions[index] = (LDKScriptNode){.kind = kind};
+  if (ldk_script_node_is_collection(kind))
+    graph->definitions[index].variable_type = LDK_TYPE_COLLECTION_OF(LDK_FIELD_FLOAT);
   switch (kind)
   {
   case LDK_SCRIPT_NODE_SCENE_START:
@@ -347,6 +349,7 @@ static void s_editor_graph_reset(LDKEditorGraphDemo *graph)
 
 static rgba32 s_editor_graph_type_color(LDKTypeRef type)
 {
+  if (LDK_TYPE_KIND(type) == LDK_FIELD_COLLECTION) return 0x75B5DBFFu;
   switch (type)
   {
   case LDK_FIELD_VOID: return S_GRAPH_EXEC_COLOR;
@@ -382,6 +385,30 @@ static const char *s_editor_graph_type_name(LDKTypeRef type)
 {
   switch (type)
   {
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_FLOAT): return "Array<float>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_BOOL): return "Array<bool>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_I32): return "Array<i32>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_U32): return "Array<u32>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_U64): return "Array<u64>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_ENTITY): return "Array<Entity>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_VEC2): return "Array<Vec2>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_VEC3): return "Array<Vec3>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_VEC4): return "Array<Vec4>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_QUAT): return "Array<Quat>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_QUATDUAL): return "Array<QuatDual>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_MAT2): return "Array<Mat2>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_MAT3): return "Array<Mat3>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_MAT4): return "Array<Mat4>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_STRING): return "Array<String>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_ASSET_PREFAB): return "Array<Prefab>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_ASSET_FONT): return "Array<Font>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_ASSET_TEXTURE_ATLAS): return "Array<TextureAtlas>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_ASSET_IMAGE): return "Array<Image>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_ASSET_AUDIO): return "Array<Audio>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_ASSET_KEYFRAME_ANIMATION): return "Array<KeyframeAnimation>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_ASSET_MESH): return "Array<Mesh>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_ASSET_MATERIAL): return "Array<Material>";
+  case LDK_TYPE_COLLECTION_OF(LDK_FIELD_ASSET_SKYBOX): return "Array<Skybox>";
   case LDK_FIELD_FLOAT: return "float";
   case LDK_FIELD_BOOL: return "bool";
   case LDK_FIELD_U32: return "u32";
@@ -656,7 +683,17 @@ static void s_editor_graph_functions_refresh(LDKEditorGraphDemo *graph)
       {
         node->title = "Add (+)";
         node->body_height = 30.0f;
-        u32 count = ldk_script_node_variadic_count(definition);
+        if (ldk_script_node_is_collection(definition->kind))
+      {
+        LDKTypeRef type;
+        if (ldk_script_node_pin_type(definition, LDK_SCRIPT_PIN_EXTRA_ARGUMENT, false, &type))
+        {
+          s_editor_graph_function_pin(graph, i, LDK_SCRIPT_PIN_EXTRA_ARGUMENT, "Value", type, false);
+          float width = s_editor_graph_widget_width(type);
+          if (width > 0.0f && node->width < 280.0f + width) node->width = 280.0f + width;
+        }
+      }
+      u32 count = ldk_script_node_variadic_count(definition);
         for (u32 p = 2; p < count && p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
         {
           char name[16]; snprintf(name, sizeof(name), "%c", 'A' + (int)p);
@@ -702,7 +739,7 @@ static void s_editor_graph_functions_refresh(LDKEditorGraphDemo *graph)
     {
       const char *operator_name = s_editor_graph_operator_label(definition->kind);
       node->title = operator_name ? operator_name : builtin;
-      if (operator_name || ldk_script_node_variadic_count(definition)) node->body_height = 30.0f;
+      if (operator_name || ldk_script_node_variadic_count(definition) || ldk_script_node_is_collection(definition->kind)) node->body_height = 30.0f;
       if (definition->kind == LDK_SCRIPT_NODE_VARIABLE_GET || definition->kind == LDK_SCRIPT_NODE_VARIABLE_SET)
       {
         node->body_height = 30.0f;
@@ -719,7 +756,7 @@ static void s_editor_graph_functions_refresh(LDKEditorGraphDemo *graph)
       node->pin_count = 0;
       node->pins = graph->function_pins[i];
       for (u32 direction = 0; direction < 2u; ++direction)
-        for (u32 p = LDK_SCRIPT_PIN_EXEC_IN; p <= LDK_SCRIPT_PIN_EXEC_FALSE; ++p)
+        for (u32 p = LDK_SCRIPT_PIN_EXEC_IN; p <= LDK_SCRIPT_PIN_ARRAY_AUX; ++p)
         {
           LDKTypeRef type;
           bool output = direction != 0;
@@ -1034,6 +1071,33 @@ static void s_editor_graph_configure_builtin(LDKUIContext *ui, LDKUIId id,
 {
   const LDKScriptNode *node = &graph->definitions[index];
   LDKScriptNode candidate = *node;
+  if (ldk_script_node_is_collection(node->kind))
+  {
+    u32 available = ldk_script_collection_element_type_count();
+    const char **labels = x_arena_alloc(ui->frame_arena, available * sizeof(*labels));
+    LDKTypeRef *types = x_arena_alloc(ui->frame_arena, available * sizeof(*types));
+    if (!labels || !types) return;
+    u32 count = 0, selected = 0;
+    for (u32 t = 0; t < available; ++t)
+    {
+      LDKTypeRef type = ldk_script_collection_element_type_get(t);
+      candidate.variable_type = LDK_TYPE_COLLECTION_OF(type);
+      if (!s_editor_graph_configuration_compatible(graph, index, &candidate)) continue;
+      if (candidate.variable_type == node->variable_type) selected = count;
+      types[count] = candidate.variable_type;
+      labels[count++] = s_editor_graph_type_name(type);
+    }
+    if (count)
+    {
+      u32 next = ldk_ui_widget_combo_box(ui, id, labels, count, selected, rect);
+      if (next != selected && next < count)
+      {
+        candidate.variable_type = types[next];
+        s_editor_graph_configure(graph, index, &candidate);
+      }
+    }
+    return;
+  }
   if (node->kind == LDK_SCRIPT_NODE_ON_EVENT || node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
   {
     u32 available = ldk_event_metadata_count();
@@ -1940,9 +2004,9 @@ static void s_editor_graph_variables_show(LDKEditorContext *editor,
   if (readonly) ldk_ui_close_popup(ui, S_GRAPH_VARIABLE_CREATE_POPUP_ID);
   if (ldk_ui_begin_popup(ui, S_GRAPH_VARIABLE_CREATE_POPUP_ID))
   {
-    const char *types[32];
     u32 count = ldk_script_variable_type_count();
-    if (count > sizeof(types) / sizeof(types[0])) count = sizeof(types) / sizeof(types[0]);
+    const char **types = x_arena_alloc(ui->frame_arena, count * sizeof(*types));
+    if (!types) { ldk_ui_end_popup(ui); return; }
     for (u32 t = 0; t < count; ++t)
       types[t] = s_editor_graph_type_name(ldk_script_variable_type_get(t));
     if (selected_type >= count) selected_type = 0u;
@@ -2051,7 +2115,8 @@ static void s_editor_graph_variables_show(LDKEditorContext *editor,
           graph->dirty = true;
       }
       else
-        ldk_ui_label(ui, v->type == LDK_FIELD_ENTITY ? "None" : "Identity");
+        ldk_ui_label(ui, LDK_TYPE_KIND(v->type) == LDK_FIELD_COLLECTION ? "None" :
+            v->type == LDK_FIELD_ENTITY ? "None" : "Identity");
       ldk_ui_end_disabled(ui);
       ldk_ui_end_horizontal(ui);
     }
@@ -2087,6 +2152,7 @@ static const char *s_editor_graph_builtin_category(LDKScriptNodeKind kind)
   if (kind == LDK_SCRIPT_NODE_FLOAT || kind == LDK_SCRIPT_NODE_STRING) return "Constants";
   if (kind == LDK_SCRIPT_NODE_PRINT) return "Debug";
   if (kind == LDK_SCRIPT_NODE_VARIABLE_GET || kind == LDK_SCRIPT_NODE_VARIABLE_SET) return "Variable Nodes";
+  if (ldk_script_node_is_collection(kind)) return "Collections";
   if (kind >= LDK_SCRIPT_NODE_BRANCH) return "Flow";
   if (kind >= LDK_SCRIPT_NODE_I32_TO_FLOAT) return "Conversions";
   if (kind >= LDK_SCRIPT_NODE_AND) return "Logic";
@@ -2120,7 +2186,7 @@ static void s_editor_graph_catalog_nodes_show(LDKEditorGraphDemo *graph,
     LDKUIContext *ui, bool readonly, LDKEditorGraphCatalog *catalog)
 {
   const char *filter = catalog->filter;
-  static const char *builtin_groups[] = {"Events", "Constants", "Debug", "Flow", "Operators", "Comparisons", "Logic", "Conversions", "Variable Nodes"};
+  static const char *builtin_groups[] = {"Events", "Constants", "Debug", "Flow", "Operators", "Comparisons", "Logic", "Conversions", "Variable Nodes", "Collections"};
   u32 matches = 0;
   ldk_ui_push_id_cstr(ui, "builtin_nodes");
   for (u32 g = 0; g < sizeof(builtin_groups) / sizeof(builtin_groups[0]); ++g)

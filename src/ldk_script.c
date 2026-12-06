@@ -26,6 +26,7 @@
 #include <module/ldk_eventqueue.h>
 #include <module/ldk_asset_source.h>
 #include <stdx/stdx_tml.h>
+#include <stdx/stdx_array.h>
 #include <stdx/stdx_string.h>
 #include <inttypes.h>
 #include <math.h>
@@ -46,6 +47,7 @@ static const char *s_kinds[] = {
     "U64NotEqual", "U64Less", "U64LessEqual", "U64Greater", "U64GreaterEqual", "And", "Or",
     "Xor", "BoolEqual", "Not", "EntityEqual", "I32ToFloat", "U32ToFloat", "U64ToFloat",
     "Branch", "ForRange", "ForEachEntity", "ForEachComponent", "GetVariable", "SetVariable", "OnEvent", "TriggerEvent",
+    "ArrayCreate", "ArrayDestroy", "ArrayIsAlive", "ArrayCount", "ArrayClear", "ArrayAdd", "ArrayInsert", "ArrayRemove", "ArrayGet", "ArraySet", "ArrayForEach",
 };
 
 typedef char LDKScriptNodeKindCoverage[
@@ -177,12 +179,127 @@ u32 ldk_script_variadic_pin(u32 index)
       LDK_SCRIPT_PIN_EXTRA_ARGUMENT + index - 2u;
 }
 
+#define S_COLLECTION_ELEMENT_TYPES(X) \
+  X(LDK_FIELD_FLOAT, f32) \
+  X(LDK_FIELD_BOOL, boolean) \
+  X(LDK_FIELD_I32, int32) \
+  X(LDK_FIELD_U32, uint32) \
+  X(LDK_FIELD_U64, uint64) \
+  X(LDK_FIELD_ENTITY, entity) \
+  X(LDK_FIELD_VEC2, vec2) \
+  X(LDK_FIELD_VEC3, vec3) \
+  X(LDK_FIELD_VEC4, vec4) \
+  X(LDK_FIELD_QUAT, quat) \
+  X(LDK_FIELD_QUATDUAL, quatdual) \
+  X(LDK_FIELD_MAT2, mat2) \
+  X(LDK_FIELD_MAT3, mat3) \
+  X(LDK_FIELD_MAT4, mat4) \
+  X(LDK_FIELD_STRING, string) \
+  X(LDK_FIELD_ASSET_PREFAB, prefab) \
+  X(LDK_FIELD_ASSET_FONT, font) \
+  X(LDK_FIELD_ASSET_TEXTURE_ATLAS, atlas) \
+  X(LDK_FIELD_ASSET_IMAGE, image) \
+  X(LDK_FIELD_ASSET_AUDIO, audio) \
+  X(LDK_FIELD_ASSET_KEYFRAME_ANIMATION, animation) \
+  X(LDK_FIELD_ASSET_MESH, mesh) \
+  X(LDK_FIELD_ASSET_MATERIAL, material) \
+  X(LDK_FIELD_ASSET_SKYBOX, skybox)
+
+static const LDKTypeRef s_collection_element_types[] = {
+#define X(type, member) type,
+  S_COLLECTION_ELEMENT_TYPES(X)
+#undef X
+};
+
+bool ldk_script_node_is_collection(LDKScriptNodeKind kind)
+{
+  return kind >= LDK_SCRIPT_NODE_ARRAY_CREATE && kind <= LDK_SCRIPT_NODE_ARRAY_FOR_EACH;
+}
+
+u32 ldk_script_collection_element_type_count(void)
+{
+  return (u32)(sizeof(s_collection_element_types) / sizeof(s_collection_element_types[0]));
+}
+
+LDKTypeRef ldk_script_collection_element_type_get(u32 index)
+{
+  return index < ldk_script_collection_element_type_count() ?
+      s_collection_element_types[index] : LDK_FIELD_VOID;
+}
+
+static bool s_collection_type_valid(LDKTypeRef type)
+{
+  if (LDK_TYPE_KIND(type) != LDK_FIELD_COLLECTION) return false;
+  for (u32 i = 0; i < ldk_script_collection_element_type_count(); ++i)
+    if (type == LDK_TYPE_COLLECTION_OF(s_collection_element_types[i])) return true;
+  return false;
+}
+
+static const char *s_collection_pin_name(LDKScriptNodeKind kind, u32 pin, bool output)
+{
+  if (!output && pin == LDK_SCRIPT_PIN_EXEC_IN) return "Exec";
+  if (output && pin == LDK_SCRIPT_PIN_EXEC_OUT)
+    return kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH ? "Completed" : "Then";
+  if (output)
+  {
+    if (kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH && pin == LDK_SCRIPT_PIN_EXEC_BODY) return "Body";
+    if (pin == LDK_SCRIPT_PIN_ARRAY_AUX)
+      return kind == LDK_SCRIPT_NODE_ARRAY_GET ? "Success" :
+          kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH ? "Index" : NULL;
+    if (pin != LDK_SCRIPT_PIN_FLOAT_OUT) return NULL;
+    if (kind == LDK_SCRIPT_NODE_ARRAY_CREATE) return "Array";
+    if (kind == LDK_SCRIPT_NODE_ARRAY_COUNT) return "Count";
+    if (kind == LDK_SCRIPT_NODE_ARRAY_GET || kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH) return "Value";
+    return kind == LDK_SCRIPT_NODE_ARRAY_IS_ALIVE ? "Alive" : "Success";
+  }
+  if (pin == LDK_SCRIPT_PIN_FLOAT_A && kind != LDK_SCRIPT_NODE_ARRAY_CREATE) return "Array";
+  if (pin == LDK_SCRIPT_PIN_FLOAT_B)
+  {
+    if (kind == LDK_SCRIPT_NODE_ARRAY_ADD) return "Value";
+    if (kind == LDK_SCRIPT_NODE_ARRAY_INSERT || kind == LDK_SCRIPT_NODE_ARRAY_REMOVE ||
+        kind == LDK_SCRIPT_NODE_ARRAY_GET || kind == LDK_SCRIPT_NODE_ARRAY_SET) return "Index";
+  }
+  if (pin == LDK_SCRIPT_PIN_EXTRA_ARGUMENT &&
+      (kind == LDK_SCRIPT_NODE_ARRAY_INSERT || kind == LDK_SCRIPT_NODE_ARRAY_SET)) return "Value";
+  return NULL;
+}
+
+static bool s_collection_pin_type(const LDKScriptNode *node, u32 pin, bool output, LDKTypeRef *type)
+{
+  LDKScriptNodeKind kind = node->kind;
+  if (!s_collection_type_valid(node->variable_type) || !s_collection_pin_name(kind, pin, output)) return false;
+  LDKTypeRef element = LDK_TYPE_ELEMENT(node->variable_type);
+  if (pin == LDK_SCRIPT_PIN_EXEC_IN || pin == LDK_SCRIPT_PIN_EXEC_OUT || pin == LDK_SCRIPT_PIN_EXEC_BODY)
+    *type = LDK_FIELD_VOID;
+  else if (output && pin == LDK_SCRIPT_PIN_ARRAY_AUX)
+    *type = kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH ? LDK_FIELD_U32 : LDK_FIELD_BOOL;
+  else if (output)
+    *type = kind == LDK_SCRIPT_NODE_ARRAY_CREATE ? node->variable_type :
+        kind == LDK_SCRIPT_NODE_ARRAY_COUNT ? LDK_FIELD_U32 :
+        kind == LDK_SCRIPT_NODE_ARRAY_GET || kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH ? element : LDK_FIELD_BOOL;
+  else if (pin == LDK_SCRIPT_PIN_FLOAT_A) *type = node->variable_type;
+  else if (pin == LDK_SCRIPT_PIN_EXTRA_ARGUMENT || kind == LDK_SCRIPT_NODE_ARRAY_ADD) *type = element;
+  else *type = LDK_FIELD_U32;
+  return true;
+}
+
 const char *ldk_script_builtin_name(LDKScriptNodeKind kind)
 {
   const LDKScriptOperator *op = s_operator(kind);
   if (op) return op->name;
   switch (kind)
   {
+  case LDK_SCRIPT_NODE_ARRAY_CREATE: return "Create Array";
+  case LDK_SCRIPT_NODE_ARRAY_DESTROY: return "Destroy Array";
+  case LDK_SCRIPT_NODE_ARRAY_IS_ALIVE: return "Is Array Alive";
+  case LDK_SCRIPT_NODE_ARRAY_COUNT: return "Array Count";
+  case LDK_SCRIPT_NODE_ARRAY_CLEAR: return "Clear Array";
+  case LDK_SCRIPT_NODE_ARRAY_ADD: return "Array Add";
+  case LDK_SCRIPT_NODE_ARRAY_INSERT: return "Array Insert";
+  case LDK_SCRIPT_NODE_ARRAY_REMOVE: return "Array Remove";
+  case LDK_SCRIPT_NODE_ARRAY_GET: return "Array Get";
+  case LDK_SCRIPT_NODE_ARRAY_SET: return "Array Set";
+  case LDK_SCRIPT_NODE_ARRAY_FOR_EACH: return "For Each Array";
   case LDK_SCRIPT_NODE_VARIABLE_GET: return "Get Variable";
   case LDK_SCRIPT_NODE_VARIABLE_SET: return "Set Variable";
   case LDK_SCRIPT_NODE_BRANCH: return "Branch";
@@ -195,6 +312,7 @@ const char *ldk_script_builtin_name(LDKScriptNodeKind kind)
 
 const char *ldk_script_builtin_pin_name(LDKScriptNodeKind kind, u32 pin, bool output)
 {
+  if (ldk_script_node_is_collection(kind)) return s_collection_pin_name(kind, pin, output);
   const LDKScriptOperator *op = s_operator(kind);
   if (op)
   {
@@ -238,6 +356,7 @@ bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
 {
   if (!node || !type) return false;
   *type = LDK_FIELD_FLOAT;
+  if (ldk_script_node_is_collection(node->kind)) return s_collection_pin_type(node, pin, output, type);
   const LDKScriptOperator *op = s_operator(node->kind);
   if (!output && pin >= LDK_SCRIPT_PIN_EXTRA_ARGUMENT)
   {
@@ -401,18 +520,22 @@ bool ldk_script_type_is_asset(LDKTypeRef type)
 
 u32 ldk_script_variable_type_count(void)
 {
-  return (u32)(sizeof(s_variable_types) / sizeof(s_variable_types[0]));
+  return (u32)(sizeof(s_variable_types) / sizeof(s_variable_types[0])) +
+      ldk_script_collection_element_type_count();
 }
 
 LDKTypeRef ldk_script_variable_type_get(u32 index)
 {
-  return index < ldk_script_variable_type_count() ? s_variable_types[index] : LDK_FIELD_VOID;
+  u32 count = (u32)(sizeof(s_variable_types) / sizeof(s_variable_types[0]));
+  if (index < count) return s_variable_types[index];
+  LDKTypeRef element = ldk_script_collection_element_type_get(index - count);
+  return element == LDK_FIELD_VOID ? LDK_FIELD_VOID : LDK_TYPE_COLLECTION_OF(element);
 }
 
 static bool s_variable_type_supported(LDKTypeRef type)
 {
   for (u32 i = 0; i < ldk_script_variable_type_count(); ++i)
-    if (type == s_variable_types[i]) return true;
+    if (type == ldk_script_variable_type_get(i)) return true;
   return false;
 }
 
@@ -621,6 +744,7 @@ static bool s_variable_initial(const LDKScriptVariable *variable, LDKFunctionVal
     return s_reference_initial(variable->type, variable->initial, out);
   if (variable->initial[0]) return false;
   *out = (LDKFunctionValue){.type = variable->type};
+  if (s_collection_type_valid(variable->type)) return true; /* Null token. */
   switch (variable->type)
   {
   case LDK_FIELD_MAT2: out->mat2 = mat2_identity(); return true;
@@ -948,6 +1072,8 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
       if (v == script->variable_count || n->variable_type != script->variables[v].type)
         return s_error(result, "Missing variable or changed variable type.");
     }
+    if (ldk_script_node_is_collection(n->kind) && !s_collection_type_valid(n->variable_type))
+      return s_error(result, "Invalid collection element type.");
     if (n->input_count && (ldk_script_node_variadic_count(n) < 2u ||
         n->input_count > LDK_FUNCTION_PARAMETER_CAPACITY))
       return s_error(result, "Invalid variadic input count.");
@@ -1061,6 +1187,14 @@ static bool s_read_type(const TMLDocument *doc, const TMLNode *node,
           (element != LDK_FIELD_FLOAT && element != LDK_FIELD_QUAT)) return false;
       type = LDK_TYPE_ARRAY_OF(element);
     }
+    else if (type == LDK_FIELD_COLLECTION && version >= 8)
+    {
+      i64 element;
+      if (!tml_node_get_i64(doc, node, element_name, &element) || element < 0 ||
+          element > LDK_FIELD_QUATDUAL) return false;
+      type = LDK_TYPE_COLLECTION_OF(element);
+      if (!s_collection_type_valid(type)) return false;
+    }
     else if (raw > LDK_FIELD_QUATDUAL || tml_node_find_entry(doc, node, element_name))
       return false;
   }
@@ -1170,7 +1304,7 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
   bool ok = root && doc->root_node_count == 1 &&
       strcmp(root->name.data, "script") == 0 &&
       tml_node_get_i64(doc, root, "version", &version) &&
-      (version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == LDK_SCRIPT_TML_VERSION);
+      (version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == LDK_SCRIPT_TML_VERSION);
   XStrBuilder *builder = ok && version >= 4 ? x_strbuilder_create() : NULL;
   if (ok && version >= 4 && !builder) ok = false;
   const TMLNode *nodes = ok ? tml_node_find_child(doc, root, "nodes") : NULL;
@@ -1239,6 +1373,9 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
       ok = version >= 3 && s_read_id(doc, child, "variable", &n->variable_id) &&
           s_read_type(doc, child, "variable_type", "variable_element_type", version, &n->variable_type);
     }
+    if (ok && ldk_script_node_is_collection(n->kind))
+      ok = version >= 8 && s_read_type(doc, child, "collection_type", "collection_element_type",
+          version, &n->variable_type) && s_collection_type_valid(n->variable_type);
     if (ok && tml_node_find_entry(doc, child, "input_count"))
       ok = version >= 5 && s_read_id(doc, child, "input_count", &n->input_count) &&
           n->input_count >= 2u && n->input_count <= LDK_FUNCTION_PARAMETER_CAPACITY &&
@@ -1256,7 +1393,7 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
       }
     }
     if (ok && (k == LDK_SCRIPT_NODE_FUNCTION || k == LDK_SCRIPT_NODE_VARIABLE_SET ||
-        k == LDK_SCRIPT_NODE_TRIGGER_EVENT))
+        k == LDK_SCRIPT_NODE_TRIGGER_EVENT || ldk_script_node_is_collection(n->kind)))
     {
       TMLString literal;
       if (tml_node_find_entry(doc, child, "input_string"))
@@ -1334,7 +1471,7 @@ static bool s_write_type(FILE *file, const char *name, const char *element_name,
     LDKTypeRef type)
 {
   if (fprintf(file, "      %s: %u\n", name, (u32)LDK_TYPE_KIND(type)) < 0) return false;
-  return LDK_TYPE_KIND(type) != LDK_FIELD_ARRAY ||
+  return (LDK_TYPE_KIND(type) != LDK_FIELD_ARRAY && LDK_TYPE_KIND(type) != LDK_FIELD_COLLECTION) ||
       fprintf(file, "      %s: %u\n", element_name, (u32)LDK_TYPE_ELEMENT(type)) >= 0;
 }
 
@@ -1396,6 +1533,8 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
     if (ok && (n->kind == LDK_SCRIPT_NODE_VARIABLE_GET || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET))
       ok = fprintf(file, "      variable: %u\n", n->variable_id) >= 0 &&
           s_write_type(file, "variable_type", "variable_element_type", n->variable_type);
+    if (ok && ldk_script_node_is_collection(n->kind))
+      ok = s_write_type(file, "collection_type", "collection_element_type", n->variable_type);
     if (ok && n->input_count)
       ok = fprintf(file, "      input_count: %u\n", n->input_count) >= 0;
     for (u32 p = 0; ok && p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
@@ -1406,7 +1545,7 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
             s_write_literal(file, builder, type, n->literals[p]) && fputc('\n', file) != EOF;
       }
     if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET ||
-        n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) && n->string[0])
+        n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT || ldk_script_node_is_collection(n->kind)) && n->string[0])
       ok = fputs("      input_string: ", file) != EOF &&
           s_write_string(file, builder, n->string) && fputc('\n', file) != EOF;
     if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET ||
@@ -1583,7 +1722,9 @@ static bool s_prepare(const LDKScript *script, LDKPreparedScript *prepared)
       values = 1u;
       break;
     default:
-      if (s_operator(node->kind)) values = 1u;
+      if (ldk_script_node_is_collection(node->kind))
+        values = node->kind == LDK_SCRIPT_NODE_ARRAY_GET || node->kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH ? 2u : 1u;
+      else if (s_operator(node->kind)) values = 1u;
       break;
     }
     if (prepared->value_count > SIZE_MAX - values ||
@@ -1711,8 +1852,20 @@ typedef struct LDKScriptRandomGenerator
   u64 state;
 } LDKScriptRandomGenerator;
 
+typedef struct LDKScriptCollection
+{
+  struct LDKScriptCollection *next;
+  u64 id;
+  LDKTypeRef type;
+  XArray *values;
+  size_t stride;
+  u32 limit;
+} LDKScriptCollection;
+
 struct LDKScriptInstance
 {
+  LDKScriptCollection *collections;
+  size_t collection_snapshot_bytes;
   LDKScriptRandomGenerator *random_generators;
   LDKScriptAudioVoice *voices;
   LDKScriptDebugShape *debug_shapes;
@@ -1737,6 +1890,7 @@ struct LDKScriptInstance
 /* The interpreter runs on the gameplay thread. Nested calls restore the
  * previous owner, so unrelated instances never share procedural resources. */
 static LDKScriptInstance *s_procedural_owner;
+static u64 s_collection_next_id;
 static u64 s_builder_next_id;
 static u64 s_random_next_id;
 static u64 s_voice_next_id;
@@ -2021,7 +2175,8 @@ static bool s_value_inner(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunc
     *out = s_values(execution, i)[0];
     return true;
   }
-  u32 slot = node->kind == LDK_SCRIPT_NODE_FUNCTION ? pin - LDK_SCRIPT_PIN_FUNCTION_RESULT : 0u;
+  u32 slot = node->kind == LDK_SCRIPT_NODE_FUNCTION ? pin - LDK_SCRIPT_PIN_FUNCTION_RESULT :
+      ldk_script_node_is_collection(node->kind) && pin == LDK_SCRIPT_PIN_ARRAY_AUX ? 1u : 0u;
   if (slot >= LDK_FUNCTION_OUTPUT_CAPACITY) return false;
   if (node->kind == LDK_SCRIPT_NODE_VARIABLE_GET)
   {
@@ -2052,13 +2207,19 @@ static bool s_value_inner(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunc
     execution->evaluated[i] = execution->evaluation_generation;
     return true;
   }
-  if (node->kind == LDK_SCRIPT_NODE_FOR_RANGE ||
+  if (node->kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH || node->kind == LDK_SCRIPT_NODE_FOR_RANGE ||
       node->kind == LDK_SCRIPT_NODE_FOR_EACH_ENTITY ||
       node->kind == LDK_SCRIPT_NODE_FOR_EACH_COMPONENT)
   {
     if (!execution->loop_active[i])
       return s_node_error(execution, node, "iterator output read outside its Body");
-    *out = s_values(execution, i)[0];
+    *out = s_values(execution, i)[slot];
+    return true;
+  }
+  if (ldk_script_node_is_collection(node->kind))
+  {
+    if (!execution->executed[i]) return s_node_error(execution, node, "array output read before execution");
+    *out = s_values(execution, i)[slot];
     return true;
   }
   const LDKFunctionMeta *meta = execution->prepared->nodes[i].meta;
@@ -2150,6 +2311,186 @@ static bool s_loop_body(LDKScriptExecution *execution, u32 i, LDKFunctionValue v
   bool ok = s_follow(execution, i, LDK_SCRIPT_PIN_EXEC_BODY);
   execution->loop_active[i] = false;
   return ok;
+}
+
+#define S_COLLECTION_ELEMENT_LIMIT 1048576u
+#define S_COLLECTION_STORAGE_LIMIT (64u * 1024u * 1024u)
+
+/* Collection elements occupy only their concrete value size, not the entire
+ * LDKFunctionValue union. The token is never a pointer or a serialized ID. */
+static size_t s_collection_stride(LDKTypeRef type)
+{
+  switch (LDK_TYPE_ELEMENT(type))
+  {
+#define X(type, member) case type: return sizeof(((LDKFunctionValue *)0)->member);
+    S_COLLECTION_ELEMENT_TYPES(X)
+#undef X
+  default: return 0;
+  }
+}
+
+static void *s_collection_payload(LDKFunctionValue *value)
+{
+  switch (value->type)
+  {
+#define X(type, member) case type: return &value->member;
+    S_COLLECTION_ELEMENT_TYPES(X)
+#undef X
+  default: return NULL;
+  }
+}
+
+static LDKScriptCollection *s_collection_find(const LDKFunctionValue *ref)
+{
+  if (!s_procedural_owner || !ref || !ref->uint64 || !s_collection_type_valid(ref->type)) return NULL;
+  for (LDKScriptCollection *entry = s_procedural_owner->collections; entry; entry = entry->next)
+    if (entry->id == ref->uint64 && entry->type == ref->type) return entry;
+  return NULL;
+}
+
+static LDKFunctionValue s_collection_create(LDKTypeRef type)
+{
+  LDKFunctionValue result = {.type = type};
+  if (!s_procedural_owner || !s_collection_type_valid(type) || s_collection_next_id == UINT64_MAX)
+    return result;
+  size_t stride = s_collection_stride(type);
+  if (!stride) return result;
+  LDKScriptCollection *entry = calloc(1, sizeof(*entry));
+  if (!entry) return result;
+  entry->values = x_array_create(stride, 0);
+  if (!entry->values) { free(entry); return result; }
+  entry->id = ++s_collection_next_id;
+  entry->type = type;
+  entry->stride = stride;
+  /* XArray doubles its capacity; a power-of-two limit bounds backing bytes. */
+  entry->limit = 1u;
+  while (entry->limit < S_COLLECTION_ELEMENT_LIMIT &&
+      (size_t)entry->limit * 2u * stride <= S_COLLECTION_STORAGE_LIMIT)
+    entry->limit *= 2u;
+  entry->next = s_procedural_owner->collections;
+  s_procedural_owner->collections = entry;
+  result.uint64 = entry->id;
+  return result;
+}
+
+static bool s_collection_destroy(LDKScriptCollection *entry)
+{
+  if (!entry || !s_procedural_owner) return false;
+  LDKScriptCollection **link = &s_procedural_owner->collections;
+  while (*link && *link != entry) link = &(*link)->next;
+  if (!*link) return false;
+  *link = entry->next;
+  x_array_destroy(entry->values);
+  free(entry);
+  return true;
+}
+
+static bool s_collection_value_valid(LDKScriptCollection *entry, LDKFunctionValue *value)
+{
+  return entry && value->type == LDK_TYPE_ELEMENT(entry->type) && s_collection_payload(value) &&
+      (value->type != LDK_FIELD_STRING || memchr(value->string, 0, sizeof(value->string)));
+}
+
+static LDKFunctionValue s_collection_default(LDKTypeRef element)
+{
+  LDKFunctionValue value = {.type = element};
+  if (s_reference_type(element)) (void)s_reference_initial(element, "", &value);
+  return value;
+}
+
+static bool s_collection_foreach(LDKScriptExecution *execution, u32 i, LDKScriptCollection *entry)
+{
+  const LDKScriptNode *node = &execution->script->nodes[i];
+  if (!entry) return s_node_error(execution, node, "invalid array reference");
+  const u32 count = x_array_count(entry->values);
+  const size_t stride = entry->stride;
+  const LDKTypeRef element = LDK_TYPE_ELEMENT(entry->type);
+  s_clear_body(execution, i);
+  if (!count) return true;
+  if (count > S_SCRIPT_EXECUTION_BUDGET - *execution->steps)
+    return s_node_error(execution, node, "array iteration exceeds remaining execution budget");
+  /* No borrowed storage survives execution of Body: it may resize or destroy
+   * this very array. Snapshot values, not the objects referenced by handles. */
+  size_t bytes = (size_t)count * stride;
+  LDKScriptInstance *owner = s_procedural_owner;
+  if (bytes > S_COLLECTION_STORAGE_LIMIT - owner->collection_snapshot_bytes)
+    return s_node_error(execution, node, "array iteration snapshot budget exceeded");
+  u8 *snapshot = malloc(bytes);
+  if (!snapshot) return s_node_error(execution, node, "cannot allocate array iteration snapshot");
+  owner->collection_snapshot_bytes += bytes;
+  memcpy(snapshot, x_array_data(entry->values), bytes);
+  bool ok = true;
+  for (u32 j = 0; j < count; ++j)
+  {
+    LDKFunctionValue value = {.type = element};
+    memcpy(s_collection_payload(&value), snapshot + (size_t)j * stride, stride);
+    s_values(execution, i)[1] = (LDKFunctionValue){.type = LDK_FIELD_U32, .uint32 = j};
+    if (!s_loop_body(execution, i, value)) { ok = false; break; }
+  }
+  free(snapshot);
+  owner->collection_snapshot_bytes -= bytes;
+  s_clear_body(execution, i);
+  return ok;
+}
+
+static bool s_collection_execute(LDKScriptExecution *execution, u32 i)
+{
+  const LDKScriptNode *node = &execution->script->nodes[i];
+  LDKFunctionValue *out = s_values(execution, i);
+  if (node->kind == LDK_SCRIPT_NODE_ARRAY_CREATE)
+  {
+    out[0] = s_collection_create(node->variable_type);
+    return out[0].uint64 != 0 || s_node_error(execution, node, "cannot create array");
+  }
+  LDKFunctionValue ref;
+  if (!s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_A, &ref)) return false;
+  LDKScriptCollection *entry = ref.type == node->variable_type ? s_collection_find(&ref) : NULL;
+  if (node->kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH) return s_collection_foreach(execution, i, entry);
+  LDKFunctionValue value, index;
+  bool indexed = node->kind == LDK_SCRIPT_NODE_ARRAY_INSERT || node->kind == LDK_SCRIPT_NODE_ARRAY_REMOVE ||
+      node->kind == LDK_SCRIPT_NODE_ARRAY_GET || node->kind == LDK_SCRIPT_NODE_ARRAY_SET;
+  bool writes = node->kind == LDK_SCRIPT_NODE_ARRAY_INSERT || node->kind == LDK_SCRIPT_NODE_ARRAY_SET ||
+      node->kind == LDK_SCRIPT_NODE_ARRAY_ADD;
+  if (indexed && !s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_B, &index)) return false;
+  if (writes && !s_input(execution, node, indexed ? LDK_SCRIPT_PIN_EXTRA_ARGUMENT : LDK_SCRIPT_PIN_FLOAT_B, &value)) return false;
+  u32 count = entry ? x_array_count(entry->values) : 0u;
+  u32 at = indexed ? index.uint32 : count;
+  bool ok = false;
+  switch (node->kind)
+  {
+  case LDK_SCRIPT_NODE_ARRAY_DESTROY: ok = s_collection_destroy(entry); break;
+  case LDK_SCRIPT_NODE_ARRAY_IS_ALIVE: ok = entry != NULL; break;
+  case LDK_SCRIPT_NODE_ARRAY_COUNT:
+    out[0] = (LDKFunctionValue){.type = LDK_FIELD_U32, .uint32 = count};
+    return true;
+  case LDK_SCRIPT_NODE_ARRAY_CLEAR:
+    if (entry) { x_array_clear(entry->values); ok = true; }
+    break;
+  case LDK_SCRIPT_NODE_ARRAY_ADD: case LDK_SCRIPT_NODE_ARRAY_INSERT:
+    if (s_collection_value_valid(entry, &value) && at <= count && count < entry->limit)
+      ok = (at == count ? x_array_add(entry->values, s_collection_payload(&value)) :
+          x_array_insert(entry->values, s_collection_payload(&value), at)) == XARRAY_OK;
+    break;
+  case LDK_SCRIPT_NODE_ARRAY_REMOVE:
+    if (entry && at < count) { x_array_delete_at(entry->values, at); ok = true; }
+    break;
+  case LDK_SCRIPT_NODE_ARRAY_GET:
+    out[0] = s_collection_default(LDK_TYPE_ELEMENT(node->variable_type));
+    ok = entry && at < count;
+    if (ok) memcpy(s_collection_payload(&out[0]), x_array_get(entry->values, at), entry->stride);
+    out[1] = (LDKFunctionValue){.type = LDK_FIELD_BOOL, .boolean = ok};
+    return true;
+  case LDK_SCRIPT_NODE_ARRAY_SET:
+    if (s_collection_value_valid(entry, &value) && at < count)
+    {
+      memcpy(x_array_get(entry->values, at), s_collection_payload(&value), entry->stride);
+      ok = true;
+    }
+    break;
+  default: return s_node_error(execution, node, "unknown array operation");
+  }
+  out[0] = (LDKFunctionValue){.type = LDK_FIELD_BOOL, .boolean = ok};
+  return true;
 }
 
 static bool s_entity_matches(LDKEntityRegistry *registry, LDKEntity entity,
@@ -2258,6 +2599,11 @@ static bool s_execute_inner(LDKScriptExecution *execution, u32 i, u32 *next_pin)
     if (!s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_A, &condition)) return false;
     *next_pin = condition.boolean ? LDK_SCRIPT_PIN_EXEC_OUT : LDK_SCRIPT_PIN_EXEC_FALSE;
     return true;
+  }
+  else if (ldk_script_node_is_collection(node->kind))
+  {
+    if (!s_collection_execute(execution, i)) return false;
+    execution->executed[i] = true;
   }
   else if (node->kind == LDK_SCRIPT_NODE_FOR_RANGE)
   {
@@ -3154,6 +3500,13 @@ static bool s_procedural_asset_destroy(LDKAssetManager *assets,
 
 static void s_procedural_clear(LDKScriptInstance *instance)
 {
+  while (instance->collections)
+  {
+    LDKScriptCollection *entry = instance->collections;
+    instance->collections = entry->next;
+    x_array_destroy(entry->values);
+    free(entry);
+  }
   while (instance->random_generators)
   {
     LDKScriptRandomGenerator *entry = instance->random_generators;
