@@ -6,6 +6,7 @@
 #include <ldk_scene.h>
 #include <ldk_property.h>
 #include <ldk_mesh.h>
+#include <ldk_material_asset.h>
 #include <ldk.h>
 #include <module/ldk_eventqueue.h>
 #define X_IMPL_TEST
@@ -1237,6 +1238,132 @@ static int test_script_rendering_catalog(void)
   return 0;
 }
 
+/* Exercise the builder through the actual graph executor without a renderer.
+ * The instance owns the builder even when the graph omits Destroy. */
+static int test_script_mesh_builder_scope(void)
+{
+  LDKScript *graph = s_fixture_create();
+  ASSERT_TRUE(graph != NULL);
+  graph->nodes[0] = (LDKScriptNode){1, LDK_SCRIPT_NODE_SCENE_START};
+  ASSERT_TRUE(s_native_node(&graph->nodes[1], 2, "ldk_script_mesh_builder_create"));
+  for (u32 i = 0; i < 3u; ++i)
+  {
+    ASSERT_TRUE(s_native_node(&graph->nodes[2u + i], 3u + i,
+        "ldk_script_mesh_builder_vertex_add"));
+    strcpy(graph->nodes[2u + i].literals[1], i == 0 ? "0, 0, 0" : i == 1 ? "1, 0, 0" : "0, 1, 0");
+    strcpy(graph->nodes[2u + i].literals[2], "0, 0, 1");
+    strcpy(graph->nodes[2u + i].literals[3], "0, 0");
+    strcpy(graph->nodes[2u + i].literals[4], "4294967295");
+  }
+  ASSERT_TRUE(s_native_node(&graph->nodes[5], 6, "ldk_script_mesh_builder_triangle_add"));
+  ASSERT_TRUE(s_native_node(&graph->nodes[6], 7, "ldk_script_mesh_builder_triangle_count"));
+  graph->nodes[7] = (LDKScriptNode){8, LDK_SCRIPT_NODE_U32_TO_FLOAT};
+  graph->nodes[8] = (LDKScriptNode){9, LDK_SCRIPT_NODE_PRINT};
+  graph->node_count = 9u;
+  for (u32 i = 1u; i <= 6u; ++i)
+    graph->links[graph->link_count++] = (LDKScriptLink){10u + i,
+        i, LDK_SCRIPT_PIN_EXEC_OUT, i + 1u, LDK_SCRIPT_PIN_EXEC_IN};
+  for (u32 i = 3u; i <= 7u; ++i)
+    graph->links[graph->link_count++] = (LDKScriptLink){20u + i,
+        2u, LDK_SCRIPT_PIN_FUNCTION_RESULT, i, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT};
+  for (u32 i = 0; i < 3u; ++i)
+    graph->links[graph->link_count++] = (LDKScriptLink){30u + i,
+        3u + i, LDK_SCRIPT_PIN_FUNCTION_RESULT, 6u, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + 1u + i};
+  graph->links[graph->link_count++] = (LDKScriptLink){40u, 7u, LDK_SCRIPT_PIN_EXEC_OUT, 9u, LDK_SCRIPT_PIN_EXEC_IN};
+  graph->links[graph->link_count++] = (LDKScriptLink){41u, 7u, LDK_SCRIPT_PIN_FUNCTION_RESULT, 8u, LDK_SCRIPT_PIN_FLOAT_A};
+  graph->links[graph->link_count++] = (LDKScriptLink){42u, 8u, LDK_SCRIPT_PIN_FLOAT_OUT, 9u, LDK_SCRIPT_PIN_FLOAT_A};
+  LDKScriptResult result = {0};
+  ScriptLoopPrints prints = {0};
+  ASSERT_TRUE(ldk_script_validate(graph, &result));
+  ASSERT_TRUE(s_run_loop(graph, &result, &prints));
+  ASSERT_EQ(prints.count, 1u);
+  ASSERT_TRUE(prints.values[0] == 1.0f);
+  prints.count = 0;
+  ASSERT_TRUE(s_run_loop(graph, &result, &prints));
+  ASSERT_EQ(prints.count, 1u);
+  ASSERT_TRUE(prints.values[0] == 1.0f);
+  s_fixture_destroy(graph);
+  return 0;
+}
+
+static int test_script_runtime_material(void)
+{
+  LDKAssetManager assets = {0};
+  LDKAssetSource source = {0};
+  LDKMaterialDesc descriptor;
+  ASSERT_TRUE(ldk_asset_manager_initialize(&assets, &source, 16u, 1u));
+  ASSERT_TRUE(ldk_material_desc_defaults(LDK_MATERIAL_TYPE_VERTEX_COLOR, &descriptor));
+  LDKAssetMaterial first = ldk_asset_manager_material_runtime_create(&assets, &descriptor);
+  LDKAssetMaterial second = ldk_asset_manager_material_runtime_create(&assets, &descriptor);
+  ASSERT_TRUE(first.h.index != X_HPOOL_NULL_INDEX);
+  ASSERT_TRUE(second.h.index != X_HPOOL_NULL_INDEX && second.h.index != first.h.index);
+  descriptor.args.vertex_color.color = 0x12345678u;
+  ASSERT_TRUE(ldk_asset_manager_material_update(&assets, first, &descriptor));
+  const LDKAssetMaterialData *a = ldk_asset_manager_material_get_const(&assets, first);
+  const LDKAssetMaterialData *b = ldk_asset_manager_material_get_const(&assets, second);
+  ASSERT_TRUE(a && b && a->revision == 2u && b->revision == 1u);
+  ASSERT_EQ(a->descriptor.args.vertex_color.color, 0x12345678u);
+  ASSERT_EQ(b->descriptor.args.vertex_color.color, 0xffffffffu);
+  LDKMaterialIOContext context = {.assets = &assets};
+  ASSERT_FALSE(ldk_asset_manager_material_save(&context, first, NULL));
+  ASSERT_TRUE(ldk_asset_manager_material_runtime_destroy(&assets, first));
+  ASSERT_FALSE(ldk_asset_manager_material_runtime_destroy(&assets, first));
+  ASSERT_TRUE(ldk_asset_manager_material_get_const(&assets, first) == NULL);
+  ASSERT_TRUE(ldk_asset_manager_material_get_const(&assets, second) != NULL);
+  ldk_asset_manager_terminate(&assets);
+  return 0;
+}
+
+static int test_script_procedural_catalog(void)
+{
+  const char *names[] = {
+      "ldk_script_mesh_builder_create",
+      "ldk_script_mesh_builder_destroy",
+      "ldk_script_mesh_builder_clear",
+      "ldk_script_mesh_builder_vertex_add",
+      "ldk_script_mesh_builder_vertex_set",
+      "ldk_script_mesh_builder_triangle_add",
+      "ldk_script_mesh_builder_vertex_count",
+      "ldk_script_mesh_builder_triangle_count",
+      "ldk_script_mesh_builder_normals_recalculate",
+      "ldk_script_mesh_builder_build",
+      "ldk_script_mesh_builder_update",
+      "ldk_script_instance_count_set",
+      "ldk_script_instance_count_get",
+      "ldk_script_instance_transform_set",
+      "ldk_script_instance_transform_get",
+      "ldk_script_instance_color_set",
+      "ldk_script_instance_color_get",
+      "ldk_script_instance_add",
+      "ldk_script_instance_remove",
+      "ldk_script_instance_clear",
+      "ldk_script_material_create",
+      "ldk_script_material_clone",
+      "ldk_script_material_color_set",
+      "ldk_script_material_texture_set",
+      "ldk_script_material_texture_get",
+      "ldk_script_material_specular_set",
+      "ldk_script_material_shininess_set",
+      "ldk_script_material_emission_set",
+      "ldk_script_material_uv_scale_set",
+      "ldk_script_material_uv_offset_set",
+  };
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+  {
+    const LDKFunctionMeta *meta = ldk_script_callable_find(names[i]);
+    ASSERT_TRUE(meta && meta->invoke && !meta->event && !meta->pure);
+  }
+  ASSERT_EQ(ldk_script_callable_find("ldk_script_mesh_builder_create")->return_type, LDK_FIELD_U64);
+  ASSERT_EQ(ldk_script_callable_find("ldk_script_mesh_builder_build")->return_type, LDK_FIELD_ASSET_MESH);
+  ASSERT_EQ(ldk_script_callable_find("ldk_script_material_create")->return_type, LDK_FIELD_ASSET_MATERIAL);
+  ASSERT_EQ(ldk_script_mesh_builder_create(), 0u);
+  ASSERT_FALSE(ldk_script_mesh_builder_destroy(1u));
+  ASSERT_EQ(ldk_script_mesh_builder_vertex_add(1u, (Vec3){0}, (Vec3){0}, (Vec2){0}, 0xffffffffu), UINT32_MAX);
+  ASSERT_EQ(ldk_script_mesh_builder_build(1u).h.index, X_HPOOL_NULL_INDEX);
+  ASSERT_EQ(ldk_script_material_create(false, true).h.index, X_HPOOL_NULL_INDEX);
+  return 0;
+}
+
 static int test_script_raycast_outputs(void)
 {
   const LDKFunctionMeta *plane = ldk_script_callable_find("ldk_script_raycast_plane");
@@ -2009,6 +2136,9 @@ int main(void)
       X_TEST(test_script_ecs_catalog),
       X_TEST(test_script_gameplay_catalog),
       X_TEST(test_script_rendering_catalog),
+      X_TEST(test_script_procedural_catalog),
+      X_TEST(test_script_mesh_builder_scope),
+      X_TEST(test_script_runtime_material),
       X_TEST(test_script_raycast_outputs),
       X_TEST(test_script_mesh_primitives),
       X_TEST(test_script_rhi_without_engine),

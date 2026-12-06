@@ -1598,8 +1598,26 @@ typedef struct LDKScriptExecution
 #endif
 } LDKScriptExecution;
 
+typedef struct LDKScriptMeshBuilder
+{
+  struct LDKScriptMeshBuilder *next;
+  u64 id;
+  LDKMeshData mesh;
+  u32 vertex_capacity;
+  u32 index_capacity;
+} LDKScriptMeshBuilder;
+
+typedef struct LDKScriptProceduralAsset
+{
+  struct LDKScriptProceduralAsset *next;
+  LDKAssetHandle asset;
+  LDKAssetType type;
+} LDKScriptProceduralAsset;
+
 struct LDKScriptInstance
 {
+  LDKScriptMeshBuilder *builders;
+  LDKScriptProceduralAsset *procedural_assets;
   LDKScript script;
   LDKPreparedScript prepared;
   LDKFunctionValue *variables;
@@ -1613,6 +1631,12 @@ struct LDKScriptInstance
   bool debug_snapshot;
 #endif
 };
+
+/* The interpreter runs on the gameplay thread. Nested calls restore the
+ * previous owner, so unrelated instances never share procedural resources. */
+static LDKScriptInstance *s_procedural_owner;
+static u64 s_builder_next_id;
+static void s_procedural_clear(LDKScriptInstance *instance);
 
 #define S_SCRIPT_NESTING_LIMIT 64u
 static bool s_step(LDKScriptExecution *execution, const LDKScriptNode *node);
@@ -2246,6 +2270,7 @@ void ldk_script_instance_destroy(LDKScriptInstance *instance)
   free(execution->debug_executed);
   free(execution->debug_error);
 #endif
+  s_procedural_clear(instance);
   free(instance->variables);
   s_prepared_clear(&instance->prepared);
   ldk_script_clear(&instance->script);
@@ -2259,6 +2284,8 @@ static bool s_instance_dispatch(LDKScriptInstance *instance,
   if (!instance || instance->executing)
     return s_error(result, "Invalid or reentrant script instance execution.");
   instance->executing = true;
+  LDKScriptInstance *previous_owner = s_procedural_owner;
+  s_procedural_owner = instance;
   bool starting = !strcmp(event->name, LDK_EVENT_SCENE_START_NAME);
   u32 local_steps = 0;
   u32 *steps = instance->tick_budget_active ? &instance->tick_steps : &local_steps;
@@ -2294,6 +2321,7 @@ static bool s_instance_dispatch(LDKScriptInstance *instance,
       if (starting || *steps >= S_SCRIPT_EXECUTION_BUDGET) break;
     }
   }
+  s_procedural_owner = previous_owner;
   instance->executing = false;
   return ok;
 }
@@ -2978,6 +3006,488 @@ LDKAssetMesh ldk_script_mesh_quad_get(void)
 static bool s_script_vec3_finite(Vec3 value)
 {
   return isfinite(value.x) && isfinite(value.y) && isfinite(value.z);
+}
+
+/* Procedural resources are local to the currently executing script instance.
+ * Their CPU data and assets are released even if Scene.Start or Stop fails. */
+#define S_SCRIPT_MESH_VERTEX_LIMIT 1048576u
+#define S_SCRIPT_MESH_INDEX_LIMIT 3145728u
+
+static LDKAssetManager *s_procedural_manager(void)
+{
+  return ldk_engine_is_initialized() ? ldk_module_get(LDK_MODULE_ASSET_MANAGER) : NULL;
+}
+
+static void s_builder_free(LDKScriptMeshBuilder *builder)
+{
+  ldk_mesh_data_destroy(&builder->mesh);
+  free(builder);
+}
+
+static void s_procedural_clear(LDKScriptInstance *instance)
+{
+  while (instance->builders)
+  {
+    LDKScriptMeshBuilder *builder = instance->builders;
+    instance->builders = builder->next;
+    s_builder_free(builder);
+  }
+  LDKAssetManager *assets = s_procedural_manager();
+  while (instance->procedural_assets)
+  {
+    LDKScriptProceduralAsset *entry = instance->procedural_assets;
+    instance->procedural_assets = entry->next;
+    if (assets)
+    {
+      if (entry->type == LDK_ASSET_TYPE_MESH)
+        ldk_asset_manager_mesh_unload(assets, (LDKAssetMesh){entry->asset.h});
+      else if (entry->type == LDK_ASSET_TYPE_MATERIAL)
+        ldk_asset_manager_material_runtime_destroy(assets, (LDKAssetMaterial){entry->asset.h});
+    }
+    free(entry);
+  }
+}
+
+static bool s_procedural_owns(LDKAssetHandle asset, LDKAssetType type)
+{
+  if (!s_procedural_owner || x_handle_is_null(asset.h)) return false;
+  for (LDKScriptProceduralAsset *entry = s_procedural_owner->procedural_assets;
+       entry; entry = entry->next)
+    if (entry->type == type && entry->asset.h.index == asset.h.index &&
+        entry->asset.h.version == asset.h.version) return true;
+  return false;
+}
+
+static bool s_procedural_track(LDKAssetHandle asset, LDKAssetType type)
+{
+  if (!s_procedural_owner || x_handle_is_null(asset.h)) return false;
+  LDKScriptProceduralAsset *entry = malloc(sizeof(*entry));
+  if (!entry) return false;
+  entry->asset = asset;
+  entry->type = type;
+  entry->next = s_procedural_owner->procedural_assets;
+  s_procedural_owner->procedural_assets = entry;
+  return true;
+}
+
+static LDKScriptMeshBuilder *s_builder_find(u64 id)
+{
+  if (!s_procedural_owner || !id) return NULL;
+  for (LDKScriptMeshBuilder *builder = s_procedural_owner->builders;
+       builder; builder = builder->next)
+    if (builder->id == id) return builder;
+  return NULL;
+}
+
+u64 ldk_script_mesh_builder_create(void)
+{
+  if (!s_procedural_owner || s_builder_next_id == UINT64_MAX) return 0;
+  LDKScriptMeshBuilder *builder = calloc(1, sizeof(*builder));
+  if (!builder) return 0;
+  builder->id = ++s_builder_next_id;
+  builder->next = s_procedural_owner->builders;
+  s_procedural_owner->builders = builder;
+  return builder->id;
+}
+
+bool ldk_script_mesh_builder_destroy(u64 builder)
+{
+  if (!s_procedural_owner || !builder) return false;
+  LDKScriptMeshBuilder **link = &s_procedural_owner->builders;
+  while (*link && (*link)->id != builder) link = &(*link)->next;
+  if (!*link) return false;
+  LDKScriptMeshBuilder *entry = *link;
+  *link = entry->next;
+  s_builder_free(entry);
+  return true;
+}
+
+bool ldk_script_mesh_builder_clear(u64 builder)
+{
+  LDKScriptMeshBuilder *entry = s_builder_find(builder);
+  if (!entry) return false;
+  entry->mesh.vertex_count = 0;
+  entry->mesh.index_count = 0;
+  return true;
+}
+
+static bool s_builder_reserve(void **data, u32 *capacity, u32 required,
+    u32 limit, size_t stride)
+{
+  if (required > limit) return false;
+  if (required <= *capacity) return true;
+  u32 count = *capacity ? *capacity : 16u;
+  while (count < required)
+    count = count > limit / 2u ? limit : count * 2u;
+  if ((size_t)count > SIZE_MAX / stride) return false;
+  void *allocation = realloc(*data, (size_t)count * stride);
+  if (!allocation) return false;
+  *data = allocation;
+  *capacity = count;
+  return true;
+}
+
+static bool s_builder_vertex_make(Vec3 position, Vec3 normal, Vec2 uv,
+    u32 color, LDKMeshVertex *vertex)
+{
+  if (!s_script_vec3_finite(position) || !s_script_vec3_finite(normal) ||
+      !isfinite(uv.x) || !isfinite(uv.y)) return false;
+  *vertex = (LDKMeshVertex){0};
+  vertex->position = position;
+  vertex->normal = normal;
+  vertex->uv = uv;
+  vertex->color = LDK_RGBA32(color);
+  return true;
+}
+
+u32 ldk_script_mesh_builder_vertex_add(u64 builder, Vec3 position,
+    Vec3 normal, Vec2 uv, u32 color)
+{
+  LDKScriptMeshBuilder *entry = s_builder_find(builder);
+  LDKMeshVertex vertex;
+  if (!entry || !s_builder_vertex_make(position, normal, uv, color, &vertex))
+    return UINT32_MAX;
+  void *vertices = entry->mesh.vertices;
+  if (!s_builder_reserve(&vertices, &entry->vertex_capacity,
+          entry->mesh.vertex_count + 1u, S_SCRIPT_MESH_VERTEX_LIMIT,
+          sizeof(LDKMeshVertex))) return UINT32_MAX;
+  entry->mesh.vertices = vertices;
+  u32 index = entry->mesh.vertex_count++;
+  entry->mesh.vertices[index] = vertex;
+  return index;
+}
+
+bool ldk_script_mesh_builder_vertex_set(u64 builder, u32 index, Vec3 position,
+    Vec3 normal, Vec2 uv, u32 color)
+{
+  LDKScriptMeshBuilder *entry = s_builder_find(builder);
+  return entry && index < entry->mesh.vertex_count &&
+      s_builder_vertex_make(position, normal, uv, color, &entry->mesh.vertices[index]);
+}
+
+bool ldk_script_mesh_builder_triangle_add(u64 builder, u32 a, u32 b, u32 c)
+{
+  LDKScriptMeshBuilder *entry = s_builder_find(builder);
+  if (!entry || a >= entry->mesh.vertex_count || b >= entry->mesh.vertex_count ||
+      c >= entry->mesh.vertex_count || a == b || b == c || c == a) return false;
+  void *indices = entry->mesh.indices;
+  if (!s_builder_reserve(&indices, &entry->index_capacity,
+          entry->mesh.index_count + 3u, S_SCRIPT_MESH_INDEX_LIMIT,
+          sizeof(u32))) return false;
+  entry->mesh.indices = indices;
+  entry->mesh.indices[entry->mesh.index_count++] = a;
+  entry->mesh.indices[entry->mesh.index_count++] = b;
+  entry->mesh.indices[entry->mesh.index_count++] = c;
+  return true;
+}
+
+u32 ldk_script_mesh_builder_vertex_count(u64 builder)
+{
+  LDKScriptMeshBuilder *entry = s_builder_find(builder);
+  return entry ? entry->mesh.vertex_count : 0u;
+}
+
+u32 ldk_script_mesh_builder_triangle_count(u64 builder)
+{
+  LDKScriptMeshBuilder *entry = s_builder_find(builder);
+  return entry ? entry->mesh.index_count / 3u : 0u;
+}
+
+bool ldk_script_mesh_builder_normals_recalculate(u64 builder)
+{
+  LDKScriptMeshBuilder *entry = s_builder_find(builder);
+  if (!entry || !entry->mesh.vertex_count || !entry->mesh.index_count) return false;
+  LDKMeshData *mesh = &entry->mesh;
+  /* Area-weighted normals, with a temporary buffer so failure never changes
+   * the existing normals. Unreferenced or degenerate vertices get zero. */
+  Vec3 *normals = calloc(mesh->vertex_count, sizeof(*normals));
+  if (!normals) return false;
+  bool ok = true;
+  for (u32 i = 0; i < mesh->index_count; i += 3u)
+  {
+    u32 a = mesh->indices[i], b = mesh->indices[i + 1u], c = mesh->indices[i + 2u];
+    Vec3 normal = vec3_cross(vec3_sub(mesh->vertices[b].position, mesh->vertices[a].position),
+        vec3_sub(mesh->vertices[c].position, mesh->vertices[a].position));
+    normals[a] = vec3_add(normals[a], normal);
+    normals[b] = vec3_add(normals[b], normal);
+    normals[c] = vec3_add(normals[c], normal);
+    if (!s_script_vec3_finite(normals[a]) || !s_script_vec3_finite(normals[b]) ||
+        !s_script_vec3_finite(normals[c])) { ok = false; break; }
+  }
+  if (ok)
+    for (u32 i = 0; i < mesh->vertex_count; ++i)
+    {
+      Vec3 n = normals[i];
+      double length = sqrt((double)n.x * n.x + (double)n.y * n.y + (double)n.z * n.z);
+      mesh->vertices[i].normal = length > 0.0 ?
+          (Vec3){(float)(n.x / length), (float)(n.y / length), (float)(n.z / length)} : (Vec3){0};
+    }
+  free(normals);
+  return ok;
+}
+
+LDKAssetMesh ldk_script_mesh_builder_build(u64 builder)
+{
+  LDKScriptMeshBuilder *entry = s_builder_find(builder);
+  LDKAssetManager *assets = s_procedural_manager();
+  if (!entry || !assets || !entry->mesh.vertex_count || !entry->mesh.index_count)
+    return ldk_asset_mesh_null();
+  LDKAssetMesh mesh = ldk_asset_manager_mesh_create(assets, entry->mesh.vertices,
+      entry->mesh.vertex_count, entry->mesh.indices, entry->mesh.index_count);
+  if (!s_procedural_track((LDKAssetHandle){mesh.h}, LDK_ASSET_TYPE_MESH))
+  {
+    ldk_asset_manager_mesh_unload(assets, mesh);
+    return ldk_asset_mesh_null();
+  }
+  return mesh;
+}
+
+bool ldk_script_mesh_builder_update(u64 builder, LDKAssetMesh mesh)
+{
+  LDKScriptMeshBuilder *entry = s_builder_find(builder);
+  LDKAssetManager *assets = s_procedural_manager();
+  if (!entry || !assets || !entry->mesh.vertex_count || !entry->mesh.index_count ||
+      !s_procedural_owns((LDKAssetHandle){mesh.h}, LDK_ASSET_TYPE_MESH)) return false;
+  LDKAssetMeshData *data = ldk_asset_manager_mesh_get(assets, mesh);
+  if (!data || data->mesh_count || data->primitive != LDK_MESH_PRIMITIVE_COUNT) return false;
+  size_t vb = (size_t)entry->mesh.vertex_count * sizeof(LDKMeshVertex);
+  size_t ib = (size_t)entry->mesh.index_count * sizeof(u32);
+  LDKMeshVertex *vertices = malloc(vb);
+  u32 *indices = malloc(ib);
+  if (!vertices || !indices) { free(vertices); free(indices); return false; }
+  memcpy(vertices, entry->mesh.vertices, vb);
+  memcpy(indices, entry->mesh.indices, ib);
+  LDKRendererMeshDesc desc = {0};
+  desc.vertices = vertices;
+  desc.vertex_count = entry->mesh.vertex_count;
+  desc.indices = indices;
+  desc.index_count = entry->mesh.index_count;
+  LDKRenderer *renderer = ldk_module_get(LDK_MODULE_RENDERER);
+  if (renderer && !ldk_renderer_mesh_asset_update(renderer, mesh, 0u, &desc))
+  {
+    free(vertices);
+    free(indices);
+    return false;
+  }
+  ldk_mesh_data_destroy(&data->mesh);
+  data->mesh = (LDKMeshData){vertices, entry->mesh.vertex_count, indices, entry->mesh.index_count, false};
+  return true;
+}
+
+static LDKInstancedMeshSource *s_script_instances(LDKEntity entity)
+{
+  return ldk_engine_is_initialized() ?
+      ldk_ecs_component_get(entity, LDK_COMPONENT_TYPE_INSTANCED_MESH_SOURCE) : NULL;
+}
+
+static bool s_instance_transform_valid(Mat4 transform)
+{
+  for (u32 i = 0; i < 16u; ++i)
+    if (!isfinite(transform.m[i])) return false;
+  return true;
+}
+
+bool ldk_script_instance_count_set(LDKEntity entity, u32 count)
+{
+  return ldk_instanced_mesh_source_resize_instances(s_script_instances(entity), count);
+}
+
+u32 ldk_script_instance_count_get(LDKEntity entity)
+{
+  LDKInstancedMeshSource *source = s_script_instances(entity);
+  return source ? source->instance_count : 0u;
+}
+
+bool ldk_script_instance_transform_set(LDKEntity entity, u32 index, Mat4 transform)
+{
+  LDKInstancedMeshSource *source = s_script_instances(entity);
+  if (!source || index >= source->instance_count || !s_instance_transform_valid(transform)) return false;
+  source->instances[index] = transform;
+  return true;
+}
+
+bool ldk_script_instance_transform_get(LDKEntity entity, u32 index, Mat4 *transform)
+{
+  if (!transform) return false;
+  *transform = mat4_identity();
+  LDKInstancedMeshSource *source = s_script_instances(entity);
+  if (!source || index >= source->instance_count) return false;
+  *transform = source->instances[index];
+  return true;
+}
+
+bool ldk_script_instance_color_set(LDKEntity entity, u32 index, u32 color)
+{
+  LDKInstancedMeshSource *source = s_script_instances(entity);
+  if (!source || index >= source->instance_count) return false;
+  source->instance_colors[index] = color;
+  return true;
+}
+
+bool ldk_script_instance_color_get(LDKEntity entity, u32 index, u32 *color)
+{
+  if (!color) return false;
+  *color = 0u;
+  LDKInstancedMeshSource *source = s_script_instances(entity);
+  if (!source || index >= source->instance_count) return false;
+  *color = source->instance_colors[index];
+  return true;
+}
+
+u32 ldk_script_instance_add(LDKEntity entity, Mat4 transform, u32 color)
+{
+  LDKInstancedMeshSource *source = s_script_instances(entity);
+  if (!source || source->instance_count == UINT32_MAX ||
+      !s_instance_transform_valid(transform)) return UINT32_MAX;
+  u32 index = source->instance_count;
+  if (!ldk_instanced_mesh_source_resize_instances(source, index + 1u)) return UINT32_MAX;
+  source->instances[index] = transform;
+  source->instance_colors[index] = color;
+  return index;
+}
+
+bool ldk_script_instance_remove(LDKEntity entity, u32 index)
+{
+  LDKInstancedMeshSource *source = s_script_instances(entity);
+  if (!source || index >= source->instance_count) return false;
+  u32 remaining = source->instance_count - index - 1u;
+  if (remaining)
+  {
+    memmove(source->instances + index, source->instances + index + 1u,
+        (size_t)remaining * sizeof(Mat4));
+    memmove(source->instance_colors + index, source->instance_colors + index + 1u,
+        (size_t)remaining * sizeof(u32));
+  }
+  --source->instance_count;
+  return true;
+}
+
+bool ldk_script_instance_clear(LDKEntity entity)
+{
+  return ldk_script_instance_count_set(entity, 0u);
+}
+
+static LDKAssetMaterial s_script_material_create(const LDKMaterialDesc *desc)
+{
+  LDKAssetManager *assets = s_procedural_manager();
+  if (!assets || !s_procedural_owner) return ldk_asset_material_null();
+  LDKAssetMaterial material = ldk_asset_manager_material_runtime_create(assets, desc);
+  if (!s_procedural_track((LDKAssetHandle){material.h}, LDK_ASSET_TYPE_MATERIAL))
+  {
+    ldk_asset_manager_material_runtime_destroy(assets, material);
+    return ldk_asset_material_null();
+  }
+  return material;
+}
+
+LDKAssetMaterial ldk_script_material_create(bool textured, bool lit)
+{
+  LDKMaterialDesc desc;
+  LDKMaterialType type = textured ?
+      (lit ? LDK_MATERIAL_TYPE_TEXTURED : LDK_MATERIAL_TYPE_TEXTURED_UNLIT) :
+      (lit ? LDK_MATERIAL_TYPE_VERTEX_COLOR : LDK_MATERIAL_TYPE_VERTEX_COLOR_UNLIT);
+  if (!ldk_material_desc_defaults(type, &desc)) return ldk_asset_material_null();
+  return s_script_material_create(&desc);
+}
+
+LDKAssetMaterial ldk_script_material_clone(LDKAssetMaterial source)
+{
+  LDKAssetManager *assets = s_procedural_manager();
+  const LDKAssetMaterialData *data = assets ? ldk_asset_manager_material_get_const(assets, source) : NULL;
+  return data ? s_script_material_create(&data->descriptor) : ldk_asset_material_null();
+}
+
+static bool s_script_material_edit(LDKAssetMaterial material, LDKMaterialDesc *desc)
+{
+  LDKAssetManager *assets = s_procedural_manager();
+  if (!assets || !s_procedural_owns((LDKAssetHandle){material.h}, LDK_ASSET_TYPE_MATERIAL)) return false;
+  const LDKAssetMaterialData *data = ldk_asset_manager_material_get_const(assets, material);
+  if (!data) return false;
+  *desc = data->descriptor;
+  return true;
+}
+
+static bool s_script_material_commit(LDKAssetMaterial material, const LDKMaterialDesc *desc)
+{
+  return ldk_asset_manager_material_update(s_procedural_manager(), material, desc);
+}
+
+static bool s_script_material_textured(const LDKMaterialDesc *desc)
+{
+  return desc->type == LDK_MATERIAL_TYPE_TEXTURED || desc->type == LDK_MATERIAL_TYPE_TEXTURED_UNLIT;
+}
+
+bool ldk_script_material_color_set(LDKAssetMaterial material, u32 color)
+{
+  LDKMaterialDesc desc;
+  if (!s_script_material_edit(material, &desc)) return false;
+  if (s_script_material_textured(&desc)) desc.args.textured.color = color;
+  else desc.args.vertex_color.color = color;
+  return s_script_material_commit(material, &desc);
+}
+
+bool ldk_script_material_texture_set(LDKAssetMaterial material, u32 slot, LDKAssetImage image)
+{
+  LDKMaterialDesc desc;
+  if (!s_script_material_edit(material, &desc) ||
+      (slot == LDK_MATERIAL_TEXTURE_SLOT_ALBEDO && !s_script_material_textured(&desc)) ||
+      (!x_handle_is_null(image.h) && !ldk_asset_manager_image_is_alive(s_procedural_manager(), image))) return false;
+  return ldk_material_texture_slot_set(&desc, slot, image) && s_script_material_commit(material, &desc);
+}
+
+LDKAssetImage ldk_script_material_texture_get(LDKAssetMaterial material, u32 slot)
+{
+  LDKAssetManager *assets = s_procedural_manager();
+  const LDKAssetMaterialData *data = assets ? ldk_asset_manager_material_get_const(assets, material) : NULL;
+  return data ? ldk_material_texture_slot_get(&data->descriptor, slot) : ldk_asset_image_null();
+}
+
+bool ldk_script_material_specular_set(LDKAssetMaterial material, float value)
+{
+  LDKMaterialDesc desc;
+  if (!isfinite(value) || value < 0.0f || !s_script_material_edit(material, &desc)) return false;
+  desc.surface.specular = value;
+  return s_script_material_commit(material, &desc);
+}
+
+bool ldk_script_material_shininess_set(LDKAssetMaterial material, float value)
+{
+  LDKMaterialDesc desc;
+  if (!isfinite(value) || value < 0.0f || !s_script_material_edit(material, &desc)) return false;
+  desc.surface.shininess = value;
+  return s_script_material_commit(material, &desc);
+}
+
+bool ldk_script_material_emission_set(LDKAssetMaterial material, float value)
+{
+  LDKMaterialDesc desc;
+  if (!isfinite(value) || value < 0.0f || !s_script_material_edit(material, &desc)) return false;
+  desc.surface.emission = value;
+  return s_script_material_commit(material, &desc);
+}
+
+static bool s_script_material_uv_set(LDKAssetMaterial material, u32 slot, Vec2 value, bool scale)
+{
+  LDKMaterialDesc desc;
+  if (slot >= LDK_MATERIAL_TEXTURE_SLOT_COUNT || !isfinite(value.x) || !isfinite(value.y) ||
+      !s_script_material_edit(material, &desc) ||
+      (slot == LDK_MATERIAL_TEXTURE_SLOT_ALBEDO && !s_script_material_textured(&desc))) return false;
+  LDKMaterialTextureSettings settings = ldk_material_texture_settings_get(&desc, slot);
+  settings.independent = true;
+  if (scale) settings.uv_scale = value;
+  else settings.uv_offset = value;
+  desc.texture_settings[slot] = settings;
+  return s_script_material_commit(material, &desc);
+}
+
+bool ldk_script_material_uv_scale_set(LDKAssetMaterial material, u32 slot, Vec2 scale)
+{
+  return s_script_material_uv_set(material, slot, scale, true);
+}
+
+bool ldk_script_material_uv_offset_set(LDKAssetMaterial material, u32 slot, Vec2 offset)
+{
+  return s_script_material_uv_set(material, slot, offset, false);
 }
 
 static bool s_script_ray_make(Vec3 origin, Vec3 direction, LDKRay *ray)

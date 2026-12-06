@@ -1544,6 +1544,13 @@ extern "C" {
   LDK_API LDKResourceMesh ldk_renderer_mesh_asset_acquire(LDKRenderer *renderer,
       LDKAssetMesh asset, u32 mesh_index, const LDKRendererMeshDesc *desc);
 
+  /* Replace a live shared asset/index cache entry transactionally, preserving
+   * all resource handles and reference counts. If it has never been acquired,
+   * no upload is necessary. Call before render submission, then commit the
+   * corresponding CPU asset data on success. */
+  LDK_API bool ldk_renderer_mesh_asset_update(LDKRenderer *renderer,
+      LDKAssetMesh asset, u32 mesh_index, const LDKRendererMeshDesc *desc);
+
   /**
    * @brief Update the renderer mesh.
    * @param renderer Renderer receiving this request.

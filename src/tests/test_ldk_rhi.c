@@ -4,6 +4,8 @@
 #include <stdx/stdx_test.h>
 
 #include <module/ldk_rhi.h>
+#include <module/ldk_renderer.h>
+#include <component/ldk_mesh_source.h>
 
 
 #include <stdlib.h>
@@ -27,6 +29,8 @@ typedef struct TestRHIBackend
   int draw_indexed_instanced_count;
   LDKRHIDrawIndexedInstancedDesc last_draw_indexed_instanced;
   int destroy_buffer_count;
+  u32 create_buffer_count;
+  u32 fail_create_at;
   int pipeline_destroy_count;
   int bindings_destroy_count;
 }
@@ -151,12 +155,23 @@ static void test_backend_bindings_destroy(void* user_data, LDKRHIBindings bindin
   backend->bindings_destroy_count++;
 }
 
+static LDKRHIBuffer test_backend_create_buffer(void *user_data,
+    const LDKRHIBufferDesc *desc)
+{
+  TestRHIBackend *backend = user_data;
+  (void)desc;
+  ++backend->create_buffer_count;
+  return backend->create_buffer_count == backend->fail_create_at ?
+      LDK_RHI_INVALID_RESOURCE : (LDKRHIBuffer)backend->create_buffer_count;
+}
+
 static LDKRHIFunctions test_rhi_functions(void)
 {
   LDKRHIFunctions functions = {0};
 
   functions.shutdown = test_backend_shutdown;
   functions.buffer_destroy = test_backend_destroy_buffer;
+  functions.buffer_create = test_backend_create_buffer;
   functions.pipeline_destroy = test_backend_pipeline_destroy;
   functions.bindings_destroy = test_backend_bindings_destroy;
   functions.frame_begin = test_backend_frame_begin;
@@ -642,10 +657,67 @@ int test_rhi_destroy_bound_bindings_clears_bound_bindings(void)
   return 0;
 }
 
+static int test_renderer_shared_mesh_update(void)
+{
+  TestRHIBackend backend = {0};
+  LDKRHIContext rhi = {0};
+  static LDKRenderer renderer;
+  memset(&renderer, 0, sizeof(renderer));
+  LDKRendererMeshResource cache[2] = {0};
+  ASSERT_TRUE(test_rhi_init(&rhi, &backend));
+  renderer.rhi = &rhi;
+  renderer.is_initialized = true;
+  renderer.meshes = cache;
+  renderer.mesh_capacity = 2u;
+  LDKMeshVertex vertices[4] = {0};
+  u32 indices[] = {0, 1, 2, 0, 2, 3};
+  LDKRendererMeshDesc desc = {.vertices = vertices, .vertex_count = 3u,
+      .indices = indices, .index_count = 3u};
+  LDKAssetMesh asset = {{.index = 1u, .version = 1u}};
+  ASSERT_TRUE(ldk_renderer_mesh_asset_update(&renderer, asset, 0u, &desc));
+  ASSERT_EQ(backend.create_buffer_count, 0u);
+  LDKResourceMesh first = ldk_renderer_mesh_asset_acquire(&renderer, asset, 0u, &desc);
+  LDKResourceMesh second = ldk_renderer_mesh_asset_acquire(&renderer, asset, 0u, &desc);
+  ASSERT_TRUE(first.id != LDK_RHI_INVALID_RESOURCE && first.id == second.id);
+  ASSERT_EQ(cache[0].ref_count, 2u);
+  LDKRHIBuffer old_vertex = cache[0].vertex_buffer;
+  LDKRHIBuffer old_index = cache[0].index_buffer;
+  desc.vertex_count = 4u;
+  desc.index_count = 6u;
+  backend.fail_create_at = backend.create_buffer_count + 2u;
+  ASSERT_FALSE(ldk_renderer_mesh_asset_update(&renderer, asset, 0u, &desc));
+  ASSERT_EQ(cache[0].vertex_buffer, old_vertex);
+  ASSERT_EQ(cache[0].index_buffer, old_index);
+  ASSERT_EQ(cache[0].vertex_count, 3u);
+  ASSERT_EQ(cache[0].ref_count, 2u);
+  backend.fail_create_at = 0u;
+  ASSERT_TRUE(ldk_renderer_mesh_asset_update(&renderer, asset, 0u, &desc));
+  ASSERT_EQ(cache[0].vertex_count, 4u);
+  ASSERT_EQ(cache[0].index_count, 6u);
+  ASSERT_EQ(cache[0].ref_count, 2u);
+  ASSERT_TRUE(cache[0].shared_asset_mesh);
+  ASSERT_EQ(cache[0].source_asset.h.index, asset.h.index);
+  ASSERT_EQ(cache[0].source_asset.h.version, asset.h.version);
+  LDKMeshSource source = {0};
+  source.renderer = &renderer;
+  source.renderer_mesh = first;
+  source.source_asset = asset;
+  LDKAssetMesh replacement = {{.index = 2u, .version = 1u}};
+  ASSERT_TRUE(ldk_mesh_source_set_data(&source, replacement));
+  ASSERT_EQ(source.renderer_mesh.id, LDK_RHI_INVALID_RESOURCE);
+  ASSERT_TRUE(ldk_renderer_mesh_is_valid(&renderer, second));
+  ASSERT_EQ(cache[0].ref_count, 1u);
+  ldk_renderer_mesh_destroy(&renderer, second);
+  ASSERT_FALSE(ldk_renderer_mesh_is_valid(&renderer, second));
+  ldk_rhi_terminate(&rhi);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] =
   {
+    X_TEST(test_renderer_shared_mesh_update),
     X_TEST(test_rhi_sampler_mip_filter_none_is_valid),
     X_TEST(test_rhi_pipeline_defaults_are_sane),
     X_TEST(test_rhi_pass_begin_requires_active_frame),

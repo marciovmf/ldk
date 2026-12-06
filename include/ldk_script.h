@@ -330,6 +330,71 @@ LDK_API LDKAssetMesh ldk_script_mesh_plane_get(void);
 //@function category=Mesh
 LDK_API LDKAssetMesh ldk_script_mesh_quad_get(void);
 
+/* Procedural resources belong to the executing script instance and are released
+ * after Scene.Stop. Builder IDs are opaque u64 values (0 is invalid).
+ * Add Vertex and Add Instance return UINT32_MAX on failure. Build copies CPU
+ * geometry; Update replaces only meshes created by this instance. */
+//@function category=MeshBuilder
+LDK_API u64 ldk_script_mesh_builder_create(void);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_destroy(u64 builder);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_clear(u64 builder);
+//@function category=MeshBuilder
+LDK_API u32 ldk_script_mesh_builder_vertex_add(u64 builder, Vec3 position, Vec3 normal, Vec2 uv, u32 color);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_vertex_set(u64 builder, u32 index, Vec3 position, Vec3 normal, Vec2 uv, u32 color);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_triangle_add(u64 builder, u32 a, u32 b, u32 c);
+//@function category=MeshBuilder
+LDK_API u32 ldk_script_mesh_builder_vertex_count(u64 builder);
+//@function category=MeshBuilder
+LDK_API u32 ldk_script_mesh_builder_triangle_count(u64 builder);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_normals_recalculate(u64 builder);
+//@function category=MeshBuilder
+LDK_API LDKAssetMesh ldk_script_mesh_builder_build(u64 builder);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_update(u64 builder, LDKAssetMesh mesh);
+//@function category=InstancedMesh
+LDK_API bool ldk_script_instance_count_set(LDKEntity entity, u32 count);
+//@function category=InstancedMesh
+LDK_API u32 ldk_script_instance_count_get(LDKEntity entity);
+//@function category=InstancedMesh
+LDK_API bool ldk_script_instance_transform_set(LDKEntity entity, u32 index, Mat4 transform);
+//@function category=InstancedMesh out
+LDK_API bool ldk_script_instance_transform_get(LDKEntity entity, u32 index, Mat4 *transform);
+//@function category=InstancedMesh
+LDK_API bool ldk_script_instance_color_set(LDKEntity entity, u32 index, u32 color);
+//@function category=InstancedMesh out
+LDK_API bool ldk_script_instance_color_get(LDKEntity entity, u32 index, u32 *color);
+//@function category=InstancedMesh
+LDK_API u32 ldk_script_instance_add(LDKEntity entity, Mat4 transform, u32 color);
+//@function category=InstancedMesh
+LDK_API bool ldk_script_instance_remove(LDKEntity entity, u32 index);
+//@function category=InstancedMesh
+LDK_API bool ldk_script_instance_clear(LDKEntity entity);
+//@function category=Material
+LDK_API LDKAssetMaterial ldk_script_material_create(bool textured, bool lit);
+//@function category=Material
+LDK_API LDKAssetMaterial ldk_script_material_clone(LDKAssetMaterial source);
+//@function category=Material
+LDK_API bool ldk_script_material_color_set(LDKAssetMaterial material, u32 color);
+//@function category=Material
+LDK_API bool ldk_script_material_texture_set(LDKAssetMaterial material, u32 slot, LDKAssetImage image);
+//@function category=Material
+LDK_API LDKAssetImage ldk_script_material_texture_get(LDKAssetMaterial material, u32 slot);
+//@function category=Material
+LDK_API bool ldk_script_material_specular_set(LDKAssetMaterial material, float value);
+//@function category=Material
+LDK_API bool ldk_script_material_shininess_set(LDKAssetMaterial material, float value);
+//@function category=Material
+LDK_API bool ldk_script_material_emission_set(LDKAssetMaterial material, float value);
+//@function category=Material
+LDK_API bool ldk_script_material_uv_scale_set(LDKAssetMaterial material, u32 slot, Vec2 scale);
+//@function category=Material
+LDK_API bool ldk_script_material_uv_offset_set(LDKAssetMaterial material, u32 slot, Vec2 offset);
+
 /* Raycast distances are in the coordinate space of the normalized ray.
  * On failure, output values are zero. Mesh queries use indexed triangles,
  * not physics colliders. Entity queries use enabled ordinary MeshSources. */

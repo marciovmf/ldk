@@ -309,6 +309,14 @@ bool ldk_mesh_source_set_data(LDKMeshSource* mesh_source, LDKAssetMesh asset)
     return false;
   }
 
+  if (mesh_source->source_asset.h.index != asset.h.index ||
+      mesh_source->source_asset.h.version != asset.h.version ||
+      mesh_source->mesh_index != 0u)
+  {
+    if (mesh_source->renderer)
+      ldk_renderer_mesh_destroy(mesh_source->renderer, mesh_source->renderer_mesh);
+    mesh_source->renderer_mesh = LDK_RESOURCE_MESH_INVALID;
+  }
   mesh_source->source_asset = asset;
   mesh_source->mesh_index = 0;
   mesh_source->dirty = true;
@@ -336,6 +344,9 @@ bool ldk_mesh_source_set_mesh_index(LDKMeshSource* mesh_source,
     return ldk_mesh_source_materials_sync(mesh_source, assets);
   }
 
+  if (mesh_source->renderer)
+    ldk_renderer_mesh_destroy(mesh_source->renderer, mesh_source->renderer_mesh);
+  mesh_source->renderer_mesh = LDK_RESOURCE_MESH_INVALID;
   mesh_source->mesh_index = mesh_index;
   mesh_source->dirty = true;
   return ldk_mesh_source_materials_sync(mesh_source, assets);

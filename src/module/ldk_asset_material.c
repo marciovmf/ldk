@@ -94,8 +94,8 @@ static LDKAssetMaterial s_insert(LDKAssetManager *manager, const LDKAssetPath *p
       data->dirty = dirty;
       data->is_missing = false;
       info->type = LDK_ASSET_TYPE_MATERIAL;
-      info->asset_path = *path;
-      info->source_revision = manager->source->revision;
+      info->asset_path = path ? *path : (LDKAssetPath){0};
+      info->source_revision = manager->source ? manager->source->revision : 0;
       info->data = data;
       info->load_timestamp = dirty ? 0 : (u64)time(NULL);
       return asset;
@@ -162,6 +162,23 @@ LDKAssetMaterial ldk_asset_manager_material_create(
     return ldk_asset_material_null();
   }
   return s_insert(context->assets, &asset_path, descriptor, true, result);
+}
+
+LDKAssetMaterial ldk_asset_manager_material_runtime_create(
+    LDKAssetManager *manager, const LDKMaterialDesc *descriptor)
+{
+  if (!manager || !ldk_material_desc_is_valid(descriptor))
+    return ldk_asset_material_null();
+  return s_insert(manager, NULL, descriptor, false, NULL);
+}
+
+bool ldk_asset_manager_material_runtime_destroy(
+    LDKAssetManager *manager, LDKAssetMaterial asset)
+{
+  LDKAssetInfo *info = manager ? s_info(manager, asset) : NULL;
+  if (!info || info->asset_path.buf[0]) return false;
+  x_hpool_free(&manager->pool, asset.h);
+  return true;
 }
 
 LDKAssetMaterial ldk_asset_manager_material_load_shared(
@@ -257,7 +274,7 @@ bool ldk_asset_manager_material_save(const LDKMaterialIOContext *context,
 {
   s_error(result, "");
   LDKAssetInfo *info = context ? s_info(context->assets, asset) : NULL;
-  if (!info || !context->assets->source ||
+  if (!info || !info->asset_path.buf[0] || !context->assets->source ||
       info->source_revision != context->assets->source->revision)
   {
     s_error(result, "invalid material asset");
