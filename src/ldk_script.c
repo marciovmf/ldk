@@ -16,6 +16,8 @@
 #include <ldk_debug_draw.h>
 #include <module/ldk_audio.h>
 #include <module/ldk_renderer.h>
+#include <module/ldk_ui.h>
+#include <ldk_ttf.h>
 #include <ldk_material_asset.h>
 #include <ldk_skybox_asset.h>
 #include <module/ldk_asset_manager.h>
@@ -48,6 +50,7 @@ static const char *s_kinds[] = {
     "Xor", "BoolEqual", "Not", "EntityEqual", "I32ToFloat", "U32ToFloat", "U64ToFloat",
     "Branch", "ForRange", "ForEachEntity", "ForEachComponent", "GetVariable", "SetVariable", "OnEvent", "TriggerEvent",
     "ArrayCreate", "ArrayDestroy", "ArrayIsAlive", "ArrayCount", "ArrayClear", "ArrayAdd", "ArrayInsert", "ArrayRemove", "ArrayGet", "ArraySet", "ArrayForEach",
+    "UIWindow", "UIHorizontal", "UIVertical", "UIPanel", "UIScrollview", "UIFont", "UITextColor", "UICombo",
 };
 
 typedef char LDKScriptNodeKindCoverage[
@@ -283,12 +286,98 @@ static bool s_collection_pin_type(const LDKScriptNode *node, u32 pin, bool outpu
   return true;
 }
 
+bool ldk_script_node_is_ui(LDKScriptNodeKind kind)
+{
+  return kind >= LDK_SCRIPT_NODE_UI_WINDOW && kind <= LDK_SCRIPT_NODE_UI_COMBO;
+}
+
+/* Keep these inputs in the existing builtin literal slots. */
+static const char *s_ui_pin_name(LDKScriptNodeKind kind, u32 pin, bool output)
+{
+  if (!output && pin == LDK_SCRIPT_PIN_EXEC_IN) return "Exec";
+  if (output && pin == LDK_SCRIPT_PIN_EXEC_OUT)
+    return kind == LDK_SCRIPT_NODE_UI_COMBO ? "Then" : "Completed";
+  if (output && pin == LDK_SCRIPT_PIN_EXEC_BODY && kind != LDK_SCRIPT_NODE_UI_COMBO) return "Body";
+  if (output && pin == LDK_SCRIPT_PIN_FLOAT_OUT)
+  {
+    if (kind == LDK_SCRIPT_NODE_UI_PANEL) return "Expanded";
+    if (kind == LDK_SCRIPT_NODE_UI_SCROLLVIEW) return "Scroll";
+    if (kind == LDK_SCRIPT_NODE_UI_COMBO) return "Selected Index";
+  }
+  if (output) return NULL;
+  switch (kind)
+  {
+  case LDK_SCRIPT_NODE_UI_WINDOW:
+    if (pin == LDK_SCRIPT_PIN_FLOAT_A) return "Title";
+    if (pin == LDK_SCRIPT_PIN_FLOAT_B) return "Rect (x,y,w,h)";
+    if (pin == LDK_SCRIPT_PIN_EXTRA_ARGUMENT) return "Title Bar";
+    if (pin == LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 1u) return "Transparent";
+    break;
+  case LDK_SCRIPT_NODE_UI_PANEL:
+    if (pin == LDK_SCRIPT_PIN_FLOAT_A) return "Title";
+    if (pin == LDK_SCRIPT_PIN_FLOAT_B) return "Expanded";
+    break;
+  case LDK_SCRIPT_NODE_UI_SCROLLVIEW:
+    if (pin == LDK_SCRIPT_PIN_FLOAT_A) return "Scroll";
+    if (pin == LDK_SCRIPT_PIN_FLOAT_B) return "Horizontal";
+    break;
+  case LDK_SCRIPT_NODE_UI_FONT:
+    if (pin == LDK_SCRIPT_PIN_FLOAT_A) return "Font";
+    if (pin == LDK_SCRIPT_PIN_FLOAT_B) return "Pixel Height";
+    break;
+  case LDK_SCRIPT_NODE_UI_TEXT_COLOR:
+    if (pin == LDK_SCRIPT_PIN_FLOAT_A) return "Color";
+    break;
+  case LDK_SCRIPT_NODE_UI_COMBO:
+    if (pin == LDK_SCRIPT_PIN_FLOAT_A) return "Items";
+    if (pin == LDK_SCRIPT_PIN_FLOAT_B) return "Selected Index";
+    break;
+  default: break;
+  }
+  return NULL;
+}
+
+static bool s_ui_pin_type(LDKScriptNodeKind kind, u32 pin, bool output, LDKTypeRef *type)
+{
+  if (!s_ui_pin_name(kind, pin, output)) return false;
+  if (pin == LDK_SCRIPT_PIN_EXEC_IN || pin == LDK_SCRIPT_PIN_EXEC_OUT || pin == LDK_SCRIPT_PIN_EXEC_BODY)
+    *type = LDK_FIELD_VOID;
+  else if (output)
+    *type = kind == LDK_SCRIPT_NODE_UI_PANEL ? LDK_FIELD_BOOL :
+        kind == LDK_SCRIPT_NODE_UI_SCROLLVIEW ? LDK_FIELD_VEC2 : LDK_FIELD_U32;
+  else switch (kind)
+  {
+  case LDK_SCRIPT_NODE_UI_WINDOW:
+    *type = pin == LDK_SCRIPT_PIN_FLOAT_A ? LDK_FIELD_STRING :
+        pin == LDK_SCRIPT_PIN_FLOAT_B ? LDK_FIELD_VEC4 : LDK_FIELD_BOOL; break;
+  case LDK_SCRIPT_NODE_UI_PANEL:
+    *type = pin == LDK_SCRIPT_PIN_FLOAT_A ? LDK_FIELD_STRING : LDK_FIELD_BOOL; break;
+  case LDK_SCRIPT_NODE_UI_SCROLLVIEW:
+    *type = pin == LDK_SCRIPT_PIN_FLOAT_A ? LDK_FIELD_VEC2 : LDK_FIELD_BOOL; break;
+  case LDK_SCRIPT_NODE_UI_FONT:
+    *type = pin == LDK_SCRIPT_PIN_FLOAT_A ? LDK_FIELD_ASSET_FONT : LDK_FIELD_FLOAT; break;
+  case LDK_SCRIPT_NODE_UI_TEXT_COLOR: *type = LDK_FIELD_U32; break;
+  case LDK_SCRIPT_NODE_UI_COMBO:
+    *type = pin == LDK_SCRIPT_PIN_FLOAT_A ? LDK_TYPE_COLLECTION_OF(LDK_FIELD_STRING) : LDK_FIELD_U32; break;
+  default: return false;
+  }
+  return true;
+}
+
 const char *ldk_script_builtin_name(LDKScriptNodeKind kind)
 {
   const LDKScriptOperator *op = s_operator(kind);
   if (op) return op->name;
   switch (kind)
   {
+  case LDK_SCRIPT_NODE_UI_WINDOW: return "UI Window";
+  case LDK_SCRIPT_NODE_UI_HORIZONTAL: return "UI Horizontal";
+  case LDK_SCRIPT_NODE_UI_VERTICAL: return "UI Vertical";
+  case LDK_SCRIPT_NODE_UI_PANEL: return "UI Panel";
+  case LDK_SCRIPT_NODE_UI_SCROLLVIEW: return "UI Scrollview";
+  case LDK_SCRIPT_NODE_UI_FONT: return "UI Font";
+  case LDK_SCRIPT_NODE_UI_TEXT_COLOR: return "UI Text Color";
+  case LDK_SCRIPT_NODE_UI_COMBO: return "UI Combo Box";
   case LDK_SCRIPT_NODE_ARRAY_CREATE: return "Create Array";
   case LDK_SCRIPT_NODE_ARRAY_DESTROY: return "Destroy Array";
   case LDK_SCRIPT_NODE_ARRAY_IS_ALIVE: return "Is Array Alive";
@@ -313,6 +402,7 @@ const char *ldk_script_builtin_name(LDKScriptNodeKind kind)
 const char *ldk_script_builtin_pin_name(LDKScriptNodeKind kind, u32 pin, bool output)
 {
   if (ldk_script_node_is_collection(kind)) return s_collection_pin_name(kind, pin, output);
+  if (ldk_script_node_is_ui(kind)) return s_ui_pin_name(kind, pin, output);
   const LDKScriptOperator *op = s_operator(kind);
   if (op)
   {
@@ -357,6 +447,7 @@ bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
   if (!node || !type) return false;
   *type = LDK_FIELD_FLOAT;
   if (ldk_script_node_is_collection(node->kind)) return s_collection_pin_type(node, pin, output, type);
+  if (ldk_script_node_is_ui(node->kind)) return s_ui_pin_type(node->kind, pin, output, type);
   const LDKScriptOperator *op = s_operator(node->kind);
   if (!output && pin >= LDK_SCRIPT_PIN_EXTRA_ARGUMENT)
   {
@@ -1304,7 +1395,7 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
   bool ok = root && doc->root_node_count == 1 &&
       strcmp(root->name.data, "script") == 0 &&
       tml_node_get_i64(doc, root, "version", &version) &&
-      (version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == LDK_SCRIPT_TML_VERSION);
+      (version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == LDK_SCRIPT_TML_VERSION);
   XStrBuilder *builder = ok && version >= 4 ? x_strbuilder_create() : NULL;
   if (ok && version >= 4 && !builder) ok = false;
   const TMLNode *nodes = ok ? tml_node_find_child(doc, root, "nodes") : NULL;
@@ -1359,6 +1450,7 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
     }
     if (ok && k == LDK_SCRIPT_NODE_ON_EVENT && version < 6) ok = false;
     if (ok && k == LDK_SCRIPT_NODE_TRIGGER_EVENT && version < 7) ok = false;
+    if (ok && ldk_script_node_is_ui(n->kind) && version < 9) ok = false;
     if (ok && (k == LDK_SCRIPT_NODE_FUNCTION || k == LDK_SCRIPT_NODE_ON_EVENT ||
         k == LDK_SCRIPT_NODE_TRIGGER_EVENT))
     {
@@ -1393,7 +1485,7 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
       }
     }
     if (ok && (k == LDK_SCRIPT_NODE_FUNCTION || k == LDK_SCRIPT_NODE_VARIABLE_SET ||
-        k == LDK_SCRIPT_NODE_TRIGGER_EVENT || ldk_script_node_is_collection(n->kind)))
+        k == LDK_SCRIPT_NODE_TRIGGER_EVENT || ldk_script_node_is_collection(n->kind) || ldk_script_node_is_ui(n->kind)))
     {
       TMLString literal;
       if (tml_node_find_entry(doc, child, "input_string"))
@@ -1545,7 +1637,7 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
             s_write_literal(file, builder, type, n->literals[p]) && fputc('\n', file) != EOF;
       }
     if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET ||
-        n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT || ldk_script_node_is_collection(n->kind)) && n->string[0])
+        n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT || ldk_script_node_is_collection(n->kind) || ldk_script_node_is_ui(n->kind)) && n->string[0])
       ok = fputs("      input_string: ", file) != EOF &&
           s_write_string(file, builder, n->string) && fputc('\n', file) != EOF;
     if (ok && (n->kind == LDK_SCRIPT_NODE_FUNCTION || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET ||
@@ -1724,7 +1816,7 @@ static bool s_prepare(const LDKScript *script, LDKPreparedScript *prepared)
     default:
       if (ldk_script_node_is_collection(node->kind))
         values = node->kind == LDK_SCRIPT_NODE_ARRAY_GET || node->kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH ? 2u : 1u;
-      else if (s_operator(node->kind)) values = 1u;
+      else if (s_operator(node->kind) || ldk_script_node_is_ui(node->kind)) values = 1u;
       break;
     }
     if (prepared->value_count > SIZE_MAX - values ||
@@ -1895,6 +1987,7 @@ struct LDKScriptInstance
   bool executing;
   bool tick_budget_active;
   u32 tick_steps;
+  u64 ui_namespace;
 #ifdef LDK_EDITOR
   LDKAssetPath debug_path;
   bool debug_snapshot;
@@ -1904,6 +1997,34 @@ struct LDKScriptInstance
 /* The interpreter runs on the gameplay thread. Nested calls restore the
  * previous owner, so unrelated instances never share procedural resources. */
 static LDKScriptInstance *s_procedural_owner;
+static LDKUIContext *s_script_ui;
+static LDKScriptInstance *s_script_ui_owner;
+static u64 s_ui_next_namespace;
+static bool s_ui_mouse_capture, s_ui_keyboard_capture;
+
+static LDKUIContext *s_ui_context(void)
+{
+  return s_procedural_owner && s_procedural_owner == s_script_ui_owner ? s_script_ui : NULL;
+}
+static bool s_ui_id_push(LDKUIContext *ui, u32 id)
+{
+  u32 count = x_array_ldk_ui_id_count(ui->id_stack);
+  ldk_ui_push_id_u32(ui, id);
+  return x_array_ldk_ui_id_count(ui->id_stack) == count + 1u;
+}
+
+static bool s_ui_node_push(LDKUIContext *ui, u32 id)
+{
+  if (!s_ui_id_push(ui, id)) return false;
+  ui->stable_next_item_id = true;
+  return true;
+}
+
+static void s_ui_node_pop(LDKUIContext *ui)
+{
+  ui->stable_next_item_id = false;
+  ldk_ui_pop_id(ui);
+}
 static u64 s_timer_next_id;
 static u64 s_collection_next_id;
 static u64 s_builder_next_id;
@@ -1975,8 +2096,23 @@ static bool s_invoke(LDKScriptExecution *execution, const LDKScriptNode *node,
   LDKFunctionValue *args = s_args(execution, (u32)(node - execution->script->nodes));
   if (!s_arguments(execution, node, meta, args)) return false;
   LDKFunctionValue results[LDK_FUNCTION_OUTPUT_CAPACITY] = {0};
-  if (!ldki_script_callable_invoke(meta, args, results))
-    return s_node_error(execution, node, "native invocation failed");
+  bool ui_call = !strncmp(meta->name, "ldk_script_ui_", sizeof("ldk_script_ui_") - 1u) &&
+      strcmp(meta->name, "ldk_script_ui_mouse_captured") &&
+      strcmp(meta->name, "ldk_script_ui_keyboard_captured");
+  if (ui_call && !s_ui_context())
+    return s_node_error(execution, node, "Game UI nodes require Scene.UI");
+  if (ui_call && !s_script_ui->current_layout &&
+      (!strcmp(meta->name, "ldk_script_ui_label") || !strcmp(meta->name, "ldk_script_ui_button") ||
+       !strcmp(meta->name, "ldk_script_ui_checkbox") || !strcmp(meta->name, "ldk_script_ui_toggle") ||
+       !strcmp(meta->name, "ldk_script_ui_slider") || !strcmp(meta->name, "ldk_script_ui_text_input") ||
+       !strcmp(meta->name, "ldk_script_ui_image") || !strcmp(meta->name, "ldk_script_ui_progress") ||
+       !strcmp(meta->name, "ldk_script_ui_spacer") || !strcmp(meta->name, "ldk_script_ui_separator")))
+    return s_node_error(execution, node, "UI widget requires an active window or layout");
+  if (ui_call && !s_ui_node_push(s_script_ui, node->id))
+    return s_node_error(execution, node, "cannot allocate UI ID scope");
+  bool invoked = ldki_script_callable_invoke(meta, args, results);
+  if (ui_call) s_ui_node_pop(s_script_ui);
+  if (!invoked) return s_node_error(execution, node, "native invocation failed");
   memcpy(out, results, (meta->output_count + 1u) * sizeof(*out));
   return true;
 }
@@ -2231,9 +2367,9 @@ static bool s_value_inner(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunc
     *out = s_values(execution, i)[slot];
     return true;
   }
-  if (ldk_script_node_is_collection(node->kind))
+  if (ldk_script_node_is_collection(node->kind) || ldk_script_node_is_ui(node->kind))
   {
-    if (!execution->executed[i]) return s_node_error(execution, node, "array output read before execution");
+    if (!execution->executed[i]) return s_node_error(execution, node, "output read before execution");
     *out = s_values(execution, i)[slot];
     return true;
   }
@@ -2323,7 +2459,21 @@ static bool s_loop_body(LDKScriptExecution *execution, u32 i, LDKFunctionValue v
   s_invalidate_evaluated(execution);
   s_values(execution, i)[0] = value;
   execution->loop_active[i] = true;
-  bool ok = s_follow(execution, i, LDK_SCRIPT_PIN_EXEC_BODY);
+  u32 pushed = 0;
+  bool ok = true;
+  if (s_ui_context())
+  {
+    bool array = execution->script->nodes[i].kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH;
+    bool entity = !array && value.type == LDK_FIELD_ENTITY;
+    u32 key = array ? s_values(execution, i)[1].uint32 :
+        entity ? value.entity.index : (u32)value.int32;
+    u32 keys[] = {execution->script->nodes[i].id, key, entity ? value.entity.version : 0u};
+    for (; pushed < 3u; ++pushed)
+      if (!s_ui_id_push(s_script_ui, keys[pushed])) { ok = false; break; }
+    if (!ok) s_node_error(execution, &execution->script->nodes[i], "cannot allocate loop UI ID scope");
+  }
+  if (ok) ok = s_follow(execution, i, LDK_SCRIPT_PIN_EXEC_BODY);
+  while (pushed) { ldk_ui_pop_id(s_script_ui); --pushed; }
   execution->loop_active[i] = false;
   return ok;
 }
@@ -2591,6 +2741,158 @@ static bool s_execute(LDKScriptExecution *execution, u32 i)
   return ok;
 }
 
+/* Containers own the body and unwind the native UI stack on every exit. */
+static bool s_ui_execute(LDKScriptExecution *execution, u32 i)
+{
+  const LDKScriptNode *node = &execution->script->nodes[i];
+  LDKUIContext *ui = s_ui_context();
+  if (!ui) return s_node_error(execution, node, "Game UI nodes require Scene.UI");
+  LDKFunctionValue args[4] = {0};
+  const u32 pins[] = {LDK_SCRIPT_PIN_FLOAT_A, LDK_SCRIPT_PIN_FLOAT_B,
+      LDK_SCRIPT_PIN_EXTRA_ARGUMENT, LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 1u};
+  for (u32 p = 0; p < 4u; ++p)
+  {
+    LDKTypeRef type;
+    if (s_ui_pin_type(node->kind, pins[p], false, &type) &&
+        !s_input(execution, node, pins[p], &args[p])) return false;
+  }
+  if (node->kind == LDK_SCRIPT_NODE_UI_WINDOW && ui->current_window)
+    return s_node_error(execution, node, "nested UI windows are not supported");
+  if ((node->kind == LDK_SCRIPT_NODE_UI_PANEL || node->kind == LDK_SCRIPT_NODE_UI_SCROLLVIEW ||
+      node->kind == LDK_SCRIPT_NODE_UI_COMBO) && !ui->current_layout)
+    return s_node_error(execution, node, "UI item requires an active window or layout");
+  if (!s_ui_node_push(ui, node->id)) return s_node_error(execution, node, "cannot allocate UI ID scope");
+  u32 layouts = x_array_ldk_ui_layout_count(ui->layout_stack);
+  if (layouts + 4u >= LDK_UI_LAYOUT_STACK_CAPACITY)
+  {
+    s_ui_node_pop(ui);
+    return s_node_error(execution, node, "UI layout nesting limit exceeded");
+  }
+  u32 windows = x_array_ldk_ui_window_stack_entry_count(ui->window_stack);
+  u32 areas = x_array_ldk_ui_area_stack_entry_count(ui->area_stack);
+  u32 scrolls = x_array_ldk_ui_scrollview_stack_entry_count(ui->scrollview_stack);
+  LDKFontInstance *previous_font = ui->font;
+  rgba32 previous_color = ui->theme.colors[LDK_UI_COLOR_TEXT];
+  bool ok = true, body = true;
+  LDKFunctionValue *out = s_values(execution, i);
+  switch (node->kind)
+  {
+  case LDK_SCRIPT_NODE_UI_WINDOW:
+  {
+    Vec4 rect = args[1].vec4;
+    if (!isfinite(rect.x) || !isfinite(rect.y) || !isfinite(rect.z) || !isfinite(rect.w) ||
+        rect.z <= 0.0f || rect.w <= 0.0f) { ok = false; break; }
+    u32 flags = args[2].boolean ? LDK_UI_WINDOW_TITLE_BAR : LDK_UI_WINDOW_NONE;
+    flags |= args[3].boolean ? LDK_UI_WINDOW_NO_BG : LDK_UI_WINDOW_BORDER;
+    ldk_ui_begin_window_fixed(ui, args[0].string, (LDKUIRect){rect.x, rect.y, rect.z, rect.w}, flags);
+    ok = x_array_ldk_ui_window_stack_entry_count(ui->window_stack) == windows + 1u &&
+        x_array_ldk_ui_layout_count(ui->layout_stack) == layouts + 1u;
+    break;
+  }
+  case LDK_SCRIPT_NODE_UI_HORIZONTAL:
+    ldk_ui_begin_horizontal(ui);
+    ok = x_array_ldk_ui_layout_count(ui->layout_stack) == layouts + 1u;
+    break;
+  case LDK_SCRIPT_NODE_UI_VERTICAL:
+    ldk_ui_begin_vertical(ui);
+    ok = x_array_ldk_ui_layout_count(ui->layout_stack) == layouts + 1u;
+    break;
+  case LDK_SCRIPT_NODE_UI_PANEL:
+    body = ldk_ui_begin_area(ui, args[0].string, args[1].boolean);
+    *out = (LDKFunctionValue){.type = LDK_FIELD_BOOL, .boolean = body};
+    ok = x_array_ldk_ui_area_stack_entry_count(ui->area_stack) == areas + 1u &&
+        (!body || x_array_ldk_ui_layout_count(ui->layout_stack) == layouts + 1u);
+    break;
+  case LDK_SCRIPT_NODE_UI_SCROLLVIEW:
+  {
+    Vec2 p = args[0].vec2;
+    if (!isfinite(p.x) || !isfinite(p.y)) { ok = false; break; }
+    u32 flags = LDK_UI_SCROLL_VERTICAL | LDK_UI_SCROLL_IF_NEEDED;
+    if (args[1].boolean) flags |= LDK_UI_SCROLL_HORIZONTAL;
+    LDKUIPoint next = ldk_ui_begin_scrollview(ui, (LDKUIPoint){p.x, p.y}, flags);
+    *out = (LDKFunctionValue){.type = LDK_FIELD_VEC2, .vec2 = {next.x, next.y}};
+    ok = x_array_ldk_ui_scrollview_stack_entry_count(ui->scrollview_stack) == scrolls + 1u;
+    break;
+  }
+  case LDK_SCRIPT_NODE_UI_FONT:
+  {
+    LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+    LDKAssetFontData *font = assets ? ldk_asset_manager_font_get(assets, args[0].font) : NULL;
+    float height = args[1].f32;
+    if (!font || !font->face || !isfinite(height) || height < 6.0f || height > 96.0f)
+    { ok = false; break; }
+    LDKFontInstance *instance = ldk_ttf_get_instance(font->face, height, NULL);
+    if (!instance) { ok = false; break; }
+    ui->font = instance;
+    break;
+  }
+  case LDK_SCRIPT_NODE_UI_TEXT_COLOR:
+    ui->theme.colors[LDK_UI_COLOR_TEXT] = args[0].uint32;
+    break;
+  case LDK_SCRIPT_NODE_UI_COMBO:
+  {
+    LDKScriptCollection *entry = s_collection_find(&args[0]);
+    u32 count = entry ? x_array_count(entry->values) : 0u;
+    /* UI list limit is independent of the collection storage limit. */
+    if (!entry || count > 4096u) { ok = false; break; }
+    u32 selected = args[1].uint32;
+    if (count)
+    {
+      const char **items = malloc((size_t)count * sizeof(*items));
+      if (!items) { ok = false; break; }
+      for (u32 j = 0; j < count; ++j) items[j] = x_array_get(entry->values, j);
+      if (selected >= count) selected = 0;
+      selected = ldk_ui_combo_box(ui, items, count, selected);
+      free(items);
+    }
+    else selected = UINT32_MAX;
+    *out = (LDKFunctionValue){.type = LDK_FIELD_U32, .uint32 = selected};
+    body = false;
+    break;
+  }
+  default: ok = false; break;
+  }
+  /* A style scope has no layout item of its own. Do not leak its ID override
+   * into the first child's invocation. The ID scope itself remains active. */
+  ui->stable_next_item_id = false;
+  execution->executed[i] = ok;
+  if (node->kind != LDK_SCRIPT_NODE_UI_COMBO) s_clear_body(execution, i);
+  if (ok && body)
+  {
+    ok = s_follow(execution, i, LDK_SCRIPT_PIN_EXEC_BODY);
+    ui->has_next_width = ui->has_next_height = false;
+    ui->has_next_min_size = ui->has_next_weight = false;
+    ui->next_disabled = ui->next_focus = false;
+  }
+  /* End only scopes that were actually opened. A failed Body cannot leave
+   * the parent window or layout unbalanced. */
+  switch (node->kind)
+  {
+  case LDK_SCRIPT_NODE_UI_WINDOW:
+    if (x_array_ldk_ui_window_stack_entry_count(ui->window_stack) > windows) ldk_ui_end_window(ui);
+    break;
+  case LDK_SCRIPT_NODE_UI_HORIZONTAL:
+    if (x_array_ldk_ui_layout_count(ui->layout_stack) > layouts) ldk_ui_end_horizontal(ui);
+    break;
+  case LDK_SCRIPT_NODE_UI_VERTICAL:
+    if (x_array_ldk_ui_layout_count(ui->layout_stack) > layouts) ldk_ui_end_vertical(ui);
+    break;
+  case LDK_SCRIPT_NODE_UI_PANEL:
+    if (x_array_ldk_ui_area_stack_entry_count(ui->area_stack) > areas) ldk_ui_end_area(ui);
+    break;
+  case LDK_SCRIPT_NODE_UI_SCROLLVIEW:
+    if (x_array_ldk_ui_scrollview_stack_entry_count(ui->scrollview_stack) > scrolls) ldk_ui_end_scrollview(ui);
+    break;
+  default: break;
+  }
+  ui->font = previous_font;
+  ui->theme.colors[LDK_UI_COLOR_TEXT] = previous_color;
+  s_ui_node_pop(ui);
+  if (ok) return true;
+  if (execution->result && execution->result->error[0]) return false;
+  return s_node_error(execution, node, "invalid UI scope arguments or unavailable native UI scope");
+}
+
 static bool s_execute_inner(LDKScriptExecution *execution, u32 i, u32 *next_pin)
 {
   const LDKScriptNode *node = &execution->script->nodes[i];
@@ -2614,6 +2916,10 @@ static bool s_execute_inner(LDKScriptExecution *execution, u32 i, u32 *next_pin)
     if (!s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_A, &condition)) return false;
     *next_pin = condition.boolean ? LDK_SCRIPT_PIN_EXEC_OUT : LDK_SCRIPT_PIN_EXEC_FALSE;
     return true;
+  }
+  else if (ldk_script_node_is_ui(node->kind))
+  {
+    if (!s_ui_execute(execution, i)) return false;
   }
   else if (ldk_script_node_is_collection(node->kind))
   {
@@ -2774,7 +3080,17 @@ static bool s_instance_dispatch(LDKScriptInstance *instance,
     execution->steps = steps;
     execution->event_node = i;
     execution->event = event;
-    bool executed = s_execute(execution, i);
+    bool ui_entry = s_ui_context() != NULL && !strcmp(event->name, LDK_EVENT_SCENE_UI_NAME);
+    bool pushed = !ui_entry || s_ui_id_push(s_script_ui, script->nodes[i].id);
+    bool executed = pushed ? s_execute(execution, i) :
+        s_node_error(execution, &script->nodes[i], "cannot allocate UI entry scope");
+    if (ui_entry && pushed)
+    {
+      ldk_ui_pop_id(s_script_ui);
+      s_script_ui->has_next_width = s_script_ui->has_next_height = false;
+      s_script_ui->has_next_min_size = s_script_ui->has_next_weight = false;
+      s_script_ui->next_disabled = s_script_ui->next_focus = false;
+    }
     execution->event = NULL;
     execution->result = NULL;
     execution->steps = NULL;
@@ -3118,11 +3434,60 @@ void ldki_script_current_scene_update(float delta_time)
     ldk_log_error("[Script] Scene.Update: %s\n", result.error);
 }
 
+bool ldki_script_current_scene_has_ui(void)
+{
+  if (!s_scene_script) return false;
+  for (u32 entry = 0; entry < s_scene_script->prepared.entry_count; ++entry)
+  {
+    u32 i = s_scene_script->prepared.entries[entry];
+    if (!strcmp(s_scene_script->prepared.nodes[i].meta->name, LDK_EVENT_SCENE_UI_NAME)) return true;
+  }
+  return false;
+}
+
+bool ldk_script_instance_ui(LDKScriptInstance *instance, LDKUIContext *ui,
+    float delta_time, LDKScriptResult *result)
+{
+  if (!instance || !instance->started || instance->executing || !ui || !ui->id_stack ||
+      !ui->frame_index || s_script_ui || !isfinite(delta_time) || delta_time < 0.0f)
+    return s_error(result, "Invalid or reentrant script UI frame.");
+  s_script_ui = ui;
+  s_script_ui_owner = instance;
+  if (!instance->ui_namespace)
+  {
+    instance->ui_namespace = ++s_ui_next_namespace;
+    /* Do not inherit a focused control from a previous script instance. */
+    ui->focused_id = ui->input_box_id = ui->active_id = ui->hot_id = ui->next_hot_id = 0;
+  }
+  u32 keys[] = {0x53435255u, (u32)instance->ui_namespace, (u32)(instance->ui_namespace >> 32)};
+  u32 pushed = 0;
+  for (; pushed < 3u; ++pushed)
+    if (!s_ui_id_push(ui, keys[pushed])) break;
+  bool ok = pushed == 3u ? s_instance_lifecycle(instance, LDK_EVENT_SCENE_UI_NAME, delta_time, result) :
+      s_error(result, "Cannot allocate UI instance ID scope.");
+  while (pushed) { ldk_ui_pop_id(ui); --pushed; }
+  s_script_ui_owner = NULL;
+  s_script_ui = NULL;
+  return ok;
+}
+
+void ldki_script_current_scene_ui(LDKUIContext *ui, float delta_time)
+{
+  if (!ldki_script_current_scene_has_ui()) return;
+  LDKScriptResult result = {0};
+#ifdef LDK_EDITOR
+  ++s_scene_script->execution.debug_tick;
+#endif
+  if (!ldk_script_instance_ui(s_scene_script, ui, delta_time, &result))
+    ldk_log_error("[Script] Scene.UI: %s\n", result.error);
+}
+
 void ldk_script_current_scene_stop(void)
 {
   if (!s_scene_script || s_scene_script->executing) return;
   LDKScriptInstance *instance = s_scene_script;
   s_scene_script = NULL;
+  ldki_script_ui_capture_set(false, false);
   LDKEventQueue *queue = ldk_module_get(LDK_MODULE_EVENT);
   ldk_event_handler_remove(queue, s_scene_script_event);
   LDKScriptResult result = {0};
@@ -4379,6 +4744,190 @@ float ldk_script_noise_fbm2(Vec2 position, u32 seed, u32 octaves, float lacunari
 float ldk_script_noise_fbm3(Vec3 position, u32 seed, u32 octaves, float lacunarity, float gain)
 {
   return s_noise_fbm(position, seed, octaves, lacunarity, gain, true);
+}
+
+/* Game UI image cache retains a renderer acquisition across consecutive
+ * frames. Entries not submitted this frame are released after rendering. */
+#define S_SCRIPT_UI_IMAGE_LIMIT 1024u
+static struct
+{
+  LDKAssetImage image;
+  LDKResourceTexture texture;
+  bool seen;
+} s_ui_images[S_SCRIPT_UI_IMAGE_LIMIT];
+static u32 s_ui_image_count;
+
+void ldki_script_ui_release_images(void)
+{
+  LDKRenderer *renderer = ldk_module_get(LDK_MODULE_RENDERER);
+  for (u32 i = 0; i < s_ui_image_count; )
+  {
+    if (s_ui_images[i].seen)
+    {
+      s_ui_images[i++].seen = false;
+      continue;
+    }
+    if (renderer) ldk_renderer_image_release(renderer, s_ui_images[i].texture);
+    s_ui_images[i] = s_ui_images[--s_ui_image_count];
+  }
+}
+
+void ldki_script_ui_clear_images(void)
+{
+  LDKRenderer *renderer = ldk_module_get(LDK_MODULE_RENDERER);
+  if (renderer)
+    for (u32 i = 0; i < s_ui_image_count; ++i)
+      ldk_renderer_image_release(renderer, s_ui_images[i].texture);
+  s_ui_image_count = 0;
+}
+
+static bool s_ui_layout_active(void)
+{
+  return s_ui_context() && s_script_ui->current_layout;
+}
+
+void ldk_script_ui_label(const char *text)
+{
+  if (s_ui_layout_active()) ldk_ui_label(s_script_ui, text ? text : "");
+}
+
+bool ldk_script_ui_button(const char *text)
+{
+  return s_ui_layout_active() && ldk_ui_button(s_script_ui, text ? text : "");
+}
+
+bool ldk_script_ui_checkbox(bool value)
+{
+  return s_ui_layout_active() ? ldk_ui_toggle(s_script_ui, value) : value;
+}
+
+bool ldk_script_ui_toggle(const char *text, bool value)
+{
+  return s_ui_layout_active() ? ldk_ui_toggle_button(s_script_ui, text ? text : "", value) : value;
+}
+
+float ldk_script_ui_slider(float value, float minimum, float maximum)
+{
+  return s_ui_layout_active() && isfinite(value) && isfinite(minimum) && isfinite(maximum) &&
+      minimum < maximum ? ldk_ui_slider(s_script_ui, fmaxf(minimum, fminf(maximum, value)), minimum, maximum) : value;
+}
+
+const char *ldk_script_ui_text_input(const char *text, bool *changed, bool *committed)
+{
+  if (changed) *changed = false;
+  if (committed) *committed = false;
+  char buffer[LDK_FUNCTION_STRING_CAPACITY] = {0};
+  if (!s_string_valid(text)) return s_string_publish(NULL, 0);
+  memcpy(buffer, text, strlen(text) + 1u);
+  if (s_ui_layout_active())
+  {
+    u32 result = ldk_ui_input_box(s_script_ui, buffer, sizeof(buffer));
+    if (changed) *changed = (result & LDK_UI_INPUT_BOX_CHANGED) != 0;
+    if (committed) *committed = (result & LDK_UI_INPUT_BOX_COMMITTED) != 0;
+  }
+  return s_string_publish(buffer, strlen(buffer));
+}
+
+bool ldk_script_ui_image(LDKAssetImage image, Vec2 size, Vec4 uv)
+{
+  if (!s_ui_layout_active() || !isfinite(size.x) || !isfinite(size.y) || size.x < 0 || size.y < 0 ||
+      !isfinite(uv.x) || !isfinite(uv.y) || !isfinite(uv.z) || !isfinite(uv.w)) return false;
+  if (uv.x == 0 && uv.y == 0 && uv.z == 0 && uv.w == 0) uv = (Vec4){0,0,1,1};
+  if (uv.x < 0 || uv.y < 0 || uv.z <= 0 || uv.w <= 0 || uv.x + uv.z > 1.00001f || uv.y + uv.w > 1.00001f)
+    return false;
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  LDKRenderer *renderer = ldk_module_get(LDK_MODULE_RENDERER);
+  const LDKAssetImageData *data = assets ? ldk_asset_manager_image_get_const(assets, image) : NULL;
+  LDKImageInfo info;
+  if (!renderer || !data || !ldk_image_get_info(data->image, &info)) return false;
+  if (!size.x) size.x = (float)info.width * uv.z;
+  if (!size.y) size.y = (float)info.height * uv.w;
+  u32 i;
+  for (i = 0; i < s_ui_image_count; ++i)
+    if (s_ui_images[i].image.h.index == image.h.index && s_ui_images[i].image.h.version == image.h.version) break;
+  if (i < s_ui_image_count && !ldk_renderer_texture_is_valid(renderer, s_ui_images[i].texture))
+  {
+    s_ui_images[i] = s_ui_images[--s_ui_image_count];
+    i = s_ui_image_count;
+  }
+  if (i == s_ui_image_count)
+  {
+    if (i == S_SCRIPT_UI_IMAGE_LIMIT) return false;
+    LDKResourceTexture texture = ldk_renderer_image_acquire(renderer, assets, image);
+    if (!ldk_renderer_texture_is_valid(renderer, texture)) return false;
+    s_ui_images[i].image = image;
+    s_ui_images[i].texture = texture;
+    ++s_ui_image_count;
+  }
+  LDKUITextureHandle texture = ldk_renderer_texture_ui_handle(renderer, s_ui_images[i].texture);
+  if (!texture) return false;
+  s_ui_images[i].seen = true;
+  ldk_ui_image(s_script_ui, texture, (LDKUIRect){uv.x, uv.y, uv.z, uv.w}, (LDKUISize){size.x, size.y});
+  return true;
+}
+
+void ldk_script_ui_progress(float fraction)
+{
+  if (s_ui_layout_active()) ldk_ui_progress_bar(s_script_ui, fraction);
+}
+void ldk_script_ui_spacer(void)
+{
+  if (s_ui_layout_active()) ldk_ui_spacer(s_script_ui);
+}
+void ldk_script_ui_separator(void)
+{
+  if (s_ui_layout_active()) ldk_ui_horizontal_line(s_script_ui);
+}
+void ldk_script_ui_width(float pixels)
+{
+  if (s_ui_context() && isfinite(pixels) && pixels >= 0) ldk_ui_set_next_width(s_script_ui, ldk_ui_px(pixels));
+}
+void ldk_script_ui_height(float pixels)
+{
+  if (s_ui_context() && isfinite(pixels) && pixels >= 0) ldk_ui_set_next_height(s_script_ui, ldk_ui_px(pixels));
+}
+void ldk_script_ui_size(Vec2 pixels)
+{
+  if (s_ui_context() && isfinite(pixels.x) && isfinite(pixels.y) && pixels.x >= 0 && pixels.y >= 0)
+    ldk_ui_set_next_size(s_script_ui, ldk_ui_px(pixels.x), ldk_ui_px(pixels.y));
+}
+void ldk_script_ui_fill_width(void)
+{
+  if (s_ui_context()) ldk_ui_set_next_width(s_script_ui, ldk_ui_fill());
+}
+void ldk_script_ui_fill_height(void)
+{
+  if (s_ui_context()) ldk_ui_set_next_height(s_script_ui, ldk_ui_fill());
+}
+void ldk_script_ui_weight(float weight)
+{
+  if (s_ui_context() && isfinite(weight) && weight >= 0) ldk_ui_set_next_weight(s_script_ui, weight);
+}
+void ldk_script_ui_padding(float pixels)
+{
+  if (s_ui_layout_active() && isfinite(pixels) && pixels >= 0) ldk_ui_set_padding(s_script_ui, pixels);
+}
+void ldk_script_ui_disabled(bool disabled)
+{
+  if (s_ui_context()) ldk_ui_set_next_disabled(s_script_ui, disabled);
+}
+Vec2 ldk_script_ui_viewport(void)
+{
+  return s_ui_context() ? (Vec2){s_script_ui->viewport.w, s_script_ui->viewport.h} : (Vec2){0};
+}
+void ldki_script_ui_capture_set(bool mouse, bool keyboard)
+{
+  s_ui_mouse_capture = mouse;
+  s_ui_keyboard_capture = keyboard;
+}
+
+bool ldk_script_ui_mouse_captured(void)
+{
+  return s_ui_mouse_capture;
+}
+bool ldk_script_ui_keyboard_captured(void)
+{
+  return s_ui_keyboard_capture;
 }
 
 static bool s_script_pixel_encode(Vec4 color, u32 bytes_per_channel, u8 *pixel)

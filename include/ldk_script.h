@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define LDK_SCRIPT_TML_VERSION 8u
+#define LDK_SCRIPT_TML_VERSION 9u
 #define LDK_SCRIPT_VARIABLE_NAME_CAPACITY 64u
 #define LDK_SCRIPT_LITERAL_CAPACITY 96u
 
@@ -98,6 +98,14 @@ typedef enum LDKScriptNodeKind
   LDK_SCRIPT_NODE_ARRAY_GET,
   LDK_SCRIPT_NODE_ARRAY_SET,
   LDK_SCRIPT_NODE_ARRAY_FOR_EACH,
+  LDK_SCRIPT_NODE_UI_WINDOW,
+  LDK_SCRIPT_NODE_UI_HORIZONTAL,
+  LDK_SCRIPT_NODE_UI_VERTICAL,
+  LDK_SCRIPT_NODE_UI_PANEL,
+  LDK_SCRIPT_NODE_UI_SCROLLVIEW,
+  LDK_SCRIPT_NODE_UI_FONT,
+  LDK_SCRIPT_NODE_UI_TEXT_COLOR,
+  LDK_SCRIPT_NODE_UI_COMBO,
   LDK_SCRIPT_NODE_COUNT
 } LDKScriptNodeKind;
 
@@ -216,6 +224,7 @@ LDK_API bool ldk_script_type_is_asset(LDKTypeRef type);
  * Each array is limited to 1,048,576 elements and 64 MiB of backing storage.
  * Nested arrays are not supported. The existing native fixed arrays are unchanged. */
 LDK_API bool ldk_script_node_is_collection(LDKScriptNodeKind kind);
+LDK_API bool ldk_script_node_is_ui(LDKScriptNodeKind kind);
 LDK_API u32 ldk_script_collection_element_type_count(void);
 LDK_API LDKTypeRef ldk_script_collection_element_type_get(u32 index);
 /** Types supported by the current script value storage, excluding execution. */
@@ -612,6 +621,56 @@ LDK_API bool ldk_script_timer_is_paused(u64 timer);
 //@function pure category=Timers
 LDK_API float ldk_script_timer_remaining(u64 timer);
 
+/* Game UI calls are valid only in Scene.UI, with a window or layout active
+ * for widgets. Scope nodes own matching Begin/End even on graph failure.
+ * Layout hints apply to the next item. Colors use the engine's packed RGBA.
+ * Image UV is (x,y,width,height), normalized; zero size selects image size.
+ * Input Box returns the edited text; store it in a script variable each frame.
+ * Capture queries describe the last completed UI frame and are also valid
+ * during Scene.Update. They do not automatically suppress gameplay input. */
+//@function category=Game_UI string=text
+LDK_API void ldk_script_ui_label(const char *text);
+//@function category=Game_UI string=text
+LDK_API bool ldk_script_ui_button(const char *text);
+//@function category=Game_UI
+LDK_API bool ldk_script_ui_checkbox(bool value);
+//@function category=Game_UI string=text
+LDK_API bool ldk_script_ui_toggle(const char *text, bool value);
+//@function category=Game_UI
+LDK_API float ldk_script_ui_slider(float value, float minimum, float maximum);
+//@function category=Game_UI string=text out
+LDK_API const char * ldk_script_ui_text_input(const char *text, bool *changed, bool *committed);
+//@function category=Game_UI
+LDK_API bool ldk_script_ui_image(LDKAssetImage image, Vec2 size, Vec4 uv);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_progress(float fraction);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_spacer(void);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_separator(void);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_width(float pixels);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_height(float pixels);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_size(Vec2 pixels);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_fill_width(void);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_fill_height(void);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_weight(float weight);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_padding(float pixels);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_disabled(bool disabled);
+//@function category=Game_UI
+LDK_API Vec2 ldk_script_ui_viewport(void);
+//@function pure category=Game_UI
+LDK_API bool ldk_script_ui_mouse_captured(void);
+//@function pure category=Game_UI
+LDK_API bool ldk_script_ui_keyboard_captured(void);
+
 /* Independent deterministic PCG32 generators owned by the executing instance.
  * Zero is an invalid ID; automatically released with the instance. Invalid
  * sampling inputs return zero without advancing state. Integers are inclusive,
@@ -780,6 +839,12 @@ LDK_API bool ldk_script_instance_start(LDKScriptInstance *instance, LDKScriptRes
  * due timers before Scene.Update. The engine drives its scene instance itself. */
 LDK_API bool ldk_script_instance_update(LDKScriptInstance *instance, float delta_time,
     LDKScriptResult *result);
+/** Execute Scene.UI for a started standalone instance between UI BeginFrame
+ * and EndFrame. The engine calls this for its active scene. Does not advance
+ * simulation timers. The caller owns the initialized UI context. */
+struct LDKUIContext;
+LDK_API bool ldk_script_instance_ui(LDKScriptInstance *instance, struct LDKUIContext *ui,
+    float delta_time, LDKScriptResult *result);
 /** Deliver a queued, emittable event. Receive-only hooks are engine-owned. */
 LDK_API bool ldk_script_instance_event(LDKScriptInstance *instance,
     const struct LDKTypedEvent *event, LDKScriptResult *result);

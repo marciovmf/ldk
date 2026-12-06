@@ -75,6 +75,9 @@ struct LDKRoot
   bool game_updating;
   bool game_stop_requested;
   bool game_ui_initialized;
+  bool game_ui_attempted;
+  bool game_ui_input_focused;
+  LDKUITextInputState game_ui_text_input;
   LDKWindow window;
   LDKGCtx graphics;
   u64 previous_ticks;
@@ -594,6 +597,14 @@ void ldk_input_game_view_set(float x, float y, float width, float height,
       .valid = true};
 }
 
+bool ldk_input_game_ui_has_text_focus(void)
+{
+  LDKRoot *e = &g_engine;
+  return e->game_started && (e->game.ui || ldki_script_current_scene_has_ui()) &&
+      e->game_ui_initialized && e->game_ui_input_focused &&
+      e->game_ui.input_box_id != 0 && e->game_ui.focused_id == e->game_ui.input_box_id;
+}
+
 void ldk_input_game_view_clear(void)
 {
   memset(&g_input_game_view, 0, sizeof(g_input_game_view));
@@ -1060,11 +1071,14 @@ bool ldk_engine_config_from_ini(
 
 static void s_game_ui_terminate(LDKRoot *e)
 {
-  if (e == NULL || !e->game_ui_initialized)
-  {
-    return;
-  }
-
+  if (e == NULL) return;
+  e->game_ui_attempted = false;
+  e->game_ui_input_focused = false;
+  e->game_ui_text_input.codepoint_count = 0;
+  ldki_script_ui_capture_set(false, false);
+  ldki_script_ui_clear_images();
+  if (!e->game_ui_initialized) return;
+  ldk_renderer_submit_game_ui(&e->renderer, NULL);
   ldk_ui_terminate(&e->game_ui);
   e->game_ui_font_instance = NULL;
   e->game_ui_initialized = false;
@@ -1079,11 +1093,12 @@ static bool s_game_ui_initialize(LDKRoot *e)
   LDKFontAtlasDesc font_atlas_desc = {0};
   LDKUIConfig ui_config = {0};
 
-  if (e == NULL || e->game.ui == NULL || e->game_ui_initialized)
+  if (e == NULL || e->game_ui_initialized)
   {
     return true;
   }
 
+  e->game_ui_attempted = true;
   if (e->config.ui_font.buf[0] != 0)
   {
     font_path = e->config.ui_font.buf;
@@ -1165,23 +1180,41 @@ static void s_game_ui_frame(LDKRoot *e, float delta_time)
   LDKUIRect viewport;
 
   if (e == NULL || !e->game_started || e->game_stop_requested ||
-      e->game.ui == NULL || !e->game_ui_initialized ||
+      (!e->game.ui && !ldki_script_current_scene_has_ui()) ||
       e->renderer.game_width == 0 || e->renderer.game_height == 0)
   {
+    ldki_script_ui_capture_set(false, false);
+    if (e && e->game_ui_initialized)
+    {
+      e->game_ui.focused_id = e->game_ui.input_box_id = e->game_ui.active_id = 0;
+      ldk_renderer_submit_game_ui(&e->renderer, NULL);
+    }
     return;
   }
 
+  /* Script-only scenes initialize lazily, so games without UI do not need a font. */
+  if (!e->game_ui_initialized && (e->game_ui_attempted || !s_game_ui_initialize(e))) return;
   ldk_input_mouse_state_get(&mouse_state);
   ldk_input_keyboard_state_get(&keyboard_state);
+#ifdef LDK_EDITOR
+  if (!e->game_ui_input_focused)
+  {
+    memset(&keyboard_state, 0, sizeof(keyboard_state));
+    e->game_ui_text_input.codepoint_count = 0;
+  }
+#endif
 
   viewport = ldk_rectf(0.0f, 0.0f, (float)e->renderer.game_width,
       (float)e->renderer.game_height);
   ldk_ui_begin_frame(&e->game_ui, delta_time, &mouse_state, &keyboard_state,
-      NULL, viewport);
+      &e->game_ui_text_input, viewport);
   e->game_updating = true;
-  e->game.ui(&e->game, &e->game_ui);
+  if (e->game.ui) e->game.ui(&e->game, &e->game_ui);
+  if (!e->game_stop_requested) ldki_script_current_scene_ui(&e->game_ui, delta_time);
   e->game_updating = false;
   ldk_ui_end_frame(&e->game_ui);
+  ldki_script_ui_capture_set(e->game_ui.next_hot_id != 0 || e->game_ui.active_id != 0 ||
+      e->game_ui.hovered_window_id != 0, e->game_ui_input_focused && e->game_ui.focused_id != 0);
   ldk_renderer_submit_game_ui(
       &e->renderer, ldk_ui_get_render_data(&e->game_ui));
 }
@@ -1353,7 +1386,7 @@ bool ldk_game_instance_start(void)
     ok = e->game.start(&e->game);
   }
 
-  if (ok && !e->game_stop_requested)
+  if (ok && !e->game_stop_requested && e->game.ui)
   {
     ok = s_game_ui_initialize(e);
   }
@@ -1940,8 +1973,29 @@ void ldk_engine_frame(void)
     s_log_signal_info((i32)g_last_signal);
   }
 
-  while (ldk_os_events_poll(&event))
+  e->game_ui_text_input.codepoint_count = 0;
+  ldk_os_events_pump();
+#ifdef LDK_EDITOR
+  LDKMouseState game_mouse, raw_mouse;
+  ldk_os_mouse_state_get(&raw_mouse);
+  ldk_input_mouse_state_get(&game_mouse);
+  if (!g_input_game_view.valid) e->game_ui_input_focused = false;
+  if (ldk_os_mouse_button_down(&raw_mouse, LDK_MOUSE_BUTTON_LEFT))
+    e->game_ui_input_focused = g_input_game_view.valid && game_mouse.cursor.x >= 0 && game_mouse.cursor.y >= 0;
+#else
+  e->game_ui_input_focused = true;
+#endif
+  while (ldk_os_event_next(&event))
   {
+    if (event.type == LDK_EVENT_TYPE_WINDOW && event.window_event.type == LDK_WINDOW_EVENT_DEACTIVATE)
+    {
+      e->game_ui_input_focused = false;
+      e->game_ui_text_input.codepoint_count = 0;
+    }
+    if (e->game_started && e->game_ui_input_focused &&
+        event.type == LDK_EVENT_TYPE_TEXT && event.text_event.type == LDK_TEXT_EVENT_CHARACTER_INPUT &&
+        e->game_ui_text_input.codepoint_count < LDK_UI_INPUT_CODEPOINTS_CAPACITY)
+      e->game_ui_text_input.codepoints[e->game_ui_text_input.codepoint_count++] = event.text_event.character;
     ldk_event_push(&e->event_queue, &event);
   }
 
@@ -2647,6 +2701,7 @@ void ldk_engine_frame(void)
     frame_desc.clear_color = 0xABABABFFu;
     frame_desc.clear_color_enabled = true;
     ldk_renderer_render_frame(&e->renderer, &frame_desc);
+    ldki_script_ui_release_images();
 
     ldk_os_window_buffers_swap(e->window);
   }

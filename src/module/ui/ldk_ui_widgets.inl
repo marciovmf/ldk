@@ -2762,6 +2762,21 @@ bool ldk_ui_color_view(LDKUIContext *ctx, rgba32 color)
   return ldk_ui_widget_color_view(ctx, id, color, rect);
 }
 
+void ldk_ui_progress_bar(LDKUIContext *ctx, float fraction)
+{
+  if (!ctx || !isfinite(fraction)) return;
+  LDKUILayoutRequest request = s_ui_layout_request_make(LDK_UI_ITEM_PANEL,
+      (LDKUISize){LDK_UI_DEFAULT_CONTROL_WIDTH, LDK_UI_DEFAULT_CONTROL_HEIGHT}, 1.0f, false);
+  LDKUIRect rect;
+  LDKUIId id;
+  if (!s_ui_layout_rect_from_request(ctx, request, &rect, &id)) return;
+  fraction = s_ui_maxf(0.0f, s_ui_minf(1.0f, fraction));
+  s_ui_render_quad(ctx, rect, ctx->theme.colors[LDK_UI_COLOR_SLIDER_TRACK], ctx->clip_rect, 0);
+  rect.w *= fraction;
+  if (rect.w > 0.0f)
+    s_ui_render_quad(ctx, rect, ctx->theme.colors[LDK_UI_COLOR_SLIDER_FILL], ctx->clip_rect, 0);
+}
+
 bool ldk_ui_button(LDKUIContext *ctx, char const *text)
 {
   LDKUISize text_size;

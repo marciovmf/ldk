@@ -1,5 +1,6 @@
 #if defined(LDK_SHAREDLIB)
 #define X_IMPL_LOG
+#define X_IMPL_ARRAY
 #endif
 
 #include <ldk_script.h>
@@ -9,6 +10,7 @@
 #include <ldk_material_asset.h>
 #include <ldk.h>
 #include <module/ldk_eventqueue.h>
+#include <module/ldk_ui.h>
 #define X_IMPL_TEST
 #include <stdx/stdx_test.h>
 #include <stdio.h>
@@ -956,7 +958,7 @@ static int test_script_type_migration(void)
     fclose(file);
     remove(path);
     text[size] = 0;
-    ASSERT_TRUE(strstr(text, "version: 8") != NULL);
+    ASSERT_TRUE(strstr(text, "version: 9") != NULL);
     if (legacy[i].type == LDK_FIELD_BOOL)
     {
       ASSERT_TRUE(strstr(text, "type: 0\n") != NULL);
@@ -2629,7 +2631,7 @@ static int test_script_dynamic_arrays(void)
   fclose(file);
   remove("ldk_collections_test.script");
   text[size] = 0;
-  ASSERT_TRUE(strstr(text, "version: 8") != NULL);
+  ASSERT_TRUE(strstr(text, "version: 9") != NULL);
   ASSERT_TRUE(ldk_script_from_tml(text, loaded, &result));
   ASSERT_EQ(loaded->variables[0].type, type);
   ScriptLoopPrints prints = {0};
@@ -2807,6 +2809,192 @@ static bool s_timer_test_start_node(LDKScript *graph, u32 id,
   snprintf(node->literals[1], sizeof(node->literals[1]), "%s", repeat ? "true" : "false");
   snprintf(node->string, sizeof(node->string), "%s", tag);
   return true;
+}
+
+static int test_script_ui_catalog(void)
+{
+  const LDKFunctionMeta *meta = ldk_event_metadata_find(LDK_EVENT_SCENE_UI_NAME);
+  ASSERT_TRUE(meta && !ldk_event_metadata_can_emit(meta));
+  ASSERT_EQ(meta->parameter_count, 1u);
+  ASSERT_EQ(meta->parameters[0].type, LDK_FIELD_FLOAT);
+  LDKScriptNode scope = {.kind = LDK_SCRIPT_NODE_UI_WINDOW};
+  LDKTypeRef type;
+  ASSERT_TRUE(ldk_script_node_pin_type(&scope, LDK_SCRIPT_PIN_FLOAT_A, false, &type));
+  ASSERT_EQ(type, LDK_FIELD_STRING);
+  ASSERT_TRUE(ldk_script_node_pin_type(&scope, LDK_SCRIPT_PIN_FLOAT_B, false, &type));
+  ASSERT_EQ(type, LDK_FIELD_VEC4);
+  ASSERT_TRUE(ldk_script_node_pin_type(&scope, LDK_SCRIPT_PIN_EXTRA_ARGUMENT, false, &type));
+  ASSERT_EQ(type, LDK_FIELD_BOOL);
+  ASSERT_TRUE(ldk_script_node_pin_type(&scope, LDK_SCRIPT_PIN_EXEC_BODY, true, &type));
+  ASSERT_EQ(type, LDK_FIELD_VOID);
+  scope.kind = LDK_SCRIPT_NODE_UI_COMBO;
+  ASSERT_TRUE(ldk_script_node_pin_type(&scope, LDK_SCRIPT_PIN_FLOAT_A, false, &type));
+  ASSERT_EQ(type, LDK_TYPE_COLLECTION_OF(LDK_FIELD_STRING));
+  ASSERT_TRUE(ldk_script_node_pin_type(&scope, LDK_SCRIPT_PIN_FLOAT_OUT, true, &type));
+  ASSERT_EQ(type, LDK_FIELD_U32);
+  ASSERT_FALSE(ldk_script_node_pin_type(&scope, LDK_SCRIPT_PIN_EXEC_BODY, true, &type));
+  meta = ldk_script_callable_find("ldk_script_ui_text_input");
+  ASSERT_TRUE(meta && meta->invoke && !meta->pure);
+  ASSERT_EQ(meta->return_type, LDK_FIELD_STRING);
+  ASSERT_EQ(meta->output_count, 2u);
+  ASSERT_EQ(meta->outputs[0].type, LDK_FIELD_BOOL);
+  ASSERT_EQ(meta->outputs[1].type, LDK_FIELD_BOOL);
+  meta = ldk_script_callable_find("ldk_script_ui_mouse_captured");
+  ASSERT_TRUE(meta && meta->pure);
+  ASSERT_FALSE(ldk_script_ui_button("outside"));
+  return 0;
+}
+
+static bool s_ui_test_initialize(LDKUIContext *ui)
+{
+  LDKUIConfig config = {.frame_arena_size = 4096u, .initial_vertex_capacity = 128u,
+      .initial_index_capacity = 128u, .initial_command_capacity = 16u,
+      .initial_window_capacity = 16u, .initial_id_stack_capacity = 16u};
+  return ldk_ui_initialize(ui, &config);
+}
+
+static void s_ui_test_begin(LDKUIContext *ui, LDKMouseState *mouse, LDKKeyboardState *keyboard)
+{
+  ldk_ui_begin_frame(ui, 0.016f, mouse, keyboard, NULL, (LDKUIRect){0,0,640,480});
+}
+
+static bool s_ui_test_balanced(LDKUIContext *ui)
+{
+  return !ui->current_window && !ui->current_layout && !ui->stable_next_item_id &&
+      !x_array_ldk_ui_id_count(ui->id_stack) && !x_array_ldk_ui_layout_count(ui->layout_stack) &&
+      !x_array_ldk_ui_window_stack_entry_count(ui->window_stack) &&
+      !x_array_ldk_ui_area_stack_entry_count(ui->area_stack) &&
+      !x_array_ldk_ui_scrollview_stack_entry_count(ui->scrollview_stack);
+}
+
+static void s_ui_test_window(LDKScript *graph, u32 id)
+{
+  s_array_test_node(graph, id, LDK_SCRIPT_NODE_UI_WINDOW, 0);
+  LDKScriptNode *node = &graph->nodes[graph->node_count - 1u];
+  snprintf(node->string, sizeof(node->string), "HUD");
+  snprintf(node->literals[1], sizeof(node->literals[1]), "10,20,300,200");
+  snprintf(node->literals[2], sizeof(node->literals[2]), "true");
+}
+
+static int test_script_ui_scopes(void)
+{
+  LDKScript *graph = s_fixture_create(), *loaded = s_fixture_create();
+  ASSERT_TRUE(graph && loaded);
+  ASSERT_TRUE(s_timer_test_event_node(graph, 1, LDK_EVENT_SCENE_UI_NAME));
+  s_ui_test_window(graph, 2);
+  s_array_test_node(graph, 3, LDK_SCRIPT_NODE_UI_HORIZONTAL, 0);
+  s_array_test_node(graph, 4, LDK_SCRIPT_NODE_UI_TEXT_COLOR, 0);
+  strcpy(graph->nodes[3].literals[0], "16711935");
+  ASSERT_TRUE(s_native_node(&graph->nodes[graph->node_count++], 5, "ldk_script_ui_progress"));
+  strcpy(graph->nodes[4].literals[0], "0.5");
+  s_array_test_node(graph, 6, LDK_SCRIPT_NODE_UI_VERTICAL, 0);
+  ASSERT_TRUE(s_native_node(&graph->nodes[graph->node_count++], 7, "ldk_script_ui_button"));
+  strcpy(graph->nodes[6].string, "Click");
+  s_array_test_node(graph, 8, LDK_SCRIPT_NODE_UI_PANEL, 0);
+  strcpy(graph->nodes[7].string, "Details");
+  strcpy(graph->nodes[7].literals[1], "true");
+  s_array_test_node(graph, 9, LDK_SCRIPT_NODE_UI_SCROLLVIEW, 0);
+  ASSERT_TRUE(s_native_node(&graph->nodes[graph->node_count++], 10, "ldk_script_ui_progress"));
+  strcpy(graph->nodes[9].literals[0], "0.75");
+  s_array_test_exec(graph, 1, 2);
+  s_array_test_link(graph, 2, LDK_SCRIPT_PIN_EXEC_BODY, 3, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_link(graph, 3, LDK_SCRIPT_PIN_EXEC_BODY, 4, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_link(graph, 4, LDK_SCRIPT_PIN_EXEC_BODY, 5, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_exec(graph, 3, 6);
+  s_array_test_link(graph, 6, LDK_SCRIPT_PIN_EXEC_BODY, 7, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_exec(graph, 6, 8);
+  s_array_test_link(graph, 8, LDK_SCRIPT_PIN_EXEC_BODY, 9, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_link(graph, 9, LDK_SCRIPT_PIN_EXEC_BODY, 10, LDK_SCRIPT_PIN_EXEC_IN);
+  LDKScriptResult result = {0};
+  ASSERT_TRUE(ldk_script_save_file("ldk_ui_scope_test.script", graph, &result));
+  FILE *file = fopen("ldk_ui_scope_test.script", "rb");
+  ASSERT_TRUE(file != NULL);
+  char text[32768];
+  size_t size = fread(text, 1, sizeof(text)-1u, file);
+  fclose(file);
+  remove("ldk_ui_scope_test.script");
+  text[size] = 0;
+  ASSERT_TRUE(strstr(text, "version: 9") != NULL);
+  ASSERT_TRUE(ldk_script_from_tml(text, loaded, &result));
+  ASSERT_TRUE(!strcmp(loaded->nodes[1].string, "HUD"));
+  LDKScriptInstance *instance = ldk_script_instance_create(loaded, &result);
+  ASSERT_TRUE(instance && ldk_script_instance_start(instance, &result));
+  LDKUIContext ui = {0};
+  ASSERT_TRUE(s_ui_test_initialize(&ui));
+  LDKMouseState mouse = {0}; LDKKeyboardState keyboard = {0};
+  rgba32 color = ui.theme.colors[LDK_UI_COLOR_TEXT];
+  for (u32 frame = 0; frame < 3; ++frame)
+  {
+    s_ui_test_begin(&ui, &mouse, &keyboard);
+    ASSERT_TRUE(ldk_script_instance_ui(instance, &ui, 0.016f, &result));
+    ASSERT_TRUE(s_ui_test_balanced(&ui));
+    ASSERT_EQ(ui.theme.colors[LDK_UI_COLOR_TEXT], color);
+    ldk_ui_end_frame(&ui);
+    ASSERT_TRUE(ldk_ui_get_render_data(&ui)->vertex_count > 0);
+  }
+  ldk_ui_terminate(&ui);
+  ldk_script_instance_destroy(instance);
+  s_fixture_destroy(loaded);
+  s_fixture_destroy(graph);
+  return 0;
+}
+
+static int test_script_ui_error_cleanup(void)
+{
+  LDKScript *graph = s_fixture_create();
+  ASSERT_TRUE(graph);
+  ASSERT_TRUE(s_timer_test_event_node(graph, 1, LDK_EVENT_SCENE_UI_NAME));
+  s_ui_test_window(graph, 2);
+  s_array_test_node(graph, 3, LDK_SCRIPT_NODE_UI_VERTICAL, 0);
+  s_ui_test_window(graph, 4); /* Nested window is rejected. */
+  ASSERT_TRUE(s_timer_test_event_node(graph, 5, LDK_EVENT_SCENE_UPDATE_NAME));
+  ASSERT_TRUE(s_native_node(&graph->nodes[graph->node_count++], 6, "ldk_script_ui_button"));
+  s_array_test_exec(graph, 1, 2);
+  s_array_test_link(graph, 2, LDK_SCRIPT_PIN_EXEC_BODY, 3, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_link(graph, 3, LDK_SCRIPT_PIN_EXEC_BODY, 4, LDK_SCRIPT_PIN_EXEC_IN);
+  s_array_test_exec(graph, 5, 6);
+  LDKScriptResult result = {0};
+  LDKScriptInstance *instance = ldk_script_instance_create(graph, &result);
+  ASSERT_TRUE(instance && ldk_script_instance_start(instance, &result));
+  LDKUIContext ui = {0};
+  ASSERT_TRUE(s_ui_test_initialize(&ui));
+  LDKMouseState mouse = {0}; LDKKeyboardState keyboard = {0};
+  s_ui_test_begin(&ui, &mouse, &keyboard);
+  ASSERT_FALSE(ldk_script_instance_ui(instance, &ui, 0.016f, &result));
+  ASSERT_TRUE(strstr(result.error, "nested UI windows") != NULL);
+  ASSERT_TRUE(s_ui_test_balanced(&ui));
+  ldk_ui_end_frame(&ui);
+  ASSERT_FALSE(ldk_script_instance_update(instance, 0.016f, &result));
+  ASSERT_TRUE(strstr(result.error, "require Scene.UI") != NULL);
+  ldk_ui_terminate(&ui);
+  ldk_script_instance_destroy(instance);
+  s_fixture_destroy(graph);
+  return 0;
+}
+
+static int test_script_ui_stable_ids(void)
+{
+  LDKUIContext ui = {0};
+  ASSERT_TRUE(s_ui_test_initialize(&ui));
+  LDKMouseState mouse = {0}; LDKKeyboardState keyboard = {0};
+  LDKUIId expected = 0;
+  for (u32 frame = 0; frame < 2; ++frame)
+  {
+    s_ui_test_begin(&ui, &mouse, &keyboard);
+    ldk_ui_begin_window_fixed(&ui, "Test", (LDKUIRect){0,0,320,240}, LDK_UI_WINDOW_NONE);
+    if (frame) ldk_ui_label(&ui, "Conditional item");
+    ldk_ui_push_id_u32(&ui, 42);
+    ui.stable_next_item_id = true;
+    (void)ldk_ui_button(&ui, "Button");
+    if (!frame) expected = ui.last_id;
+    else ASSERT_EQ(ui.last_id, expected);
+    ldk_ui_pop_id(&ui);
+    ldk_ui_end_window(&ui);
+    ASSERT_TRUE(s_ui_test_balanced(&ui));
+    ldk_ui_end_frame(&ui);
+  }
+  ldk_ui_terminate(&ui);
+  return 0;
 }
 
 static int test_script_timer_catalog(void)
@@ -3043,6 +3231,10 @@ static int test_script_timer_reschedule(void)
 int main(void)
 {
   STDXTestCase tests[] = {
+      X_TEST(test_script_ui_catalog),
+      X_TEST(test_script_ui_scopes),
+      X_TEST(test_script_ui_error_cleanup),
+      X_TEST(test_script_ui_stable_ids),
       X_TEST(test_script_timer_catalog),
       X_TEST(test_script_timer_dispatch),
       X_TEST(test_script_timer_control),

@@ -34,7 +34,8 @@ static LDKUIId s_ui_id_make_in_scope(
   }
 
   hash = s_ui_id_hash_u32(hash, item_type);
-  hash = s_ui_id_hash_u32(hash, item_index);
+  if (!ctx->stable_next_item_id) hash = s_ui_id_hash_u32(hash, item_index);
+  ctx->stable_next_item_id = false;
   ctx->last_id = hash;
 
   return hash;

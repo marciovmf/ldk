@@ -60,6 +60,16 @@ bool ldki_editor_event_keyboard(const LDKEvent *event, void *state)
     }
     return false;
   }
+  if (ldk_input_game_ui_has_text_focus() && ldki_editor_window_is_focused(editor, LDK_EDITOR_WINDOW_GAME))
+  {
+    if (event->keyboard_event.type == LDK_KEYBOARD_EVENT_KEY_DOWN &&
+        event->keyboard_event.ctrl_is_down && event->keyboard_event.keyCode == LDK_KEYCODE_P)
+    {
+      ldk_editor_state_set_stop(editor);
+      return true;
+    }
+    return false;
+  }
   if (ldki_editor_dock_switcher_key(editor, &event->keyboard_event))
   {
     ldki_editor_camera_navigation_stop(editor);
@@ -277,6 +287,8 @@ bool ldki_editor_event_text(const LDKEvent *event, void *state)
   {
     return false;
   }
+  if (ldk_input_game_ui_has_text_focus() && ldki_editor_window_is_focused(editor, LDK_EDITOR_WINDOW_GAME))
+    return false;
   if (event->text_event.type == LDK_TEXT_EVENT_CHARACTER_INPUT)
   {
     if (editor->text_input_state.codepoint_count <

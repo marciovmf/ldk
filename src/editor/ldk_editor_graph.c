@@ -298,6 +298,21 @@ static bool s_editor_graph_add(LDKEditorGraphDemo *graph,
   graph->definitions[index] = (LDKScriptNode){.kind = kind};
   if (ldk_script_node_is_collection(kind))
     graph->definitions[index].variable_type = LDK_TYPE_COLLECTION_OF(LDK_FIELD_FLOAT);
+  if (kind == LDK_SCRIPT_NODE_UI_WINDOW)
+  {
+    snprintf(graph->definitions[index].string, sizeof(graph->definitions[index].string), "Window");
+    snprintf(graph->definitions[index].literals[1], LDK_SCRIPT_LITERAL_CAPACITY, "0,0,320,240");
+    snprintf(graph->definitions[index].literals[2], LDK_SCRIPT_LITERAL_CAPACITY, "true");
+  }
+  if (kind == LDK_SCRIPT_NODE_UI_PANEL)
+  {
+    snprintf(graph->definitions[index].string, sizeof(graph->definitions[index].string), "Panel");
+    snprintf(graph->definitions[index].literals[1], LDK_SCRIPT_LITERAL_CAPACITY, "true");
+  }
+  if (kind == LDK_SCRIPT_NODE_UI_FONT)
+    snprintf(graph->definitions[index].literals[1], LDK_SCRIPT_LITERAL_CAPACITY, "18");
+  if (kind == LDK_SCRIPT_NODE_UI_TEXT_COLOR)
+    snprintf(graph->definitions[index].literals[0], LDK_SCRIPT_LITERAL_CAPACITY, "4294967295");
   switch (kind)
   {
   case LDK_SCRIPT_NODE_SCENE_START:
@@ -766,6 +781,14 @@ static void s_editor_graph_functions_refresh(LDKEditorGraphDemo *graph)
           float width = s_editor_graph_widget_width(type);
           if (!output && width > 0.0f && node->width < 280.0f + width)
             node->width = 280.0f + width;
+        }
+      if (ldk_script_node_is_ui(definition->kind))
+        for (u32 p = LDK_SCRIPT_PIN_EXTRA_ARGUMENT; p < LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 2u; ++p)
+        {
+          LDKTypeRef type;
+          const char *name = ldk_script_builtin_pin_name(definition->kind, p, false);
+          if (name && ldk_script_node_pin_type(definition, p, false, &type))
+            s_editor_graph_function_pin(graph, i, p, name, type, false);
         }
       u32 count = ldk_script_node_variadic_count(definition);
       for (u32 p = 2; p < count && p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
@@ -2153,6 +2176,7 @@ static const char *s_editor_graph_builtin_category(LDKScriptNodeKind kind)
   if (kind == LDK_SCRIPT_NODE_PRINT) return "Debug";
   if (kind == LDK_SCRIPT_NODE_VARIABLE_GET || kind == LDK_SCRIPT_NODE_VARIABLE_SET) return "Variable Nodes";
   if (ldk_script_node_is_collection(kind)) return "Collections";
+  if (ldk_script_node_is_ui(kind)) return "Game UI";
   if (kind >= LDK_SCRIPT_NODE_BRANCH) return "Flow";
   if (kind >= LDK_SCRIPT_NODE_I32_TO_FLOAT) return "Conversions";
   if (kind >= LDK_SCRIPT_NODE_AND) return "Logic";
@@ -2162,6 +2186,7 @@ static const char *s_editor_graph_builtin_category(LDKScriptNodeKind kind)
 
 static const char *s_editor_graph_category(const LDKFunctionMeta *meta)
 {
+  if (meta->category && !strcmp(meta->category, "Game_UI")) return "Game UI";
   return meta->category && meta->category[0] ? meta->category : "Functions";
 }
 
@@ -2186,7 +2211,7 @@ static void s_editor_graph_catalog_nodes_show(LDKEditorGraphDemo *graph,
     LDKUIContext *ui, bool readonly, LDKEditorGraphCatalog *catalog)
 {
   const char *filter = catalog->filter;
-  static const char *builtin_groups[] = {"Events", "Constants", "Debug", "Flow", "Operators", "Comparisons", "Logic", "Conversions", "Variable Nodes", "Collections"};
+  static const char *builtin_groups[] = {"Events", "Constants", "Debug", "Flow", "Operators", "Comparisons", "Logic", "Conversions", "Variable Nodes", "Collections", "Game UI"};
   u32 matches = 0;
   ldk_ui_push_id_cstr(ui, "builtin_nodes");
   for (u32 g = 0; g < sizeof(builtin_groups) / sizeof(builtin_groups[0]); ++g)

@@ -192,8 +192,9 @@ static LDKUIId s_ui_window_id_make(
 {
   LDKUIId id;
 
+  bool stable = ctx && ctx->stable_next_item_id;
   id = s_ui_id_make_in_scope(ctx, (u32)LDK_UI_ITEM_WINDOW, item_index);
-  id = s_ui_id_hash_cstr(id, title);
+  if (!stable) id = s_ui_id_hash_cstr(id, title);
 
   if (ctx != NULL)
   {

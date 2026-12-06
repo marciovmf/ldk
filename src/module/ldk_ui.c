@@ -2168,6 +2168,7 @@ void ldk_ui_begin_frame(LDKUIContext *ctx, float delta,
   x_array_ldk_ui_window_stack_entry_clear(ctx->window_stack);
   ctx->next_disabled = false;
   ctx->next_focus = false;
+  ctx->stable_next_item_id = false;
   ctx->hot_id = ctx->next_hot_id;
   ctx->next_hot_id = 0;
   ctx->hit_order = 0;
