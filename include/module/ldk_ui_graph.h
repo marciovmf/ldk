@@ -105,6 +105,8 @@ extern "C"
     bool link_click_shift;
     u64 focus_ticks;
     LDKUIPoint focus_from, focus_to;
+    float focus_zoom_from, focus_zoom_to;
+    float focus_duration;
     bool pan_dragged;
     bool group_header_pressed;
     LDKUIPoint drag_origin;

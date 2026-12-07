@@ -463,6 +463,18 @@ static u32 s_ui_graph_link_at(LDKUIGraphNode *nodes, u32 node_count,
   return selected;
 }
 
+/* Start from the currently displayed transform, including during navigation. */
+static void s_ui_graph_animate_view(LDKUIGraphState *state,
+    LDKUIPoint pan, float zoom, float duration)
+{
+  state->focus_from = state->pan;
+  state->focus_to = pan;
+  state->focus_zoom_from = state->zoom;
+  state->focus_zoom_to = zoom;
+  state->focus_duration = duration;
+  state->focus_ticks = ldk_os_time_ticks_get();
+}
+
 /* Center the visible endpoint without changing the graph or its selection. */
 static void s_ui_graph_focus_link(LDKUIGraphState *state, LDKUIGraphNode *nodes,
     u32 count, const LDKUIGraphLink *links, u32 link_count, u32 link_id,
@@ -478,10 +490,9 @@ static void s_ui_graph_focus_link(LDKUIGraphState *state, LDKUIGraphNode *nodes,
     if (s_ui_graph_hidden(state, node) &&
         !s_ui_graph_group_rect(s_ui_graph_group_find(state, node->group_id),
             nodes, count, state, canvas, &rect)) return;
-    state->focus_from = state->pan;
-    state->focus_to = (LDKUIPoint){state->pan.x + clip.x + clip.w * 0.5f - rect.x - rect.w * 0.5f,
+    LDKUIPoint pan = {state->pan.x + clip.x + clip.w * 0.5f - rect.x - rect.w * 0.5f,
         state->pan.y + clip.y + clip.h * 0.5f - rect.y - rect.h * 0.5f};
-    state->focus_ticks = ldk_os_time_ticks_get();
+    s_ui_graph_animate_view(state, pan, state->zoom, 0.15f);
     return;
   }
 }
@@ -680,15 +691,16 @@ static void s_ui_graph_frame_node(LDKUIGraphState *state,
     LDKUIRect canvas, LDKUIRect clip)
 {
   state->fit_requested = false;
-  state->focus_ticks = 0;
   state->link_click_ticks = 0;
-  state->zoom = 1.0f;
-  LDKUIRect rect = s_ui_graph_node_rect(node, state, canvas);
+  LDKUIGraphState target = *state;
+  target.zoom = 1.0f;
+  LDKUIRect rect = s_ui_graph_node_rect(node, &target, canvas);
   if (s_ui_graph_hidden(state, node))
     s_ui_graph_group_rect(s_ui_graph_group_find(state, node->group_id),
-        nodes, node_count, state, canvas, &rect);
-  state->pan.x += clip.x + clip.w * 0.5f - rect.x - rect.w * 0.5f;
-  state->pan.y += clip.y + 24.0f - rect.y;
+        nodes, node_count, &target, canvas, &rect);
+  target.pan.x += clip.x + clip.w * 0.5f - rect.x - rect.w * 0.5f;
+  target.pan.y += clip.y + 24.0f - rect.y;
+  s_ui_graph_animate_view(state, target.pan, target.zoom, 0.20f);
 }
 
 /* Do not guess a branch when there is more than one eligible destination. */
@@ -809,6 +821,7 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
    * control owns keyboard input. Schematics also allows flow navigation
    * after a sidebar or toolbar control has taken item focus. */
   LDKKeyboardState *keyboard = (LDKKeyboardState *)ctx->keyboard;
+  bool animate_fit = false;
   bool canvas_focused = ctx->focused_id == id;
   bool text_editing = ctx->input_box_id != 0 && ctx->focused_id == ctx->input_box_id;
   bool flow_focused = state->window_flow_shortcuts && state->selected_node &&
@@ -858,7 +871,10 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
       if (selected)
         s_ui_graph_frame_node(state, nodes, node_count, node, canvas, clip);
       else
+      {
         state->fit_requested = true;
+        animate_fit = true;
+      }
     }
     else if (!shift && selected && (forward || reverse))
     {
@@ -924,20 +940,33 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
         bottom = fmaxf(bottom, r.y+r.h);
       }
       float w = fmaxf(1.0f, right - left), h = fmaxf(1.0f, bottom - top);
-      state->zoom = s_ui_clampf(fminf(fmaxf(1.0f, clip.w - 48.0f) / w,
+      float zoom = s_ui_clampf(fminf(fmaxf(1.0f, clip.w - 48.0f) / w,
           fmaxf(1.0f, clip.h - 48.0f) / h), S_GRAPH_MIN_ZOOM, 2.0f);
-      state->pan.x = clip.x - canvas.x + (clip.w - w * state->zoom) * 0.5f - left * state->zoom;
-      state->pan.y = clip.y - canvas.y + (clip.h - h * state->zoom) * 0.5f - top * state->zoom;
+      LDKUIPoint pan = {clip.x - canvas.x + (clip.w - w * zoom) * 0.5f - left * zoom,
+          clip.y - canvas.y + (clip.h - h * zoom) * 0.5f - top * zoom};
+      if (animate_fit)
+        s_ui_graph_animate_view(state, pan, zoom, 0.20f);
+      else
+      {
+        state->zoom = zoom;
+        state->pan = pan;
+      }
     }
   }
   if (state->focus_ticks)
   {
     float t = s_ui_clampf((float)(ldk_os_time_ticks_interval_get_seconds(
-        state->focus_ticks, ldk_os_time_ticks_get()) / 0.15), 0.0f, 1.0f);
+        state->focus_ticks, ldk_os_time_ticks_get()) / state->focus_duration), 0.0f, 1.0f);
     float smooth = t * t * (3.0f - 2.0f * t);
     state->pan.x = state->focus_from.x + (state->focus_to.x - state->focus_from.x) * smooth;
     state->pan.y = state->focus_from.y + (state->focus_to.y - state->focus_from.y) * smooth;
-    if (t >= 1.0f) state->focus_ticks = 0;
+    state->zoom = state->focus_zoom_from + (state->focus_zoom_to - state->focus_zoom_from) * smooth;
+    if (t >= 1.0f)
+    {
+      state->pan = state->focus_to;
+      state->zoom = state->focus_zoom_to;
+      state->focus_ticks = 0;
+    }
   }
   if (!disabled)
     s_ui_add_hit_candidate(ctx, id, canvas, clip);
@@ -980,7 +1009,7 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
     u64 now = ldk_os_time_ticks_get();
     bool escape_key = ctx->keyboard && ldk_os_keyboard_key_down(
         (LDKKeyboardState *)ctx->keyboard, LDK_KEYCODE_ESCAPE);
-    if (escape_key || left_down) state->focus_ticks = 0;
+    if (escape_key || (left_down && over)) state->focus_ticks = 0;
     if (escape_key || shift || (left_down && (!hot || ctx->active_id != 0)))
       state->node_click_ticks = 0;
     if (escape_key || (left_down && (!hot || ctx->active_id != 0)))
