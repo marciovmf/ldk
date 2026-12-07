@@ -41,7 +41,7 @@ static bool s_editor_graph_pin_type(LDKEditorGraphDemo *graph,
       ldk_script_node_pin_type(&graph->definitions[i], ref.pin, output, type);
 }
 
-#include "../editor/ldk_editor_graph_layout.h"
+#include "../editor/graph/ldk_editor_graph_layout.h"
 
 static const LDKUIGraphPin s_exec_pins[] = {
     {.id = LDK_SCRIPT_PIN_EXEC_IN, .execution = true},

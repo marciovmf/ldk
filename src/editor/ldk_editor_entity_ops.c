@@ -2,7 +2,7 @@
 #include "ldk_editor_console.h"
 #include "ldk_editor_entity_ops.h"
 #include "ldk_editor_hierarchy_viewer.h"
-#include "ldk_editor_scene_ops.h"
+#include "scene/ldk_editor_scene_ops.h"
 #include <ldk_scene.h>
 #include <component/ldk_transform.h>
 #include <module/ldk_ecs.h>

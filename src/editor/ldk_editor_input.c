@@ -1,13 +1,13 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_camera.h"
-#include "ldk_editor_dock.h"
+#include "dock/ldk_editor_dock.h"
 #include "ldk_editor_entity_ops.h"
-#include "ldk_editor_file_explorer.h"
+#include "file_explorer/ldk_editor_file_explorer.h"
 #include "ldk_editor_hierarchy_viewer.h"
 #include "ldk_editor_input.h"
 #include "ldk_editor_play.h"
-#include "ldk_editor_project.h"
-#include "ldk_editor_scene_ops.h"
+#include "project/ldk_editor_project.h"
+#include "scene/ldk_editor_scene_ops.h"
 #include <ldk_os.h>
 #include <module/ldk_ecs.h>
 #include <math.h>

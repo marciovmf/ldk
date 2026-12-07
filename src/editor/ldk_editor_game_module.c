@@ -3,7 +3,7 @@
 #include "ldk_editor_game_module.h"
 #include "ldk_editor_asset_registry.h"
 #include "ldk_editor_callbacks_internal.h"
-#include "ldk_editor_scene_ops.h"
+#include "scene/ldk_editor_scene_ops.h"
 #include <ldk_os.h>
 #include <ldk_scene.h>
 #include <module/ldk_ecs.h>

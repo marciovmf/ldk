@@ -347,7 +347,7 @@ outputs; Trigger Event has corresponding inputs. Connect the execution pins
 as well as the data pins. Event parameters are only available during the
 matching OnEvent execution. Success is available only after Trigger Event
 executes. The node combo and pins are derived from metadata; adding an event
-requires no Graph Editor or interpreter changes. A signature change may require
+requires no Schematics or interpreter changes. A signature change may require
 reconfiguring the affected nodes. A graph may contain several entry points
 for the same event.
 

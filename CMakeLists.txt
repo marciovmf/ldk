@@ -939,8 +939,8 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_editor_input.c
     src/editor/ldk_editor_play.h
     src/editor/ldk_editor_play.c
-    src/editor/ldk_editor_project.h
-    src/editor/ldk_editor_project.c
+    src/editor/project/ldk_editor_project.h
+    src/editor/project/ldk_editor_project.c
     src/editor/ldk_editor_asset_registry.h
     src/editor/ldk_editor_asset_registry.c
     include/editor/ldk_editor.h
@@ -951,37 +951,37 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_editor_statusbar.c
     src/editor/ldk_editor_toolbar.h
     src/editor/ldk_editor_toolbar.c
-    src/editor/ldk_editor_scene_viewer.h
-    src/editor/ldk_editor_scene_viewer.c
-    src/editor/ldk_editor_undo.h
-    src/editor/ldk_editor_undo.c
+    src/editor/scene/ldk_editor_scene_viewer.h
+    src/editor/scene/ldk_editor_scene_viewer.c
+    src/editor/undo/ldk_editor_undo.h
+    src/editor/undo/ldk_editor_undo.c
     src/editor/ldk_editor_settings.h
     src/editor/ldk_editor_settings.c
-    src/editor/ldk_editor_project_options.h
-    src/editor/ldk_editor_project_options.c
-    src/editor/ldk_editor_project_window.h
-    src/editor/ldk_editor_project_window.c
-    src/editor/ldk_editor_project_create.h
-    src/editor/ldk_editor_project_create.c
-    src/editor/ldk_editor_scene_ops.h
-    src/editor/ldk_editor_scene_ops.c
-    src/editor/ldk_editor_scene_apply.h
-    src/editor/ldk_editor_scene_apply.c
-    src/editor/ldk_editor_scene_catalog.h
-    src/editor/ldk_editor_scene_catalog.c
+    src/editor/project/ldk_editor_project_options.h
+    src/editor/project/ldk_editor_project_options.c
+    src/editor/project/ldk_editor_project_window.h
+    src/editor/project/ldk_editor_project_window.c
+    src/editor/project/ldk_editor_project_create.h
+    src/editor/project/ldk_editor_project_create.c
+    src/editor/scene/ldk_editor_scene_ops.h
+    src/editor/scene/ldk_editor_scene_ops.c
+    src/editor/scene/ldk_editor_scene_apply.h
+    src/editor/scene/ldk_editor_scene_apply.c
+    src/editor/scene/ldk_editor_scene_catalog.h
+    src/editor/scene/ldk_editor_scene_catalog.c
     src/editor/ldk_editor_package_catalog.h
     src/editor/ldk_editor_package_catalog.c
     src/editor/ldk_editor_theme.h
     src/editor/ldk_editor_theme.c
-    src/editor/ldk_editor_dock.h
-    src/editor/ldk_editor_dock.c
-    src/editor/ldk_editor_dock_private.h
-    src/editor/ldk_editor_dock_layout.c
-    src/editor/ldk_editor_dock_windows.c
+    src/editor/dock/ldk_editor_dock.h
+    src/editor/dock/ldk_editor_dock.c
+    src/editor/dock/ldk_editor_dock_private.h
+    src/editor/dock/ldk_editor_dock_layout.c
+    src/editor/dock/ldk_editor_dock_windows.c
     src/editor/ldk_editor_animation.h
     src/editor/ldk_editor_animation.c
-    src/editor/ldk_editor_graph.h
-    src/editor/ldk_editor_graph.c
+    src/editor/schematics/ldk_editor_schematics.h
+    src/editor/schematics/ldk_editor_schematics.c
     src/editor/ldk_editor_value.h
     src/editor/ldk_editor_value.c
     src/editor/ldk_editor_texture_atlas.h
@@ -998,24 +998,24 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_editor_console.c
     src/editor/ldk_editor_color_picker.h
     src/editor/ldk_editor_color_picker.c
-    src/editor/ldk_editor_inspector.h
-    src/editor/ldk_editor_inspector.c
-    src/editor/ldk_editor_inspector_private.h
-    src/editor/ldk_editor_inspector_property.c
-    src/editor/ldk_editor_inspector_asset.c
-    src/editor/ldk_editor_inspector_material.c
-    src/editor/ldk_editor_inspector_mesh_instances.c
-    src/editor/ldk_editor_undo_property.h
-    src/editor/ldk_editor_undo_property.c
+    src/editor/inspector/ldk_editor_inspector.h
+    src/editor/inspector/ldk_editor_inspector.c
+    src/editor/inspector/ldk_editor_inspector_private.h
+    src/editor/inspector/ldk_editor_inspector_property.c
+    src/editor/inspector/ldk_editor_inspector_asset.c
+    src/editor/inspector/ldk_editor_inspector_material.c
+    src/editor/inspector/ldk_editor_inspector_mesh_instances.c
+    src/editor/undo/ldk_editor_undo_property.h
+    src/editor/undo/ldk_editor_undo_property.c
     src/editor/ldk_editor_asset_field.h
     src/editor/ldk_editor_asset_field.c
     src/editor/ldk_editor_callbacks.c
-    src/editor/ldk_editor_file_explorer.h
-    src/editor/ldk_editor_file_explorer.c
-    src/editor/ldk_editor_file_explorer_private.h
-    src/editor/ldk_editor_file_explorer_thumbnail.c
-    src/editor/ldk_editor_file_explorer_directory_cache.c
-    src/editor/ldk_editor_file_explorer_file_ops.c
+    src/editor/file_explorer/ldk_editor_file_explorer.h
+    src/editor/file_explorer/ldk_editor_file_explorer.c
+    src/editor/file_explorer/ldk_editor_file_explorer_private.h
+    src/editor/file_explorer/ldk_editor_file_explorer_thumbnail.c
+    src/editor/file_explorer/ldk_editor_file_explorer_directory_cache.c
+    src/editor/file_explorer/ldk_editor_file_explorer_file_ops.c
     src/editor/ldk_editor_hierarchy_viewer.h
     src/editor/ldk_editor_hierarchy_viewer.c
     src/editor/ldk_editor_profiler.h
@@ -1155,8 +1155,8 @@ endif()
 
 # --- TESTS ------------------------------------------------------------------
 if (OPTION_BUILD_TESTS AND TARGET ldk)
-  ldk_test_build(TARGET test_ldk_editor_graph_layout SOURCES src/tests/test_ldk_editor_graph_layout.c)
-  ldk_test_build(TARGET test_ldk_editor_undo SOURCES src/tests/test_ldk_editor_undo.c src/editor/ldk_editor_undo.c)
+  ldk_test_build(TARGET test_ldk_editor_schematics_layout SOURCES src/tests/test_ldk_editor_schematics_layout.c)
+  ldk_test_build(TARGET test_ldk_editor_undo SOURCES src/tests/test_ldk_editor_undo.c src/editor/undo/ldk_editor_undo.c)
   target_include_directories(test_ldk_editor_undo PRIVATE "${LDK_ROOT_DIR}/src/editor")
   ldk_test_build(TARGET test_stdx_hashtable SOURCES src/tests/test_stdx_hashtable.c)
   ldk_test_build(TARGET test_module_entity SOURCES src/tests/test_ldk_entity.c)

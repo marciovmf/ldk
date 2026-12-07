@@ -3,8 +3,8 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_console.h"
 #include "ldk_editor_font.h"
-#include "ldk_editor_inspector.h"
-#include "ldk_editor_scene_ops.h"
+#include "inspector/ldk_editor_inspector.h"
+#include "scene/ldk_editor_scene_ops.h"
 #include "ldk_os.h"
 #include <module/ldk_ui.h>
 #include <stdx/stdx_ini.h>

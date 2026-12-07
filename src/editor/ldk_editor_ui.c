@@ -1,7 +1,7 @@
 #include <module/ldk_asset_source.h>
 #include "ldk_editor_color_picker.h"
 #include "ldk_editor_internal.h"
-#include "ldk_editor_file_explorer.h"
+#include "file_explorer/ldk_editor_file_explorer.h"
 #include "ldk_editor_ui.h"
 #include "ldk_ui_drag_n_drop.h"
 #include "ldk_os.h"

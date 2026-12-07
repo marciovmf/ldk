@@ -3,8 +3,8 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_console.h"
 #include "ldk_editor_hierarchy_viewer.h"
-#include "ldk_editor_graph.h"
-#include "ldk_editor_scene_ops.h"
+#include "schematics/ldk_editor_schematics.h"
+#include "scene/ldk_editor_scene_ops.h"
 #include <component/ldk_transform.h>
 #include <module/ldk_scenegraph.h>
 #include <module/ldk_scene_manager.h>
@@ -531,7 +531,7 @@ static void s_editor_hierarchy_scripts_draw(
   ldk_ui_begin_disabled(ui, !can_edit || properties->script_count >= LDK_SCENE_SCRIPT_CAPACITY);
   if (ldk_ui_widget_icon_button(
           ui, ADD_SCRIPT_BUTTON, add_icon, NULL, add_button_rect) &&
-      ldki_editor_graph_scene_attach(editor))
+      ldki_editor_schematics_scene_attach(editor))
   {
     scripts_expanded = true;
     properties = ldk_scene_properties_get();
@@ -563,14 +563,14 @@ static void s_editor_hierarchy_scripts_draw(
 
     if (can_edit && (script_result & LDK_UI_TREE_NODE_RESULT_CLICKED))
     {
-      (void)ldki_editor_graph_open(editor, reference.buf);
+      (void)ldki_editor_schematics_open(editor, reference.buf);
     }
 
     ldk_ui_set_next_disabled(ui, !can_edit);
     ldk_ui_set_next_size(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT),
         ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
     bool removed = ldk_ui_icon_button(ui, delete_icon, NULL) && can_edit &&
-        ldki_editor_graph_scene_detach(editor, i);
+        ldki_editor_schematics_scene_detach(editor, i);
     ldk_ui_end_horizontal(ui);
     ldk_ui_pop_id(ui);
     if (removed) break;
