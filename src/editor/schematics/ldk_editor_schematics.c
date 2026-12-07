@@ -26,7 +26,7 @@
 
 static const LDKUIGraphPin s_start_pins[] = {
     {.id = LDK_SCRIPT_PIN_EXEC_OUT, .label = "Exec",
-        .color = S_SCHEMATICS_EXEC_COLOR, .output = true, .execution = true, .primary_execution = true},
+        .color = S_SCHEMATICS_EXEC_COLOR, .output = true, .execution = true},
 };
 static const LDKUIGraphPin s_float_pins[] = {
     {LDK_SCRIPT_PIN_FLOAT_OUT, "Value", S_SCHEMATICS_FLOAT_COLOR, true},
@@ -43,7 +43,7 @@ static const LDKUIGraphPin s_print_pins[] = {
     {.id = LDK_SCRIPT_PIN_EXEC_IN, .label = "Exec",
         .color = S_SCHEMATICS_EXEC_COLOR, .execution = true},
     {.id = LDK_SCRIPT_PIN_EXEC_OUT, .label = "Then",
-        .color = S_SCHEMATICS_EXEC_COLOR, .output = true, .execution = true, .primary_execution = true},
+        .color = S_SCHEMATICS_EXEC_COLOR, .output = true, .execution = true},
     {LDK_SCRIPT_PIN_FLOAT_A, "Value", S_SCHEMATICS_FLOAT_COLOR, false},
 };
 
@@ -721,8 +721,7 @@ static void s_editor_schematics_function_pin(LDKEditorSchematics *graph, u32 ind
         s_editor_schematics_type_name(type));
   graph->function_pins[index][p] = (LDKUIGraphPin){.id = id, .label = label,
       .color = s_editor_schematics_type_color(type), .output = output,
-      .execution = type == LDK_FIELD_VOID,
-      .primary_execution = output && type == LDK_FIELD_VOID && id == LDK_SCRIPT_PIN_EXEC_OUT};
+      .execution = type == LDK_FIELD_VOID};
   if (!output && !s_editor_schematics_pin_connected(graph, node->id, id))
     graph->function_pins[index][p].widget_width = s_editor_schematics_widget_width(type);
 }
@@ -3149,6 +3148,7 @@ void ldki_editor_schematics_window_show(LDKEditor *opaque_editor, void *data)
           state == LDK_SCRIPT_DEBUG_EXECUTED ? ui->theme.colors[LDK_UI_COLOR_ICON_SUCCESS] : 0;
     }
     ldk_ui_set_next_height(ui, ldk_ui_px(canvas_height));
+    graph->view.window_flow_shortcuts = true;
     graph->view.mouse_window = editor->camera_navigation_captured ? NULL : editor->window;
     graph->view.mouse_scale = editor->ui_frame_scale;
     LDKUIGraphGroup *groups = graph->group_count ? x_arena_alloc(ui->frame_arena,

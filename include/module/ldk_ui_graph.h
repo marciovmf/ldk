@@ -29,7 +29,6 @@ extern "C"
     bool output;
     float widget_width; /* optional inline input widget, in graph units */
     bool execution; /* Semantic execution pin, independent of color. */
-    bool primary_execution; /* Default forward flow output, independent of label. */
   } LDKUIGraphPin;
 
   typedef struct LDKUIGraphNode
@@ -97,6 +96,8 @@ extern "C"
     LDKUIPoint branch_last_click;
     LDKUIId branch_canvas_id;
     bool fit_requested;
+    bool window_flow_shortcuts; /* Allow flow navigation with a selected node in the focused window. */
+    u32 flow_output_prefix; /* One-based execution output index; zero means default. */
     u32 focus_node_requested; /* Nonzero node ID to select and frame on next draw. */
     u32 link_click_id;
     u64 link_click_ticks;

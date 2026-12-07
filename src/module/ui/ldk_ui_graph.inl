@@ -145,6 +145,7 @@ static void s_ui_graph_select_one(LDKUIGraphState *state, LDKUIGraphNode *nodes,
   state->box_selection = false;
   state->selected_group = 0;
   state->selected_node = id;
+  state->flow_output_prefix = 0;
   state->selected_link = 0;
 }
 
@@ -526,6 +527,7 @@ static void s_ui_graph_cancel(LDKUIContext *ctx, LDKUIGraphState *state)
   if (state->capture_id && ctx->active_id == state->capture_id)
     ctx->active_id = 0;
   state->capture_id = 0;
+  state->flow_output_prefix = 0;
   state->group_header_pressed = false;
   state->node_press_id = 0;
   state->interaction = LDK_UI_GRAPH_IDLE;
@@ -692,8 +694,21 @@ static void s_ui_graph_frame_node(LDKUIGraphState *state,
 /* Do not guess a branch when there is more than one eligible destination. */
 static LDKUIGraphNode *s_ui_graph_flow_neighbor(LDKUIGraphState *state,
     LDKUIGraphNode *nodes, u32 count, const LDKUIGraphLink *links,
-    u32 link_count, u32 id, bool reverse, LDKUIRect canvas)
+    u32 link_count, u32 id, bool reverse, u32 output_index, LDKUIRect canvas)
 {
+  u32 output_pin = 0;
+  if (!reverse)
+  {
+    LDKUIGraphNode *node = s_ui_graph_node_find(nodes, count, id);
+    if (!node || !output_index) return NULL;
+    for (u32 p = 0; p < node->pin_count; ++p)
+      if (node->pins[p].execution && node->pins[p].output && --output_index == 0)
+      {
+        output_pin = node->pins[p].id;
+        break;
+      }
+    if (!output_pin) return NULL;
+  }
   LDKUIGraphNode *neighbor = NULL;
   for (u32 i = 0; i < link_count; ++i)
   {
@@ -704,7 +719,7 @@ static LDKUIGraphNode *s_ui_graph_flow_neighbor(LDKUIGraphState *state,
     const LDKUIGraphPin *b = s_ui_graph_pin_find(nodes, count,
         link->to, state, canvas, NULL, NULL);
     if (!a || !b || !a->execution || !b->execution || !a->output || b->output ||
-        (!reverse && !a->primary_execution)) continue;
+        (!reverse && link->from.pin != output_pin)) continue;
     LDKUIGraphNode *candidate = s_ui_graph_node_find(nodes, count,
         reverse ? link->from.node : link->to.node);
     if (!candidate) continue;
@@ -748,6 +763,7 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
   if (state->branch_canvas_id != id)
   {
     state->branch_canvas_id = id;
+    state->flow_output_prefix = 0;
     state->node_press_id = 0;
     state->node_click_ticks = 0;
     state->branch_click_node = 0;
@@ -789,10 +805,16 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
       }
     }
   }
-  /* Inline controls own keyboard input while they have focus. */
+  /* A text selection owner can outlive text focus. Only a focused text
+   * control owns keyboard input. Schematics also allows flow navigation
+   * after a sidebar or toolbar control has taken item focus. */
   LDKKeyboardState *keyboard = (LDKKeyboardState *)ctx->keyboard;
+  bool canvas_focused = ctx->focused_id == id;
+  bool text_editing = ctx->input_box_id != 0 && ctx->focused_id == ctx->input_box_id;
+  bool flow_focused = state->window_flow_shortcuts && state->selected_node &&
+      ctx->current_window && ctx->focused_window_id == ctx->current_window->id;
   if (!disabled && keyboard && state->interaction == LDK_UI_GRAPH_IDLE &&
-      ctx->focused_id == id && !ctx->input_box_id && !ctx->active_id &&
+      (canvas_focused || flow_focused) && !text_editing && !ctx->active_id &&
       (!ctx->current_window || ctx->focused_window_id == ctx->current_window->id) &&
       (!ctx->open_popups || x_array_ldk_ui_id_is_empty(ctx->open_popups)) &&
       !ldk_os_keyboard_key_is_pressed(keyboard, LDK_KEYCODE_CONTROL) &&
@@ -801,26 +823,75 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
     bool shift = ldk_os_keyboard_key_is_pressed(keyboard, LDK_KEYCODE_SHIFT);
     LDKUIGraphNode *node = s_ui_graph_node_find(nodes, node_count, state->selected_node);
     bool selected = node && s_ui_graph_selected(state, node);
-    if (!shift && ldk_os_keyboard_key_down(keyboard, LDK_KEYCODE_F))
+    bool forward = ldk_os_keyboard_key_down(keyboard, LDK_KEYCODE_J);
+    bool reverse = ldk_os_keyboard_key_down(keyboard, LDK_KEYCODE_K);
+    LDKMouseState *shortcut_mouse = (LDKMouseState *)ctx->mouse;
+    if (shift || !selected || (shortcut_mouse &&
+        (ldk_os_mouse_button_down(shortcut_mouse, LDK_MOUSE_BUTTON_LEFT) ||
+         ldk_os_mouse_button_down(shortcut_mouse, LDK_MOUSE_BUTTON_RIGHT) ||
+         ldk_os_mouse_button_down(shortcut_mouse, LDK_MOUSE_BUTTON_MIDDLE))))
+      state->flow_output_prefix = 0;
+    else
     {
+      /* A prefix is a pin ordinal, not a repeat count. Cancel on other keys. */
+      for (u32 key = 0; key < LDK_NUM_KEYCODES; ++key)
+        if (key != LDK_KEYCODE_J &&
+            !(key >= LDK_KEYCODE_0 && key <= LDK_KEYCODE_9) &&
+            !(key >= LDK_KEYCODE_NUMPAD0 && key <= LDK_KEYCODE_NUMPAD9) &&
+            ldk_os_keyboard_key_down(keyboard, (LDKKeycode)key))
+          state->flow_output_prefix = 0;
+      for (u32 digit = 0; digit <= 9; ++digit)
+        if (ldk_os_keyboard_key_down(keyboard, (LDKKeycode)(LDK_KEYCODE_0 + digit)) ||
+            ldk_os_keyboard_key_down(keyboard, (LDKKeycode)(LDK_KEYCODE_NUMPAD0 + digit)))
+        {
+          /* Saturate rather than wrapping a large invalid ordinal. */
+          if (state->flow_output_prefix <= (0xffffffffu - digit) / 10u)
+            state->flow_output_prefix = state->flow_output_prefix * 10u + digit;
+          else
+            state->flow_output_prefix = 0xffffffffu;
+        }
+    }
+    if (canvas_focused && !shift && ldk_os_keyboard_key_down(keyboard, LDK_KEYCODE_F))
+    {
+      state->flow_output_prefix = 0;
       state->node_click_ticks = 0;
       if (selected)
         s_ui_graph_frame_node(state, nodes, node_count, node, canvas, clip);
       else
         state->fit_requested = true;
     }
-    else if (selected && ldk_os_keyboard_key_down(keyboard, LDK_KEYCODE_N))
+    else if (!shift && selected && (forward || reverse))
     {
+      u32 output_index = state->flow_output_prefix ? state->flow_output_prefix : 1u;
+      state->flow_output_prefix = 0;
       state->node_click_ticks = 0;
       LDKUIGraphNode *neighbor = s_ui_graph_flow_neighbor(state, nodes,
-          node_count, links, link_count, node->id, shift, canvas);
+          node_count, links, link_count, node->id, reverse, output_index, canvas);
       if (neighbor)
       {
         s_ui_graph_select_one(state, nodes, node_count, neighbor->id);
-        s_ui_graph_frame_node(state, nodes, node_count, neighbor, canvas, clip);
+        LDKUIRect rect = s_ui_graph_node_rect(neighbor, state, canvas);
+        bool visible = state->zoom == 1.0f && !s_ui_graph_hidden(state, neighbor) &&
+            rect.x >= clip.x && rect.y >= clip.y &&
+            rect.x + rect.w <= clip.x + clip.w &&
+            rect.y + rect.h <= clip.y + clip.h;
+        if (visible)
+        {
+          state->fit_requested = false;
+          state->focus_ticks = 0;
+          state->link_click_ticks = 0;
+        }
+        else
+          s_ui_graph_frame_node(state, nodes, node_count, neighbor, canvas, clip);
+        ctx->focused_id = id;
+        if (ctx->current_window)
+          ctx->current_window->focused_id = id;
+        ctx->input_box_id = 0;
       }
     }
   }
+  else
+    state->flow_output_prefix = 0;
   if (state->fit_requested)
   {
     state->node_click_ticks = 0;
