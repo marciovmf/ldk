@@ -241,6 +241,8 @@ static bool s_renderer_material_resolve_internal(LDKRenderer *renderer,
     desc.specular = material_desc->surface.specular;
     desc.shininess = material_desc->surface.shininess;
     desc.emission = material_desc->surface.emission;
+    desc.normal_strength = material_desc->surface.normal_strength;
+    desc.emission_color = material_desc->surface.emission_color;
   }
 
   /* Reuse a material with identical authored parameters and resolved GPU
@@ -806,6 +808,7 @@ static bool s_renderer_material_desc_is_valid(
   return isfinite(desc->specular) && desc->specular >= 0.0f &&
          isfinite(desc->shininess) && desc->shininess >= 0.0f &&
          isfinite(desc->emission) && desc->emission >= 0.0f &&
+         isfinite(desc->normal_strength) && desc->normal_strength >= 0.0f &&
          isfinite(desc->vegetation_curvature) &&
          desc->vegetation_curvature >= 0.0f &&
          isfinite(desc->vegetation_wind_strength) &&
@@ -865,6 +868,9 @@ LDKResourceMaterial ldk_renderer_material_create(
   resource->desc.shininess =
       lit && desc->shininess != 0.0f ? desc->shininess : 32.0f;
   resource->desc.emission = lit ? desc->emission : 0.0f;
+  resource->desc.normal_strength = lit && desc->normal_strength != 0.0f
+      ? desc->normal_strength : 1.0f;
+  resource->desc.emission_color = lit ? desc->emission_color : 0u;
   resource->desc.vegetation_curvature = desc->vegetation_curvature;
   resource->desc.vegetation_wind_strength = desc->vegetation_wind_strength;
   resource->desc.vegetation_wind_speed = desc->vegetation_wind_speed;

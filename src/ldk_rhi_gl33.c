@@ -2066,6 +2066,12 @@ static char const* ldk_rhi_gl33_builtin_shader_source(u32 shader, u32 stage)
     return LDK_RHI_GL33_SKYBOX_PASS_FRAGMENT_SHADER;
   }
 
+  if (shader == LDK_SHADER_SSAO_PASS &&
+      stage == LDK_RHI_SHADER_STAGE_FRAGMENT)
+  {
+    return LDK_RHI_GL33_SSAO_PASS_FRAGMENT_SHADER;
+  }
+
   if (shader == LDK_SHADER_BLOOM_EXTRACT_PASS &&
       stage == LDK_RHI_SHADER_STAGE_FRAGMENT)
   {

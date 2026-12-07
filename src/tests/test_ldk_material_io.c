@@ -73,6 +73,19 @@ static int test_material_io_round_trip(void)
       "  material_emission: 0.5\n") == 0);
   ASSERT_TRUE(s_read(out->data, &context, &loaded, &result));
   ASSERT_TRUE(ldk_material_desc_equal(&desc, &loaded));
+  ASSERT_TRUE(s_read("material:\n  material_type: 4\n"
+      "  material_normal_strength: 0.5\n"
+      "  material_emission_color: 0x112233ff\n", &context, &loaded, &result));
+  ASSERT_EQ(loaded.surface.normal_strength, 0.5f);
+  ASSERT_EQ(loaded.surface.emission_color, 0x112233ffu);
+  XStrBuilder *custom = x_strbuilder_create();
+  ASSERT_TRUE(custom != NULL);
+  x_strbuilder_append(custom, "material:\n");
+  ASSERT_TRUE(ldk_material_desc_write(&context, &loaded, custom, 1, &result));
+  ASSERT_TRUE(s_read(custom->data, &context, &desc, &result));
+  ASSERT_TRUE(ldk_material_desc_equal(&desc, &loaded));
+  ASSERT_EQ(ldk_material_desc_hash(&desc), ldk_material_desc_hash(&loaded));
+  x_strbuilder_destroy(custom);
   x_strbuilder_destroy(out);
   return 0;
 }

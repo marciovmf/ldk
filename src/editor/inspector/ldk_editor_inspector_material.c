@@ -724,18 +724,37 @@ static bool s_editor_material_desc_editor(LDKEditorContext *editor,
     }
     ldk_ui_end_horizontal(ui);
 
-    s_editor_material_row_begin(editor, "Shininess");
+    s_editor_material_row_begin(editor, "Roughness");
     float shininess =
         desc->surface.shininess == 0.0f ? 32.0f : desc->surface.shininess;
+    float roughness = sqrtf(2.0f / (shininess + 2.0f));
     ldk_ui_begin_disabled(ui, readonly);
-    float next_shininess = ldk_ui_slider_input(ui, shininess, 1.0f, 256.0f);
+    float next_roughness = ldk_ui_slider_input(ui, roughness,
+        sqrtf(2.0f / 258.0f), sqrtf(2.0f / 3.0f));
     ldk_ui_end_disabled(ui);
-    if (!readonly && next_shininess != shininess)
+    if (!readonly && next_roughness != roughness)
     {
-      desc->surface.shininess = next_shininess;
+      desc->surface.shininess =
+          2.0f / (next_roughness * next_roughness) - 2.0f;
       changed = true;
     }
     ldk_ui_end_horizontal(ui);
+
+    if (textured)
+    {
+      s_editor_material_row_begin(editor, "Normal Strength");
+      float strength = desc->surface.normal_strength == 0.0f
+          ? 1.0f : desc->surface.normal_strength;
+      ldk_ui_begin_disabled(ui, readonly);
+      float next_strength = ldk_ui_slider_input(ui, strength, 0.01f, 2.0f);
+      ldk_ui_end_disabled(ui);
+      if (!readonly && next_strength != strength)
+      {
+        desc->surface.normal_strength = next_strength;
+        changed = true;
+      }
+      ldk_ui_end_horizontal(ui);
+    }
 
     s_editor_material_row_begin(editor, "Emission");
     ldk_ui_begin_disabled(ui, readonly);
@@ -748,6 +767,29 @@ static bool s_editor_material_desc_editor(LDKEditorContext *editor,
       changed = true;
     }
     ldk_ui_end_horizontal(ui);
+
+    s_editor_material_row_begin(editor, "Custom Emission Color");
+    bool custom_emission = desc->surface.emission_color != 0u;
+    ldk_ui_begin_disabled(ui, readonly);
+    bool next_custom_emission = ldk_ui_toggle(ui, custom_emission);
+    ldk_ui_end_disabled(ui);
+    if (!readonly && next_custom_emission != custom_emission)
+    {
+      desc->surface.emission_color = next_custom_emission ? 0xffffffffu : 0u;
+      changed = true;
+    }
+    ldk_ui_end_horizontal(ui);
+    if (desc->surface.emission_color != 0u)
+    {
+      s_editor_material_row_begin(editor, "Emission Color");
+      rgba32 emission_color = desc->surface.emission_color;
+      if (ldki_editor_color_field(editor, &emission_color, readonly) && !readonly)
+      {
+        desc->surface.emission_color = emission_color | 0xffu;
+        changed = true;
+      }
+      ldk_ui_end_horizontal(ui);
+    }
   }
 
   if (textured || lit)

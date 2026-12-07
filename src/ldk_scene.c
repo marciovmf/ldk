@@ -1544,6 +1544,8 @@ static bool s_mesh_material_field_name(const char *name)
       "material_specular",
       "material_shininess",
       "material_emission",
+      "material_normal_strength",
+      "material_emission_color",
       "material_normal_map",
       "material_specular_map",
       "material_texture_slots",

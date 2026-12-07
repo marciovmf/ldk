@@ -102,6 +102,8 @@ static int test_material_defaults(void)
     ASSERT_EQ(desc.surface.specular, 0.0f);
     ASSERT_EQ(desc.surface.shininess, 32.0f);
     ASSERT_EQ(desc.surface.emission, 0.0f);
+    ASSERT_EQ(desc.surface.normal_strength, 1.0f);
+    ASSERT_EQ(desc.surface.emission_color, 0u);
     ASSERT_EQ(desc.surface.normal_map.h.index, X_HPOOL_NULL_INDEX);
     ASSERT_EQ(desc.surface.normal_map.h.version, 0u);
     ASSERT_EQ(desc.surface.specular_map.h.index, X_HPOOL_NULL_INDEX);
@@ -182,6 +184,8 @@ static int test_material_equality(void)
   a.surface.specular = b.surface.specular = 0.0f;
   a.surface.shininess = b.surface.shininess = 32.0f;
   a.surface.emission = b.surface.emission = 0.0f;
+  a.surface.normal_strength = b.surface.normal_strength = 1.0f;
+  a.surface.emission_color = b.surface.emission_color = 0u;
   a.surface.normal_map.h = b.surface.normal_map.h = x_handle_null();
   a.surface.specular_map.h = b.surface.specular_map.h = x_handle_null();
 
@@ -193,6 +197,11 @@ static int test_material_equality(void)
   ASSERT_TRUE(ldk_material_desc_equal(&a, &b));
   ASSERT_EQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
   b.surface.shininess = a.surface.shininess;
+  b.surface.normal_strength = 0.0f;
+  ASSERT_TRUE(ldk_material_desc_is_valid(&b));
+  ASSERT_TRUE(ldk_material_desc_equal(&a, &b));
+  ASSERT_EQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
+  b.surface.normal_strength = a.surface.normal_strength;
   b.surface.specular = -0.0f;
   b.surface.emission = -0.0f;
   ASSERT_TRUE(ldk_material_desc_equal(&a, &b));
@@ -218,6 +227,14 @@ static int test_material_equality(void)
   ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
   b = a;
   b.surface.emission = 0.25f;
+  ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
+  ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
+  b = a;
+  b.surface.normal_strength = 0.5f;
+  ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
+  ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
+  b = a;
+  b.surface.emission_color = 0xffffffffu;
   ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
   ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
   b = a;
@@ -308,6 +325,8 @@ static int test_material_equality(void)
   b.surface.specular = 3.0f;
   b.surface.shininess = 128.0f;
   b.surface.emission = 2.0f;
+  b.surface.normal_strength = 0.5f;
+  b.surface.emission_color = 0xffffffffu;
   b.surface.normal_map.h.index = 11u;
   b.surface.specular_map.h.index = 12u;
   ASSERT_TRUE(ldk_material_desc_equal(&a, &b));
@@ -336,6 +355,9 @@ static int test_invalid_material_descriptors(void)
   ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
   invalid = valid;
   invalid.surface.emission = -1.0f;
+  ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
+  invalid = valid;
+  invalid.surface.normal_strength = -1.0f;
   ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
   invalid = valid;
   invalid.alpha_mode = LDK_MATERIAL_ALPHA_MODE_CUTOUT;

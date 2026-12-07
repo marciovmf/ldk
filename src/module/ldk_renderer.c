@@ -308,6 +308,7 @@ static void s_renderer_skybox_pass_terminate(LDKRendererSkyboxPass *pass);
 static void s_renderer_post_process_pass_terminate(
     LDKRendererPostProcessPass* pass);
 static void s_renderer_blur_pass_terminate(LDKRendererBlurPass* pass);
+static void s_renderer_ssao_destroy(LDKRenderer* renderer, LDKRendererView* view);
 static void s_renderer_post_process_view_destroy(
     LDKRenderer* renderer, LDKRendererView* view);
 static bool s_renderer_overlay_display_draw(
@@ -1019,6 +1020,10 @@ typedef struct LDKRendererMeshMaterialParams
   float vegetation_interaction[4];
   /* Terrain surface count in x. */
   float terrain_info[4];
+  /* RGB emission; alpha selects independent emission. */
+  LDKRHIColor emission_color;
+  /* Normal map strength in x. */
+  float surface_detail[4];
   /* min height, blend width, texture weight, unused. */
   float terrain_range[LDK_RENDERER_TERRAIN_SURFACE_COUNT][4];
   float terrain_color[LDK_RENDERER_TERRAIN_SURFACE_COUNT][4];
@@ -1039,7 +1044,7 @@ LDK_STATIC_ASSERT(offsetof(LDKRendererMeshObjectParams, options) == 80,
 LDK_STATIC_ASSERT(offsetof(LDKRendererMeshCameraParams, camera_position) == 128,
     mesh_camera_position_std140_offset);
 LDK_STATIC_ASSERT(sizeof(LDKRendererMeshMaterialParams) ==
-        96 + (LDK_MATERIAL_TEXTURE_SLOT_COUNT - 1u) * 16 +
+        128 + (LDK_MATERIAL_TEXTURE_SLOT_COUNT - 1u) * 16 +
             LDK_RENDERER_TERRAIN_SURFACE_COUNT * 64,
     mesh_material_std140_size);
 LDK_STATIC_ASSERT(offsetof(LDKRendererMeshMaterialParams, specular) == 16,
@@ -1430,6 +1435,9 @@ static bool s_renderer_view_requires_hdr(LDKRendererView const* view)
 {
   return view != NULL && view->post_processing.enabled &&
       (view->post_processing.tonemapping_enabled ||
+          (view->post_processing.ssao_enabled &&
+              isfinite(view->post_processing.ssao_intensity) &&
+              view->post_processing.ssao_intensity > 0.0f) ||
           (view->post_processing.bloom_enabled &&
               isfinite(view->post_processing.bloom_intensity) &&
               view->post_processing.bloom_intensity > 0.0f));
@@ -1451,6 +1459,7 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
   if (view->target.color_texture != LDK_RHI_INVALID_RESOURCE &&
       view->target.color_format != scene_color_format)
   {
+    s_renderer_ssao_destroy(renderer, view);
     s_renderer_post_process_bindings_destroy(renderer, view);
     s_renderer_post_process_composite_bindings_destroy(renderer, view);
     s_renderer_post_process_blur_bindings_destroy(renderer, view);

@@ -2244,6 +2244,11 @@ void ldk_engine_frame(void)
               *entity, LDK_COMPONENT_TYPE_POST_PROCESSING))
       {
         renderer_post_processing.enabled = true;
+        renderer_post_processing.ssao_enabled = post_processing->ssao_enabled;
+        renderer_post_processing.ssao_radius = post_processing->ssao_radius;
+        renderer_post_processing.ssao_intensity = post_processing->ssao_intensity;
+        renderer_post_processing.ssao_bias = post_processing->ssao_bias;
+        renderer_post_processing.ssao_half_resolution = post_processing->ssao_half_resolution;
         renderer_post_processing.tonemapping_enabled =
             post_processing->tonemapping_enabled;
         renderer_post_processing.exposure = post_processing->exposure;

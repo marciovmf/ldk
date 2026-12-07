@@ -73,7 +73,8 @@ extern "C" {
     LDK_SHADER_TERRAIN_PASS,
     LDK_SHADER_WATER_PASS,
     LDK_SHADER_BLOOM_EXTRACT_PASS,
-    LDK_SHADER_POST_PROCESS_COMPOSITE_PASS
+    LDK_SHADER_POST_PROCESS_COMPOSITE_PASS,
+    LDK_SHADER_SSAO_PASS
   } LDKShader;
 
   /** @group ldk.module.renderer */
@@ -689,6 +690,11 @@ extern "C" {
     float retro_dither_offset_y;
     bool retro_dither_horizontal_band_enabled;
     float retro_dither_band_half_height;
+    bool ssao_enabled;
+    float ssao_radius;
+    float ssao_intensity;
+    float ssao_bias;
+    bool ssao_half_resolution;
   } LDKRendererPostProcessing;
 
   /** @group ldk.module.renderer */
@@ -706,6 +712,9 @@ extern "C" {
     LDKRHIBuffer params_buffer;
     LDKRHISampler sampler;
     bool is_initialized;
+    LDKRHIShaderModule ssao_fragment_shader_module;
+    LDKRHIPipeline ssao_pipeline;
+    LDKRHIBuffer ssao_params_buffer;
   } LDKRendererPostProcessPass;
 
   /** @group ldk.module.renderer */
@@ -803,6 +812,10 @@ extern "C" {
     LDKResourceSkybox skybox;
     bool submitted;
     bool frustum_valid;
+    LDKRHITexture ssao_textures[2];
+    LDKRHIBindings ssao_bindings[2];
+    u32 ssao_width;
+    u32 ssao_height;
   } LDKRendererView;
 
   /** @group ldk.module.renderer */
@@ -902,6 +915,8 @@ extern "C" {
     float specular;
     float shininess;
     float emission;
+    float normal_strength; /* Zero selects the default (1). */
+    rgba32 emission_color; /* Zero uses albedo. */
     /* Optional vertex deformation used by procedural vegetation. */
     float vegetation_curvature;
     float vegetation_wind_strength;

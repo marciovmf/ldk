@@ -8,7 +8,6 @@ scene:
     fog_color: 4294967295
     fog_density: 0.0299999993
     fog_start: 55.0000000
-    script: "guid:d03ab81bb3d742308b2101a7f64bf1d1"
   entities:
     - entity: 0
       parent: -1
@@ -267,7 +266,7 @@ scene:
             enabled: true
             background_mode: 1
             background_color: 2880154623
-            skybox_asset: "guid:893154950fb043dfaa01290b8d6d6448"
+            skybox_asset: "guid:2d68ad6a816c478ebf5f37ffa9509fab"
         - type: 4294967286 # LDKPostProcessing
           fields:
             tonemapping_enabled: true
@@ -373,6 +372,28 @@ scene:
             volume: 0.895678103
             loop: true
             play_on_start: true
+    - entity: 4
+      parent: -1
+      flags: 0
+      name: "Sphere"
+      name_hash: "0x6e9ec2fc72e7f158"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 0.00000000, 12.2792521, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 1
+            material_shininess: 13.8993664
+            material_emission: 0
   systems:
     - id: "0x05047ea6f003fb8f"
       data:

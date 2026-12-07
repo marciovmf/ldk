@@ -126,6 +126,8 @@ extern "C"
     float emission;  /* Adds albedo * emission independently of lights. */
     LDKAssetImage normal_map;   /* Optional tangent-space normal map. */
     LDKAssetImage specular_map; /* Optional R-channel specular multiplier. */
+    float normal_strength; /* Zero selects the default (1). */
+    rgba32 emission_color; /* Zero uses albedo; otherwise RGB emission. */
   } LDKMaterialSurfaceArgs;
 
   /** @group ldk.asset.material */

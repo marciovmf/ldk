@@ -666,7 +666,13 @@ bool ldk_material_desc_read(const LDKMaterialIOContext *context,
                 &desc.surface.shininess)) ||
         (tml_node_find_entry(doc, fields, "material_emission") &&
             !s_node_get_float(doc, fields, "material_emission",
-                &desc.surface.emission)))
+                &desc.surface.emission)) ||
+        (tml_node_find_entry(doc, fields, "material_normal_strength") &&
+            !s_node_get_float(doc, fields, "material_normal_strength",
+                &desc.surface.normal_strength)) ||
+        (tml_node_find_entry(doc, fields, "material_emission_color") &&
+            !s_node_get_u32(doc, fields, "material_emission_color",
+                &desc.surface.emission_color)))
     {
       s_result_error(result, "invalid material surface value");
       return false;
@@ -986,6 +992,19 @@ bool ldk_material_desc_write(const LDKMaterialIOContext *context,
     s_append_indent(out, indent);
     x_strbuilder_append_format(out, "material_emission: %.9g\n",
         (double)desc->surface.emission);
+    if (desc->surface.normal_strength != 0.0f &&
+        desc->surface.normal_strength != 1.0f)
+    {
+      s_append_indent(out, indent);
+      x_strbuilder_append_format(out, "material_normal_strength: %.9g\n",
+          (double)desc->surface.normal_strength);
+    }
+    if (desc->surface.emission_color != 0u)
+    {
+      s_append_indent(out, indent);
+      x_strbuilder_append_format(out, "material_emission_color: 0x%x\n",
+          desc->surface.emission_color);
+    }
   }
   if (textured || lit)
   {

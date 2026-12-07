@@ -1574,6 +1574,11 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
     material_params.specular = material->desc.specular;
     material_params.shininess = material->desc.shininess;
     material_params.emission = material->desc.emission;
+    material_params.surface_detail[0] = material->desc.normal_strength;
+    material_params.emission_color =
+        ldki_renderer_color_from_rgba32(material->desc.emission_color);
+    material_params.emission_color.a = material->desc.emission_color != 0u
+        ? 1.0f : 0.0f;
   }
   ldk_rhi_buffer_update(pass->rhi, pass->material_buffer, 0,
       sizeof(material_params), &material_params);

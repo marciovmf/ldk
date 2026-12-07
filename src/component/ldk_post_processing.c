@@ -75,6 +75,11 @@ static LDKPostProcessing s_post_processing_make_default(void)
   post_processing.retro_dither_feather = 0.18f;
   post_processing.retro_dither_offset_x = 0.0f;
   post_processing.retro_dither_offset_y = 0.0f;
+  post_processing.ssao_enabled = false;
+  post_processing.ssao_radius = 0.5f;
+  post_processing.ssao_intensity = 1.0f;
+  post_processing.ssao_bias = 0.025f;
+  post_processing.ssao_half_resolution = true;
   return post_processing;
 }
 
