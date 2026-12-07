@@ -50,6 +50,7 @@ typedef struct BoxPackCommand
 {
   char *root;
   char *output;
+  const char *registry_path;
   BoxPackage *packages;
   u32 package_count;
   u32 package_capacity;
@@ -581,13 +582,21 @@ static bool s_pack_arguments_parse(
       continue;
     }
 
+    if (strcmp(argv[i], "--registry") == 0 && i + 1 < argc)
+    {
+      if (command->registry_path) return false;
+      command->registry_path = argv[i + 1];
+      i += 2;
+      continue;
+    }
     if (strcmp(argv[i], "--package") == 0 && i + 1 < argc)
     {
       const char *rules = "";
       int consumed = 2;
       if (i + 2 < argc && strcmp(argv[i + 2], "--package") != 0 &&
           strcmp(argv[i + 2], "--root") != 0 &&
-          strcmp(argv[i + 2], "--output") != 0)
+          strcmp(argv[i + 2], "--output") != 0 &&
+          strcmp(argv[i + 2], "--registry") != 0)
       {
         rules = argv[i + 2];
         consumed = 3;
@@ -773,7 +782,78 @@ static bool s_package_output_paths_prepare(
   return true;
 }
 
-static bool s_package_write(BoxPackage *package)
+typedef struct BoxRegistryEntry
+{
+  const char *path;
+  char guid[33];
+} BoxRegistryEntry;
+
+typedef struct BoxRegistry
+{
+  BoxRegistryEntry *entries;
+  u32 count;
+} BoxRegistry;
+
+static int s_registry_path_compare(const void *a, const void *b)
+{
+  const BoxRegistryEntry *left = a, *right = b;
+  return strcmp(left->path, right->path);
+}
+
+static int s_registry_guid_compare(const void *a, const void *b)
+{
+  const BoxRegistryEntry *left = a, *right = b;
+  return strcmp(left->guid, right->guid);
+}
+
+static bool s_registry_build(const XIni *ini, BoxRegistry *registry)
+{
+  int section = -1;
+  for (int i = 0; i < x_ini_section_count(ini); ++i)
+    if (strcmp(x_ini_section_name(ini, i), "assets") == 0) section = i;
+  if (section < 0) return true;
+  int count = x_ini_key_count(ini, section);
+  if (!count) return true;
+  registry->entries = calloc((size_t)count, sizeof(*registry->entries));
+  if (!registry->entries) return false;
+  for (int i = 0; i < ini->entries_count; ++i)
+  {
+    const XIniEntry *entry = &ini->entries[i];
+    if (entry->section != section) continue;
+    if (registry->count >= (u32)count || !entry->key || strlen(entry->key) != 32u ||
+        !ldk_package_path_is_valid(entry->value) ||
+        (strncmp(entry->value, "guid:", 5u) == 0)) return false;
+    BoxRegistryEntry *record = &registry->entries[registry->count++];
+    record->path = entry->value;
+    for (u32 j = 0; j < 32u; ++j)
+    {
+      if (!isxdigit((unsigned char)entry->key[j])) return false;
+      record->guid[j] = (char)tolower((unsigned char)entry->key[j]);
+    }
+  }
+  if (registry->count != (u32)count) return false;
+  qsort(registry->entries, registry->count, sizeof(*registry->entries), s_registry_guid_compare);
+  for (u32 i = 1; i < registry->count; ++i)
+    if (strcmp(registry->entries[i - 1].guid, registry->entries[i].guid) == 0) return false;
+  qsort(registry->entries, registry->count, sizeof(*registry->entries), s_registry_path_compare);
+  return true;
+}
+
+static const char *s_registry_guid_for_path(const BoxRegistry *registry, const char *path)
+{
+  u32 low = 0, high = registry->count;
+  while (low < high)
+  {
+    u32 mid = low + (high - low) / 2u;
+    int cmp = strcmp(path, registry->entries[mid].path);
+    if (cmp == 0) return registry->entries[mid].guid;
+    if (cmp < 0) high = mid;
+    else low = mid + 1u;
+  }
+  return NULL;
+}
+
+static bool s_package_write(BoxPackage *package, const BoxRegistry *registry)
 {
   remove(package->temporary_path);
   LDKPackageWriter *writer =
@@ -783,6 +863,17 @@ static bool s_package_write(BoxPackage *package)
     return false;
   }
 
+  LDKPackage *previous = NULL;
+  if (x_fs_path_exists_cstr(package->output_path))
+  {
+    previous = ldk_package_open(package->output_path);
+    if (!previous)
+    {
+      fprintf(stderr, "Cannot read previous package '%s'.\n", package->output_path);
+      ldk_package_writer_destroy(writer);
+      return false;
+    }
+  }
   bool result = true;
   if (package->file_count > 1)
   {
@@ -793,8 +884,26 @@ static bool s_package_write(BoxPackage *package)
   for (u32 i = 0; i < package->file_count; ++i)
   {
     BoxFile *file = &package->files[i];
-    if (!ldk_package_writer_add_file(writer, file->source_path,
-            file->package_path, LDK_PACKAGE_COMPRESSION_NONE))
+    const char *guid = previous ? ldk_package_entry_get_guid(
+        ldk_package_entry_find(previous, file->package_path)) : NULL;
+    if (!guid)
+    {
+      guid = s_registry_guid_for_path(registry, file->package_path);
+      if (guid)
+      {
+        u32 matches = 0;
+        for (u32 j = 0; j < registry->count; ++j)
+          if (strcmp(registry->entries[j].path, file->package_path) == 0) ++matches;
+        if (matches > 1)
+        {
+          fprintf(stderr, "Ambiguous GUIDs for '%s'; previous BOX required.\n", file->package_path);
+          result = false;
+          break;
+        }
+      }
+    }
+    if (!ldk_package_writer_add_file_guid(writer, file->source_path,
+            file->package_path, LDK_PACKAGE_COMPRESSION_NONE, guid))
     {
       result = false;
       break;
@@ -805,6 +914,7 @@ static bool s_package_write(BoxPackage *package)
   {
     result = ldk_package_writer_finalize(writer);
   }
+  if (previous) ldk_package_close(previous);
   ldk_package_writer_destroy(writer);
   return result;
 }
@@ -878,6 +988,10 @@ static bool s_packages_install(BoxPackCommand *command)
 static int s_pack(int argc, char **argv)
 {
   BoxPackCommand command = {0};
+  XIni registry_ini = {0};
+  BoxRegistry registry = {0};
+  XIniError registry_error = {0};
+  char *default_registry = NULL;
   int result = 1;
 
   if (!s_pack_arguments_parse(argc, argv, &command))
@@ -899,6 +1013,26 @@ static int s_pack(int argc, char **argv)
     goto done;
   }
 
+  if (!command.registry_path)
+  {
+    default_registry = s_path_join(command.root, "game.ini");
+    if (!default_registry) goto done;
+    if (x_fs_path_exists_cstr(default_registry)) command.registry_path = default_registry;
+  }
+  if (command.registry_path && !x_ini_load_file(command.registry_path,
+          &registry_ini, &registry_error))
+  {
+    fprintf(stderr, "Cannot read asset registry '%s'.\n", command.registry_path);
+    goto done;
+  }
+
+  if (!s_registry_build(&registry_ini, &registry))
+  {
+    fprintf(stderr, "Invalid or conflicting [assets] registry in '%s'.\n",
+        command.registry_path ? command.registry_path : "<none>");
+    goto done;
+  }
+
   if (!s_collect_directory(&command, command.root, ""))
   {
     goto done;
@@ -908,7 +1042,7 @@ static int s_pack(int argc, char **argv)
   {
     BoxPackage *package = &command.packages[i];
     if (!s_package_output_paths_prepare(&command, package) ||
-        !s_package_write(package))
+        !s_package_write(package, &registry))
     {
       fprintf(stderr, "Failed to create package '%s'.\n", package->name);
       for (u32 j = 0; j < command.package_count; ++j)
@@ -930,12 +1064,15 @@ static int s_pack(int argc, char **argv)
 
   for (u32 i = 0; i < command.package_count; ++i)
   {
-    printf("%s: %u file(s)\n", command.packages[i].name,
-        command.packages[i].file_count);
+    printf("%s: %u file(s), %u GUID(s), BOX v2\n", command.packages[i].name,
+        command.packages[i].file_count, command.packages[i].file_count);
   }
   result = 0;
 
 done:
+  free(registry.entries);
+  x_ini_free(&registry_ini);
+  free(default_registry);
   s_command_clear(&command);
   return result;
 }
@@ -955,7 +1092,7 @@ static void s_usage(const char *program)
 {
   printf("Usage:\n");
   printf("  %s pack --root <directory> --output <directory>\n", program);
-  printf("      --package <file.box> <rules> "
+  printf("      [--registry <project.ldk>] --package <file.box> <rules> "
          "[--package <file.box> <rules> ...]\n");
   printf("  %s list <package.box>\n", program);
   printf("  %s manifest --input <game.ini> --package <file.box> [--package <file.box> ...]\n", program);

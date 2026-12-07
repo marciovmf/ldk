@@ -258,6 +258,7 @@ function(ldk_game_packages_target_add
       COMMAND $<TARGET_FILE:ldk_box>
         pack
         --root "${ROOT_DIR}"
+        --registry "${PROJECT_FILE}"
         --output "${OUTPUT_DIR}"
         ${_box_args}
       ${_copy_commands}

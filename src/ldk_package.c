@@ -16,7 +16,10 @@
 #include <unistd.h>
 #endif
 
-#define LDK_PACKAGE_VERSION 1u
+/* Version 2 appends a 32-byte canonical GUID to each manifest entry.
+ * Every v2 entry must contain a valid GUID. Version 1 has no GUID field. */
+#define LDK_PACKAGE_VERSION 2u
+#define LDK_PACKAGE_GUID_SIZE 32u
 #define LDK_PACKAGE_HEADER_SIZE 32u
 #define LDK_PACKAGE_MANIFEST_ENTRY_SIZE 40u
 #define LDK_PACKAGE_IO_BUFFER_SIZE (64u * 1024u)
@@ -31,6 +34,7 @@ typedef struct LDKPackageWriterEntry
   u64 size;
   u32 compression;
   char *path;
+  char guid[LDK_PACKAGE_GUID_SIZE + 1u];
 } LDKPackageWriterEntry;
 
 struct LDKPackageEntry
@@ -41,6 +45,7 @@ struct LDKPackageEntry
   u64 size;
   u32 compression;
   const char *path;
+  char guid[LDK_PACKAGE_GUID_SIZE + 1u];
 };
 
 struct LDKPackage
@@ -51,6 +56,8 @@ struct LDKPackage
   const u8 *mapped_data;
 #endif
   LDKPackageEntry *entries;
+  const LDKPackageEntry **guid_index;
+  u32 guid_count;
   u8 *manifest_data;
   u64 file_size;
   u32 entry_count;
@@ -66,6 +73,14 @@ struct LDKPackageWriter
   bool finalized;
   bool failed;
 };
+
+static bool s_guid_valid(const char *guid)
+{
+  if (!guid || strlen(guid) != LDK_PACKAGE_GUID_SIZE) return false;
+  for (u32 i = 0; i < LDK_PACKAGE_GUID_SIZE; ++i)
+    if (!strchr("0123456789abcdef", guid[i])) return false;
+  return true;
+}
 
 static char *s_string_copy(const char *text)
 {
@@ -100,6 +115,32 @@ static u64 s_path_hash(const char *path)
   }
 
   return hash;
+}
+
+/* Stable UUIDv8 identity derived from the canonical AssetPath, not content. */
+static void s_guid_from_path(const char *path, char out[33])
+{
+  u64 a = 14695981039346656037ull, b = 7809847782465536322ull;
+  const char *domain = "LDK/AssetPath/GUID/v1:";
+  for (const char *p = domain; *p; ++p)
+  {
+    a = (a ^ (u8)*p) * 1099511628211ull;
+    b = (b ^ (u8)*p) * 14029467366897019727ull;
+  }
+  for (const char *p = path; *p; ++p)
+  {
+    a = (a ^ (u8)*p) * 1099511628211ull;
+    b = (b ^ (u8)*p) * 14029467366897019727ull;
+  }
+  static const char hex[] = "0123456789abcdef";
+  for (u32 i = 0; i < 16; ++i)
+  {
+    out[i] = hex[(a >> (60u - i * 4u)) & 15u];
+    out[i + 16] = hex[(b >> (60u - i * 4u)) & 15u];
+  }
+  out[12] = '8';
+  out[16] = hex[8u | ((b >> 60u) & 3u)];
+  out[32] = 0;
 }
 
 bool ldk_package_file_hash(const char *path, u64 *out_hash)
@@ -415,13 +456,13 @@ static bool s_file_copy(FILE *source, FILE *destination, u64 size)
   return true;
 }
 
-static bool s_header_write(FILE *file, u32 entry_count, u64 manifest_offset,
+static bool s_header_write(FILE *file, u32 version, u32 entry_count, u64 manifest_offset,
     u64 manifest_size)
 {
   u8 header[LDK_PACKAGE_HEADER_SIZE] = {0};
 
   memcpy(header, s_package_magic, sizeof(s_package_magic));
-  s_u32_write_le(header + 8, LDK_PACKAGE_VERSION);
+  s_u32_write_le(header + 8, version);
   s_u32_write_le(header + 12, entry_count);
   s_u64_write_le(header + 16, manifest_offset);
   s_u64_write_le(header + 24, manifest_size);
@@ -499,6 +540,32 @@ static bool s_package_entry_data_valid(
   return true;
 }
 
+static int s_guid_entry_compare(const void *a, const void *b)
+{
+  const LDKPackageEntry *const *left = a;
+  const LDKPackageEntry *const *right = b;
+  return strcmp((*left)->guid, (*right)->guid);
+}
+
+static bool s_guid_index_build(LDKPackage *package)
+{
+  for (u32 i = 0; i < package->entry_count; ++i)
+    if (package->entries[i].guid[0]) ++package->guid_count;
+  if (!package->guid_count) return true;
+  if ((size_t)package->guid_count > SIZE_MAX / sizeof(*package->guid_index))
+    return false;
+  package->guid_index = malloc((size_t)package->guid_count * sizeof(*package->guid_index));
+  if (!package->guid_index) return false;
+  u32 count = 0;
+  for (u32 i = 0; i < package->entry_count; ++i)
+    if (package->entries[i].guid[0]) package->guid_index[count++] = &package->entries[i];
+  qsort(package->guid_index, count, sizeof(*package->guid_index), s_guid_entry_compare);
+  for (u32 i = 1; i < count; ++i)
+    if (strcmp(package->guid_index[i - 1]->guid, package->guid_index[i]->guid) == 0)
+      return false;
+  return true;
+}
+
 LDKPackage *ldk_package_open(const char *path)
 {
   FILE *file = NULL;
@@ -542,7 +609,7 @@ LDKPackage *ldk_package_open(const char *path)
   manifest_offset = s_u64_read_le(header + 16);
   manifest_size = s_u64_read_le(header + 24);
 
-  if (version != LDK_PACKAGE_VERSION ||
+  if ((version != 1u && version != LDK_PACKAGE_VERSION) ||
       manifest_offset < LDK_PACKAGE_HEADER_SIZE ||
       manifest_offset > file_size ||
       manifest_size != file_size - manifest_offset)
@@ -561,7 +628,8 @@ LDKPackage *ldk_package_open(const char *path)
   }
   else
   {
-    const u64 minimum_entry_size = LDK_PACKAGE_MANIFEST_ENTRY_SIZE + 2u;
+    const u64 minimum_entry_size = LDK_PACKAGE_MANIFEST_ENTRY_SIZE + 2u +
+        (version >= 2u ? LDK_PACKAGE_GUID_SIZE : 0u);
     if (manifest_size < minimum_entry_size ||
         (u64)entry_count > manifest_size / minimum_entry_size ||
         manifest_size > (u64)SIZE_MAX)
@@ -657,6 +725,19 @@ LDKPackage *ldk_package_open(const char *path)
     }
 
     cursor += required;
+    if (version >= 2u)
+    {
+      if (manifest_size - cursor < LDK_PACKAGE_GUID_SIZE) goto invalid_guid;
+      memcpy(entry->guid, manifest_data + cursor, LDK_PACKAGE_GUID_SIZE);
+      cursor += LDK_PACKAGE_GUID_SIZE;
+      if (!s_guid_valid(entry->guid)) goto invalid_guid;
+    }
+    continue;
+invalid_guid:
+    free(entries);
+    free(manifest_data);
+    fclose(file);
+    return NULL;
   }
 
   if ((u64)cursor != manifest_size)
@@ -681,6 +762,11 @@ LDKPackage *ldk_package_open(const char *path)
   package->manifest_data = manifest_data;
   package->file_size = file_size;
   package->entry_count = entry_count;
+  if (!s_guid_index_build(package))
+  {
+    ldk_package_close(package);
+    return NULL;
+  }
 
 #ifdef _WIN32
   {
@@ -735,6 +821,7 @@ void ldk_package_close(LDKPackage *package)
     fclose(package->file);
   }
 
+  free(package->guid_index);
   free(package->entries);
   free(package->manifest_data);
   free(package);
@@ -799,6 +886,27 @@ const LDKPackageEntry *ldk_package_entry_find(
 const char *ldk_package_entry_get_path(const LDKPackageEntry *entry)
 {
   return entry != NULL ? entry->path : NULL;
+}
+
+const LDKPackageEntry *ldk_package_entry_find_guid(
+    const LDKPackage *package, const char *guid)
+{
+  if (!package || !guid) return NULL;
+  u32 low = 0, high = package->guid_count;
+  while (low < high)
+  {
+    u32 mid = low + (high - low) / 2u;
+    int cmp = strcmp(guid, package->guid_index[mid]->guid);
+    if (cmp == 0) return package->guid_index[mid];
+    if (cmp < 0) high = mid;
+    else low = mid + 1u;
+  }
+  return NULL;
+}
+
+const char *ldk_package_entry_get_guid(const LDKPackageEntry *entry)
+{
+  return entry && entry->guid[0] ? entry->guid : NULL;
 }
 
 u64 ldk_package_entry_get_size(const LDKPackageEntry *entry)
@@ -1074,7 +1182,7 @@ LDKPackageWriter *ldk_package_writer_create(const char *path)
     return NULL;
   }
 
-  if (!s_header_write(writer->file, 0, LDK_PACKAGE_HEADER_SIZE, 0))
+  if (!s_header_write(writer->file, LDK_PACKAGE_VERSION, 0, LDK_PACKAGE_HEADER_SIZE, 0))
   {
     fclose(writer->file);
     remove(path);
@@ -1090,6 +1198,14 @@ bool ldk_package_writer_add_file(LDKPackageWriter *writer,
     const char *source_path, const char *package_path,
     LDKPackageCompression compression)
 {
+  return ldk_package_writer_add_file_guid(writer, source_path, package_path,
+      compression, NULL);
+}
+
+bool ldk_package_writer_add_file_guid(LDKPackageWriter *writer,
+    const char *source_path, const char *package_path,
+    LDKPackageCompression compression, const char *guid)
+{
   FILE *source;
   u64 source_size;
   u64 data_offset;
@@ -1100,6 +1216,7 @@ bool ldk_package_writer_add_file(LDKPackageWriter *writer,
       writer->failed || source_path == NULL || source_path[0] == 0 ||
       !ldk_package_path_is_valid(package_path) ||
       compression != LDK_PACKAGE_COMPRESSION_NONE ||
+      (guid && !s_guid_valid(guid)) ||
       writer->entry_count == UINT32_MAX)
   {
     return false;
@@ -1146,11 +1263,13 @@ bool ldk_package_writer_add_file(LDKPackageWriter *writer,
   entry->size = source_size;
   entry->compression = (u32)compression;
   entry->path = path_copy;
+  if (guid) memcpy(entry->guid, guid, sizeof(entry->guid));
+  else s_guid_from_path(package_path, entry->guid);
   return true;
 }
 
 static bool s_writer_manifest_write(
-    LDKPackageWriter *writer, u64 *out_offset, u64 *out_size)
+    LDKPackageWriter *writer, bool include_guids, u64 *out_offset, u64 *out_size)
 {
   u64 manifest_offset;
   u64 manifest_end;
@@ -1174,7 +1293,8 @@ static bool s_writer_manifest_write(
     s_u32_write_le(data + 36, (u32)path_length);
 
     if (!s_file_write_all(writer->file, data, sizeof(data)) ||
-        !s_file_write_all(writer->file, entry->path, (u64)path_length + 1u))
+        !s_file_write_all(writer->file, entry->path, (u64)path_length + 1u) ||
+        (include_guids && !s_file_write_all(writer->file, entry->guid, LDK_PACKAGE_GUID_SIZE)))
     {
       return false;
     }
@@ -1188,6 +1308,34 @@ static bool s_writer_manifest_write(
   *out_offset = manifest_offset;
   *out_size = manifest_end - manifest_offset;
   return true;
+}
+
+static int s_guid_pointer_compare(const void *a, const void *b)
+{
+  const char *const *left = a;
+  const char *const *right = b;
+  return strcmp(*left, *right);
+}
+
+static bool s_writer_guids_unique(const LDKPackageWriter *writer)
+{
+  u32 count = 0;
+  for (u32 i = 0; i < writer->entry_count; ++i)
+    if (!s_guid_valid(writer->entries[i].guid)) return false;
+    else ++count;
+  if (count < 2) return true;
+  if ((size_t)count > SIZE_MAX / sizeof(const char *)) return false;
+  const char **keys = malloc((size_t)count * sizeof(*keys));
+  if (!keys) return false;
+  u32 j = 0;
+  for (u32 i = 0; i < writer->entry_count; ++i)
+    if (writer->entries[i].guid[0]) keys[j++] = writer->entries[i].guid;
+  qsort(keys, count, sizeof(*keys), s_guid_pointer_compare);
+  bool ok = true;
+  for (u32 i = 1; i < count; ++i)
+    if (strcmp(keys[i - 1], keys[i]) == 0) { ok = false; break; }
+  free(keys);
+  return ok;
 }
 
 bool ldk_package_writer_finalize(LDKPackageWriter *writer)
@@ -1217,9 +1365,16 @@ bool ldk_package_writer_finalize(LDKPackageWriter *writer)
     }
   }
 
-  result = s_writer_manifest_write(writer, &manifest_offset, &manifest_size) &&
+  if (!s_writer_guids_unique(writer))
+  {
+    writer->failed = true;
+    return false;
+  }
+
+  result = s_writer_manifest_write(writer, true, &manifest_offset, &manifest_size) &&
            s_file_seek(writer->file, 0) &&
-           s_header_write(writer->file, writer->entry_count, manifest_offset,
+           s_header_write(writer->file, LDK_PACKAGE_VERSION,
+               writer->entry_count, manifest_offset,
                manifest_size) &&
            fflush(writer->file) == 0;
 

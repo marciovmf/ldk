@@ -75,15 +75,41 @@ static i32 s_registry_find_path(const LDKAssetSource *source, const char *path)
   return -1;
 }
 
+/* Package identities are authoritative; referenced identities are also
+ * persisted in the editable project registry. */
+static const LDKPackageEntry *s_package_guid_find(
+    const LDKAssetSource *source, const char *guid)
+{
+  for (const LDKAssetSourcePackage *node = source->packages; node; node = node->next)
+  {
+    const LDKPackageEntry *entry = ldk_package_entry_find_guid(node->package, guid);
+    if (entry) return entry;
+  }
+  return NULL;
+}
+
+static const char *s_package_path_guid(const LDKAssetSource *source,
+    const char *path)
+{
+  for (const LDKAssetSourcePackage *node = source->packages; node; node = node->next)
+  {
+    const LDKPackageEntry *entry = ldk_package_entry_find(node->package, path);
+    if (entry) return ldk_package_entry_get_guid(entry);
+  }
+  return NULL;
+}
+
 static bool s_registry_insert(LDKAssetSource *source, const char *guid,
     const char *path)
 {
   i32 pos = s_registry_find_guid(source, guid);
+  const LDKPackageEntry *packaged = s_package_guid_find(source, guid);
+  if (packaged && strcmp(ldk_package_entry_get_path(packaged), path) != 0)
+    return false;
   LDKAssetPath validated = {0};
   if (pos >= 0 || ldk_asset_reference_is_guid(path) ||
       !ldk_package_path_is_valid(path) ||
-      !ldk_asset_path_set(&validated, path) ||
-      s_registry_find_path(source, path) >= 0) return false;
+      !ldk_asset_path_set(&validated, path)) return false;
   if (source->registry_count == source->registry_capacity)
   {
     u32 capacity = source->registry_capacity ? source->registry_capacity * 2u : 32u;
@@ -186,7 +212,11 @@ bool ldk_asset_source_reference_resolve(const LDKAssetSource *source,
       guid[i] = (char)tolower((unsigned char)reference[i + 5]);
     guid[LDK_ASSET_GUID_LENGTH] = 0;
     i32 index = s_registry_find_guid(source, guid);
-    if (index < 0) return false;
+    if (index < 0)
+    {
+      const LDKPackageEntry *entry = s_package_guid_find(source, guid);
+      return entry && ldk_asset_path_set(out_path, ldk_package_entry_get_path(entry));
+    }
     *out_path = source->registry[index].path;
     return true;
   }
@@ -232,18 +262,41 @@ bool ldk_asset_source_reference_for_path(LDKAssetSource *source,
       !ldk_asset_path_set(&validated, path)) return false;
   if (ldk_asset_reference_is_guid(path))
   {
+    LDKAssetPath resolved = {0};
+    if (ldk_asset_source_reference_resolve(source, path, &resolved) &&
+        s_package_path_guid(source, resolved.buf))
+      return ldk_asset_source_reference_for_path(source, resolved.buf, out_reference);
     memcpy(out_reference, path, LDK_ASSET_REFERENCE_LENGTH + 1u);
     return true;
   }
-  /* No registry in unit tests or standalone serialization: retain the path. */
+  /* Prefer the package's original identity for new references. Existing
+   * project aliases remain resolvable for backwards compatibility. */
+  const char *package_guid = s_package_path_guid(source, path);
+  if (package_guid)
+  {
+    if (source->registry_manifest_path.length &&
+        s_registry_find_guid(source, package_guid) < 0)
+    {
+      if (!s_registry_insert(source, package_guid, path)) return false;
+      ++source->registry_revision;
+      source->registry_dirty = true;
+    }
+    snprintf(out_reference, LDK_ASSET_REFERENCE_LENGTH + 1u, "guid:%s", package_guid);
+    return true;
+  }
+  /* No editable registry: the caller may retain the path. */
   if (!source->registry_manifest_path.length) return false;
   i32 index = s_registry_find_path(source, path);
   if (index < 0)
   {
+    /* A legacy BOX must be rebuilt before assigning new identities. */
+    for (const LDKAssetSourcePackage *node = source->packages; node; node = node->next)
+      if (ldk_package_entry_find(node->package, path)) return false;
     char guid[LDK_ASSET_GUID_LENGTH + 1u];
     do {
       if (!s_registry_generate_guid(guid)) return false;
-    } while (s_registry_find_guid(source, guid) >= 0);
+    } while (s_registry_find_guid(source, guid) >= 0 ||
+             s_package_guid_find(source, guid));
     if (!s_registry_insert(source, guid, path)) return false;
     ++source->registry_revision;
     source->registry_dirty = true;
@@ -380,9 +433,10 @@ bool ldk_asset_source_registry_move(LDKAssetSource *source,
   if (!previous) return false;
   u32 moved = 0;
   for (u32 i = 0; i < source->registry_count; ++i)
+    previous[i] = source->registry[i].path;
+  for (u32 i = 0; i < source->registry_count; ++i)
   {
     LDKAssetRegistryEntry *entry = &source->registry[i];
-    previous[i] = entry->path;
     if (entry->path.length < old_len) continue;
     const char *suffix = entry->path.buf + old_len;
     if (strncmp(entry->path.buf, old_path, old_len) != 0 ||
@@ -393,6 +447,9 @@ bool ldk_asset_source_registry_move(LDKAssetSource *source,
         !ldk_package_path_is_valid(joined) ||
         !ldk_asset_path_set(&entry->path, joined))
       goto rollback;
+    const LDKPackageEntry *packaged = s_package_guid_find(source, entry->guid);
+    if (packaged && strcmp(ldk_package_entry_get_path(packaged), entry->path.buf) != 0)
+      goto rollback;
     ++moved;
   }
   if (moved)
@@ -400,7 +457,8 @@ bool ldk_asset_source_registry_move(LDKAssetSource *source,
     for (u32 i = 0; i < source->registry_count; ++i)
       for (u32 j = i + 1; j < source->registry_count; ++j)
         if (strcmp(source->registry[i].path.buf,
-                source->registry[j].path.buf) == 0)
+                source->registry[j].path.buf) == 0 &&
+            strcmp(previous[i].buf, previous[j].buf) != 0)
           goto rollback;
     source->registry_dirty = true;
     if (!ldk_asset_source_registry_flush(source)) goto rollback;
@@ -536,6 +594,30 @@ bool ldk_asset_source_runtree_set(
   return true;
 }
 
+static bool s_package_registry_validate(const LDKAssetSource *source,
+    const LDKPackage *package, const char *filename)
+{
+  for (u32 i = 0; i < ldk_package_entry_count(package); ++i)
+  {
+    const LDKPackageEntry *entry = ldk_package_entry_at(package, i);
+    const char *guid = ldk_package_entry_get_guid(entry);
+    if (!guid) continue;
+    const char *path = ldk_package_entry_get_path(entry);
+    i32 local = s_registry_find_guid(source, guid);
+    const LDKPackageEntry *other = s_package_guid_find(source, guid);
+    const char *path_guid = s_package_path_guid(source, path);
+    if ((local >= 0 && strcmp(source->registry[local].path.buf, path) != 0) ||
+        (other && strcmp(ldk_package_entry_get_path(other), path) != 0) ||
+        (path_guid && strcmp(path_guid, guid) != 0))
+    {
+      ldk_log_error("[Asset Registry] Conflicting BOX identity in '%s': guid:%s -> '%s'.\n",
+          filename, guid, path);
+      return false;
+    }
+  }
+  return true;
+}
+
 LDKAssetSourcePackage *ldk_asset_source_package_open(
     LDKAssetSource *source, const char *path)
 {
@@ -556,6 +638,11 @@ LDKAssetSourcePackage *ldk_asset_source_package_open(
     return NULL;
   }
 
+  if (!s_package_registry_validate(source, package, physical_path.buf))
+  {
+    ldk_package_close(package);
+    return NULL;
+  }
   node = (LDKAssetSourcePackage *)malloc(sizeof(*node));
   if (!node)
   {
@@ -567,6 +654,7 @@ LDKAssetSourcePackage *ldk_asset_source_package_open(
   node->path = physical_path;
   node->next = source->packages;
   source->packages = node;
+  ++source->registry_revision;
   s_asset_source_revision_increment(source);
   return node;
 }
@@ -590,6 +678,7 @@ bool ldk_asset_source_package_close(
       *link = node->next;
       ldk_package_close(node->package);
       free(node);
+      ++source->registry_revision;
       s_asset_source_revision_increment(source);
       return true;
     }

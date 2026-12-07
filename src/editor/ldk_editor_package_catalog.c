@@ -2,6 +2,8 @@
 #include "ldk_ui_drag_n_drop.h"
 #include "module/ldk_ui.h"
 #include <ldk_package.h>
+#include <ldk.h>
+#include <module/ldk_asset_source.h>
 
 #include <ctype.h>
 #include <stdio.h>
@@ -1560,9 +1562,10 @@ static bool s_package_catalog_build_arguments_create(
     return false;
   }
 
-  x_strbuilder_append_format(arguments, "pack --root \"%s\" --output \"%s\"",
+  x_strbuilder_append_format(arguments, "pack --root \"%s\" --output \"%s\" --registry \"%s\"",
       x_fs_path_cstr(&editor->project.run_root_path),
-      x_fs_path_cstr(&editor->project.run_root_path));
+      x_fs_path_cstr(&editor->project.run_root_path),
+      x_fs_path_cstr(&editor->project.project_file_path));
 
   for (u32 package_i = 0;
        package_i < x_array_count(s_package_catalog.packages); ++package_i)
@@ -1601,6 +1604,13 @@ static bool s_package_catalog_build_request(
   if (!editor || editor->project_build.active ||
       editor->editor_state != LDK_EDITOR_STATE_STOPED)
   {
+    return false;
+  }
+
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  if (!source || !ldk_asset_source_registry_flush(source))
+  {
+    s_package_catalog_error_set("Could not flush asset registry before package build.");
     return false;
   }
 
@@ -1683,10 +1693,16 @@ static void s_package_catalog_build_info_show(
     snprintf(date_text, sizeof(date_text), "unknown");
   }
 
+  u32 count = ldk_package_entry_count(package);
+  u32 guid_count = 0;
+  for (u32 i = 0; i < count; ++i)
+    if (ldk_package_entry_get_guid(ldk_package_entry_at(package, i))) ++guid_count;
   snprintf(label, sizeof(label), "Last build: %s  |  %u files  |  %s",
-      date_text, ldk_package_entry_count(package), size_text);
+      date_text, count, size_text);
   ldk_package_close(package);
   ldk_ui_label(&editor->ui, label);
+  if (guid_count != count)
+    ldk_ui_label(&editor->ui, "Missing GUIDs: rebuild with the updated box tool.");
 }
 
 void ldki_editor_package_catalog_show(LDKEditor *instance, void *data)

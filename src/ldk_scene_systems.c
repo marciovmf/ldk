@@ -850,7 +850,8 @@ failed:
  * missing assets. A failed asset load can leave a null handle which otherwise
  * serializes as -1, permanently replacing the original GUID. */
 static bool s_scene_systems_guid_references_check(const char *text,
-    size_t size, LDKAssetSource *source, LDKSceneResult *result)
+    size_t size, LDKAssetSource *source, LDKSceneResult *result,
+    bool existing_scene)
 {
   if (!source || !text)
   {
@@ -875,15 +876,62 @@ static bool s_scene_systems_guid_references_check(const char *text,
       continue;
     }
 
+    /* Scene properties retain their original reference even if loading the
+     * asset fails. A changed environment_map therefore represents an actual
+     * replacement or clear, not a missing handle serialized as null. */
+    if (existing_scene)
+    {
+      static const char prefix[] = "    environment_map: ";
+      const size_t prefix_size = sizeof(prefix) - 1u;
+      const LDKSceneProperties *properties = ldk_scene_properties_get();
+      if (properties && i >= prefix_size &&
+          (i == prefix_size || text[i - prefix_size - 1u] == '\n') &&
+          memcmp(text + i - prefix_size, prefix, prefix_size) == 0 &&
+          strcmp(properties->environment_map.buf, reference) != 0)
+      {
+        i += quoted_length - 1u;
+        continue;
+      }
+    }
+
     LDKAssetSourceFile file = {0};
     if (!ldk_asset_source_find(source, reference, &file))
     {
-      char message[192];
-      snprintf(message, sizeof(message),
-          "Scene save blocked: unresolved asset '%s'. "
-          "Restore or relink it before saving.", reference);
+      LDKAssetPath resolved = {0};
+      bool registered = ldk_asset_source_reference_resolve(
+          source, reference, &resolved);
+      char message[256];
+      if (!registered)
+      {
+        ldk_log_error("[Scene Asset Check] GUID '%s' not registered; "
+            "registry entries=%u; manifest='%s'\n", reference,
+            source->registry_count, source->registry_manifest_path.buf);
+        snprintf(message, sizeof(message),
+            "Scene save blocked: GUID '%s' is not registered.", reference);
+      }
+      else
+      {
+        ldk_log_error("[Scene Asset Check] GUID '%s' resolves to '%s'; "
+            "file not found; mounted packages=%s; runtree='%s'\n",
+            reference, resolved.buf, source->packages ? "yes" : "no",
+            source->runtree_path.buf);
+        snprintf(message, sizeof(message),
+            "Scene save blocked: AssetPath '%.160s' not found.", resolved.buf);
+      }
       ldk_scene_result_set_error(result, message);
       return false;
+    }
+    /* Persist identities referenced by the new scene, including GUIDs
+     * resolved directly from a mounted BOX. Never mint a replacement GUID. */
+    if (!existing_scene && source->registry_manifest_path.length)
+    {
+      char canonical[LDK_ASSET_REFERENCE_LENGTH + 1u];
+      if (!ldk_asset_source_reference_for_path(source, reference, canonical))
+      {
+        ldk_scene_result_set_error(result,
+            "failed to register scene asset reference");
+        return false;
+      }
     }
     i += quoted_length - 1u;
   }
@@ -931,7 +979,7 @@ static bool s_scene_systems_existing_guids_check(const char *path,
   {
     data[length] = 0;
     ok = s_scene_systems_guid_references_check(
-        data, (size_t)length, source, result);
+        data, (size_t)length, source, result, true);
   }
   else
   {
@@ -976,12 +1024,6 @@ bool ldk_scene_systems_save_tml_file(const char *path,
    * Flush GUID registrations before the scene can reference them on disk. */
   LDKAssetSource *asset_source =
       (LDKAssetSource *)ldk_module_get(LDK_MODULE_ASSET_SOURCE);
-  if (!s_scene_systems_existing_guids_check(path, asset_source, result))
-  {
-    x_strbuilder_destroy(out);
-    return false;
-  }
-
   if (!ldk_scene_systems_to_tml(out, systems, result))
   {
     x_strbuilder_destroy(out);
@@ -991,7 +1033,8 @@ bool ldk_scene_systems_save_tml_file(const char *path,
   source = x_strbuilder_to_string(out);
   size = x_strbuilder_length(out);
   if (!s_scene_systems_guid_references_check(
-          source, size, asset_source, result) ||
+          source, size, asset_source, result, false) ||
+      !s_scene_systems_existing_guids_check(path, asset_source, result) ||
       (asset_source && !ldk_asset_source_registry_flush(asset_source)))
   {
     x_strbuilder_destroy(out);

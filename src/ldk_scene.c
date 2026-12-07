@@ -943,6 +943,47 @@ static bool s_apply_field_value(const TMLDocument *doc,
   base = (u8 *)component;
   ptr = base + field->offset;
 
+  /* Legacy scenes may serialize unassigned assets as an empty string. */
+  if (entry->type == TML_VALUE_STRING)
+  {
+    TMLString reference;
+    if (tml_entry_get_string(entry, &reference) && reference.size == 0)
+    {
+      switch (field->type)
+      {
+      case LDK_FIELD_ASSET_MESH:
+        *(LDKAssetMesh *)ptr = ldk_asset_mesh_null();
+        return true;
+      case LDK_FIELD_ASSET_FONT:
+        *(LDKAssetFont *)ptr = ldk_asset_font_null();
+        return true;
+      case LDK_FIELD_ASSET_TEXTURE_ATLAS:
+        *(LDKAssetTextureAtlas *)ptr = ldk_asset_texture_atlas_null();
+        return true;
+      case LDK_FIELD_ASSET_IMAGE:
+        *(LDKAssetImage *)ptr = ldk_asset_image_null();
+        return true;
+      case LDK_FIELD_ASSET_PREFAB:
+        *(LDKAssetPrefab *)ptr = ldk_asset_prefab_null();
+        return true;
+      case LDK_FIELD_ASSET_MATERIAL:
+        *(LDKAssetMaterial *)ptr = ldk_asset_material_null();
+        return true;
+      case LDK_FIELD_ASSET_SKYBOX:
+        *(LDKAssetSkybox *)ptr = ldk_asset_skybox_null();
+        return true;
+      case LDK_FIELD_ASSET_AUDIO:
+        *(LDKAssetAudio *)ptr = ldk_asset_audio_null();
+        return true;
+      case LDK_FIELD_ASSET_KEYFRAME_ANIMATION:
+        *(LDKAssetKeyframeAnimation *)ptr = ldk_asset_keyframe_animation_null();
+        return true;
+      default:
+        break;
+      }
+    }
+  }
+
   switch (field->type)
   {
   case LDK_FIELD_BOOL:

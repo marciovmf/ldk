@@ -354,6 +354,107 @@ static int test_asset_registry_rejects_truncated_guid_keys(void)
   return 0;
 }
 
+static int test_package_registry_lifetime_and_conflicts(void)
+{
+  const char *guid = "4987e0b8552a428fa2e498242e3c8b99";
+  const char *reference = "guid:4987e0b8552a428fa2e498242e3c8b99";
+  const char *alias = "guid:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const char *path = "sky/environment.skybox";
+  static const char ini[] = "[assets]\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = sky/environment.skybox\n";
+  XFSPath root = {0}, data = {0}, box = {0}, conflict = {0}, manifest = {0};
+  LDKAssetSource source = {0};
+  LDKAssetSourceFile file = {0};
+  LDKAssetPath resolved = {0};
+  char serialized[LDK_ASSET_REFERENCE_LENGTH + 1u] = {0};
+  char buffer[5] = {0};
+  ASSERT_TRUE(s_test_root_create("ldk-package-guid-registry", &root));
+  ASSERT_TRUE(x_fs_path(&data, root.buf, "data.bin"));
+  ASSERT_TRUE(x_fs_path(&box, root.buf, "assets.box"));
+  ASSERT_TRUE(x_fs_path(&conflict, root.buf, "conflict.box"));
+  ASSERT_TRUE(x_fs_path(&manifest, root.buf, "game.ldk"));
+  ASSERT_TRUE(s_write_file(&data, "data", 4));
+  ASSERT_TRUE(s_write_file(&manifest, ini, sizeof(ini) - 1u));
+  LDKPackageWriter *writer = ldk_package_writer_create(box.buf);
+  ASSERT_TRUE(writer != NULL);
+  ASSERT_TRUE(ldk_package_writer_add_file_guid(writer, data.buf, path,
+      LDK_PACKAGE_COMPRESSION_NONE, guid));
+  ASSERT_TRUE(ldk_package_writer_add_file(writer, data.buf, "unregistered.bin",
+      LDK_PACKAGE_COMPRESSION_NONE));
+  ASSERT_TRUE(ldk_package_writer_finalize(writer));
+  ldk_package_writer_destroy(writer);
+  LDKPackage *check = ldk_package_open(box.buf);
+  ASSERT_TRUE(check != NULL);
+  ASSERT_EQ(ldk_package_entry_count(check), 2u);
+  for (u32 i = 0; i < 2; ++i)
+    ASSERT_TRUE(ldk_package_entry_get_guid(ldk_package_entry_at(check, i)) != NULL);
+  ldk_package_close(check);
+  ASSERT_TRUE(ldk_asset_source_initialize(&source, root.buf));
+  ASSERT_TRUE(ldk_asset_source_registry_load(&source, manifest.buf, true));
+  ASSERT_FALSE(ldk_asset_source_reference_resolve(&source, reference, &resolved));
+  LDKAssetSourcePackage *mounted = ldk_asset_source_package_open(&source, box.buf);
+  ASSERT_TRUE(mounted != NULL);
+  ASSERT_TRUE(ldk_asset_source_reference_resolve(&source, reference, &resolved));
+  ASSERT_TRUE(strcmp(resolved.buf, path) == 0);
+  ASSERT_TRUE(ldk_asset_source_reference_resolve(&source, alias, &resolved));
+  ASSERT_TRUE(strcmp(resolved.buf, path) == 0);
+  ASSERT_TRUE(ldk_asset_source_find(&source, reference, &file));
+  ASSERT_EQ(file.origin, LDK_ASSET_SOURCE_ORIGIN_PACKAGE);
+  ASSERT_TRUE(ldk_asset_source_file_read(&file, buffer, sizeof(buffer)));
+  ASSERT_TRUE(strcmp(buffer, "data") == 0);
+  ASSERT_TRUE(ldk_asset_source_reference_for_path(&source, path, serialized));
+  ASSERT_TRUE(strcmp(serialized, reference) == 0);
+  ASSERT_EQ(ldk_asset_source_registry_count(&source), 2u);
+  ASSERT_TRUE(source.registry_dirty);
+  ASSERT_TRUE(ldk_asset_source_registry_flush(&source));
+  ASSERT_TRUE(ldk_asset_source_reference_for_path(&source, alias, serialized));
+  ASSERT_TRUE(strcmp(serialized, reference) == 0);
+  ASSERT_FALSE(source.registry_dirty);
+  writer = ldk_package_writer_create(conflict.buf);
+  ASSERT_TRUE(writer != NULL);
+  ASSERT_TRUE(ldk_package_writer_add_file_guid(writer, data.buf, "other.skybox",
+      LDK_PACKAGE_COMPRESSION_NONE, guid));
+  ASSERT_TRUE(ldk_package_writer_finalize(writer));
+  ldk_package_writer_destroy(writer);
+  ASSERT_TRUE(ldk_asset_source_package_open(&source, conflict.buf) == NULL);
+  ASSERT_TRUE(ldk_asset_source_reference_resolve(&source, reference, &resolved));
+  ASSERT_TRUE(strcmp(resolved.buf, path) == 0);
+  ASSERT_TRUE(ldk_asset_source_package_close(&source, mounted));
+  ASSERT_TRUE(ldk_asset_source_reference_resolve(&source, reference, &resolved));
+  ASSERT_FALSE(ldk_asset_source_find(&source, reference, &file));
+  ASSERT_TRUE(ldk_asset_source_reference_resolve(&source, alias, &resolved));
+  ASSERT_TRUE(ldk_asset_source_registry_load(&source, manifest.buf, false));
+  ASSERT_EQ(ldk_asset_source_registry_count(&source), 2u);
+  ASSERT_TRUE(ldk_asset_source_package_open(&source, box.buf) != NULL);
+  ASSERT_TRUE(ldk_asset_source_reference_for_path(&source, path, serialized));
+  ASSERT_TRUE(strcmp(serialized, reference) == 0);
+  ldk_asset_source_terminate(&source);
+  ASSERT_TRUE(x_fs_directory_delete_recursive(root.buf));
+  return 0;
+}
+
+static int test_package_rejects_duplicate_guids(void)
+{
+  const char *guid = "4987e0b8552a428fa2e498242e3c8b99";
+  XFSPath root = {0}, data = {0}, box = {0};
+  ASSERT_TRUE(s_test_root_create("ldk-package-duplicate-guids", &root));
+  ASSERT_TRUE(x_fs_path(&data, root.buf, "data.bin"));
+  ASSERT_TRUE(x_fs_path(&box, root.buf, "assets.box"));
+  ASSERT_TRUE(s_write_file(&data, "data", 4));
+  LDKPackageWriter *writer = ldk_package_writer_create(box.buf);
+  ASSERT_TRUE(writer != NULL);
+  ASSERT_FALSE(ldk_package_writer_add_file_guid(writer, data.buf, "bad.bin",
+      LDK_PACKAGE_COMPRESSION_NONE, "invalid"));
+  ASSERT_TRUE(ldk_package_writer_add_file_guid(writer, data.buf, "one.bin",
+      LDK_PACKAGE_COMPRESSION_NONE, guid));
+  ASSERT_TRUE(ldk_package_writer_add_file_guid(writer, data.buf, "two.bin",
+      LDK_PACKAGE_COMPRESSION_NONE, guid));
+  ASSERT_FALSE(ldk_package_writer_finalize(writer));
+  ldk_package_writer_destroy(writer);
+  ASSERT_FALSE(x_fs_path_exists(&box));
+  ASSERT_TRUE(x_fs_directory_delete_recursive(root.buf));
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
@@ -364,6 +465,8 @@ int main(void)
       X_TEST(test_asset_registry_prune_only_missing),
       X_TEST(test_asset_registry_failed_write_does_not_change_manifest),
       X_TEST(test_asset_registry_rejects_truncated_guid_keys),
+      X_TEST(test_package_registry_lifetime_and_conflicts),
+      X_TEST(test_package_rejects_duplicate_guids),
   };
   return x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
 }

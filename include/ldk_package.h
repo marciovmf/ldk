@@ -103,6 +103,11 @@ extern "C"
    */
   LDK_API const char *ldk_package_entry_get_path(
       const LDKPackageEntry *entry);
+  /* Lookup an entry by its canonical lowercase GUID, without guid: prefix. */
+  LDK_API const LDKPackageEntry *ldk_package_entry_find_guid(
+      const LDKPackage *package, const char *guid);
+  LDK_API const char *ldk_package_entry_get_guid(const LDKPackageEntry *entry);
+
   /**
    * @brief Get the uncompressed byte size of an entry.
    * @param entry Package entry being inspected or read.
@@ -208,6 +213,12 @@ extern "C"
   LDK_API bool ldk_package_writer_add_file(LDKPackageWriter *writer,
       const char *source_path, const char *package_path,
       LDKPackageCompression compression);
+  /* Preserve a supplied canonical lowercase GUID (32 hex digits), or generate
+   * a stable AssetPath-derived GUID when NULL. Both add APIs always write GUIDs. */
+  LDK_API bool ldk_package_writer_add_file_guid(LDKPackageWriter *writer,
+      const char *source_path, const char *package_path,
+      LDKPackageCompression compression, const char *guid);
+
   /**
    * @brief Finish writing the package and its manifest.
    * @param writer Package writer being updated.

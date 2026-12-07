@@ -122,13 +122,15 @@ extern "C"
       LDKAssetSource *source, const char *ini_path, bool editable);
   LDK_API void ldk_asset_source_registry_clear(LDKAssetSource *source);
 
-  /* Resolve a GUID to its current path. Ordinary paths pass through.
+  /* Resolve a GUID from the project registry or mounted BOX identities.
+   * Ordinary paths pass through.
    * Unknown GUIDs never silently fall back to filesystem paths. */
   LDK_API bool ldk_asset_source_reference_resolve(
       const LDKAssetSource *source, const char *reference,
       LDKAssetPath *out_path);
 
-  /* Editor serialization: preserve GUIDs and register a path on first use.
+  /* Editor serialization: persist the BOX identity for a referenced package path,
+   * or register a loose project path.
    * The resulting identifier is stored in caller-provided memory. */
   LDK_API bool ldk_asset_source_reference_for_path(
       LDKAssetSource *source, const char *path,
@@ -143,7 +145,9 @@ extern "C"
   LDK_API bool ldk_asset_source_registry_move(LDKAssetSource *source,
       const char *old_path, const char *new_path, bool directory);
 
-  /* Read-only access for the editor's background validation snapshot. */
+  /* Project-owned entries only, for the editor's validation snapshot.
+   * Only referenced BOX identities are persisted here; unreferenced entries
+   * remain in the mounted package. */
   LDK_API void ldk_asset_source_registry_touch(LDKAssetSource *source);
   LDK_API u32 ldk_asset_source_registry_count(const LDKAssetSource *source);
   LDK_API bool ldk_asset_source_registry_at(const LDKAssetSource *source,

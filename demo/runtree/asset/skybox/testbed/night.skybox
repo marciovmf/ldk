@@ -1,7 +1,0 @@
-skybox:
-  positive_x: "guid:400d4ee4e71740bfaca7368981a08ee8"
-  negative_x: "guid:66f7c7dd0b6741d78363b9e9ffa98830"
-  positive_y: "guid:de616f3ffe6441b29e9aaf39a1ee1d07"
-  negative_y: "guid:23fe9406666140fc8c4186fcd9c6386d"
-  positive_z: "guid:d7609f7dee1c417b82f18153c143190a"
-  negative_z: "guid:11ba28ec781b4b5a8737c768f4cb8531"

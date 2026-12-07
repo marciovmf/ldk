@@ -1305,16 +1305,14 @@ bool tftf_island_grass_density_multiply_at(
       !tftf_island_world_to_cell(world_position, &x, &y))
     return false;
 
-  const size_t index = (size_t)y * s_map.width + (u32)x;
-  const size_t count = (size_t)s_map.width * s_map.height;
-  /* Every layer's samples are independent. Cutting at one location changes
-   * only that cell; the updated component revision invalidates GrassSystem's
-   * generated patches on its next synchronization. */
-  u8 *scratch = malloc(count);
-  if (!scratch)
-  {
+  const u32 width = component->terrain.width;
+  const u32 height = component->terrain.height;
+  if ((u32)x >= width || (u32)y >= height ||
+      (u64)width * height > SIZE_MAX)
     return false;
-  }
+  const size_t index = (size_t)y * width + (u32)x;
+  u8 *scratch = NULL;
+  /* Publish only the edited sample; GrassSystem consumes its dirty region. */
   bool success = true;
   for (u32 i = 0u; i < component->terrain.vegetation_layer_count; ++i)
   {
@@ -1326,10 +1324,18 @@ bool tftf_island_grass_density_multiply_at(
     {
       continue;
     }
-    memcpy(scratch, mask, count);
-    scratch[index] = (u8)lroundf((float)mask[index] * multiplier);
-    if (!ldk_terrain_component_vegetation_density_set(
-            component, layer->id, scratch))
+    const u8 sample = (u8)lroundf((float)mask[index] * multiplier);
+    if (sample == mask[index]) continue;
+    /* The existing regional API uses full-mask coordinates, but reads
+       only the specified rectangle. No full-mask copy is necessary. */
+    if (!scratch)
+    {
+      scratch = malloc((size_t)width * height);
+      if (!scratch) return false;
+    }
+    scratch[index] = sample;
+    if (!ldk_terrain_component_vegetation_density_region_set(
+            component, layer->id, scratch, (u32)x, (u32)y, 1u, 1u))
     {
       success = false;
       break;
