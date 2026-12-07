@@ -160,6 +160,7 @@ extern "C" {
     float detail_speed;
     float specular;
     float shininess;
+    float reflection_minimum; // Artistic environment reflectivity floor [0, 1].
     rgba32 foam_color;
     float foam_width; // Horizontal surface distance in world units.
     float foam_strength;

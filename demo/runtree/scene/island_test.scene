@@ -4,11 +4,14 @@ scene:
     ambient_sky_color: 4294967295
     ambient_ground_color: 2020368639
     ambient_intensity: 0.500000000
+    environment_map: "guid:4987e0b8552a428fa2e498242e3c8b99"
+    environment_intensity: 1.00000000
     fog_enabled: true
     fog_color: 3755991039
     fog_density: 0.00999999978
     fog_start: 3.00000000
-    script: "guid:d03ab81bb3d742308b2101a7f64bf1d1"
+    scripts:
+      - path: "guid:d03ab81bb3d742308b2101a7f64bf1d1"
   entities:
     - entity: 0
       parent: 2
@@ -30,9 +33,9 @@ scene:
             near_plane: 0.100000001
             far_plane: 1000.00000
             enabled: true
-            background_mode: 0
+            background_mode: 1
             background_color: 2880154623
-            skybox_asset: -1
+            skybox_asset: "guid:4987e0b8552a428fa2e498242e3c8b99"
         - type: 4294967286 # LDKPostProcessing
           fields:
             tonemapping_enabled: false
@@ -65,7 +68,7 @@ scene:
             vignette_softness: 0.500000000
             screen_distortion_enabled: false
             screen_distortion_strength: 0.250000000
-            chromatic_aberration_enabled: true
+            chromatic_aberration_enabled: false
             chromatic_aberration_strength: 0.250000000
             heat_enabled: false
             heat_strength: 1.00000000
@@ -94,6 +97,11 @@ scene:
             retro_dither_offset_y: 0.00000000
             retro_dither_horizontal_band_enabled: false
             retro_dither_band_half_height: 0.200000003
+            ssao_enabled: false
+            ssao_radius: 0.500000000
+            ssao_intensity: 1.00000000
+            ssao_bias: 0.0250000004
+            ssao_half_resolution: true
         - type: 4294967284 # LDKAudioSource
           fields:
             audio: "guid:27deebdb1a4648c5867b2fe852be3005"
@@ -993,11 +1001,12 @@ scene:
         wave_2_direction_degrees: 110.000000
         normal_texture: "guid:de2c7bfe1fa44a2fa0aba6c3e877dfcb"
         detail_scale: 7.00000000
-        detail_strength: 0.200000003
+        detail_strength: 0.300000012
         detail_speed: 0.100000001
-        specular: 0.200000003
-        shininess: 50.0000000
-        noise_texture: "guid:8c971596f2f4427f9d000b8841780955"
+        specular: 4.00000000
+        shininess: 5.16137171
+        reflection_minimum: 0.228871867
+        noise_texture: "guid:dd0bbb8be4764658b2731fd542eacf5d"
         noise_scale: 2.00000000
         noise_speed: 0.100000001
         distortion_strength: 0.900065482
@@ -1021,5 +1030,5 @@ scene:
         caustics_strength: 0.400000006
         caustics_speed: 0.200000003
         caustics_depth: 1.00000000
-        chunks_per_draw: 0
+        chunks_per_draw: 4
     - id: "0xb9ce38dc680ce4e0"

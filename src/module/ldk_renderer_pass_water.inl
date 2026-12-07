@@ -26,6 +26,7 @@ typedef struct LDKRendererWaterParams
   float wave_fade[4];
   float lakes[4];
   float lake_uv[4];
+  float environment[4];
 } LDKRendererWaterParams;
 
 LDK_STATIC_ASSERT(
@@ -35,7 +36,9 @@ LDK_STATIC_ASSERT(
     offsetof(LDKRendererWaterParams, fog_params) == 448,
     water_fog_params_std140_offset);
 LDK_STATIC_ASSERT(
-    sizeof(LDKRendererWaterParams) == 512, water_params_std140_size);
+    sizeof(LDKRendererWaterParams) == 528, water_params_std140_size);
+LDK_STATIC_ASSERT(offsetof(LDKRendererWaterParams, environment) == 512,
+    water_environment_std140_offset);
 LDK_STATIC_ASSERT(offsetof(LDKRendererWaterParams, wave_fade) == 464,
     water_wave_fade_std140_offset);
 LDK_STATIC_ASSERT(
@@ -68,6 +71,7 @@ LDK_API void ldk_renderer_water_desc_defaults(LDKRendererWaterDesc *desc)
   desc->detail_speed = 0.25f;
   desc->specular = 0.35f;
   desc->shininess = 64.0f;
+  desc->reflection_minimum = 0.0f;
   desc->foam_color = 0xe7f3e2e6u;
   desc->foam_width = 0.6f;
   desc->foam_strength = 0.8f;
@@ -99,7 +103,9 @@ LDK_API bool ldk_renderer_water_desc_is_valid(const LDKRendererWaterDesc *desc)
       !isfinite(desc->detail_strength) || desc->detail_strength < 0.0f ||
       !isfinite(desc->detail_speed) || !isfinite(desc->specular) ||
       desc->specular < 0.0f || !isfinite(desc->shininess) ||
-      desc->shininess < 1.0f || !isfinite(desc->foam_width) ||
+      desc->shininess < 1.0f || !isfinite(desc->reflection_minimum) ||
+      desc->reflection_minimum < 0.0f || desc->reflection_minimum > 1.0f ||
+      !isfinite(desc->foam_width) ||
       desc->foam_width < 0.0f || !isfinite(desc->foam_strength) ||
       desc->foam_strength < 0.0f || desc->foam_strength > 1.0f ||
       !isfinite(desc->foam_scale) || desc->foam_scale < 0.01f ||
@@ -224,7 +230,7 @@ static bool s_renderer_water_pass_initialize(
 
   LDKRHIBindingsLayoutDesc layout = {0};
   ldk_rhi_bindings_layout_desc_defaults(&layout);
-  layout.entry_count = 2u + LDK_RENDERER_WATER_TEXTURE_COUNT;
+  layout.entry_count = 3u + LDK_RENDERER_WATER_TEXTURE_COUNT;
   layout.entries[0].slot = 0u;
   layout.entries[0].type = LDK_RHI_BINDING_TYPE_UNIFORM_BUFFER;
   layout.entries[0].stages =
@@ -240,6 +246,11 @@ static bool s_renderer_water_pass_initialize(
         ? (LDK_RHI_SHADER_STAGE_VERTEX | LDK_RHI_SHADER_STAGE_FRAGMENT)
         : LDK_RHI_SHADER_STAGE_FRAGMENT;
   }
+  layout.entries[2u + LDK_RENDERER_WATER_TEXTURE_COUNT].slot = 14u;
+  layout.entries[2u + LDK_RENDERER_WATER_TEXTURE_COUNT].type =
+      LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER;
+  layout.entries[2u + LDK_RENDERER_WATER_TEXTURE_COUNT].stages =
+      LDK_RHI_SHADER_STAGE_FRAGMENT;
   pass->bindings_layout = ldk_rhi_bindings_layout_create(rhi, &layout);
 
   LDKRHIBufferDesc buffer = {0};
@@ -347,6 +358,7 @@ static void s_renderer_water_params(LDKRendererWaterParams *params,
   params->surface[1] = desc->detail_strength;
   params->surface[2] = desc->specular;
   params->surface[3] = desc->shininess;
+  params->environment[2] = desc->reflection_minimum;
   params->foam[0] = desc->foam_width;
   params->foam[1] = desc->foam_strength;
   params->foam[2] = desc->foam_scale;
@@ -450,6 +462,18 @@ static bool s_renderer_water_pass_draw(LDKRenderer *renderer,
   {
     bindings_desc.bindings[2u + i].slot = s_water_texture_slots[i];
     bindings_desc.bindings[2u + i].sampler = pass->texture_sampler;
+  }
+  /* Borrow the scene cubemap; it is owned by the renderer, not this pass. */
+  LDKRendererSkyboxResource *environment = ldki_renderer_skybox_get_resource(
+      renderer, renderer->environment_skybox);
+  if (environment && lighting->params.environment_params[0] > 0.0f)
+  {
+    params.environment[0] = lighting->params.environment_params[0];
+    params.environment[1] = lighting->params.environment_params[1];
+    u32 index = bindings_desc.binding_count++;
+    bindings_desc.bindings[index].slot = 14u;
+    bindings_desc.bindings[index].texture = environment->texture;
+    bindings_desc.bindings[index].sampler = environment->sampler;
   }
   LDKRHIBindings bindings = LDK_RHI_INVALID_RESOURCE;
   LDKRHITexture bound_textures[LDK_RENDERER_WATER_TEXTURE_COUNT] = {0};

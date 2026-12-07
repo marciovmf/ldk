@@ -89,6 +89,9 @@ extern "C"
     float specular;
     //@inspect min=1
     float shininess;
+    /** Artistic minimum environment reflectivity. Zero keeps the Fresnel response. */
+    //@inspect slider min=0 max=1
+    float reflection_minimum;
     //@end_group
 
     //@begin_group "Noise and Distortion"

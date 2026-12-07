@@ -961,6 +961,29 @@ void ldki_editor_inspector_field_draw(
 
   ldk_ui_push_id_cstr(ui, field->name);
 
+  /* Keep the serialized water shininess, but edit perceptual roughness. */
+  if (component_type == 0 && meta->name &&
+      strcmp(meta->name, "LDKWaterSystem") == 0 &&
+      field->type == LDK_FIELD_FLOAT && strcmp(field->name, "shininess") == 0)
+  {
+    float shininess = *(float *)field_value;
+    float roughness = sqrtf(2.0f / (fmaxf(shininess == 0.0f ? 64.0f :
+        shininess, 1.0f) + 2.0f));
+    float minimum = 0.045f;
+    float maximum = sqrtf(2.0f / 3.0f);
+    roughness = fminf(fmaxf(roughness, minimum), maximum);
+    float next = ldk_editor_ui_row_slider_float(editor, "Roughness",
+        s_editor_inspector_row_group_depth, roughness, minimum, maximum,
+        readonly, undo_meta);
+    if (!readonly && next != roughness)
+    {
+      *(float *)field_value = fmaxf(2.0f / (next * next) - 2.0f, 1.0f);
+    }
+    ldk_ui_end_horizontal(ui);
+    ldk_ui_pop_id(ui);
+    return;
+  }
+
   if ((component_type == LDK_COMPONENT_TYPE_MESH_SOURCE ||
         component_type == LDK_COMPONENT_TYPE_INSTANCED_MESH_SOURCE) &&
       field->type == LDK_FIELD_U32 &&

@@ -2120,6 +2120,7 @@
   "  vec4 u_wave_fade;\n" \
   "  vec4 u_lakes;\n" \
   "  vec4 u_lake_uv;\n" \
+  "  vec4 u_environment;\n" \
   "};\n" \
   "const float LDK_WATER_TAU = 6.283185307179586;\n" \
   "float ldk_water_height(vec2 p)\n" \
@@ -2201,6 +2202,7 @@
   "  vec4 u_wave_fade;\n" \
   "  vec4 u_lakes;\n" \
   "  vec4 u_lake_uv;\n" \
+  "  vec4 u_environment;\n" \
   "};\n" LDK_GL33_FOG_FACTOR_GLSL \
   "const float LDK_WATER_TAU = 6.283185307179586;\n" \
   "uniform sampler2D LDK_TEXTURE_1;  // Opaque depth, nearest/clamp.\n" \
@@ -2208,6 +2210,7 @@
   "uniform sampler2D LDK_TEXTURE_9;  // Foam mask, R.\n" \
   "uniform sampler2D LDK_TEXTURE_10; // Noise, R.\n" \
   "uniform sampler2D LDK_TEXTURE_11; // Caustics mask, R.\n" \
+  "uniform samplerCube LDK_TEXTURE_14; // Scene environment.\n" \
   "in vec3 v_world_position;\n" \
   "out vec4 out_color;\n" \
   "uniform sampler2D LDK_TEXTURE_12; // Filled island silhouette.\n" \
@@ -2404,15 +2407,56 @@
   "  vec3 sun = u_sun_color.rgb * u_sun_color.a;\n" \
   "  vec3 light = u_ambient.rgb * u_ambient.a +\n" \
   "      sun * (0.35 + 0.65 * max(dot(normal, sun_direction), 0.0));\n" \
+  "  // Use the material roughness convention and the same GGX/Smith model.\n" \
+  "  float roughness = clamp(sqrt(2.0 / (max(u_surface.w, 1.0) + 2.0)),\n" \
+  "      0.045, 1.0);\n" \
+  "  float ndotv = clamp(dot(normal, view_direction), 0.0, 1.0);\n" \
+  "  float ndotl = clamp(dot(normal, sun_direction), 0.0, 1.0);\n" \
+  "  float specular_strength = max(u_surface.z, 0.0);\n" \
+  "  vec3 direct_reflection = vec3(0.0);\n" \
   "  vec3 half_vector = sun_direction + view_direction;\n" \
-  "  vec3 half_direction = half_vector / max(length(half_vector), 1e-6);\n" \
-  "  float highlight = pow(max(dot(normal, half_direction), 0.0),\n" \
-  "      u_surface.w) * u_surface.z;\n" \
-  "  float fresnel = pow(1.0 - max(dot(normal, view_direction), 0.0), 5.0);\n" \
-  "  color.rgb = mix(color.rgb, u_shallow_color.rgb, fresnel * 0.35);\n" \
-  "  color.rgb = color.rgb * light + sun * highlight;\n" \
+  "  float half_len_sq = dot(half_vector, half_vector);\n" \
+  "  if (u_sun_color.a > 0.0 && ndotl > 0.0 && ndotv > 0.0 &&\n" \
+  "      specular_strength > 0.0 && half_len_sq > 1e-8)\n" \
+  "  {\n" \
+  "    vec3 h = half_vector * inversesqrt(half_len_sq);\n" \
+  "    float ndoth = clamp(dot(normal, h), 0.0, 1.0);\n" \
+  "    float vdoth = clamp(dot(view_direction, h), 0.0, 1.0);\n" \
+  "    float alpha = roughness * roughness;\n" \
+  "    float alpha_sq = alpha * alpha;\n" \
+  "    float ndoth_sq = ndoth * ndoth;\n" \
+  "    float d = (1.0 - ndoth_sq) + ndoth_sq * alpha_sq;\n" \
+  "    float distribution = alpha_sq / (3.14159265 * d * d);\n" \
+  "    float gv = ndotl * sqrt(ndotv * ndotv * (1.0 - alpha_sq) + alpha_sq);\n" \
+  "    float gl = ndotv * sqrt(ndotl * ndotl * (1.0 - alpha_sq) + alpha_sq);\n" \
+  "    float visibility = 0.5 / max(gv + gl, 1e-6);\n" \
+  "    float fresnel = 0.02 + 0.98 * pow(1.0 - vdoth, 5.0);\n" \
+  "    direct_reflection = sun * ndotl * (3.14159265 * distribution *\n" \
+  "        visibility * fresnel * specular_strength);\n" \
+  "  }\n" \
+  "  float edge_fade = 1.0;\n" \
   "  if (has_bottom && u_foam.w > 0.0)\n" \
-  "    color.a *= smoothstep(0.0, u_foam.w, water_depth);\n" \
+  "    edge_fade = smoothstep(0.0, u_foam.w, water_depth);\n" \
+  "  color.a *= edge_fade;\n" \
+  "  color.rgb *= light;\n" \
+  "  vec3 environment_reflection = vec3(0.0);\n" \
+  "  float reflection_alpha = 0.0;\n" \
+  "  if (u_environment.x > 0.0 && ndotv > 0.0 &&\n" \
+  "      (specular_strength > 0.0 || u_environment.z > 0.0))\n" \
+  "  {\n" \
+  "    float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);\n" \
+  "    float reflectivity = clamp(fresnel * specular_strength, 0.0, 1.0);\n" \
+  "    // Artistic floor preserves the angular response above the minimum.\n" \
+  "    reflectivity = mix(clamp(u_environment.z, 0.0, 1.0), 1.0, reflectivity);\n" \
+  "    vec3 reflected = reflect(-view_direction, normal);\n" \
+  "    float weight = reflectivity * edge_fade;\n" \
+  "    environment_reflection = textureLod(LDK_TEXTURE_14, reflected,\n" \
+  "        roughness * u_environment.y).rgb * weight * u_environment.x;\n" \
+  "    // Use the same reflectivity for the reflected and transmitted portions.\n" \
+  "    // HDR intensity above one increases radiance without increasing coverage.\n" \
+  "    reflection_alpha = weight * min(u_environment.x, 1.0);\n" \
+  "  }\n" \
+  "  direct_reflection *= edge_fade;\n" \
   "\n" \
   "  // Project on the reconstructed seabed, not on the moving water plane.\n" \
   "  // This is an additive transmitted-light approximation, not ray " \
@@ -2495,13 +2539,15 @@
   "      valid_contact ? surf : 0.0)), 0.0, 1.0);\n" \
   "  vec3 foam_light = u_ambient.rgb * u_ambient.a + sun;\n" \
   "\n" \
-  "  // Premultiplied blending keeps transmitted light visible in clear " \
-  "water.\n" \
+  "  // Reflection covers the transmitted scene independently of water opacity.\n" \
+  "  // Direct highlights remain additive, including on clear water.\n" \
+  "  float water_alpha = reflection_alpha + color.a * (1.0 - reflection_alpha);\n" \
+  "  vec3 water_rgb = (color.rgb * color.a + transmitted_light) *\n" \
+  "      (1.0 - reflection_alpha) + environment_reflection + direct_reflection;\n" \
   "  float foam_alpha = foam * u_foam_color.a;\n" \
-  "  float alpha = foam_alpha + color.a * (1.0 - foam_alpha);\n" \
-  "  color.rgb = ((color.rgb * color.a + transmitted_light) *\n" \
-  "      (1.0 - foam_alpha) + u_foam_color.rgb * foam_light * foam_alpha);\n" \
-  "  color.a = alpha;\n" \
+  "  color.rgb = water_rgb * (1.0 - foam_alpha) +\n" \
+  "      u_foam_color.rgb * foam_light * foam_alpha;\n" \
+  "  color.a = foam_alpha + water_alpha * (1.0 - foam_alpha);\n" \
   "  float fog = ldk_fog_factor(v_world_position,\n" \
   "      u_camera_time.xyz, u_fog_params);\n" \
   "  color.rgb = mix(color.rgb, u_fog_color.rgb * color.a, fog);\n" \

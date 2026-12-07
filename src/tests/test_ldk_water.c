@@ -13,6 +13,7 @@ static int test_water_defaults_and_zero_effects(void)
   LDKRendererWaterDesc desc;
   ldk_renderer_water_desc_defaults(&desc);
   ASSERT_TRUE(ldk_renderer_water_desc_is_valid(&desc));
+  ASSERT_TRUE(desc.reflection_minimum == 0.0f);
   for (u32 i = 0u; i < LDK_RENDERER_WATER_WAVE_COUNT; ++i)
   {
     desc.waves[i].height = 0.0f;
@@ -36,6 +37,15 @@ static int test_water_rejects_invalid_input(void)
   LDKRendererWaterDesc desc;
   ldk_renderer_water_desc_defaults(&desc);
   ASSERT_FALSE(ldk_renderer_water_desc_is_valid(NULL));
+  desc.reflection_minimum = -0.01f;
+  ASSERT_FALSE(ldk_renderer_water_desc_is_valid(&desc));
+  desc.reflection_minimum = 1.01f;
+  ASSERT_FALSE(ldk_renderer_water_desc_is_valid(&desc));
+  desc.reflection_minimum = NAN;
+  ASSERT_FALSE(ldk_renderer_water_desc_is_valid(&desc));
+  desc.reflection_minimum = 1.0f;
+  ASSERT_TRUE(ldk_renderer_water_desc_is_valid(&desc));
+  ldk_renderer_water_desc_defaults(&desc);
   desc.waves[0].length = 0.0f;
   ASSERT_FALSE(ldk_renderer_water_desc_is_valid(&desc));
   ldk_renderer_water_desc_defaults(&desc);
@@ -243,6 +253,7 @@ static int test_water_metadata_registration(void)
   bool silhouette_edge_fade_distance = false;
   bool foam_shallow_depth = false;
   bool debug_lake_mask = false;
+  bool reflection_minimum = false;
   for (u32 i = 0u; i < ldk_engine_system_metadata_count(); ++i)
   {
     const LDKSystemMeta *meta = ldk_engine_system_metadata_get(i);
@@ -268,6 +279,13 @@ static int test_water_metadata_registration(void)
         foam_shallow_depth = field->type == LDK_FIELD_FLOAT &&
             field->offset == offsetof(LDKWaterSystem, foam_shallow_depth);
       }
+      if (strcmp(field->name, "reflection_minimum") == 0)
+      {
+        reflection_minimum = field->type == LDK_FIELD_FLOAT &&
+            field->offset == offsetof(LDKWaterSystem, reflection_minimum) &&
+            field->widget == LDK_FIELD_WIDGET_SLIDER &&
+            field->min_value == 0.0f && field->max_value == 1.0f;
+      }
       if (strcmp(field->name, "debug_lake_mask") == 0)
       {
         debug_lake_mask = field->type == LDK_FIELD_BOOL &&
@@ -288,6 +306,7 @@ static int test_water_metadata_registration(void)
   ASSERT_TRUE(silhouette_edge_fade_distance);
   ASSERT_TRUE(foam_shallow_depth);
   ASSERT_TRUE(debug_lake_mask);
+  ASSERT_TRUE(reflection_minimum);
   ASSERT_EQ(colors, 3u);
   ASSERT_EQ(images, 4u);
   return 0;
