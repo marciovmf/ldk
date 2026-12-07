@@ -116,6 +116,8 @@ typedef struct LDKRHIGL33Backend
   GLfloat line_width_min;
   GLfloat line_width_max;
   bool line_width_range_valid;
+  GLfloat max_anisotropy;
+  bool anisotropy_queried;
 } LDKRHIGL33Backend;
 
 static void ldk_rhi_gl33_reset_bound_state(LDKRHIGL33Backend* backend)
@@ -978,9 +980,39 @@ static bool ldk_rhi_gl33_texture_update_region(void *backend_user_data,
   return true;
 }
 
+static GLfloat ldk_rhi_gl33_max_anisotropy(LDKRHIGL33Backend *backend)
+{
+  if (!backend->anisotropy_queried)
+  {
+    backend->anisotropy_queried = true;
+    backend->max_anisotropy = 1.0f;
+    GLint major = 0, minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    if (major > 4 || (major == 4 && minor >= 6))
+    {
+      glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &backend->max_anisotropy);
+      return backend->max_anisotropy;
+    }
+    GLint count = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+    for (GLint i = 0; i < count; ++i)
+    {
+      const char *name = (const char *)glGetStringi(GL_EXTENSIONS, (GLuint)i);
+      if (name && (strcmp(name, "GL_EXT_texture_filter_anisotropic") == 0 ||
+                   strcmp(name, "GL_ARB_texture_filter_anisotropic") == 0))
+      {
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &backend->max_anisotropy);
+        break;
+      }
+    }
+  }
+  return backend->max_anisotropy;
+}
+
 static LDKRHISampler ldk_rhi_gl33_create_sampler(void* backend_user_data, const LDKRHISamplerDesc* desc)
 {
-  (void)backend_user_data;
+  LDKRHIGL33Backend *backend = backend_user_data;
   GLuint sampler = 0;
   glGenSamplers(1, &sampler);
   glSamplerParameteri(
@@ -991,6 +1023,16 @@ static LDKRHISampler ldk_rhi_gl33_create_sampler(void* backend_user_data, const 
   glSamplerParameteri(sampler, GL_TEXTURE_WRAP_S, ldk_rhi_gl33_wrap(desc->wrap_u));
   glSamplerParameteri(sampler, GL_TEXTURE_WRAP_T, ldk_rhi_gl33_wrap(desc->wrap_v));
   glSamplerParameteri(sampler, GL_TEXTURE_WRAP_R, ldk_rhi_gl33_wrap(desc->wrap_w));
+  if (sampler && desc->anisotropy > 1u)
+  {
+    GLfloat maximum = ldk_rhi_gl33_max_anisotropy(backend);
+    if (maximum > 1.0f)
+    {
+      GLfloat requested = (GLfloat)desc->anisotropy;
+      glSamplerParameterf(sampler, GL_TEXTURE_MAX_ANISOTROPY,
+          requested < maximum ? requested : maximum);
+    }
+  }
   return (LDKRHISampler)sampler;
 }
 

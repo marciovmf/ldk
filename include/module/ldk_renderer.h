@@ -837,6 +837,8 @@ extern "C" {
     LDKRHIWrap wrap_u;
     LDKRHIWrap wrap_v;
     LDKRHIWrap wrap_w;
+    /* Zero or one disables anisotropic filtering. */
+    u32 anisotropy;
   } LDKRendererTextureOptions;
 
   /** @group ldk.module.renderer */
@@ -917,6 +919,8 @@ extern "C" {
     float emission;
     float normal_strength; /* Zero selects the default (1). */
     rgba32 emission_color; /* Zero uses albedo. */
+    float metallic;
+    float ao_strength;
     /* Optional vertex deformation used by procedural vegetation. */
     float vegetation_curvature;
     float vegetation_wind_strength;

@@ -733,7 +733,8 @@
   "  return visibility / 9.0;\n"                                               \
   "}\n"                                                                        \
   "void ldk_lighting(vec3 normal, float specular_strength,\n"                    \
-  "    float shininess, out vec3 diffuse, out vec3 specular)\n"                   \
+  "    float shininess, vec3 albedo, float metallic, float ao,\n" \
+  "    out vec3 diffuse, out vec3 specular)\n" \
   "{\n"                                                                        \
   "  vec3 n = normal / max(length(normal), 1e-6);\n"                           \
   "  vec3 view_delta = u_camera_position.xyz - v_world_position;\n"             \
@@ -747,7 +748,7 @@
   "  float sky_weight = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);\n"                 \
   "  vec3 ambient_color = mix(u_ambient_ground.rgb,\n"                         \
   "      u_ambient_sky.rgb, sky_weight);\n"                                     \
-  "  diffuse = ambient_color * u_ambient_sky.a;\n"                             \
+  "  diffuse = ambient_color * u_ambient_sky.a * ao * (1.0 - metallic);\n" \
   "  specular = vec3(0.0);\n"                                                  \
   "  for (int i = 0; i < min(u_light_count.x, 16); ++i)\n"                     \
   "  {\n"                                                                      \
@@ -782,8 +783,8 @@
   "    float ndotl = max(dot(n, to_light), 0.0);\n"                           \
   "    vec3 energy = light.color_intensity.rgb * light.color_intensity.a\n"    \
   "        * attenuation;\n"                                                    \
-  "    float diffuse_weight = 1.0;\n"                                          \
-  "    if (ndotl > 0.0 && ndotv > 0.0 && specular_strength > 0.0)\n"           \
+  "    vec3 diffuse_weight = vec3(1.0 - metallic);\n" \
+  "    if (ndotl > 0.0 && ndotv > 0.0 && (specular_strength > 0.0 || metallic > 0.0))\n" \
   "    {\n"                                                                    \
   "      vec3 half_vector = to_light + view_direction;\n"                      \
   "      float half_len_sq = dot(half_vector, half_vector);\n"                 \
@@ -801,8 +802,11 @@
   "        float gl = ndotv * sqrt(ndotl * ndotl * (1.0 - alpha_sq) + alpha_sq);\n"\
   "        float visibility = 0.5 / max(gv + gl, 1e-6);\n"                     \
   "        float fresnel = 0.04 + 0.96 * pow(1.0 - vdot_h, 5.0);\n"            \
-  "        float reflectance = fresnel * specular_strength;\n"                 \
-  "        diffuse_weight = 1.0 - clamp(reflectance, 0.0, 1.0);\n"             \
+  "        vec3 metal_fresnel = mix(clamp(albedo, 0.0, 1.0), vec3(1.0),\n" \
+  "            pow(1.0 - vdot_h, 5.0));\n" \
+  "        vec3 reflectance = mix(vec3(fresnel * specular_strength),\n" \
+  "            metal_fresnel, metallic);\n" \
+  "        diffuse_weight = (1.0 - clamp(reflectance, 0.0, 1.0)) * (1.0 - metallic);\n" \
   "        // Match the existing Lambert convention (diffuse omits 1 / PI).\n" \
   "        specular += energy * ndotl * (3.14159265 * distribution\n"          \
   "            * visibility * reflectance);\n"                                 \
@@ -817,7 +821,8 @@
   "in vec4 v_tangent;\n"                                                       \
   "in vec2 v_uv;\n"                                                            \
   "uniform sampler2D LDK_TEXTURE_6;\n"                                         \
-  "uniform sampler2D LDK_TEXTURE_7;\n"                                         \
+  "uniform sampler2D LDK_TEXTURE_7;\n" \
+  "uniform sampler2D LDK_TEXTURE_9;\n" \
   "vec3 ldk_surface_normal(vec2 uv, float strength)\n"                                                \
   "{\n"                                                                        \
   "  vec3 n = v_normal / max(length(v_normal), 1e-6);\n"                       \
@@ -860,9 +865,12 @@
   "  vec3 specular;\n" \
   "  vec3 normal = ldk_surface_normal(v_uv * u_uv_transform[1].xy + u_uv_transform[1].zw, u_surface_detail.x);\n" \
   "  float specular_strength = ldk_surface_specular(u_surface.x, v_uv * u_uv_transform[2].xy + u_uv_transform[2].zw);\n" \
-  "  ldk_lighting(normal, specular_strength, u_surface.y, diffuse, " \
-  "specular);\n" \
   "  vec4 color = v_color * u_material_color * v_instance_color;\n" \
+  "  float ao = 1.0;\n" \
+  "  if (u_surface_detail.z > 0.0)\n" \
+  "    ao = mix(1.0, texture(LDK_TEXTURE_9, v_uv * u_uv_transform[3].xy + u_uv_transform[3].zw).r, u_surface_detail.z);\n" \
+  "  ldk_lighting(normal, specular_strength, u_surface.y, color.rgb,\n" \
+  "      u_surface_detail.y, ao, diffuse, specular);\n" \
   "  vec3 emission = mix(color.rgb, u_emission_color.rgb, u_emission_color.a) * u_surface.z;\n" \
   "  out_color = vec4(ldk_apply_fog(color.rgb * diffuse + specular +\n" \
   "      emission), color.a);\n" \
@@ -976,7 +984,9 @@
   "  color.rgb *= mix(vec3(1.0), 2.0 * v_color.rgb, v_color.a);\n" \
   "  vec3 diffuse;\n" \
   "  vec3 specular;\n" \
-  "  ldk_lighting(normal, u_surface.x, u_surface.y, diffuse, specular);\n" \
+  "  float ao = 1.0;\n" \
+  "  ldk_lighting(normal, u_surface.x, u_surface.y, color.rgb,\n" \
+  "      u_surface_detail.y, ao, diffuse, specular);\n" \
   "  vec3 emission = mix(color.rgb, u_emission_color.rgb, u_emission_color.a) * u_surface.z;\n" \
   "  out_color = vec4(ldk_apply_fog(color.rgb * diffuse + specular +\n" \
   "      emission), color.a);\n" \
@@ -1008,13 +1018,15 @@
   "    normal = -normal;\n" \
   "  vec3 diffuse;\n" \
   "  vec3 specular;\n" \
-  "  ldk_lighting(normal, u_surface.x, u_surface.y, diffuse, specular);\n" \
   "  vec4 color = v_color * u_material_color * v_instance_color;\n" \
   "  if (u_terrain_info.w > 0.5)\n" \
   "  {\n" \
   "    color *= texture(LDK_TEXTURE_3, v_uv);\n" \
   "    if (color.a < u_surface.w) discard;\n" \
   "  }\n" \
+  "  float ao = 1.0;\n" \
+  "  ldk_lighting(normal, u_surface.x, u_surface.y, color.rgb,\n" \
+  "      u_surface_detail.y, ao, diffuse, specular);\n" \
   "  vec3 emission = mix(color.rgb, u_emission_color.rgb, u_emission_color.a) * u_surface.z;\n" \
   "  out_color = vec4(ldk_apply_fog(color.rgb * diffuse + specular +\n" \
   "      emission), color.a);\n" \
@@ -1126,10 +1138,13 @@
   "  vec3 specular;\n" \
   "  vec3 normal = ldk_surface_normal(v_uv * u_uv_transform[1].xy + u_uv_transform[1].zw, u_surface_detail.x);\n" \
   "  float specular_strength = ldk_surface_specular(u_surface.x, v_uv * u_uv_transform[2].xy + u_uv_transform[2].zw);\n" \
-  "  ldk_lighting(normal, specular_strength, u_surface.y, diffuse, " \
-  "specular);\n" \
   "  vec4 color = texture(LDK_TEXTURE_3, mix(v_atlas_rect.xy, v_atlas_rect.zw, v_uv * u_uv_transform[0].xy + u_uv_transform[0].zw)) * u_material_color *\n" \
   "      v_instance_color;\n" \
+  "  float ao = 1.0;\n" \
+  "  if (u_surface_detail.z > 0.0)\n" \
+  "    ao = mix(1.0, texture(LDK_TEXTURE_9, v_uv * u_uv_transform[3].xy + u_uv_transform[3].zw).r, u_surface_detail.z);\n" \
+  "  ldk_lighting(normal, specular_strength, u_surface.y, color.rgb,\n" \
+  "      u_surface_detail.y, ao, diffuse, specular);\n" \
   "  vec3 emission = mix(color.rgb, u_emission_color.rgb, u_emission_color.a) * u_surface.z;\n" \
   "  out_color = vec4(ldk_apply_fog(color.rgb * diffuse + specular +\n" \
   "      emission), color.a);\n" \
@@ -1187,8 +1202,11 @@
   "  vec3 specular;\n" \
   "  vec3 normal = ldk_surface_normal(v_uv * u_uv_transform[1].xy + u_uv_transform[1].zw, u_surface_detail.x);\n" \
   "  float specular_strength = ldk_surface_specular(u_surface.x, v_uv * u_uv_transform[2].xy + u_uv_transform[2].zw);\n" \
-  "  ldk_lighting(normal, specular_strength, u_surface.y, diffuse, " \
-  "specular);\n" \
+  "  float ao = 1.0;\n" \
+  "  if (u_surface_detail.z > 0.0)\n" \
+  "    ao = mix(1.0, texture(LDK_TEXTURE_9, v_uv * u_uv_transform[3].xy + u_uv_transform[3].zw).r, u_surface_detail.z);\n" \
+  "  ldk_lighting(normal, specular_strength, u_surface.y, color.rgb,\n" \
+  "      u_surface_detail.y, ao, diffuse, specular);\n" \
   "  vec3 emission = mix(color.rgb, u_emission_color.rgb, u_emission_color.a) * u_surface.z;\n" \
   "  out_color = vec4(ldk_apply_fog(color.rgb * diffuse + specular +\n" \
   "      emission), color.a);\n" \

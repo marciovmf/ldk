@@ -1022,7 +1022,7 @@ typedef struct LDKRendererMeshMaterialParams
   float terrain_info[4];
   /* RGB emission; alpha selects independent emission. */
   LDKRHIColor emission_color;
-  /* Normal map strength in x. */
+  /* Normal map strength, metallic, AO strength, unused. */
   float surface_detail[4];
   /* min height, blend width, texture weight, unused. */
   float terrain_range[LDK_RENDERER_TERRAIN_SURFACE_COUNT][4];

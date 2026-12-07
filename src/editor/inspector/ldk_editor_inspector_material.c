@@ -276,22 +276,49 @@ static bool s_editor_material_texture_settings_editor(
   if (!readonly && next_filter < 2u && next_filter != filter)
   {
     settings->filter = (LDKMaterialTextureFilter)next_filter;
+    if (settings->filter != LDK_MATERIAL_TEXTURE_FILTER_LINEAR)
+      settings->anisotropy = 0u;
     changed = true;
   }
 
-  static const char *const mip_filter_names[] = {"None", "Nearest", "Linear"};
+  static const char *const mip_filter_names[] = {"None", "Nearest", "Linear (Trilinear)"};
   u32 mip_filter = (u32)settings->mip_filter;
   if (mip_filter > (u32)LDK_MATERIAL_TEXTURE_MIP_FILTER_LINEAR)
   {
     mip_filter = (u32)LDK_MATERIAL_TEXTURE_MIP_FILTER_NONE;
   }
+  static const char *const nearest_mip_filter_names[] = {"None", "Nearest", "Linear"};
   u32 next_mip_filter = ldk_editor_ui_row_enum(editor, "Mip Filter",
-      ldki_editor_inspector_row_group_depth(), mip_filter_names, 3, mip_filter,
+      ldki_editor_inspector_row_group_depth(),
+      settings->filter == LDK_MATERIAL_TEXTURE_FILTER_LINEAR
+          ? mip_filter_names : nearest_mip_filter_names, 3, mip_filter,
       readonly, NULL);
   if (!readonly && next_mip_filter < 3u && next_mip_filter != mip_filter)
   {
     settings->mip_filter =
         (LDKMaterialTextureMipFilter)next_mip_filter;
+    if (settings->mip_filter != LDK_MATERIAL_TEXTURE_MIP_FILTER_LINEAR)
+      settings->anisotropy = 0u;
+    changed = true;
+  }
+
+  static const char *const anisotropy_names[] = {"Off", "2x", "4x", "8x", "16x"};
+  static const u32 anisotropy_values[] = {0u, 2u, 4u, 8u, 16u};
+  u32 anisotropy = 0u;
+  for (u32 i = 1u; i < 5u; ++i)
+    if (settings->anisotropy >= anisotropy_values[i])
+      anisotropy = i;
+  u32 next_anisotropy = ldk_editor_ui_row_enum(editor, "Anisotropy",
+      ldki_editor_inspector_row_group_depth(), anisotropy_names, 5,
+      anisotropy, readonly, NULL);
+  if (!readonly && next_anisotropy < 5u && next_anisotropy != anisotropy)
+  {
+    settings->anisotropy = anisotropy_values[next_anisotropy];
+    if (settings->anisotropy > 1u)
+    {
+      settings->filter = LDK_MATERIAL_TEXTURE_FILTER_LINEAR;
+      settings->mip_filter = LDK_MATERIAL_TEXTURE_MIP_FILTER_LINEAR;
+    }
     changed = true;
   }
 
@@ -493,7 +520,7 @@ static bool s_editor_material_texture_atlas_region_editor(
 static bool s_editor_material_textures_editor(LDKEditorContext *editor,
     LDKMaterialDesc *desc, bool readonly, const LDKMaterialIOContext *context)
 {
-  static const char *const labels[LDK_MATERIAL_TEXTURE_SLOT_COUNT] = {
+  const char *labels[LDK_MATERIAL_TEXTURE_SLOT_COUNT] = {
       "Albedo", "Normal", "Specular", "Texture 3", "Texture 4",
       "Texture 5", "Texture 6", "Texture 7"};
   bool *expanded = s_editor_inspector_material_textures_expanded;
@@ -503,17 +530,19 @@ static bool s_editor_material_textures_editor(LDKEditorContext *editor,
       desc->type == LDK_MATERIAL_TYPE_TEXTURED_UNLIT;
   bool lit = desc->type == LDK_MATERIAL_TYPE_TEXTURED ||
       desc->type == LDK_MATERIAL_TYPE_VERTEX_COLOR;
+  if (lit)
+    labels[LDK_MATERIAL_TEXTURE_SLOT_AO] = "Ambient Occlusion";
   u32 active = desc->texture_slot_mask;
   u32 available = 0;
 
   ldk_ui_push_id_cstr(ui, "material_textures");
   for (u32 slot = 0; slot < LDK_MATERIAL_TEXTURE_SLOT_COUNT; ++slot)
   {
-    if ((textured || ((slot == 1u || slot == 2u) && lit)) &&
+    if ((textured || ((slot == 1u || slot == 2u || slot == LDK_MATERIAL_TEXTURE_SLOT_AO) && lit)) &&
         (!x_handle_is_null(ldk_material_texture_slot_get(desc, slot).h) ||
          !x_handle_is_null(desc->texture_atlases[slot].h)))
       active |= 1u << slot;
-    if ((textured || ((slot == 1u || slot == 2u) && lit)) &&
+    if ((textured || ((slot == 1u || slot == 2u || slot == LDK_MATERIAL_TEXTURE_SLOT_AO) && lit)) &&
         !(active & (1u << slot)))
       available |= 1u << slot;
   }
@@ -541,6 +570,8 @@ static bool s_editor_material_textures_editor(LDKEditorContext *editor,
       ldk_ui_pop_id(ui);
       if (add)
       {
+        if (lit && slot == LDK_MATERIAL_TEXTURE_SLOT_AO)
+          desc->surface.ao_strength = 1.0f;
         desc->texture_slot_mask = active | (1u << slot);
         active = desc->texture_slot_mask;
         desc->texture_settings[slot] =
@@ -558,7 +589,7 @@ static bool s_editor_material_textures_editor(LDKEditorContext *editor,
   for (u32 slot = 0; slot < LDK_MATERIAL_TEXTURE_SLOT_COUNT; ++slot)
   {
     if (!(active & (1u << slot)) ||
-        !(textured || ((slot == 1u || slot == 2u) && lit)))
+        !(textured || ((slot == 1u || slot == 2u || slot == LDK_MATERIAL_TEXTURE_SLOT_AO) && lit)))
       continue;
     bool removed = false;
     char prompt[64];
@@ -569,6 +600,8 @@ static bool s_editor_material_textures_editor(LDKEditorContext *editor,
       changed = true;
     if (removed)
     {
+      if (lit && slot == LDK_MATERIAL_TEXTURE_SLOT_AO)
+        desc->surface.ao_strength = 0.0f;
       active &= ~(1u << slot);
       desc->texture_slot_mask = active;
       memset(&desc->texture_settings[slot], 0,
@@ -751,6 +784,30 @@ static bool s_editor_material_desc_editor(LDKEditorContext *editor,
       if (!readonly && next_strength != strength)
       {
         desc->surface.normal_strength = next_strength;
+        changed = true;
+      }
+      ldk_ui_end_horizontal(ui);
+    }
+
+    s_editor_material_row_begin(editor, "Metallic");
+    ldk_ui_begin_disabled(ui, readonly);
+    float metallic = ldk_ui_slider_input(ui, desc->surface.metallic, 0.0f, 1.0f);
+    ldk_ui_end_disabled(ui);
+    if (!readonly && metallic != desc->surface.metallic)
+    {
+      desc->surface.metallic = metallic;
+      changed = true;
+    }
+    ldk_ui_end_horizontal(ui);
+
+    {
+      s_editor_material_row_begin(editor, "AO Strength");
+      ldk_ui_begin_disabled(ui, readonly);
+      float ao_strength = ldk_ui_slider_input(ui, desc->surface.ao_strength, 0.0f, 1.0f);
+      ldk_ui_end_disabled(ui);
+      if (!readonly && ao_strength != desc->surface.ao_strength)
+      {
+        desc->surface.ao_strength = ao_strength;
         changed = true;
       }
       ldk_ui_end_horizontal(ui);

@@ -715,6 +715,7 @@ bool ldk_rhi_is_valid_sampler_desc(const LDKRHISamplerDesc* desc)
   if (!ldk_rhi_is_valid_filter(desc->min_filter) ||
       !ldk_rhi_is_valid_filter(desc->mag_filter) ||
       !ldk_rhi_is_valid_mip_filter(desc->mip_filter) ||
+      desc->anisotropy > 16u ||
       !ldk_rhi_is_valid_wrap(desc->wrap_u) ||
       !ldk_rhi_is_valid_wrap(desc->wrap_v) ||
       !ldk_rhi_is_valid_wrap(desc->wrap_w))

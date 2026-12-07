@@ -257,6 +257,11 @@ int test_rhi_sampler_mip_filter_none_is_valid(void)
 
   desc.mip_filter = LDK_RHI_FILTER_NONE;
   ASSERT_TRUE(ldk_rhi_is_valid_sampler_desc(&desc));
+  desc.anisotropy = 16u;
+  ASSERT_TRUE(ldk_rhi_is_valid_sampler_desc(&desc));
+  desc.anisotropy = 17u;
+  ASSERT_FALSE(ldk_rhi_is_valid_sampler_desc(&desc));
+  desc.anisotropy = 0u;
 
   desc.min_filter = LDK_RHI_FILTER_NONE;
   ASSERT_FALSE(ldk_rhi_is_valid_sampler_desc(&desc));

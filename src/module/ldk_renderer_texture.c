@@ -150,6 +150,13 @@ static bool s_renderer_texture_desc_is_valid(
   sampler_desc.wrap_u = options.wrap_u;
   sampler_desc.wrap_v = options.wrap_v;
   sampler_desc.wrap_w = options.wrap_w;
+  sampler_desc.anisotropy = options.anisotropy;
+  if (sampler_desc.anisotropy > 1u)
+  {
+    sampler_desc.min_filter = LDK_RHI_FILTER_LINEAR;
+    sampler_desc.mag_filter = LDK_RHI_FILTER_LINEAR;
+    sampler_desc.mip_filter = LDK_RHI_FILTER_LINEAR;
+  }
 
   if (!ldk_rhi_is_valid_sampler_desc(&sampler_desc))
   {
@@ -203,6 +210,13 @@ static bool s_renderer_texture_resource_create_rhi_texture(
   sampler_desc.wrap_u = options.wrap_u;
   sampler_desc.wrap_v = options.wrap_v;
   sampler_desc.wrap_w = options.wrap_w;
+  sampler_desc.anisotropy = options.anisotropy;
+  if (sampler_desc.anisotropy > 1u)
+  {
+    sampler_desc.min_filter = LDK_RHI_FILTER_LINEAR;
+    sampler_desc.mag_filter = LDK_RHI_FILTER_LINEAR;
+    sampler_desc.mip_filter = LDK_RHI_FILTER_LINEAR;
+  }
 
   resource->sampler = ldk_rhi_sampler_create(renderer->rhi, &sampler_desc);
   if (resource->sampler == LDK_RHI_INVALID_RESOURCE)

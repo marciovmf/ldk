@@ -1448,6 +1448,20 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
       }
     }
 
+    if (!textured && lit)
+    {
+      u32 slot = LDK_MATERIAL_TEXTURE_SLOT_AO;
+      LDKRendererTextureResource *ao = ldki_renderer_texture_get_resource(
+          renderer, material->desc.additional_textures[slot - 3u]);
+      if (ao)
+      {
+        textures[slot] = ao->texture;
+        samplers[slot] = material->texture_samplers[slot] !=
+                LDK_RHI_INVALID_RESOURCE
+            ? material->texture_samplers[slot] : ao->sampler;
+      }
+    }
+
     if (material->selection == LDK_RENDERER_MATERIAL_SELECTION_TERRAIN &&
         material->desc.terrain_paint_enabled)
     {
@@ -1575,6 +1589,8 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
     material_params.shininess = material->desc.shininess;
     material_params.emission = material->desc.emission;
     material_params.surface_detail[0] = material->desc.normal_strength;
+    material_params.surface_detail[1] = material->desc.metallic;
+    material_params.surface_detail[2] = material->desc.ao_strength;
     material_params.emission_color =
         ldki_renderer_color_from_rgba32(material->desc.emission_color);
     material_params.emission_color.a = material->desc.emission_color != 0u
