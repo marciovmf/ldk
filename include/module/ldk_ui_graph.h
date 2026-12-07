@@ -97,6 +97,7 @@ extern "C"
     LDKUIPoint branch_last_click;
     LDKUIId branch_canvas_id;
     bool fit_requested;
+    u32 focus_node_requested; /* Nonzero node ID to select and frame on next draw. */
     u32 link_click_id;
     u64 link_click_ticks;
     LDKUIPoint link_click_position;

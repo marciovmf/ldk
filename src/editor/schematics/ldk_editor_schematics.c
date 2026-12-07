@@ -2428,6 +2428,41 @@ static void s_editor_schematics_variables_show(LDKEditorContext *editor,
   s_editor_schematics_variable_menu(graph, ui, readonly);
 }
 
+static void s_editor_schematics_events_show(LDKEditorSchematics *graph, LDKUIContext *ui)
+{
+  static bool expanded = true;
+  ldk_ui_push_id_cstr(ui, "script_events");
+  expanded = ldk_ui_tree_node(ui, "Events", expanded, 0, 0);
+  if (expanded)
+  {
+    for (u32 i = 0; i < graph->node_count; ++i)
+    {
+      const LDKScriptNode *definition = &graph->definitions[i];
+      if (definition->kind != LDK_SCRIPT_NODE_ON_EVENT &&
+          definition->kind != LDK_SCRIPT_NODE_SCENE_START) continue;
+      char title[LDK_FUNCTION_NAME_CAPACITY + 16u];
+      if (definition->kind == LDK_SCRIPT_NODE_SCENE_START)
+        snprintf(title, sizeof(title), "On Scene Start");
+      else
+      {
+        const LDKFunctionMeta *meta = ldk_script_node_event(definition);
+        snprintf(title, sizeof(title), "On %s", meta ? meta->name :
+            definition->function[0] ? definition->function : "Event");
+      }
+      u32 id = graph->nodes[i].id;
+      u32 flags = LDK_UI_TREE_NODE_LEAF;
+      if (graph->view.selected_node == id)
+        flags |= LDK_UI_TREE_NODE_SELECTED;
+      ldk_ui_push_id_u32(ui, id);
+      if (ldk_ui_tree_node_ex(ui, title, (LDKUIIcon){0}, false, 1, flags) &
+          LDK_UI_TREE_NODE_RESULT_CLICKED)
+        graph->view.focus_node_requested = id;
+      ldk_ui_pop_id(ui);
+    }
+  }
+  ldk_ui_pop_id(ui);
+}
+
 static const char *s_editor_schematics_builtin_label(LDKScriptNodeKind kind)
 {
   if (s_editor_schematics_operator_family(kind) != kind) return NULL;
@@ -2965,6 +3000,7 @@ static void s_editor_schematics_sidebar_show(LDKEditorContext *editor,
       break;
     }
     s_editor_schematics_variables_show(editor, graph, ui, readonly);
+    s_editor_schematics_events_show(graph, ui);
     ldk_ui_end_scrollview(ui);
   }
 }
@@ -3016,20 +3052,11 @@ static void s_editor_schematics_toolbar_show(LDKEditorContext *editor,
   ldk_ui_begin_horizontal(ui);
   ldk_ui_begin_disabled(ui, readonly || !graph->node_count ||
       graph->view.interaction != LDK_UI_GRAPH_IDLE);
-  float layout_width = fmaxf(0.0f, fminf(168.0f, (width - 2.0f * spacing) / 3.0f));
+  float layout_width = fmaxf(0.0f, fminf(168.0f, (width - spacing) / 2.0f));
   ldk_ui_set_next_width(ui, ldk_ui_px(layout_width));
   bool vertical = ldk_ui_button(ui, "Auto Layout V");
   ldk_ui_set_next_width(ui, ldk_ui_px(layout_width));
   bool horizontal = ldk_ui_button(ui, "Auto Layout H");
-  ldk_ui_set_next_width(ui, ldk_ui_px(layout_width));
-  if (ldk_ui_button(ui, "Reset view"))
-  {
-    graph->view.pan = (LDKUIPoint){0};
-    graph->view.zoom = 1.0f;
-    graph->view.fit_requested = false;
-    graph->view.focus_ticks = 0;
-    graph->view.link_click_ticks = 0;
-  }
   ldk_ui_end_disabled(ui);
   ldk_ui_end_horizontal(ui);
   if (vertical || horizontal)

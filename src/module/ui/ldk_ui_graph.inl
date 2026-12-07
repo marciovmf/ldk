@@ -770,6 +770,25 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
   }
   if (clip.w <= 0 || clip.h <= 0)
     return result;
+  if (state->focus_node_requested && state->interaction == LDK_UI_GRAPH_IDLE)
+  {
+    LDKUIGraphNode *node = s_ui_graph_node_find(nodes, node_count,
+        state->focus_node_requested);
+    state->focus_node_requested = 0;
+    if (node)
+    {
+      s_ui_graph_select_one(state, nodes, node_count, node->id);
+      s_ui_graph_frame_node(state, nodes, node_count, node, canvas, clip);
+      state->node_click_ticks = 0;
+      if (!disabled)
+      {
+        ctx->focused_id = id;
+        if (ctx->current_window)
+          ctx->current_window->focused_id = id;
+        ctx->input_box_id = 0;
+      }
+    }
+  }
   /* Inline controls own keyboard input while they have focus. */
   LDKKeyboardState *keyboard = (LDKKeyboardState *)ctx->keyboard;
   if (!disabled && keyboard && state->interaction == LDK_UI_GRAPH_IDLE &&
