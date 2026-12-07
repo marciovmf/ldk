@@ -3,10 +3,12 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_console.h"
 #include "ldk_editor_hierarchy_viewer.h"
-#include "ldk_editor_scene_ops.h"
+#include "schematics/ldk_editor_schematics.h"
+#include "scene/ldk_editor_scene_ops.h"
 #include <component/ldk_transform.h>
 #include <module/ldk_scenegraph.h>
 #include <module/ldk_scene_manager.h>
+#include <module/ldk_asset_source.h>
 #include "ldk_ui_drag_n_drop.h"
 #include <inttypes.h> // for PRIu64
 #include <stdio.h>
@@ -494,6 +496,89 @@ static void s_editor_hierarchy_scene_properties_draw(
   ldk_ui_pop_id(ui);
 }
 
+static void s_editor_hierarchy_scripts_draw(
+    LDKEditorContext *editor, LDKUIIcon icon)
+{
+  if (!editor->current_scene_path.length)
+  {
+    return;
+  }
+
+  static bool scripts_expanded = true;
+  const LDKUIId ADD_SCRIPT_BUTTON = 0x53435241u;
+  LDKUIContext *ui = &editor->ui;
+  const LDKSceneProperties *properties = ldk_scene_properties_get();
+  bool can_edit = s_editor_hierarchy_can_edit(editor);
+
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_CODE];
+  ldk_ui_push_id_cstr(ui, "scripts");
+  u32 result = ldk_ui_tree_node_ex(
+      ui, "Scripts", icon, scripts_expanded, 0, LDK_UI_TREE_NODE_NONE);
+
+  LDKUIRect add_button_rect = ldk_ui_last_rect(ui);
+  add_button_rect.x +=
+      add_button_rect.w - LDK_UI_DEFAULT_CONTROL_HEIGHT - LDK_UI_DEFAULT_PADDING;
+  add_button_rect.w = LDK_UI_DEFAULT_CONTROL_HEIGHT;
+  add_button_rect.h = LDK_UI_DEFAULT_CONTROL_HEIGHT;
+
+  if ((result & LDK_UI_TREE_NODE_RESULT_TOGGLED) != 0)
+  {
+    scripts_expanded = !scripts_expanded;
+  }
+
+  LDKUIIcon add_icon = icon;
+  add_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PLUS_BUTTON];
+  ldk_ui_begin_disabled(ui, !can_edit || properties->script_count >= LDK_SCENE_SCRIPT_CAPACITY);
+  if (ldk_ui_widget_icon_button(
+          ui, ADD_SCRIPT_BUTTON, add_icon, NULL, add_button_rect) &&
+      ldki_editor_schematics_scene_attach(editor))
+  {
+    scripts_expanded = true;
+    properties = ldk_scene_properties_get();
+  }
+  ldk_ui_end_disabled(ui);
+
+  for (u32 i = 0; scripts_expanded && i < properties->script_count; ++i)
+  {
+    LDKAssetPath reference = properties->scripts[i];
+    LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+    LDKAssetPath display = {0};
+    if (!source ||
+        !ldk_asset_source_reference_resolve(source, reference.buf, &display))
+    {
+      display = reference;
+    }
+
+    const char *label = strrchr(display.buf, '/');
+    label = label ? label + 1 : display.buf;
+    LDKUIIcon delete_icon = icon;
+    delete_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_DELETE];
+
+    ldk_ui_push_id_cstr(ui, reference.buf);
+    s_editor_hierarchy_row_begin(ui);
+    ldk_ui_begin_disabled(ui, !can_edit);
+    u32 script_result = ldk_ui_tree_node_ex(
+        ui, label, icon, false, 1, LDK_UI_TREE_NODE_LEAF);
+    ldk_ui_end_disabled(ui);
+
+    if (can_edit && (script_result & LDK_UI_TREE_NODE_RESULT_CLICKED))
+    {
+      (void)ldki_editor_schematics_open(editor, reference.buf);
+    }
+
+    ldk_ui_set_next_disabled(ui, !can_edit);
+    ldk_ui_set_next_size(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT),
+        ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+    bool removed = ldk_ui_icon_button(ui, delete_icon, NULL) && can_edit &&
+        ldki_editor_schematics_scene_detach(editor, i);
+    ldk_ui_end_horizontal(ui);
+    ldk_ui_pop_id(ui);
+    if (removed) break;
+  }
+
+  ldk_ui_pop_id(ui);
+}
+
 static void s_editor_hierarchy_systems_draw(
     LDKEditorContext *editor, LDKUIIcon icon)
 {
@@ -734,6 +819,7 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
   static bool entities_expanded = true;
 
   s_editor_hierarchy_scene_properties_draw(editor, icon);
+  s_editor_hierarchy_scripts_draw(editor, icon);
   s_editor_hierarchy_systems_draw(editor, icon);
 
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_HIERARCHY];

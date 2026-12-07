@@ -192,6 +192,13 @@ static bool s_renderer_material_resolve_internal(LDKRenderer *renderer,
       {
         continue;
       }
+      if (lit && i + 3u == LDK_MATERIAL_TEXTURE_SLOT_AO &&
+          material_desc->surface.ao_strength > 0.0f)
+      {
+        desc.additional_textures[i] = s_renderer_material_map_acquire(
+            renderer, assets, image, "ambient occlusion map");
+        continue;
+      }
       desc.additional_textures[i] =
           ldk_renderer_image_acquire(renderer, assets, image);
       if (!ldk_renderer_texture_is_valid(
@@ -215,6 +222,15 @@ static bool s_renderer_material_resolve_internal(LDKRenderer *renderer,
         }
       }
     }
+  }
+
+  if (material_desc->type == LDK_MATERIAL_TYPE_VERTEX_COLOR && assets &&
+      material_desc->surface.ao_strength > 0.0f)
+  {
+    desc.additional_textures[LDK_MATERIAL_TEXTURE_SLOT_AO - 3u] =
+        s_renderer_material_map_acquire(renderer, assets,
+            s_renderer_material_source_image(assets, material_desc,
+                LDK_MATERIAL_TEXTURE_SLOT_AO), "ambient occlusion map");
   }
 
   if (lit)
@@ -241,6 +257,10 @@ static bool s_renderer_material_resolve_internal(LDKRenderer *renderer,
     desc.specular = material_desc->surface.specular;
     desc.shininess = material_desc->surface.shininess;
     desc.emission = material_desc->surface.emission;
+    desc.normal_strength = material_desc->surface.normal_strength;
+    desc.emission_color = material_desc->surface.emission_color;
+    desc.metallic = material_desc->surface.metallic;
+    desc.ao_strength = material_desc->surface.ao_strength;
   }
 
   /* Reuse a material with identical authored parameters and resolved GPU
@@ -317,8 +337,7 @@ static bool s_renderer_material_resolve_internal(LDKRenderer *renderer,
         ldki_renderer_material_get_resource(renderer, material);
     if (material_resource != NULL)
     {
-      material_resource->owns_additional_textures =
-          material_desc->type != LDK_MATERIAL_TYPE_VERTEX_COLOR;
+      material_resource->owns_additional_textures = true;
     }
     for (u32 slot = 0; slot < LDK_MATERIAL_TEXTURE_SLOT_COUNT; ++slot)
     {
@@ -331,12 +350,20 @@ static bool s_renderer_material_resolve_internal(LDKRenderer *renderer,
       sampler_desc.mag_filter = sampler_desc.min_filter;
       sampler_desc.mip_filter =
           s_renderer_material_mip_filter_to_rhi(settings.mip_filter);
+      sampler_desc.anisotropy = settings.anisotropy > 1u ? settings.anisotropy : 0u;
+      if (sampler_desc.anisotropy > 1u)
+      {
+        sampler_desc.min_filter = LDK_RHI_FILTER_LINEAR;
+        sampler_desc.mag_filter = LDK_RHI_FILTER_LINEAR;
+        sampler_desc.mip_filter = LDK_RHI_FILTER_LINEAR;
+      }
       sampler_desc.wrap_u = s_renderer_material_wrap_to_rhi(settings.wrap_u);
       sampler_desc.wrap_v = s_renderer_material_wrap_to_rhi(settings.wrap_v);
       sampler_desc.wrap_w = LDK_RHI_WRAP_CLAMP_TO_EDGE;
       bool custom_sampling =
           settings.filter != LDK_MATERIAL_TEXTURE_FILTER_NEAREST ||
           settings.mip_filter != LDK_MATERIAL_TEXTURE_MIP_FILTER_NONE ||
+          settings.anisotropy > 1u ||
           settings.wrap_u != LDK_MATERIAL_TEXTURE_WRAP_CLAMP ||
           settings.wrap_v != LDK_MATERIAL_TEXTURE_WRAP_CLAMP;
       LDKRHISampler sampler = custom_sampling
@@ -571,7 +598,8 @@ static bool s_renderer_material_sampler_desc_equal(
   return a->min_filter == b->min_filter &&
          a->mag_filter == b->mag_filter &&
          a->mip_filter == b->mip_filter && a->wrap_u == b->wrap_u &&
-         a->wrap_v == b->wrap_v && a->wrap_w == b->wrap_w;
+         a->wrap_v == b->wrap_v && a->wrap_w == b->wrap_w &&
+         a->anisotropy == b->anisotropy;
 }
 
 static bool s_renderer_grow_material_sampler_cache(LDKRenderer *renderer)
@@ -782,6 +810,13 @@ static bool s_renderer_material_desc_is_valid(
     }
   }
 
+  if (desc->type == LDK_MATERIAL_TYPE_VERTEX_COLOR &&
+      desc->additional_textures[LDK_MATERIAL_TEXTURE_SLOT_AO - 3u].id !=
+          LDK_RHI_INVALID_RESOURCE &&
+      !ldk_renderer_texture_is_valid(renderer,
+          desc->additional_textures[LDK_MATERIAL_TEXTURE_SLOT_AO - 3u]))
+    return false;
+
   if (!s_renderer_material_type_is_lit(desc->type))
   {
     return isfinite(desc->vegetation_curvature) &&
@@ -806,6 +841,11 @@ static bool s_renderer_material_desc_is_valid(
   return isfinite(desc->specular) && desc->specular >= 0.0f &&
          isfinite(desc->shininess) && desc->shininess >= 0.0f &&
          isfinite(desc->emission) && desc->emission >= 0.0f &&
+         isfinite(desc->normal_strength) && desc->normal_strength >= 0.0f &&
+         isfinite(desc->metallic) && desc->metallic >= 0.0f &&
+         desc->metallic <= 1.0f &&
+         isfinite(desc->ao_strength) && desc->ao_strength >= 0.0f &&
+         desc->ao_strength <= 1.0f &&
          isfinite(desc->vegetation_curvature) &&
          desc->vegetation_curvature >= 0.0f &&
          isfinite(desc->vegetation_wind_strength) &&
@@ -857,7 +897,8 @@ LDKResourceMaterial ldk_renderer_material_create(
   for (u32 i = 0; i < LDK_MATERIAL_ADDITIONAL_TEXTURE_COUNT; ++i)
   {
     resource->desc.additional_textures[i] =
-        s_renderer_material_type_is_textured(desc->type)
+        (s_renderer_material_type_is_textured(desc->type) ||
+            (lit && i + 3u == LDK_MATERIAL_TEXTURE_SLOT_AO))
         ? desc->additional_textures[i]
         : ldk_renderer_texture_null();
   }
@@ -865,6 +906,11 @@ LDKResourceMaterial ldk_renderer_material_create(
   resource->desc.shininess =
       lit && desc->shininess != 0.0f ? desc->shininess : 32.0f;
   resource->desc.emission = lit ? desc->emission : 0.0f;
+  resource->desc.normal_strength = lit && desc->normal_strength != 0.0f
+      ? desc->normal_strength : 1.0f;
+  resource->desc.emission_color = lit ? desc->emission_color : 0u;
+  resource->desc.metallic = lit ? desc->metallic : 0.0f;
+  resource->desc.ao_strength = lit ? desc->ao_strength : 0.0f;
   resource->desc.vegetation_curvature = desc->vegetation_curvature;
   resource->desc.vegetation_wind_strength = desc->vegetation_wind_strength;
   resource->desc.vegetation_wind_speed = desc->vegetation_wind_speed;

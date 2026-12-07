@@ -1,0 +1,43 @@
+script:
+  version: 7
+  variables:
+  nodes:
+    - id: 5
+      kind: "OnEvent"
+      x: 90.5999756
+      y: 96.3999939
+      function: "demo_button_pressed"
+      signature: 674500795
+    - id: 6
+      kind: "Print"
+      x: 498.599976
+      y: 113.399994
+    - id: 10
+      kind: "TriggerEvent"
+      x: 415.600006
+      y: 323.399994
+      function: "demo_button_pressed"
+      signature: 674500795
+      input_1: 0.788999975
+    - id: 13
+      kind: "OnEvent"
+      x: 28.7151947
+      y: 319.705780
+      function: "Scene.Start"
+      signature: 3785029463
+  links:
+    - id: 7
+      from_node: 5
+      from_pin: 97
+      to_node: 6
+      to_pin: 3
+    - id: 9
+      from_node: 5
+      from_pin: 2
+      to_node: 6
+      to_pin: 1
+    - id: 14
+      from_node: 13
+      from_pin: 2
+      to_node: 10
+      to_pin: 1

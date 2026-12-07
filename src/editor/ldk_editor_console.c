@@ -1,6 +1,6 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_console.h"
-#include "ldk_editor_dock.h"
+#include "dock/ldk_editor_dock.h"
 
 #include <float.h>
 #include <stddef.h>

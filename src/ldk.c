@@ -8,6 +8,7 @@
 #include <ldk_os.h>
 #include <ldk_mesh_asset.h>
 #include <ldk_scene.h>
+#include <ldk_script.h>
 #include <ldk_skybox_asset.h>
 
 #include <ldk_event.h>
@@ -45,7 +46,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#define LDK_GAME_UI_DEFAULT_FONT "assets/InterDisplay-Regular.ttf"
+#define LDK_GAME_UI_DEFAULT_FONT "asset/InterDisplay-Regular.ttf"
 #define LDK_GAME_UI_DEFAULT_FONT_SIZE 18
 
 struct LDKRoot
@@ -59,11 +60,18 @@ struct LDKRoot
   LDKECS ecs;
   LDKConfig config;
   LDKEventQueue event_queue;
+  bool typed_backlog_reported;
   LDKGame game;
   LDKUIContext game_ui;
   LDKFontInstance *game_ui_font_instance;
   LDKRHIContext rhi;
   LDKRenderer renderer;
+  LDKAssetPath environment_path;
+  u64 environment_source_revision;
+  u64 environment_registry_revision;
+  LDKAssetSkybox environment_asset;
+  u64 environment_asset_revision;
+  LDKResourceSkybox environment_resource;
   XLogger logger;
   i32 exit_code;
   bool running;
@@ -73,6 +81,9 @@ struct LDKRoot
   bool game_updating;
   bool game_stop_requested;
   bool game_ui_initialized;
+  bool game_ui_attempted;
+  bool game_ui_input_focused;
+  LDKUITextInputState game_ui_text_input;
   LDKWindow window;
   LDKGCtx graphics;
   u64 previous_ticks;
@@ -87,6 +98,7 @@ static void s_camera_skybox_runtime_clear(LDKCamera *camera)
 
   camera->renderer_skybox = LDK_RESOURCE_SKYBOX_INVALID;
   camera->skybox_revision = 0;
+  camera->runtime_skybox_asset = ldk_asset_skybox_null();
 }
 
 static void s_camera_skybox_runtime_sync(LDKRoot *e, LDKCamera *camera)
@@ -117,7 +129,9 @@ static void s_camera_skybox_runtime_sync(LDKRoot *e, LDKCamera *camera)
   }
 
   if (ldk_renderer_skybox_is_valid(&e->renderer, camera->renderer_skybox) &&
-      skybox_data->revision == camera->skybox_revision)
+      skybox_data->revision == camera->skybox_revision &&
+      camera->runtime_skybox_asset.h.index == camera->skybox_asset.h.index &&
+      camera->runtime_skybox_asset.h.version == camera->skybox_asset.h.version)
   {
     return;
   }
@@ -130,9 +144,60 @@ static void s_camera_skybox_runtime_sync(LDKRoot *e, LDKCamera *camera)
   if (ldk_renderer_skybox_is_valid(&e->renderer, camera->renderer_skybox))
   {
     camera->skybox_revision = skybox_data->revision;
+    camera->runtime_skybox_asset = camera->skybox_asset;
   }
 }
 
+
+static void s_environment_sync(LDKRoot *e, const LDKSceneProperties *properties)
+{
+  const LDKAssetPath *path = &properties->environment_map;
+  if (strcmp(e->environment_path.buf, path->buf) ||
+      e->environment_source_revision != e->asset_source.revision ||
+      e->environment_registry_revision != e->asset_source.registry_revision)
+  {
+    ldk_renderer_skybox_destroy(&e->renderer, e->environment_resource);
+    e->environment_resource = ldk_renderer_skybox_null();
+    e->environment_asset_revision = 0;
+    e->environment_asset = ldk_asset_skybox_null();
+    e->environment_path = *path;
+    e->environment_source_revision = e->asset_source.revision;
+    e->environment_registry_revision = e->asset_source.registry_revision;
+    LDKAssetPath resolved;
+    if (path->length && ldk_asset_source_reference_resolve(
+            &e->asset_source, path->buf, &resolved))
+    {
+      LDKSkyboxIOContext context = {0};
+      context.assets = &e->asset_manager;
+      e->environment_asset = ldk_asset_manager_skybox_load_shared(
+          &context, resolved.buf, NULL);
+    }
+    if (path->length && x_handle_is_null(e->environment_asset.h))
+    {
+      ldk_log_warning("Cannot load environment map '%s'. Reflections disabled.\n",
+          path->buf);
+    }
+  }
+  const LDKAssetSkyboxData *data = path->length &&
+      !x_handle_is_null(e->environment_asset.h)
+      ? ldk_asset_manager_skybox_get_const(&e->asset_manager, e->environment_asset)
+      : NULL;
+  if (data && (!ldk_renderer_skybox_is_valid(&e->renderer, e->environment_resource) ||
+                  data->revision != e->environment_asset_revision))
+  {
+    ldk_renderer_skybox_destroy(&e->renderer, e->environment_resource);
+    e->environment_resource = ldk_renderer_skybox_create(
+        &e->renderer, &e->asset_manager, &data->descriptor);
+    e->environment_asset_revision = data->revision;
+  }
+  if (!data)
+  {
+    ldk_renderer_skybox_destroy(&e->renderer, e->environment_resource);
+    e->environment_resource = ldk_renderer_skybox_null();
+  }
+  ldk_renderer_environment_set(&e->renderer, e->environment_resource,
+      properties->environment_intensity);
+}
 
 static LDKRoot g_engine;
 static bool g_engine_initialized = false;
@@ -588,6 +653,14 @@ void ldk_input_game_view_set(float x, float y, float width, float height,
       .valid = true};
 }
 
+bool ldk_input_game_ui_has_text_focus(void)
+{
+  LDKRoot *e = &g_engine;
+  return e->game_started && (e->game.ui || ldki_script_current_scene_has_ui()) &&
+      e->game_ui_initialized && e->game_ui_input_focused &&
+      e->game_ui.input_box_id != 0 && e->game_ui.focused_id == e->game_ui.input_box_id;
+}
+
 void ldk_input_game_view_clear(void)
 {
   memset(&g_input_game_view, 0, sizeof(g_input_game_view));
@@ -765,6 +838,7 @@ void s_game_instance_init_default(LDKGame *game)
     return;
   }
 
+  ldki_script_property_catalog_clear();
   game->lib = NULL;
   game->initialized = false;
   game->start = s_stub_game_start;
@@ -776,6 +850,8 @@ void s_game_instance_init_default(LDKGame *game)
   game->metadata_get = NULL;
   game->system_metadata_count = NULL;
   game->system_metadata_get = NULL;
+  game->function_metadata_count = NULL;
+  game->function_metadata_get = NULL;
 }
 
 #ifdef LDK_MONOLITHIC
@@ -808,6 +884,8 @@ bool ldk_game_instance_load_static(void)
   game->metadata_get = game_component_metadata_get;
   game->system_metadata_count = game_system_metadata_count;
   game->system_metadata_get = game_system_metadata_get;
+  game->function_metadata_count = game_function_metadata_count;
+  game->function_metadata_get = game_function_metadata_get;
 
   return true;
 }
@@ -929,8 +1007,18 @@ bool ldk_game_instance_load_from_shared_lib(const char *path)
         "Game module is missing system metadata. Rebuild the game.\n");
   }
 
+  game->function_metadata_count =
+      (LDKGameFunctionMetadataCountFunc)ldk_os_library_fuction_ptr_get(
+          lib, LDK_GAME_FUNCTION_METADATA_COUNT_NAME);
+  game->function_metadata_get =
+      (LDKGameFunctionMetadataGetFunc)ldk_os_library_fuction_ptr_get(
+          lib, LDK_GAME_FUNCTION_METADATA_GET_NAME);
+  if (!game->function_metadata_count || !game->function_metadata_get)
+    ldk_log_error("Game module is missing function metadata. Rebuild the game.\n");
+
   if (!game->metadata_get || !game->metadata_count ||
-      !game->system_metadata_count || !game->system_metadata_get)
+      !game->system_metadata_count || !game->system_metadata_get ||
+      !game->function_metadata_count || !game->function_metadata_get)
   {
     if (!ldk_os_library_unload(lib))
     {
@@ -1039,11 +1127,14 @@ bool ldk_engine_config_from_ini(
 
 static void s_game_ui_terminate(LDKRoot *e)
 {
-  if (e == NULL || !e->game_ui_initialized)
-  {
-    return;
-  }
-
+  if (e == NULL) return;
+  e->game_ui_attempted = false;
+  e->game_ui_input_focused = false;
+  e->game_ui_text_input.codepoint_count = 0;
+  ldki_script_ui_capture_set(false, false);
+  ldki_script_ui_clear_images();
+  if (!e->game_ui_initialized) return;
+  ldk_renderer_submit_game_ui(&e->renderer, NULL);
   ldk_ui_terminate(&e->game_ui);
   e->game_ui_font_instance = NULL;
   e->game_ui_initialized = false;
@@ -1058,11 +1149,12 @@ static bool s_game_ui_initialize(LDKRoot *e)
   LDKFontAtlasDesc font_atlas_desc = {0};
   LDKUIConfig ui_config = {0};
 
-  if (e == NULL || e->game.ui == NULL || e->game_ui_initialized)
+  if (e == NULL || e->game_ui_initialized)
   {
     return true;
   }
 
+  e->game_ui_attempted = true;
   if (e->config.ui_font.buf[0] != 0)
   {
     font_path = e->config.ui_font.buf;
@@ -1144,23 +1236,48 @@ static void s_game_ui_frame(LDKRoot *e, float delta_time)
   LDKUIRect viewport;
 
   if (e == NULL || !e->game_started || e->game_stop_requested ||
-      e->game.ui == NULL || !e->game_ui_initialized ||
+      (!e->game.ui && !ldki_script_current_scene_has_ui()) ||
       e->renderer.game_width == 0 || e->renderer.game_height == 0)
   {
+    ldki_script_ui_capture_set(false, false);
+    if (e && e->game_ui_initialized)
+    {
+      e->game_ui.focused_id = e->game_ui.input_box_id = e->game_ui.active_id = 0;
+      ldk_renderer_submit_game_ui(&e->renderer, NULL);
+    }
     return;
   }
 
+  /* Script-only scenes initialize lazily, so games without UI do not need a font. */
+  if (!e->game_ui_initialized && (e->game_ui_attempted || !s_game_ui_initialize(e))) return;
   ldk_input_mouse_state_get(&mouse_state);
   ldk_input_keyboard_state_get(&keyboard_state);
+#ifdef LDK_EDITOR
+  if (!e->game_ui_input_focused)
+  {
+    memset(&keyboard_state, 0, sizeof(keyboard_state));
+    e->game_ui_text_input.codepoint_count = 0;
+  }
+#endif
 
   viewport = ldk_rectf(0.0f, 0.0f, (float)e->renderer.game_width,
       (float)e->renderer.game_height);
   ldk_ui_begin_frame(&e->game_ui, delta_time, &mouse_state, &keyboard_state,
-      NULL, viewport);
+      &e->game_ui_text_input, viewport);
   e->game_updating = true;
-  e->game.ui(&e->game, &e->game_ui);
+  if (e->game.ui) e->game.ui(&e->game, &e->game_ui);
+  if (!e->game_stop_requested) ldki_script_current_scene_ui(&e->game_ui, delta_time);
   e->game_updating = false;
   ldk_ui_end_frame(&e->game_ui);
+  /* A focused button must not block continuous gameplay keys. Text input
+   * (including typed numeric controls) owns the keyboard while editing. */
+  bool mouse_captured = e->game_ui.next_hot_id != 0 || e->game_ui.active_id != 0 ||
+      e->game_ui.hovered_window_id != 0;
+  if (!mouse_captured && ldk_os_mouse_button_down(&mouse_state, LDK_MOUSE_BUTTON_LEFT))
+    e->game_ui.focused_id = e->game_ui.input_box_id = 0;
+  bool keyboard_captured = e->game_ui_input_focused && e->game_ui.input_box_id != 0 &&
+      e->game_ui.focused_id == e->game_ui.input_box_id;
+  ldki_script_ui_capture_set(mouse_captured, keyboard_captured);
   ldk_renderer_submit_game_ui(
       &e->renderer, ldk_ui_get_render_data(&e->game_ui));
 }
@@ -1261,6 +1378,7 @@ bool ldk_game_instance_unload(void)
   }
 
   /* Custom component writers may point into the game DLL. */
+  ldki_script_property_catalog_clear();
   ldk_property_writers_clear();
   if (lib)
   {
@@ -1316,6 +1434,7 @@ bool ldk_game_instance_start(void)
     return true;
   }
 
+  ldk_event_queue_broadcast_typed(&e->event_queue, false);
   e->game_started = true;
   e->game_paused = true;
   e->game_step_requested = false;
@@ -1330,7 +1449,7 @@ bool ldk_game_instance_start(void)
     ok = e->game.start(&e->game);
   }
 
-  if (ok && !e->game_stop_requested)
+  if (ok && !e->game_stop_requested && e->game.ui)
   {
     ok = s_game_ui_initialize(e);
   }
@@ -1351,6 +1470,8 @@ bool ldk_game_instance_start(void)
     ldk_scene_systems_stop_missing(&e->ecs.system, NULL);
     ldk_system_registry_pause(&e->ecs.system);
     ldk_scene_manager_pending_clear(&e->scene_manager);
+    ldk_event_queue_broadcast_typed(&e->event_queue, false);
+    ldk_script_play_override_clear();
     e->game_stop_requested = false;
     return false;
   }
@@ -1363,13 +1484,30 @@ bool ldk_game_instance_start(void)
     return false;
   }
 
-  /* Scene requests made by game_start are applied after its callback. */
+  if (!ldk_script_current_scene_start())
+  {
+    ldk_game_instance_stop();
+    return false;
+  }
+
+  if (e->game_stop_requested)
+  {
+    ldk_game_instance_stop();
+    return false;
+  }
+
+  /* Scene requests made by game_start and Scene.Start are applied after their callbacks. */
   if (!ldk_scene_manager_process_pending(&e->scene_manager) &&
       !e->game_started)
   {
     return false;
   }
 
+  if (e->game_stop_requested)
+  {
+    ldk_game_instance_stop();
+    return false;
+  }
   return e->game_started;
 }
 
@@ -1392,6 +1530,9 @@ bool ldk_game_instance_stop(void)
   e->game_stop_requested = false;
   e->game_step_requested = false;
   ldk_scene_manager_pending_clear(&e->scene_manager);
+  ldk_script_current_scene_stop();
+  ldk_script_play_override_clear();
+  ldk_event_queue_broadcast_typed(&e->event_queue, false);
 
   if (e->game_started)
   {
@@ -1413,6 +1554,7 @@ bool ldk_game_instance_stop(void)
 
   ldk_scene_manager_pending_clear(&e->scene_manager);
   ldk_keyframe_animation_source_reset_all();
+  ldk_event_queue_broadcast_typed(&e->event_queue, false);
   e->game_paused = false;
   e->game_stop_requested = false;
   return ok;
@@ -1472,6 +1614,11 @@ bool ldk_game_instance_step(void)
   return true;
 }
 
+bool ldki_engine_game_stop_requested(void)
+{
+  return g_engine.game_stop_requested;
+}
+
 bool ldk_game_instance_is_started(void)
 {
   return g_engine_initialized && g_engine.game_started;
@@ -1491,7 +1638,7 @@ bool ldk_game_instance_is_stepping(void)
 bool ldk_game_instance_is_updating(void)
 {
   return g_engine_initialized &&
-         (g_engine.game_updating ||
+         (g_engine.game_updating || ldki_script_lifecycle_is_executing() ||
           ldk_system_registry_is_busy(&g_engine.ecs.system));
 }
 
@@ -1729,6 +1876,8 @@ bool ldk_engine_initialize_with_config(const LDKConfig *config)
     engine_init_failed = true;
   }
 
+  ldk_event_queue_typed_pending_limit_set(&e->event_queue, 4096u);
+
   if (!ldk_jobs_initialize(&e->jobs, LDK_JOBS_DEFAULT_WORKER_COUNT))
   {
     ldk_log_error("Failed to initialize module: Jobs.");
@@ -1858,6 +2007,12 @@ static bool s_engine_render_resolution_apply(LDKRoot *e)
   return ldk_renderer_game_resolution_set(&e->renderer, width, height);
 }
 
+static bool s_typed_dispatch_continue(void *user)
+{
+  struct LDKRoot *engine = user;
+  return !engine->game_stop_requested && ldki_script_current_scene_tick_can_dispatch();
+}
+
 void ldk_engine_frame(void)
 {
   LDKRoot *e = &g_engine;
@@ -1886,8 +2041,29 @@ void ldk_engine_frame(void)
     s_log_signal_info((i32)g_last_signal);
   }
 
-  while (ldk_os_events_poll(&event))
+  e->game_ui_text_input.codepoint_count = 0;
+  ldk_os_events_pump();
+#ifdef LDK_EDITOR
+  LDKMouseState game_mouse, raw_mouse;
+  ldk_os_mouse_state_get(&raw_mouse);
+  ldk_input_mouse_state_get(&game_mouse);
+  if (!g_input_game_view.valid) e->game_ui_input_focused = false;
+  if (ldk_os_mouse_button_down(&raw_mouse, LDK_MOUSE_BUTTON_LEFT))
+    e->game_ui_input_focused = g_input_game_view.valid && game_mouse.cursor.x >= 0 && game_mouse.cursor.y >= 0;
+#else
+  e->game_ui_input_focused = true;
+#endif
+  while (ldk_os_event_next(&event))
   {
+    if (event.type == LDK_EVENT_TYPE_WINDOW && event.window_event.type == LDK_WINDOW_EVENT_DEACTIVATE)
+    {
+      e->game_ui_input_focused = false;
+      e->game_ui_text_input.codepoint_count = 0;
+    }
+    if (e->game_started && e->game_ui_input_focused &&
+        event.type == LDK_EVENT_TYPE_TEXT && event.text_event.type == LDK_TEXT_EVENT_CHARACTER_INPUT &&
+        e->game_ui_text_input.codepoint_count < LDK_UI_INPUT_CODEPOINTS_CAPACITY)
+      e->game_ui_text_input.codepoints[e->game_ui_text_input.codepoint_count++] = event.text_event.character;
     ldk_event_push(&e->event_queue, &event);
   }
 
@@ -1924,6 +2100,34 @@ void ldk_engine_frame(void)
     else if (e->game_started && e->ecs.system.is_started)
     {
       ldk_system_registry_pause(&e->ecs.system);
+    }
+
+    /* Deliver gameplay notifications outside ECS iteration and UI drawing.
+     * During PAUSE/STOP, discard the batch instead of replaying old clicks. */
+    if (tick && !e->game_stop_requested)
+    {
+      ldki_script_current_scene_tick_begin(delta_time);
+      bool complete = ldk_event_queue_broadcast_typed_limited(&e->event_queue,
+          1024u, s_typed_dispatch_continue, e);
+      /* Instance-local timers use the same event dispatch budget. No timer
+       * notification survives destruction of its owning script. */
+      while (!e->game_stop_requested && ldki_script_current_scene_timer_dispatch())
+      {
+        /* Each dispatch may cancel timers or request game stop. */
+      }
+      ldki_script_current_scene_tick_end();
+      if (!complete && !e->typed_backlog_reported && !e->game_stop_requested)
+        ldk_log_warning("[Event] Tick budget exhausted; pending typed events deferred.\n");
+      e->typed_backlog_reported = !complete;
+    }
+    else
+    {
+      ldk_event_queue_broadcast_typed(&e->event_queue, false);
+      e->typed_backlog_reported = false;
+    }
+    if (tick && !e->game_stop_requested)
+    {
+      ldki_script_current_scene_update(delta_time);
     }
 
     /* No gameplay bucket runs outside a session. The scenegraph and renderer
@@ -2008,6 +2212,7 @@ void ldk_engine_frame(void)
 
     if (scene_properties)
     {
+      s_environment_sync(e, scene_properties);
       ldk_renderer_ambient_light_set(&e->renderer,
           scene_properties->ambient_sky_color,
           scene_properties->ambient_ground_color,
@@ -2096,6 +2301,11 @@ void ldk_engine_frame(void)
               *entity, LDK_COMPONENT_TYPE_POST_PROCESSING))
       {
         renderer_post_processing.enabled = true;
+        renderer_post_processing.ssao_enabled = post_processing->ssao_enabled;
+        renderer_post_processing.ssao_radius = post_processing->ssao_radius;
+        renderer_post_processing.ssao_intensity = post_processing->ssao_intensity;
+        renderer_post_processing.ssao_bias = post_processing->ssao_bias;
+        renderer_post_processing.ssao_half_resolution = post_processing->ssao_half_resolution;
         renderer_post_processing.tonemapping_enabled =
             post_processing->tonemapping_enabled;
         renderer_post_processing.exposure = post_processing->exposure;
@@ -2242,6 +2452,8 @@ void ldk_engine_frame(void)
     {
       ldk_log_error("No main camera found!\n");
     }
+
+    ldki_script_debug_submit(has_main_camera);
 
     // Collect all scene lights before editor views are submitted.
     const u32 light_types[] = {LDK_COMPONENT_TYPE_POINT_LIGHT,
@@ -2563,6 +2775,7 @@ void ldk_engine_frame(void)
     frame_desc.clear_color = 0xABABABFFu;
     frame_desc.clear_color_enabled = true;
     ldk_renderer_render_frame(&e->renderer, &frame_desc);
+    ldki_script_ui_release_images();
 
     ldk_os_window_buffers_swap(e->window);
   }
@@ -2583,6 +2796,7 @@ void ldk_engine_terminate(void)
   ldk_game_instance_unload();
   ldk_log_info("Shutdown: game instance unload complete.\n");
 
+  ldki_script_property_catalog_clear();
   s_terminate_all_modules(e);
 
   memset(e, 0, sizeof(*e));

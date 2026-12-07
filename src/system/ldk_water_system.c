@@ -60,6 +60,7 @@ static LDKRendererWaterDesc s_water_desc(const LDKWaterSystem *system)
   desc.detail_speed = system->detail_speed;
   desc.specular = system->specular;
   desc.shininess = system->shininess;
+  desc.reflection_minimum = system->reflection_minimum;
   desc.foam_color = system->foam_color;
   desc.foam_width = system->foam_width;
   desc.foam_strength = system->foam_strength;
@@ -129,6 +130,7 @@ LDK_API void ldk_water_system_defaults(LDKWaterSystem *system)
   system->detail_speed = desc.detail_speed;
   system->specular = desc.specular;
   system->shininess = desc.shininess;
+  system->reflection_minimum = desc.reflection_minimum;
   system->foam_color = desc.foam_color;
   system->foam_width = desc.foam_width;
   system->foam_strength = desc.foam_strength;

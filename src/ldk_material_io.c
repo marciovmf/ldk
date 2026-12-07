@@ -192,7 +192,7 @@ static bool s_material_image_path(const LDKMaterialIOContext *context,
 
 static bool s_material_extra_texture_read(
     const LDKMaterialIOContext *context, const TMLDocument *doc,
-    const TMLNode *fields, u32 slot, LDKAssetImage *out_image,
+    const TMLNode *fields, u32 slot, bool ao, LDKAssetImage *out_image,
     LDKMaterialIOResult *result)
 {
   char field_name[32];
@@ -254,7 +254,10 @@ static bool s_material_extra_texture_read(
       ldk_asset_manager_image_get_const(context->assets, *out_image);
   if (image && image->is_missing)
   {
-    s_report_missing_image(context, asset_path.buf);
+    if (ao)
+      s_report_missing_surface_map(context, "ambient occlusion map", asset_path.buf);
+    else
+      s_report_missing_image(context, asset_path.buf);
   }
   return true;
 }
@@ -516,6 +519,10 @@ bool ldk_material_desc_read(const LDKMaterialIOContext *context,
       desc.type == LDK_MATERIAL_TYPE_TEXTURED_UNLIT;
   bool lit = desc.type == LDK_MATERIAL_TYPE_TEXTURED ||
       desc.type == LDK_MATERIAL_TYPE_VERTEX_COLOR;
+  float ao_strength = 0.0f;
+  bool ao_enabled = lit &&
+      s_node_get_float(doc, fields, "material_ao_strength", &ao_strength) &&
+      ao_strength > 0.0f;
   if (tml_node_find_entry(doc, fields, "material_alpha_mode"))
   {
     u32 alpha_mode;
@@ -560,6 +567,13 @@ bool ldk_material_desc_read(const LDKMaterialIOContext *context,
         return false;
       }
       desc.args.textured.mip_filter = (LDKMaterialTextureMipFilter)filter;
+    }
+    if (tml_node_find_entry(doc, fields, "material_texture_anisotropy") &&
+        !s_node_get_u32(doc, fields, "material_texture_anisotropy",
+            &desc.args.textured.anisotropy))
+    {
+      s_result_error(result, "invalid material texture anisotropy");
+      return false;
     }
     if (tml_node_find_entry(doc, fields, "material_texture_wrap_u"))
     {
@@ -647,6 +661,7 @@ bool ldk_material_desc_read(const LDKMaterialIOContext *context,
     for (u32 slot = 3u; slot < LDK_MATERIAL_TEXTURE_SLOT_COUNT; ++slot)
     {
       if (!s_material_extra_texture_read(context, doc, fields, slot,
+              ao_enabled && slot == LDK_MATERIAL_TEXTURE_SLOT_AO,
               &desc.additional_textures[slot - 3u], result))
       {
         return false;
@@ -654,7 +669,13 @@ bool ldk_material_desc_read(const LDKMaterialIOContext *context,
     }
   }
   else
+  {
     desc.args.vertex_color.color = color;
+    if (lit && !s_material_extra_texture_read(context, doc, fields,
+            LDK_MATERIAL_TEXTURE_SLOT_AO, ao_enabled,
+            &desc.additional_textures[LDK_MATERIAL_TEXTURE_SLOT_AO - 3u], result))
+      return false;
+  }
 
   if (lit)
   {
@@ -666,7 +687,19 @@ bool ldk_material_desc_read(const LDKMaterialIOContext *context,
                 &desc.surface.shininess)) ||
         (tml_node_find_entry(doc, fields, "material_emission") &&
             !s_node_get_float(doc, fields, "material_emission",
-                &desc.surface.emission)))
+                &desc.surface.emission)) ||
+        (tml_node_find_entry(doc, fields, "material_normal_strength") &&
+            !s_node_get_float(doc, fields, "material_normal_strength",
+                &desc.surface.normal_strength)) ||
+        (tml_node_find_entry(doc, fields, "material_emission_color") &&
+            !s_node_get_u32(doc, fields, "material_emission_color",
+                &desc.surface.emission_color)) ||
+        (tml_node_find_entry(doc, fields, "material_metallic") &&
+            !s_node_get_float(doc, fields, "material_metallic",
+                &desc.surface.metallic)) ||
+        (tml_node_find_entry(doc, fields, "material_ao_strength") &&
+            !s_node_get_float(doc, fields, "material_ao_strength",
+                &desc.surface.ao_strength)))
     {
       s_result_error(result, "invalid material surface value");
       return false;
@@ -723,6 +756,16 @@ bool ldk_material_desc_read(const LDKMaterialIOContext *context,
         return false;
       }
       settings.mip_filter = (LDKMaterialTextureMipFilter)value;
+      independent = true;
+    }
+    snprintf(name, sizeof(name), "material_texture_%u_anisotropy", slot);
+    if (tml_node_find_entry(doc, fields, name))
+    {
+      if (!s_node_get_u32(doc, fields, name, &settings.anisotropy))
+      {
+        s_result_error(result, "invalid texture slot anisotropy");
+        return false;
+      }
       independent = true;
     }
     snprintf(name, sizeof(name), "material_texture_%u_wrap_u", slot);
@@ -839,6 +882,15 @@ bool ldk_material_desc_write(const LDKMaterialIOContext *context,
     s_append_indent(out, indent);
     x_strbuilder_append_format(out, "material_texture_%u_mip_filter: %u\n",
         slot, (u32)settings->mip_filter);
+    if (settings->anisotropy > 1u ||
+        ((desc->type == LDK_MATERIAL_TYPE_TEXTURED ||
+             desc->type == LDK_MATERIAL_TYPE_TEXTURED_UNLIT) &&
+            desc->args.textured.anisotropy > 1u))
+    {
+      s_append_indent(out, indent);
+      x_strbuilder_append_format(out, "material_texture_%u_anisotropy: %u\n",
+          slot, settings->anisotropy);
+    }
     s_append_indent(out, indent);
     x_strbuilder_append_format(out, "material_texture_%u_wrap_u: %u\n",
         slot, (u32)settings->wrap_u);
@@ -922,6 +974,12 @@ bool ldk_material_desc_write(const LDKMaterialIOContext *context,
       x_strbuilder_append_format(out, "material_texture_mip_filter: %u\n",
           (u32)desc->args.textured.mip_filter);
     }
+    if (desc->args.textured.anisotropy > 1u)
+    {
+      s_append_indent(out, indent);
+      x_strbuilder_append_format(out, "material_texture_anisotropy: %u\n",
+          desc->args.textured.anisotropy);
+    }
     if (desc->args.textured.wrap_u != LDK_MATERIAL_TEXTURE_WRAP_CLAMP)
     {
       s_append_indent(out, indent);
@@ -986,7 +1044,36 @@ bool ldk_material_desc_write(const LDKMaterialIOContext *context,
     s_append_indent(out, indent);
     x_strbuilder_append_format(out, "material_emission: %.9g\n",
         (double)desc->surface.emission);
+    if (desc->surface.normal_strength != 0.0f &&
+        desc->surface.normal_strength != 1.0f)
+    {
+      s_append_indent(out, indent);
+      x_strbuilder_append_format(out, "material_normal_strength: %.9g\n",
+          (double)desc->surface.normal_strength);
+    }
+    if (desc->surface.metallic != 0.0f)
+    {
+      s_append_indent(out, indent);
+      x_strbuilder_append_format(out, "material_metallic: %.9g\n",
+          (double)desc->surface.metallic);
+    }
+    if (desc->surface.ao_strength != 0.0f)
+    {
+      s_append_indent(out, indent);
+      x_strbuilder_append_format(out, "material_ao_strength: %.9g\n",
+          (double)desc->surface.ao_strength);
+    }
+    if (desc->surface.emission_color != 0u)
+    {
+      s_append_indent(out, indent);
+      x_strbuilder_append_format(out, "material_emission_color: 0x%x\n",
+          desc->surface.emission_color);
+    }
   }
+  if (lit && !textured && !s_material_extra_texture_write(context,
+          desc->additional_textures[LDK_MATERIAL_TEXTURE_SLOT_AO - 3u],
+          LDK_MATERIAL_TEXTURE_SLOT_AO, out, indent, result))
+    return false;
   if (textured || lit)
   {
     if (!s_material_surface_map_write(context, desc->surface.normal_map,

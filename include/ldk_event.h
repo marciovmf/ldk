@@ -64,7 +64,10 @@ typedef enum
   LDK_FRAME_EVENT_SUBMIT_BEFORE    = 22,
   LDK_FRAME_EVENT_SUBMIT_AFTER     = 23,
   LDK_FRAME_EVENT_RENDER_BEFORE    = 24,
-  LDK_FRAME_EVENT_RENDER_AFTER     = 25
+  LDK_FRAME_EVENT_RENDER_AFTER     = 25,
+
+  /* Custom event with queue-owned reflected payload. */
+  LDK_CUSTOM_EVENT_TYPED          = 26
 
 } LDKEventType;
 

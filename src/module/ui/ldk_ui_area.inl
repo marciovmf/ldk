@@ -17,6 +17,7 @@ bool ldk_ui_begin_area_ex(
     return expanded;
   }
 
+  bool stable_id = ctx->stable_next_item_id;
   ldk_ui_set_next_height(ctx, ldk_ui_px(LDK_UI_AREA_HEADER_HEIGHT));
   u32 result = s_ui_tree_node_ex(ctx, title, icon, expanded, 0, 0, true);
   header_rect = ctx->last_rect;
@@ -43,7 +44,9 @@ bool ldk_ui_begin_area_ex(
   if (expanded)
   {
     LDKUILayout *parent_layout = ctx->current_layout;
+    ctx->stable_next_item_id = stable_id;
     ldk_ui_begin_vertical(ctx);
+    ctx->stable_next_item_id = false;
     LDKUILayout *layout = ctx->current_layout;
     if (layout != NULL && layout != parent_layout)
     {

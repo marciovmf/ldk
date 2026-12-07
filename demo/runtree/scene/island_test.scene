@@ -1,0 +1,1034 @@
+scene:
+  version: 1
+  properties:
+    ambient_sky_color: 4294967295
+    ambient_ground_color: 2020368639
+    ambient_intensity: 0.500000000
+    environment_map: "guid:4987e0b8552a428fa2e498242e3c8b99"
+    environment_intensity: 1.00000000
+    fog_enabled: true
+    fog_color: 3755991039
+    fog_density: 0.00999999978
+    fog_start: 3.00000000
+    scripts:
+      - path: "guid:d03ab81bb3d742308b2101a7f64bf1d1"
+  entities:
+    - entity: 0
+      parent: 2
+      flags: 0
+      name: "MainCamera"
+      name_hash: "0x5134b2c6ef0d2a47"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 0.00000000, 10.0000000, 10.0000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: -0.422618300, 0.00000000, 0.00000000, 0.906307817
+        - type: 4294967293 # LDKCamera
+          fields:
+            projection: 0
+            role: 1
+            fov_y: 0.800000012
+            orthographic_height: 15.0000000
+            near_plane: 0.100000001
+            far_plane: 1000.00000
+            enabled: true
+            background_mode: 1
+            background_color: 2880154623
+            skybox_asset: "guid:4987e0b8552a428fa2e498242e3c8b99"
+        - type: 4294967286 # LDKPostProcessing
+          fields:
+            tonemapping_enabled: false
+            exposure: 0.00000000
+            bloom_enabled: false
+            bloom_threshold: 4.63858891
+            bloom_intensity: 0.500000000
+            bloom_radius: 0.500000000
+            bloom_soft_knee: 0.500000000
+            blur_enabled: true
+            blur_mode: 1
+            dof_focus_distance: 23.9531898
+            dof_focus_range: 14.4691172
+            dof_near_transition: 7.73930645
+            dof_far_transition: 34.9202843
+            blur_strength: 0.518694401
+            blur_focus_size: 0.250000000
+            blur_focus_feather: 0.150000006
+            blur_inverted: false
+            blur_order: 0
+            blur_focus_offset_x: 0.00000000
+            blur_focus_offset_y: 0.00000000
+            color_enabled: true
+            brightness: 0.00000000
+            contrast: 1.00000000
+            saturation: 1.00000000
+            vignette_enabled: false
+            vignette_intensity: 0.500000000
+            vignette_radius: 0.500000000
+            vignette_softness: 0.500000000
+            screen_distortion_enabled: false
+            screen_distortion_strength: 0.250000000
+            chromatic_aberration_enabled: false
+            chromatic_aberration_strength: 0.250000000
+            heat_enabled: false
+            heat_strength: 1.00000000
+            heat_amplitude: 4.00000000
+            heat_scale: 1.00000000
+            heat_speed: 1.00000000
+            inverse_enabled: false
+            black_and_white_enabled: false
+            retro_enabled: false
+            retro_pixel_size: 2.00000000
+            retro_color_levels: 4.00000000
+            retro_dither_strength: 1.00000000
+            retro_dither_contrast: 0.500000000
+            retro_pattern_scale: 1.00000000
+            retro_dither_pattern: 2
+            drunk_enabled: false
+            drunk_strength: 0.750000000
+            drunk_speed: 1.00000000
+            drunk_ghosting: 0.500000000
+            drunk_chromatic_aberration: 0.349999994
+            drunk_movement: 0.500000000
+            retro_dither_radial_enabled: false
+            retro_dither_radius: 0.300000012
+            retro_dither_feather: 0.180000007
+            retro_dither_offset_x: 0.00000000
+            retro_dither_offset_y: 0.00000000
+            retro_dither_horizontal_band_enabled: false
+            retro_dither_band_half_height: 0.200000003
+            ssao_enabled: false
+            ssao_radius: 0.500000000
+            ssao_intensity: 1.00000000
+            ssao_bias: 0.0250000004
+            ssao_half_resolution: true
+        - type: 4294967284 # LDKAudioSource
+          fields:
+            audio: "guid:27deebdb1a4648c5867b2fe852be3005"
+            priority: 1
+            range: 10.0000000
+            volume: 1.00000000
+            loop: true
+            play_on_start: true
+    - entity: 1
+      parent: -1
+      flags: 0
+      name: "DirectionalLight"
+      name_hash: "0x3786b481b1f9c661"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 0.00000000, 1.69555378, -6.63524818
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: -0.850504875, 0.00000000, 0.00000000, 0.525967181
+        - type: 4294967289 # LDKDirectionalLight
+          fields:
+            color: 4294967295
+            intensity: 1.00000000
+            enabled: true
+            casts_shadows: true
+    - entity: 2
+      parent: -1
+      flags: 0
+      name: "Capsule"
+      name_hash: "0xe61afc6bb8a571cc"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: -10.4723206, 3.36211061, 5.78090858
+            local_scale: 0.488891602, 0.488891602, 0.488891602
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/capsule"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffe300ff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+        - type: 2637462986 # TFTFPlayerCharacterComponent
+          fields:
+            speed: 4.00000000
+            acceleration: 18.0000000
+            inertia: 0.150000006
+            max_slope_degrees: 25.0000000
+            camera_orbit_speed: 120.000000
+            high_grass_height: 0.600000024
+            high_grass_density_min: 20.0000000
+            high_grass_speed_scale: 0.699999988
+            grass_cut_density_scale: 0.857142866
+            thorns_speed_scale: 0.200000003
+            thorns_density_min: 5.00000000
+            thorns_cut_density_scale: 0.750000000
+            cut_distance: 1.00000000
+            deep_water_speed_scale: 1.00000000
+            shallow_water_speed_scale: 1.00000000
+            shore_speed_scale: 1.00000000
+            dry_speed_scale: 1.00000000
+            grass_speed_scale: 1.00000000
+            forest_speed_scale: 1.00000000
+            mountain_speed_scale: 1.00000000
+        - type: 4294967281 # LDKTerrainFollowerComponent
+          fields:
+            height_offset: 0.481540263
+        - type: 4294967283 # LDKGrassInteractComponent
+          fields:
+            enabled: true
+            radius: 0.300000012
+            strength: 30.0000000
+    - entity: 3
+      parent: -1
+      flags: 0
+      name: "Cube"
+      name_hash: "0x76ed629cae245060"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 258.527100, 1.01974034, -2.46427345
+            local_scale: 1.00000000, 1.87015104, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+    - entity: 4
+      parent: -1
+      flags: 0
+      name: "BulbPlantEnemy"
+      name_hash: "0x18fd054d1e0d1c45"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: -2.46804237, 0.790740013, -3.24956036
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+        - type: 1980476140 # TFTFBulbPlantAIComponent
+          fields:
+            enabled: true
+            activation_range: 12.0000000
+            cooldown: 1.50000000
+            burst_offset: 0.00000000, 0.500000000, 0.00000000
+    - entity: 5
+      parent: -1
+      flags: 0
+      name: "Cube"
+      name_hash: "0x76ed629cae245060"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: -3.96513271, 0.546570301, 0.00000000
+            local_scale: 1.75000000, 1.75000000, 1.75000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+    - entity: 6
+      parent: -1
+      flags: 0
+      name: "Cube"
+      name_hash: "0x76ed629cae245060"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 3.65173626, 0.546570301, -6.57120180
+            local_scale: 1.75000000, 1.75000000, 1.75000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+    - entity: 7
+      parent: -1
+      flags: 0
+      name: "Cube"
+      name_hash: "0x76ed629cae245060"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 3.65173626, 1.47044468, 4.59259272
+            local_scale: 0.611383975, 2.85074186, 0.585422695
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+    - entity: 8
+      parent: -1
+      flags: 0
+      name: "Cube"
+      name_hash: "0x76ed629cae245060"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 4.34253407, 1.47044468, -9.43671227
+            local_scale: 0.611383975, 2.85074186, 0.585422695
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+    - entity: 9
+      parent: -1
+      flags: 0
+      name: "Cube"
+      name_hash: "0x76ed629cae245060"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 2.02493763, 0.241831779, 0.908796310
+            local_scale: 0.942550361, 1.47454798, 0.902526677
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+    - entity: 10
+      parent: 2
+      flags: 0
+      name: "Cone"
+      name_hash: "0x3657fc9d1acde46a"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: -0.0396633148, 0.905480862, 0.110360146
+            local_scale: 1.60865593, 0.682360709, 1.60865593
+            local_rotation: 0.0979011878, 0.581737399, 0.152661175, 0.792900681
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/cone"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffe300ff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+    - entity: 11
+      parent: -1
+      flags: 0
+      name: "Terrain"
+      name_hash: "0x6a63c902245f5e0e"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 0.00000000, 0.00000000, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967276 # LDKTerrainComponent
+          fields:
+            terrain:
+              version: 1
+              heightmap: ""
+              height_channel: 0
+              resolution: 64, 64
+              cell_size: 1.0
+              height_scale: 10.0
+              height_offset: 0.0
+              center_on_origin: true
+              origin: 0.0, 0.0
+              material: ""
+              texture_atlas: "guid:066154f04f7b496fa57bbf91dabd836a"
+              color_noise: "guid:8863044ac8f24ca0b584624d154d9429"
+              color_noise_scale: 0.0199999996
+              color_noise_strength: 1.0
+              surfaces:
+                - name: "Shallow Water"
+                  min_height: 0.0
+                  blend_width: 0.0
+                  color: 3586760191
+                  noise_low_color: 3350694911
+                  noise_high_color: 3856118015
+                  sprite_id: 1
+                  uv_scale: 1.0, 1.0
+                  texture_weight: 0.0799999982
+                  use_slope: false
+                  min_slope_degrees: 0.0
+                  slope_blend_degrees: 0.0
+                  paint_mask: ""
+                - name: "Sand"
+                  min_height: 0.140000001
+                  blend_width: 0.131164595
+                  color: 3905259519
+                  noise_low_color: 3585112319
+                  noise_high_color: 4073954559
+                  sprite_id: 2
+                  uv_scale: 1.0, 1.0
+                  texture_weight: 0.0799999982
+                  use_slope: false
+                  min_slope_degrees: 0.0
+                  slope_blend_degrees: 0.0
+                  paint_mask: ""
+                - name: "Dry"
+                  min_height: 0.170000002
+                  blend_width: 0.0153194265
+                  color: 2660722175
+                  noise_low_color: 2963632639
+                  noise_high_color: 2222740991
+                  sprite_id: 3
+                  uv_scale: 1.0, 1.0
+                  texture_weight: 0.0799999982
+                  use_slope: false
+                  min_slope_degrees: 0.0
+                  slope_blend_degrees: 0.0
+                  paint_mask: ""
+                - name: "Grass"
+                  min_height: 0.200000003
+                  blend_width: 0.176042676
+                  color: 2679204607
+                  noise_low_color: 3132979711
+                  noise_high_color: 2073908991
+                  sprite_id: 4
+                  uv_scale: 1.0, 1.0
+                  texture_weight: 0.0799999982
+                  use_slope: false
+                  min_slope_degrees: 0.0
+                  slope_blend_degrees: 0.0
+                  paint_mask: ""
+                - name: "Forest"
+                  min_height: 0.211200893
+                  blend_width: 0.0404324383
+                  color: 1854947583
+                  noise_low_color: 2191476991
+                  noise_high_color: 1400648447
+                  sprite_id: 5
+                  uv_scale: 1.0, 1.0
+                  texture_weight: 0.0799999982
+                  use_slope: false
+                  min_slope_degrees: 0.0
+                  slope_blend_degrees: 0.0
+                  paint_mask: ""
+                - name: "Thorns"
+                  min_height: 0.25
+                  blend_width: 0.00499999989
+                  color: 2393275647
+                  noise_low_color: 2814086399
+                  noise_high_color: 1855155455
+                  sprite_id: 6
+                  uv_scale: 1.0, 1.0
+                  texture_weight: 0.0799999982
+                  use_slope: false
+                  min_slope_degrees: 0.0
+                  slope_blend_degrees: 0.0
+                  paint_mask: ""
+                - name: "Mountain"
+                  min_height: 0.258184999
+                  blend_width: 0.00800000038
+                  color: 2829950719
+                  noise_low_color: 2493222911
+                  noise_high_color: 3234182655
+                  sprite_id: 0
+                  uv_scale: 1.0, 1.0
+                  texture_weight: 0.0799999982
+                  use_slope: false
+                  min_slope_degrees: 0.0
+                  slope_blend_degrees: 0.0
+                  paint_mask: ""
+              next_vegetation_id: 6
+              vegetation:
+                - id: 1
+                  density_scale: 1.0
+                  seed: 1015570075
+                  type_settings:
+                    kind: 0
+                    mesh: ""
+                    material_0: ""
+                    material_1: ""
+                    material_2: ""
+                    material_3: ""
+                    material_4: ""
+                    material_5: ""
+                    material_6: ""
+                    material_7: ""
+                    mesh_index: 0
+                    scale_min: 1.0, 1.0, 1.0
+                    scale_max: 1.0, 1.0, 1.0
+                    rotation_min: 0.0, 0.0, 0.0
+                    rotation_max: 0.0, 0.0, 0.0
+                    align_to_normal: false
+                    follow_terrain: true
+                    name: "dry_grass"
+                    blade_preset: 0
+                    density: 6.0
+                    clumping: 0.0
+                    clump_radius: 0.0
+                    min_height: 0.200000003
+                    max_height: 2.0
+                    use_noise_height: false
+                    blade_width: 0.00999999978
+                    curvature: 0.5
+                    wind_strength: 0.0
+                    interaction_recovery_time: 0.0
+                    bottom_color: 3603797759
+                    top_color: 2744809727
+                    use_noise_color: false
+                    use_custom_noise_palette: false
+                    noise_color_stop_0_color: 0
+                    noise_color_stop_1_color: 0
+                    noise_color_stop_2_color: 0
+                    noise_color_stop_3_color: 0
+                - id: 2
+                  density_scale: 1.0
+                  seed: 1015571402
+                  type_settings:
+                    kind: 0
+                    mesh: ""
+                    material_0: ""
+                    material_1: ""
+                    material_2: ""
+                    material_3: ""
+                    material_4: ""
+                    material_5: ""
+                    material_6: ""
+                    material_7: ""
+                    mesh_index: 0
+                    scale_min: 1.0, 1.0, 1.0
+                    scale_max: 1.0, 1.0, 1.0
+                    rotation_min: 0.0, 0.0, 0.0
+                    rotation_max: 0.0, 0.0, 0.0
+                    align_to_normal: false
+                    follow_terrain: true
+                    name: "grass"
+                    blade_preset: 0
+                    density: 40.0
+                    clumping: 0.0
+                    clump_radius: 3.0
+                    min_height: 1.0
+                    max_height: 1.0
+                    use_noise_height: false
+                    blade_width: 0.200000003
+                    curvature: 0.0
+                    wind_strength: 0.171109781
+                    interaction_recovery_time: 16.0
+                    bottom_color: 3201866751
+                    top_color: 3201866751
+                    use_noise_color: true
+                    use_custom_noise_palette: true
+                    noise_color_stop_0_color: 1266361343
+                    noise_color_stop_1_color: 4091990271
+                    noise_color_stop_2_color: 2074292735
+                    noise_color_stop_3_color: 1451963135
+                - id: 3
+                  density_scale: 1.0
+                  seed: 1015572729
+                  type_settings:
+                    kind: 0
+                    mesh: ""
+                    material_0: ""
+                    material_1: ""
+                    material_2: ""
+                    material_3: ""
+                    material_4: ""
+                    material_5: ""
+                    material_6: ""
+                    material_7: ""
+                    mesh_index: 0
+                    scale_min: 1.0, 1.0, 1.0
+                    scale_max: 1.0, 1.0, 1.0
+                    rotation_min: 0.0, 0.0, 0.0
+                    rotation_max: 0.0, 0.0, 0.0
+                    align_to_normal: false
+                    follow_terrain: true
+                    name: "forest_grass"
+                    blade_preset: 0
+                    density: 30.0
+                    clumping: 0.83960849
+                    clump_radius: 1.56212354
+                    min_height: 0.300000012
+                    max_height: 0.349999994
+                    use_noise_height: false
+                    blade_width: 0.0299999993
+                    curvature: 0.5
+                    wind_strength: 0.380340666
+                    interaction_recovery_time: 16.0
+                    bottom_color: 2074292735
+                    top_color: 2074292735
+                    use_noise_color: true
+                    use_custom_noise_palette: true
+                    noise_color_stop_0_color: 3941590015
+                    noise_color_stop_1_color: 4159754239
+                    noise_color_stop_2_color: 2949677567
+                    noise_color_stop_3_color: 2276087551
+                - id: 4
+                  density_scale: 1.0
+                  seed: 1015574056
+                  type_settings:
+                    kind: 0
+                    mesh: ""
+                    material_0: ""
+                    material_1: ""
+                    material_2: ""
+                    material_3: ""
+                    material_4: ""
+                    material_5: ""
+                    material_6: ""
+                    material_7: ""
+                    mesh_index: 0
+                    scale_min: 1.0, 1.0, 1.0
+                    scale_max: 1.0, 1.0, 1.0
+                    rotation_min: 0.0, 0.0, 0.0
+                    rotation_max: 0.0, 0.0, 0.0
+                    align_to_normal: false
+                    follow_terrain: true
+                    name: "thorn_grass"
+                    blade_preset: 4
+                    density: 18.0
+                    clumping: 0.0
+                    clump_radius: 0.0
+                    min_height: 0.5
+                    max_height: 0.850000024
+                    use_noise_height: false
+                    blade_width: 0.119999997
+                    curvature: 0.15886496
+                    wind_strength: 0.00849212985
+                    interaction_recovery_time: 0.636288345
+                    bottom_color: 1505008383
+                    top_color: 1729237759
+                    use_noise_color: true
+                    use_custom_noise_palette: true
+                    noise_color_stop_0_color: 3165736447
+                    noise_color_stop_1_color: 908994559
+                    noise_color_stop_2_color: 943601407
+                    noise_color_stop_3_color: 1565674239
+                - id: 5
+                  density_scale: 1.0
+                  seed: 1015575383
+                  type_settings:
+                    kind: 0
+                    mesh: ""
+                    material_0: ""
+                    material_1: ""
+                    material_2: ""
+                    material_3: ""
+                    material_4: ""
+                    material_5: ""
+                    material_6: ""
+                    material_7: ""
+                    mesh_index: 0
+                    scale_min: 1.0, 1.0, 1.0
+                    scale_max: 1.0, 1.0, 1.0
+                    rotation_min: 0.0, 0.0, 0.0
+                    rotation_max: 0.0, 0.0, 0.0
+                    align_to_normal: false
+                    follow_terrain: true
+                    name: "shallow_grass"
+                    blade_preset: 0
+                    density: 0.0799999982
+                    clumping: 0.0
+                    clump_radius: 0.0
+                    min_height: 0.0599999987
+                    max_height: 0.119999997
+                    use_noise_height: false
+                    blade_width: 0.00800000038
+                    curvature: 0.085592851
+                    wind_strength: 0.0199999996
+                    interaction_recovery_time: 2.0
+                    bottom_color: 1130446591
+                    top_color: 1922456575
+                    use_noise_color: false
+                    use_custom_noise_palette: false
+                    noise_color_stop_0_color: 3401742847
+                    noise_color_stop_1_color: 2797234943
+                    noise_color_stop_2_color: 1890277119
+                    noise_color_stop_3_color: 1115506943
+            chunk_size: 16
+            mesh_sample_step: 1
+            cull: true
+            casts_shadows: true
+  systems:
+    - id: "0x0da6bbd10b0612d1"
+      data:
+        seed: 0
+        min_tilt_degrees: 27.4078560
+        max_tilt_degrees: 36.9034920
+        tilt_direction_degrees: 270.261902
+        wind_direction_degrees: 34.0074921
+        wind_force: 1.00000000
+        wind_speed: 0.214152709
+        color_noise_texture: "guid:8863044ac8f24ca0b584624d154d9429"
+        color_noise_scale: 0.0199999996
+        color_stop_1_position: 0.176957831
+        color_stop_2_position: 0.856174707
+        color_stop_0_color: 3401742847
+        color_stop_1_color: 2797234943
+        color_stop_2_color: 1890277119
+        color_stop_3_color: 1115506943
+        specular: 0.00000000
+        shininess: 1.00000000
+        emission: 0.0783132613
+        casts_shadows: false
+        unlit: false
+        lod_start_distance: 25.0000000
+        lod_end_distance: 30.0000000
+        lod_min_density: 0.300000012
+    - id: "0x16579764b6b8ca95"
+      data:
+        seed: 10013
+        map_size: 600
+        land_coverage_percent: 33.0000000
+        min_island_gap_tiles: 10.0000000
+        max_island_gap_tiles: 15.0000000
+        sea_level: 0.119999997
+        land_height_scale: 2.00000000
+        underwater_depth_scale: 0.500000000
+        biomes:
+          - name: "Deep Water"
+            vegetation_layer_mask: 0
+            generator_surface_enabled: true
+            generator_surface: 0
+            gameplay_tag: 0
+            legacy_atlas_layer: 0
+            resource_chance: 0.00000000
+            resource_type: 0
+            resource_center_bias: true
+            inherit_decoration_chance: true
+            decoration_0_chance: 0.00000000
+            decoration_1_chance: 0.00000000
+            decoration_2_chance: 0.00000000
+            decoration_3_chance: 0.00000000
+            decoration_4_chance: 0.00000000
+            decoration_5_chance: 0.00000000
+            decoration_6_chance: 0.00000000
+            decoration_7_chance: 0.00000000
+          - name: "Shallow Water"
+            vegetation_layer_mask: 16
+            generator_surface_enabled: true
+            generator_surface: 1
+            gameplay_tag: 1
+            legacy_atlas_layer: 1
+            resource_chance: 0.00100000005
+            resource_type: 6
+            resource_center_bias: true
+            inherit_decoration_chance: true
+            decoration_0_chance: 0.0149999997
+            decoration_1_chance: 0.00000000
+            decoration_2_chance: 0.00000000
+            decoration_3_chance: 0.00000000
+            decoration_4_chance: 0.00000000
+            decoration_5_chance: 0.00000000
+            decoration_6_chance: 0.00000000
+            decoration_7_chance: 0.00000000
+          - name: "Sand"
+            vegetation_layer_mask: 0
+            generator_surface_enabled: true
+            generator_surface: 2
+            gameplay_tag: 2
+            legacy_atlas_layer: 2
+            resource_chance: 0.00150000001
+            resource_type: 5
+            resource_center_bias: true
+            inherit_decoration_chance: true
+            decoration_0_chance: 0.0250000004
+            decoration_1_chance: 0.00000000
+            decoration_2_chance: 0.00000000
+            decoration_3_chance: 0.00000000
+            decoration_4_chance: 0.00000000
+            decoration_5_chance: 0.00000000
+            decoration_6_chance: 0.00000000
+            decoration_7_chance: 0.00000000
+          - name: "Grass"
+            vegetation_layer_mask: 2
+            generator_surface_enabled: true
+            generator_surface: 3
+            gameplay_tag: 4
+            legacy_atlas_layer: 4
+            resource_chance: 0.000199999995
+            resource_type: 3
+            resource_center_bias: true
+            inherit_decoration_chance: true
+            decoration_0_chance: 0.0299999993
+            decoration_1_chance: 0.180000007
+            decoration_2_chance: 0.00000000
+            decoration_3_chance: 0.00000000
+            decoration_4_chance: 0.00000000
+            decoration_5_chance: 0.00000000
+            decoration_6_chance: 0.00000000
+            decoration_7_chance: 0.00000000
+          - name: "Dry"
+            vegetation_layer_mask: 1
+            generator_surface_enabled: true
+            generator_surface: 4
+            gameplay_tag: 3
+            legacy_atlas_layer: 3
+            resource_chance: 0.00200000009
+            resource_type: 4
+            resource_center_bias: true
+            inherit_decoration_chance: true
+            decoration_0_chance: 0.0399999991
+            decoration_1_chance: 0.00000000
+            decoration_2_chance: 0.00000000
+            decoration_3_chance: 0.00000000
+            decoration_4_chance: 0.00000000
+            decoration_5_chance: 0.00000000
+            decoration_6_chance: 0.00000000
+            decoration_7_chance: 0.00000000
+          - name: "Forest"
+            vegetation_layer_mask: 4
+            generator_surface_enabled: true
+            generator_surface: 5
+            gameplay_tag: 5
+            legacy_atlas_layer: 4
+            resource_chance: 0.00300000003
+            resource_type: 2
+            resource_center_bias: true
+            inherit_decoration_chance: true
+            decoration_0_chance: 0.180000007
+            decoration_1_chance: 0.00000000
+            decoration_2_chance: 0.00000000
+            decoration_3_chance: 0.00000000
+            decoration_4_chance: 0.00000000
+            decoration_5_chance: 0.00000000
+            decoration_6_chance: 0.00000000
+            decoration_7_chance: 0.00000000
+          - name: "Tall Grass"
+            vegetation_layer_mask: 2
+            generator_surface_enabled: true
+            generator_surface: 6
+            gameplay_tag: 4
+            legacy_atlas_layer: 4
+            resource_chance: 0.000199999995
+            resource_type: 3
+            resource_center_bias: true
+            inherit_decoration_chance: true
+            decoration_0_chance: 0.0299999993
+            decoration_1_chance: 0.180000007
+            decoration_2_chance: 0.00000000
+            decoration_3_chance: 0.00000000
+            decoration_4_chance: 0.00000000
+            decoration_5_chance: 0.00000000
+            decoration_6_chance: 0.00000000
+            decoration_7_chance: 0.00000000
+          - name: "Thorns"
+            vegetation_layer_mask: 8
+            generator_surface_enabled: true
+            generator_surface: 7
+            gameplay_tag: 6
+            legacy_atlas_layer: 3
+            resource_chance: 0.00000000
+            resource_type: 0
+            resource_center_bias: true
+            inherit_decoration_chance: true
+            decoration_0_chance: 0.00000000
+            decoration_1_chance: 0.00000000
+            decoration_2_chance: 0.00000000
+            decoration_3_chance: 0.00000000
+            decoration_4_chance: 0.00000000
+            decoration_5_chance: 0.00000000
+            decoration_6_chance: 0.00000000
+            decoration_7_chance: 0.00000000
+          - name: "Rock"
+            vegetation_layer_mask: 0
+            generator_surface_enabled: true
+            generator_surface: 8
+            gameplay_tag: 7
+            legacy_atlas_layer: 5
+            resource_chance: 0.00300000003
+            resource_type: 1
+            resource_center_bias: true
+            inherit_decoration_chance: true
+            decoration_0_chance: 0.140000001
+            decoration_1_chance: 0.00000000
+            decoration_2_chance: 0.00000000
+            decoration_3_chance: 0.00000000
+            decoration_4_chance: 0.00000000
+            decoration_5_chance: 0.00000000
+            decoration_6_chance: 0.00000000
+            decoration_7_chance: 0.00000000
+        radius: 8
+        cell_size: 1.00000000
+        elevation: 0.100000001
+        forward_offset: 4.00000000
+        material: "guid:0ddbdd95522b426990307fbd0c622849"
+    - id: "0x05047ea6f003fb8f"
+      data:
+        aim_marker_prefab: "guid:1aed0426531d4457a2351fa368022cee"
+    - id: "0xea9d0015f4bf0348"
+      data:
+        projectile_mesh: -1
+        projectile_material: "guid:ebdef13e91a94ca7bf7c6e4ef0b8bf95"
+        pattern_0_name: "TFTF_BULLET_PATTERN_NAME_RING"
+        pattern_0_type: "TFTF_BULLET_PATTERN_TYPE_RING"
+        pattern_0_movement: "TFTF_PROJECTILE_MOVEMENT_LINEAR"
+        pattern_0_count: 16
+        pattern_0_speed: 2.50000000
+        pattern_0_acceleration: 0.00000000
+        pattern_0_lifetime: 5.00000000
+        pattern_0_radius: 0.150000006
+        pattern_0_damage: 0.00000000
+        pattern_0_scale: 0.150000006
+        pattern_0_height_offset: 0.00000000
+        pattern_0_angle_offset_degrees: 0.00000000
+        pattern_0_spread_degrees: 0.00000000
+        pattern_0_sine_amplitude: 0.00000000
+        pattern_0_sine_frequency: 0.00000000
+        pattern_0_sine_phase_degrees: 0.00000000
+        pattern_0_color: 4294967295
+        pattern_1_name: "TFTF_BULLET_PATTERN_NAME_NONE"
+        pattern_1_type: "TFTF_BULLET_PATTERN_TYPE_NONE"
+        pattern_1_movement: "TFTF_PROJECTILE_MOVEMENT_LINEAR"
+        pattern_1_count: 0
+        pattern_1_speed: 0.00000000
+        pattern_1_acceleration: 0.00000000
+        pattern_1_lifetime: 0.00000000
+        pattern_1_radius: 0.00000000
+        pattern_1_damage: 0.00000000
+        pattern_1_scale: 0.00000000
+        pattern_1_height_offset: 0.00000000
+        pattern_1_angle_offset_degrees: 0.00000000
+        pattern_1_spread_degrees: 0.00000000
+        pattern_1_sine_amplitude: 0.00000000
+        pattern_1_sine_frequency: 0.00000000
+        pattern_1_sine_phase_degrees: 0.00000000
+        pattern_1_color: 0
+        pattern_2_name: "TFTF_BULLET_PATTERN_NAME_NONE"
+        pattern_2_type: "TFTF_BULLET_PATTERN_TYPE_NONE"
+        pattern_2_movement: "TFTF_PROJECTILE_MOVEMENT_LINEAR"
+        pattern_2_count: 0
+        pattern_2_speed: 0.00000000
+        pattern_2_acceleration: 0.00000000
+        pattern_2_lifetime: 0.00000000
+        pattern_2_radius: 0.00000000
+        pattern_2_damage: 0.00000000
+        pattern_2_scale: 0.00000000
+        pattern_2_height_offset: 0.00000000
+        pattern_2_angle_offset_degrees: 0.00000000
+        pattern_2_spread_degrees: 0.00000000
+        pattern_2_sine_amplitude: 0.00000000
+        pattern_2_sine_frequency: 0.00000000
+        pattern_2_sine_phase_degrees: 0.00000000
+        pattern_2_color: 0
+        pattern_3_name: "TFTF_BULLET_PATTERN_NAME_NONE"
+        pattern_3_type: "TFTF_BULLET_PATTERN_TYPE_NONE"
+        pattern_3_movement: "TFTF_PROJECTILE_MOVEMENT_LINEAR"
+        pattern_3_count: 0
+        pattern_3_speed: 0.00000000
+        pattern_3_acceleration: 0.00000000
+        pattern_3_lifetime: 0.00000000
+        pattern_3_radius: 0.00000000
+        pattern_3_damage: 0.00000000
+        pattern_3_scale: 0.00000000
+        pattern_3_height_offset: 0.00000000
+        pattern_3_angle_offset_degrees: 0.00000000
+        pattern_3_spread_degrees: 0.00000000
+        pattern_3_sine_amplitude: 0.00000000
+        pattern_3_sine_frequency: 0.00000000
+        pattern_3_sine_phase_degrees: 0.00000000
+        pattern_3_color: 0
+    - id: "0xc438be868c0566d0"
+    - id: "0x1e2c227aa2362f6a"
+      data:
+    - id: "0x00e9968219b6aae4"
+      data:
+        water_level: 1.20000005
+        center_x: 0.00000000
+        center_z: 0.00000000
+        width: 600.000000
+        depth: 600.000000
+        cell_size: 1.00000000
+        chunk_size: 32
+        shallow_color: 1978720364
+        deep_color: 327580927
+        depth_color_distance: 0.100000001
+        edge_fade_distance: 0.300000012
+        wave_0_height: 0.0599999987
+        wave_0_length: 16.0000000
+        wave_0_speed: 1.20000005
+        wave_0_direction_degrees: 1.00000000
+        wave_1_height: 0.0399999991
+        wave_1_length: 100.000000
+        wave_1_speed: 10.0000000
+        wave_1_direction_degrees: 20.0000000
+        wave_2_height: 0.0149999997
+        wave_2_length: 10.0000000
+        wave_2_speed: 1.00000000
+        wave_2_direction_degrees: 110.000000
+        normal_texture: "guid:de2c7bfe1fa44a2fa0aba6c3e877dfcb"
+        detail_scale: 7.00000000
+        detail_strength: 0.300000012
+        detail_speed: 0.100000001
+        specular: 4.00000000
+        shininess: 5.16137171
+        reflection_minimum: 0.228871867
+        noise_texture: "guid:dd0bbb8be4764658b2731fd542eacf5d"
+        noise_scale: 2.00000000
+        noise_speed: 0.100000001
+        distortion_strength: 0.900065482
+        foam_texture: "guid:d0d925a271be42a19505d1cb28acbfe0"
+        foam_color: 3891520191
+        foam_width: 0.300000012
+        foam_strength: 0.385282397
+        foam_scale: 0.850000024
+        foam_speed: 0.0199999996
+        foam_cutoff: 0.797750235
+        surface_foam_strength: 0.333723933
+        silhouette_edge_fade_distance: 10.0000000
+        foam_shallow_depth: 0.100000001
+        debug_lake_mask: false
+        shore_range: 1.00000000
+        shore_wave_length: 0.500000000
+        shore_wave_speed: 0.0299999993
+        shore_foam_strength: 0.158882082
+        caustics_texture: "guid:04d40207ff8c4b7e9d60685d45c19512"
+        caustics_scale: 40.0000000
+        caustics_strength: 0.400000006
+        caustics_speed: 0.200000003
+        caustics_depth: 1.00000000
+        chunks_per_draw: 4
+    - id: "0xb9ce38dc680ce4e0"

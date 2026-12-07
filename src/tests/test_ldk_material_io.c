@@ -73,6 +73,23 @@ static int test_material_io_round_trip(void)
       "  material_emission: 0.5\n") == 0);
   ASSERT_TRUE(s_read(out->data, &context, &loaded, &result));
   ASSERT_TRUE(ldk_material_desc_equal(&desc, &loaded));
+  ASSERT_TRUE(s_read("material:\n  material_type: 4\n"
+      "  material_normal_strength: 0.5\n"
+      "  material_emission_color: 0x112233ff\n"
+      "  material_metallic: 0.75\n"
+      "  material_ao_strength: 0.5\n", &context, &loaded, &result));
+  ASSERT_EQ(loaded.surface.normal_strength, 0.5f);
+  ASSERT_EQ(loaded.surface.emission_color, 0x112233ffu);
+  ASSERT_EQ(loaded.surface.metallic, 0.75f);
+  ASSERT_EQ(loaded.surface.ao_strength, 0.5f);
+  XStrBuilder *custom = x_strbuilder_create();
+  ASSERT_TRUE(custom != NULL);
+  x_strbuilder_append(custom, "material:\n");
+  ASSERT_TRUE(ldk_material_desc_write(&context, &loaded, custom, 1, &result));
+  ASSERT_TRUE(s_read(custom->data, &context, &desc, &result));
+  ASSERT_TRUE(ldk_material_desc_equal(&desc, &loaded));
+  ASSERT_EQ(ldk_material_desc_hash(&desc), ldk_material_desc_hash(&loaded));
+  x_strbuilder_destroy(custom);
   x_strbuilder_destroy(out);
   return 0;
 }
@@ -88,9 +105,12 @@ static int test_material_io_invalid(void)
       "material:\n  material_type: 4\n  material_specular: -0.1\n",
       "material:\n  material_type: 4\n  material_shininess: -1\n",
       "material:\n  material_type: 4\n  material_emission: -1\n",
+      "material:\n  material_type: 4\n  material_metallic: 1.1\n",
+      "material:\n  material_type: 4\n  material_ao_strength: -0.1\n",
       "material:\n  material_type: 1\n  material_alpha_mode: 99\n",
       "material:\n  material_type: 1\n  material_texture_filter: 99\n",
       "material:\n  material_type: 1\n  material_texture_mip_filter: 99\n",
+      "material:\n  material_type: 1\n  material_texture_anisotropy: 17\n",
       "material:\n  material_type: 1\n  material_texture_wrap_u: 99\n",
       "material:\n  material_type: 1\n  material_texture_wrap_v: 99\n",
       "material:\n  material_type: 1\n  material_alpha_mode: 1\n"
@@ -138,6 +158,7 @@ static int test_material_io_missing_texture(void)
                      "  material_texture_3: \"missing_extra.png\"\n"
                      "  material_texture_filter: 1\n"
                      "  material_texture_mip_filter: 2\n"
+                     "  material_texture_anisotropy: 8\n"
                      "  material_texture_wrap_u: 0\n"
                      "  material_texture_wrap_v: 2\n"
                      "  material_uv_scale_u: 4\n"
@@ -159,6 +180,8 @@ static int test_material_io_missing_texture(void)
   ASSERT_EQ(first.args.textured.filter, LDK_MATERIAL_TEXTURE_FILTER_LINEAR);
   ASSERT_EQ(first.args.textured.mip_filter,
       LDK_MATERIAL_TEXTURE_MIP_FILTER_LINEAR);
+  ASSERT_EQ(first.args.textured.anisotropy, 8u);
+  ASSERT_EQ(ldk_material_texture_settings_get(&first, 1).anisotropy, 8u);
   ASSERT_EQ(first.args.textured.wrap_u, LDK_MATERIAL_TEXTURE_WRAP_REPEAT);
   ASSERT_EQ(first.args.textured.wrap_v, LDK_MATERIAL_TEXTURE_WRAP_MIRROR);
   ASSERT_EQ(first.args.textured.uv_scale.x, 4.0f);
@@ -192,6 +215,7 @@ static int test_material_io_missing_texture(void)
                   "  material_texture_3: \"missing_extra.png\"\n"
                   "  material_texture_filter: 1\n"
                   "  material_texture_mip_filter: 2\n"
+                  "  material_texture_anisotropy: 8\n"
                   "  material_texture_wrap_u: 0\n"
                   "  material_texture_wrap_v: 2\n"
                   "  material_uv_scale_u: 4\n"
@@ -213,6 +237,7 @@ static int test_material_io_missing_texture(void)
   ASSERT_EQ(second.args.textured.filter, LDK_MATERIAL_TEXTURE_FILTER_NEAREST);
   ASSERT_EQ(second.args.textured.mip_filter,
       LDK_MATERIAL_TEXTURE_MIP_FILTER_NONE);
+  ASSERT_EQ(second.args.textured.anisotropy, 0u);
   ASSERT_EQ(second.args.textured.wrap_u, LDK_MATERIAL_TEXTURE_WRAP_CLAMP);
   ASSERT_EQ(second.args.textured.wrap_v, LDK_MATERIAL_TEXTURE_WRAP_CLAMP);
   ASSERT_EQ(second.args.textured.uv_scale.x, 1.0f);
@@ -248,6 +273,23 @@ static int test_material_io_missing_texture(void)
   ASSERT_TRUE(strstr(out->data, "  material_alpha_mode: 2\n") != NULL);
   x_strbuilder_destroy(out);
 
+  u32 neutral_before = s_neutral_diagnostics;
+  ASSERT_TRUE(s_read("material:\n  material_type: 4\n"
+                     "  material_texture_3: \"missing_ao.png\"\n"
+                     "  material_ao_strength: 0.75\n",
+      &context, &first, &result));
+  ASSERT_EQ(s_neutral_diagnostics, neutral_before + 1u);
+  ASSERT_EQ(first.surface.ao_strength, 0.75f);
+  ASSERT_FALSE(x_handle_is_null(ldk_material_texture_slot_get(
+      &first, LDK_MATERIAL_TEXTURE_SLOT_AO).h));
+  out = x_strbuilder_create();
+  ASSERT_TRUE(out != NULL);
+  x_strbuilder_append(out, "material:\n");
+  ASSERT_TRUE(ldk_material_desc_write(&context, &first, out, 1, &result));
+  ASSERT_TRUE(s_read(out->data, &context, &second, &result));
+  ASSERT_TRUE(ldk_material_desc_equal(&first, &second));
+  x_strbuilder_destroy(out);
+
   ldk_asset_manager_terminate(&assets);
   ldk_asset_source_terminate(&source);
   return 0;
@@ -273,6 +315,7 @@ static int test_material_io_texture_slots(void)
       "  material_uv_scale_u: 4\n"
       "  material_normal_map: \"missing_normal.png\"\n"
       "  material_texture_1_filter: 1\n"
+      "  material_texture_1_anisotropy: 4\n"
       "  material_texture_1_uv_scale_x: 8\n"
       "  material_texture_3_wrap_v: 2\n"
       "  material_texture_7_uv_offset_y: -0.5\n", &context, &desc, &result));
@@ -281,6 +324,7 @@ static int test_material_io_texture_slots(void)
   ASSERT_FALSE(x_handle_is_null(ldk_material_texture_slot_get(&desc, 1).h));
   ASSERT_EQ(ldk_material_texture_settings_get(&desc, 0).uv_scale.x, 4.0f);
   ASSERT_EQ(ldk_material_texture_settings_get(&desc, 1).uv_scale.x, 8.0f);
+  ASSERT_EQ(ldk_material_texture_settings_get(&desc, 1).anisotropy, 4u);
   ASSERT_EQ(ldk_material_texture_settings_get(&desc, 1).wrap_u,
       LDK_MATERIAL_TEXTURE_WRAP_REPEAT);
   ASSERT_EQ(ldk_material_texture_settings_get(&desc, 3).wrap_v,

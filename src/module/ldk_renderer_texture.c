@@ -150,6 +150,13 @@ static bool s_renderer_texture_desc_is_valid(
   sampler_desc.wrap_u = options.wrap_u;
   sampler_desc.wrap_v = options.wrap_v;
   sampler_desc.wrap_w = options.wrap_w;
+  sampler_desc.anisotropy = options.anisotropy;
+  if (sampler_desc.anisotropy > 1u)
+  {
+    sampler_desc.min_filter = LDK_RHI_FILTER_LINEAR;
+    sampler_desc.mag_filter = LDK_RHI_FILTER_LINEAR;
+    sampler_desc.mip_filter = LDK_RHI_FILTER_LINEAR;
+  }
 
   if (!ldk_rhi_is_valid_sampler_desc(&sampler_desc))
   {
@@ -203,6 +210,13 @@ static bool s_renderer_texture_resource_create_rhi_texture(
   sampler_desc.wrap_u = options.wrap_u;
   sampler_desc.wrap_v = options.wrap_v;
   sampler_desc.wrap_w = options.wrap_w;
+  sampler_desc.anisotropy = options.anisotropy;
+  if (sampler_desc.anisotropy > 1u)
+  {
+    sampler_desc.min_filter = LDK_RHI_FILTER_LINEAR;
+    sampler_desc.mag_filter = LDK_RHI_FILTER_LINEAR;
+    sampler_desc.mip_filter = LDK_RHI_FILTER_LINEAR;
+  }
 
   resource->sampler = ldk_rhi_sampler_create(renderer->rhi, &sampler_desc);
   if (resource->sampler == LDK_RHI_INVALID_RESOURCE)
@@ -459,6 +473,32 @@ LDKResourceTexture ldk_renderer_image_acquire(LDKRenderer* renderer,
 {
   /* Generic assets default to linear data. Color slots opt into sRGB. */
   return ldki_renderer_image_acquire(renderer, assets, image, false);
+}
+
+bool ldk_renderer_image_refresh(LDKRenderer *renderer,
+    LDKAssetManager *assets, LDKAssetImage image)
+{
+  if (!renderer || !renderer->is_initialized || !assets) return false;
+  const LDKAssetImageData *data = ldk_asset_manager_image_get_const(assets, image);
+  LDKImageInfo info;
+  if (!data || !ldk_image_get_info(data->image, &info)) return false;
+  bool ok = true;
+  for (u32 i = 0; i < renderer->texture_count; ++i)
+  {
+    LDKRendererTextureResource *entry = &renderer->textures[i];
+    if (!entry->alive || !entry->image_references || entry->asset_manager != assets ||
+        entry->image_asset.h.index != image.h.index ||
+        entry->image_asset.h.version != image.h.version) continue;
+    if (entry->width != info.width || entry->height != info.height ||
+        entry->channel_count != info.channel_count ||
+        (info.format == LDK_IMAGE_FORMAT_RGBA16_UNORM ?
+            entry->format != LDK_RHI_FORMAT_RGBA16_UNORM :
+            entry->format != LDK_RHI_FORMAT_RGBA8_UNORM &&
+            entry->format != LDK_RHI_FORMAT_RGBA8_SRGB) ||
+        !ldk_renderer_texture_update(renderer, (LDKResourceTexture){i + 1u},
+            info.pixels, info.byte_count)) ok = false;
+  }
+  return ok;
 }
 
 void ldk_renderer_image_release(

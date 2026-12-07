@@ -32,6 +32,7 @@ extern "C"
    * @return An invalid or empty handle.
    * @group ldk.asset.material
    */
+  //@function pure category=Material
   LDK_API LDKAssetMaterial ldk_asset_material_null(void);
   /**
    * @brief Get read-only access to the asset manager material.
@@ -57,6 +58,13 @@ extern "C"
   LDK_API LDKAssetMaterial ldk_asset_manager_material_create(
       const LDKMaterialIOContext *context, const char *path,
       const LDKMaterialDesc *descriptor, LDKMaterialIOResult *result);
+
+  /* Pathless runtime materials are not saved and may be individually released.
+   * The caller owns their lifetime; image references remain shared. */
+  LDK_API LDKAssetMaterial ldk_asset_manager_material_runtime_create(
+      LDKAssetManager *manager, const LDKMaterialDesc *descriptor);
+  LDK_API bool ldk_asset_manager_material_runtime_destroy(
+      LDKAssetManager *manager, LDKAssetMaterial asset);
 
   /* Reuses an existing cached asset, including unsaved edits. Otherwise reads
    * a material: node containing the existing material_type/color/texture fields.

@@ -68,6 +68,8 @@ static bool s_material_texture_sampling_is_valid(
       (textured->wrap_v != LDK_MATERIAL_TEXTURE_WRAP_REPEAT &&
           textured->wrap_v != LDK_MATERIAL_TEXTURE_WRAP_CLAMP &&
           textured->wrap_v != LDK_MATERIAL_TEXTURE_WRAP_MIRROR) ||
+      (textured->anisotropy > 16u ||
+          (textured->anisotropy & (textured->anisotropy - 1u)) != 0u) ||
       !isfinite(textured->uv_scale.x) || !isfinite(textured->uv_scale.y) ||
       !isfinite(textured->uv_offset.x) || !isfinite(textured->uv_offset.y))
   {
@@ -108,6 +110,7 @@ bool ldk_material_desc_defaults(LDKMaterialType type, LDKMaterialDesc *out_desc)
   out_desc->surface.specular = 0.0f;
   out_desc->surface.shininess = 32.0f;
   out_desc->surface.emission = 0.0f;
+  out_desc->surface.normal_strength = 1.0f;
   out_desc->alpha_mode = LDK_MATERIAL_ALPHA_MODE_OPAQUE;
   out_desc->alpha_cutoff = 0.5f;
   out_desc->surface.normal_map.h = x_handle_null();
@@ -155,6 +158,7 @@ LDKMaterialTextureSettings ldk_material_texture_settings_get(
   {
     settings.filter = desc->args.textured.filter;
     settings.mip_filter = desc->args.textured.mip_filter;
+    settings.anisotropy = desc->args.textured.anisotropy;
     settings.wrap_u = desc->args.textured.wrap_u;
     settings.wrap_v = desc->args.textured.wrap_v;
     settings.uv_scale = desc->args.textured.uv_scale;
@@ -200,6 +204,7 @@ bool ldk_material_desc_is_valid(LDKMaterialDesc const *desc)
     LDKMaterialTexturedArgs args = {0};
     args.filter = settings.filter;
     args.mip_filter = settings.mip_filter;
+    args.anisotropy = settings.anisotropy;
     args.wrap_u = settings.wrap_u;
     args.wrap_v = settings.wrap_v;
     args.uv_scale = settings.uv_scale;
@@ -215,7 +220,13 @@ bool ldk_material_desc_is_valid(LDKMaterialDesc const *desc)
 
   return isfinite(desc->surface.specular) && desc->surface.specular >= 0.0f &&
          isfinite(desc->surface.shininess) && desc->surface.shininess >= 0.0f &&
-         isfinite(desc->surface.emission) && desc->surface.emission >= 0.0f;
+         isfinite(desc->surface.emission) && desc->surface.emission >= 0.0f &&
+         isfinite(desc->surface.normal_strength) &&
+         desc->surface.normal_strength >= 0.0f &&
+         isfinite(desc->surface.metallic) && desc->surface.metallic >= 0.0f &&
+         desc->surface.metallic <= 1.0f &&
+         isfinite(desc->surface.ao_strength) && desc->surface.ao_strength >= 0.0f &&
+         desc->surface.ao_strength <= 1.0f;
 }
 
 LDKAssetImage ldk_material_texture_slot_get(
@@ -312,6 +323,8 @@ bool ldk_material_desc_equal(LDKMaterialDesc const *a, LDKMaterialDesc const *b)
     LDKMaterialTextureSettings x = ldk_material_texture_settings_get(a, slot);
     LDKMaterialTextureSettings y = ldk_material_texture_settings_get(b, slot);
     if (x.filter != y.filter || x.mip_filter != y.mip_filter ||
+        (x.anisotropy > 1u ? x.anisotropy : 0u) !=
+            (y.anisotropy > 1u ? y.anisotropy : 0u) ||
         x.wrap_u != y.wrap_u || x.wrap_v != y.wrap_v ||
         x.uv_scale.x != y.uv_scale.x || x.uv_scale.y != y.uv_scale.y ||
         x.uv_offset.x != y.uv_offset.x || x.uv_offset.y != y.uv_offset.y)
@@ -333,6 +346,8 @@ bool ldk_material_desc_equal(LDKMaterialDesc const *a, LDKMaterialDesc const *b)
                 a->args.textured.texture, b->args.textured.texture) &&
             a->args.textured.filter == b->args.textured.filter &&
             a->args.textured.mip_filter == b->args.textured.mip_filter &&
+            (a->args.textured.anisotropy > 1u ? a->args.textured.anisotropy : 0u) ==
+                (b->args.textured.anisotropy > 1u ? b->args.textured.anisotropy : 0u) &&
             a->args.textured.wrap_u == b->args.textured.wrap_u &&
             a->args.textured.wrap_v == b->args.textured.wrap_v &&
             a->args.textured.uv_scale.x == b->args.textured.uv_scale.x &&
@@ -359,6 +374,13 @@ bool ldk_material_desc_equal(LDKMaterialDesc const *a, LDKMaterialDesc const *b)
     }
   }
 
+  if (equal && a->type == LDK_MATERIAL_TYPE_VERTEX_COLOR)
+  {
+    equal = s_material_asset_image_equal(
+        a->additional_textures[LDK_MATERIAL_TEXTURE_SLOT_AO - 3u],
+        b->additional_textures[LDK_MATERIAL_TEXTURE_SLOT_AO - 3u]);
+  }
+
   if (equal && a->type == LDK_MATERIAL_TYPE_TEXTURED_UNLIT)
   {
     equal = s_material_asset_image_equal(
@@ -376,6 +398,11 @@ bool ldk_material_desc_equal(LDKMaterialDesc const *a, LDKMaterialDesc const *b)
          s_material_shininess(a->surface.shininess) ==
              s_material_shininess(b->surface.shininess) &&
          a->surface.emission == b->surface.emission &&
+         (a->surface.normal_strength == 0.0f ? 1.0f : a->surface.normal_strength) ==
+             (b->surface.normal_strength == 0.0f ? 1.0f : b->surface.normal_strength) &&
+         a->surface.emission_color == b->surface.emission_color &&
+         a->surface.metallic == b->surface.metallic &&
+         a->surface.ao_strength == b->surface.ao_strength &&
          s_material_asset_image_equal(
              a->surface.normal_map, b->surface.normal_map) &&
          s_material_asset_image_equal(
@@ -402,6 +429,7 @@ u64 ldk_material_desc_hash(LDKMaterialDesc const *desc)
         ldk_material_texture_settings_get(desc, slot);
     hash = s_material_hash_u32(hash, (u32)settings.filter);
     hash = s_material_hash_u32(hash, (u32)settings.mip_filter);
+    hash = s_material_hash_u32(hash, settings.anisotropy > 1u ? settings.anisotropy : 0u);
     hash = s_material_hash_u32(hash, (u32)settings.wrap_u);
     hash = s_material_hash_u32(hash, (u32)settings.wrap_v);
     hash = s_material_hash_float(hash, settings.uv_scale.x);
@@ -423,6 +451,7 @@ u64 ldk_material_desc_hash(LDKMaterialDesc const *desc)
     hash = s_material_hash_u32(hash, desc->args.textured.texture.h.version);
     hash = s_material_hash_u32(hash, (u32)desc->args.textured.filter);
     hash = s_material_hash_u32(hash, (u32)desc->args.textured.mip_filter);
+    hash = s_material_hash_u32(hash, desc->args.textured.anisotropy > 1u ? desc->args.textured.anisotropy : 0u);
     hash = s_material_hash_u32(hash, (u32)desc->args.textured.wrap_u);
     hash = s_material_hash_u32(hash, (u32)desc->args.textured.wrap_v);
     hash = s_material_hash_float(hash, desc->args.textured.uv_scale.x);
@@ -441,6 +470,12 @@ u64 ldk_material_desc_hash(LDKMaterialDesc const *desc)
   else
   {
     hash = s_material_hash_u32(hash, desc->args.vertex_color.color);
+    if (desc->type == LDK_MATERIAL_TYPE_VERTEX_COLOR)
+    {
+      LDKAssetImage ao = desc->additional_textures[LDK_MATERIAL_TEXTURE_SLOT_AO - 3u];
+      hash = s_material_hash_u32(hash, ao.h.index);
+      hash = s_material_hash_u32(hash, ao.h.version);
+    }
   }
 
   if (desc->type == LDK_MATERIAL_TYPE_TEXTURED_UNLIT)
@@ -457,6 +492,11 @@ u64 ldk_material_desc_hash(LDKMaterialDesc const *desc)
     hash = s_material_hash_float(
         hash, s_material_shininess(desc->surface.shininess));
     hash = s_material_hash_float(hash, desc->surface.emission);
+    hash = s_material_hash_float(hash, desc->surface.normal_strength == 0.0f
+        ? 1.0f : desc->surface.normal_strength);
+    hash = s_material_hash_u32(hash, desc->surface.emission_color);
+    hash = s_material_hash_float(hash, desc->surface.metallic);
+    hash = s_material_hash_float(hash, desc->surface.ao_strength);
     hash = s_material_hash_u32(hash, desc->surface.normal_map.h.index);
     hash = s_material_hash_u32(hash, desc->surface.normal_map.h.version);
     hash = s_material_hash_u32(hash, desc->surface.specular_map.h.index);

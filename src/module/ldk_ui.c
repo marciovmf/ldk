@@ -5,6 +5,7 @@
 #include <ldk_ttf.h>
 #include <ldk_text.h>
 #include <module/ldk_ui.h>
+#include <module/ldk_ui_graph.h>
 #include <stdx/stdx_math.h>
 #include <stdx/stdx_array.h>
 #include <stdx/stdx_string.h>
@@ -2167,6 +2168,7 @@ void ldk_ui_begin_frame(LDKUIContext *ctx, float delta,
   x_array_ldk_ui_window_stack_entry_clear(ctx->window_stack);
   ctx->next_disabled = false;
   ctx->next_focus = false;
+  ctx->stable_next_item_id = false;
   ctx->hot_id = ctx->next_hot_id;
   ctx->next_hot_id = 0;
   ctx->hit_order = 0;
@@ -2557,7 +2559,8 @@ bool ldk_ui_theme_get(LDKUIThemeType type, LDKUITheme *theme)
   theme->colors[LDK_UI_COLOR_SLIDER_TRACK] = slider_track;
   theme->colors[LDK_UI_COLOR_SLIDER_TRACK_HOVERED] = slider_track;
   theme->colors[LDK_UI_COLOR_SLIDER_TRACK_ACTIVE] = slider_track;
-  theme->colors[LDK_UI_COLOR_SLIDER_FILL] = slider_track;
+  theme->colors[LDK_UI_COLOR_SLIDER_FILL] =
+      type == LDK_UI_THEME_DEFAULT_DARK ? 0x85BCEAFFu : 0x205A92FFu;
   theme->colors[LDK_UI_COLOR_SLIDER_THUMB] = slider_thumb;
   theme->colors[LDK_UI_COLOR_SLIDER_THUMB_HOVERED] = slider_thumb_hovered;
   theme->colors[LDK_UI_COLOR_SLIDER_THUMB_ACTIVE] = slider_thumb_hovered;
@@ -2815,4 +2818,5 @@ static bool s_ui_widget_box_can_skip(
 #include "ui/ldk_ui_scrollview.inl"
 #include "ui/ldk_ui_treenode.inl"
 #include "ui/ldk_ui_popup.inl"
+#include "ui/ldk_ui_graph.inl"
 

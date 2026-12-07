@@ -105,6 +105,35 @@ typedef struct LDKMetaEnum
   u32 count;
 } LDKMetaEnum;
 
+#define LDK_META_FUNCTION_PARAMETER_CAPACITY 16u
+#define LDK_META_FUNCTION_OUTPUT_CAPACITY 3u
+
+typedef struct LDKMetaFunctionParameter
+{
+  char type[32];
+  char name[128];
+} LDKMetaFunctionParameter;
+
+typedef struct LDKMetaFunction
+{
+  char name[128];
+  char return_type[32];
+  LDKMetaFunctionParameter parameters[LDK_META_FUNCTION_PARAMETER_CAPACITY];
+  u32 parameter_count;
+  LDKMetaFunctionParameter outputs[LDK_META_FUNCTION_OUTPUT_CAPACITY];
+  u32 output_count;
+  u32 signature;
+  bool pure;
+  bool event;
+  char context[32];
+  char category[64];
+  char string_parameters[LDK_META_FUNCTION_PARAMETER_CAPACITY][128];
+  u32 string_parameter_count;
+  char array_count_parameter[128];
+  const char *source_path;
+  u32 source_line;
+} LDKMetaFunction;
+
 typedef struct LDKMetaState
 {
   LDKMetaComponent* structures;
@@ -129,6 +158,9 @@ typedef struct LDKMetaState
   LDKMetaEditorCallback *editor_callbacks;
   u32 editor_callback_count;
   u32 editor_callback_capacity;
+
+  LDKMetaFunction *functions;
+  u32 function_count;
 
   LDKMetaEnum *enums;
   u32 enum_count;
@@ -181,6 +213,14 @@ bool ldk_meta_push_field(LDKMetaState* state, const LDKMetaField* field);
 
 bool ldk_meta_push_group(LDKMetaState *state, const LDKMetaGroup *group);
 
+typedef struct LDKMetaTypeInfo
+{
+  const char *name;
+  const char *kind;
+  const char *widget; /* NULL if not supported as a serialized field. */
+  const char *member; /* NULL if no native invocation adapter exists. */
+} LDKMetaTypeInfo;
+const LDKMetaTypeInfo *ldk_meta_type_find(const char *name);
 bool ldk_meta_kind_from_type(const char* type_name, char* out_kind, size_t out_size, char* out_widget, size_t out_widget_size);
 
 bool ldk_meta_apply_inspect_annotation(LDKMetaState *state,
@@ -213,6 +253,10 @@ bool ldk_meta_parse_editor_callback_at(
     LDKMetaState *state, const char *marker);
 
 bool ldk_meta_validate_editor_callbacks(LDKMetaState *state);
+
+bool ldk_meta_parse_function_at(LDKMetaState *state, const char *marker);
+bool ldk_meta_validate_functions(LDKMetaState *state, const LDKMetaState *external);
+void ldk_meta_write_functions(FILE *out, const LDKMetaState *state);
 
 bool ldk_meta_parse_file(LDKMetaState* state, const char* path);
 

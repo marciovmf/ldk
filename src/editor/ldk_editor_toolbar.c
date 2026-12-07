@@ -1,6 +1,6 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_console.h"
-#include "ldk_editor_dock.h"
+#include "dock/ldk_editor_dock.h"
 #include "ldk_editor_settings.h"
 #include "ldk_editor_toolbar.h"
 #include "ldk_os.h"

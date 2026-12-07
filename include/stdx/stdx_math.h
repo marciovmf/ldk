@@ -1124,7 +1124,7 @@ X_MATH_API Quat quat_slerp(Quat a, Quat b, float t)
 }
 
 /* column-major Mat3 -> scalar entries (m[col*3 + row]) */
-X_MATH_API static inline Quat quat_from_mat3(Mat3 R)
+X_MATH_API Quat quat_from_mat3(Mat3 R)
 {
   /* correct loads for column-major: */
   float m00 = R.m[0], m01 = R.m[3], m02 = R.m[6];

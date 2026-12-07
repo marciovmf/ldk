@@ -308,6 +308,7 @@ static void s_renderer_skybox_pass_terminate(LDKRendererSkyboxPass *pass);
 static void s_renderer_post_process_pass_terminate(
     LDKRendererPostProcessPass* pass);
 static void s_renderer_blur_pass_terminate(LDKRendererBlurPass* pass);
+static void s_renderer_ssao_destroy(LDKRenderer* renderer, LDKRendererView* view);
 static void s_renderer_post_process_view_destroy(
     LDKRenderer* renderer, LDKRendererView* view);
 static bool s_renderer_overlay_display_draw(
@@ -1019,6 +1020,10 @@ typedef struct LDKRendererMeshMaterialParams
   float vegetation_interaction[4];
   /* Terrain surface count in x. */
   float terrain_info[4];
+  /* RGB emission; alpha selects independent emission. */
+  LDKRHIColor emission_color;
+  /* Normal map strength, metallic, AO strength, unused. */
+  float surface_detail[4];
   /* min height, blend width, texture weight, unused. */
   float terrain_range[LDK_RENDERER_TERRAIN_SURFACE_COUNT][4];
   float terrain_color[LDK_RENDERER_TERRAIN_SURFACE_COUNT][4];
@@ -1039,7 +1044,7 @@ LDK_STATIC_ASSERT(offsetof(LDKRendererMeshObjectParams, options) == 80,
 LDK_STATIC_ASSERT(offsetof(LDKRendererMeshCameraParams, camera_position) == 128,
     mesh_camera_position_std140_offset);
 LDK_STATIC_ASSERT(sizeof(LDKRendererMeshMaterialParams) ==
-        96 + (LDK_MATERIAL_TEXTURE_SLOT_COUNT - 1u) * 16 +
+        128 + (LDK_MATERIAL_TEXTURE_SLOT_COUNT - 1u) * 16 +
             LDK_RENDERER_TERRAIN_SURFACE_COUNT * 64,
     mesh_material_std140_size);
 LDK_STATIC_ASSERT(offsetof(LDKRendererMeshMaterialParams, specular) == 16,
@@ -1115,6 +1120,7 @@ typedef struct LDKRendererLightingParams
   float shadow_params[4]; // depth bias, slope bias, reserved, reserved
   float fog_color[4]; // Linear RGB, alpha ignored.
   float fog_params[4]; // start, effective density, reserved, reserved.
+  float environment_params[4]; // intensity, max mip, reserved, reserved.
 } LDKRendererLightingParams;
 
 LDK_STATIC_ASSERT(sizeof(LDKRendererLightParams) == 64, light_std140_size);
@@ -1130,7 +1136,10 @@ LDK_STATIC_ASSERT(
     offsetof(LDKRendererLightingParams, fog_params) == 1168,
     fog_params_std140_offset);
 LDK_STATIC_ASSERT(
-    sizeof(LDKRendererLightingParams) == 1184, lighting_std140_size);
+    offsetof(LDKRendererLightingParams, environment_params) == 1184,
+    environment_std140_offset);
+LDK_STATIC_ASSERT(
+    sizeof(LDKRendererLightingParams) == 1200, lighting_std140_size);
 
 typedef struct LDKRendererViewLighting
 {
@@ -1158,6 +1167,47 @@ bool ldk_renderer_ambient_light_set(LDKRenderer *renderer,
   renderer->ambient_light.sky_color = sky_color;
   renderer->ambient_light.ground_color = ground_color;
   renderer->ambient_light.intensity = intensity;
+  return true;
+}
+
+bool ldk_renderer_environment_set(LDKRenderer *renderer,
+    LDKResourceSkybox skybox, float intensity)
+{
+  if (!renderer || !renderer->is_initialized || !isfinite(intensity) ||
+      intensity < 0.0f)
+  {
+    return false;
+  }
+  LDKRendererSkyboxResource *resource =
+      ldki_renderer_skybox_get_resource(renderer, skybox);
+  if (skybox.id != LDK_RHI_INVALID_RESOURCE && !resource)
+  {
+    return false;
+  }
+  if (renderer->environment_skybox.id != skybox.id ||
+      (resource && renderer->environment_bindings == LDK_RHI_INVALID_RESOURCE))
+  {
+    LDKRHIBindings bindings = LDK_RHI_INVALID_RESOURCE;
+    if (resource)
+    {
+      LDKRHIBindingsDesc desc = {0};
+      ldk_rhi_bindings_desc_defaults(&desc);
+      desc.layout = renderer->mesh_pass.bindings_layout;
+      desc.binding_count = 1;
+      desc.bindings[0].slot = 14;
+      desc.bindings[0].texture = resource->texture;
+      desc.bindings[0].sampler = resource->sampler;
+      bindings = ldk_rhi_bindings_create(renderer->rhi, &desc);
+      if (bindings == LDK_RHI_INVALID_RESOURCE)
+      {
+        return false;
+      }
+    }
+    ldk_rhi_bindings_destroy(renderer->rhi, renderer->environment_bindings);
+    renderer->environment_bindings = bindings;
+    renderer->environment_skybox = skybox;
+  }
+  renderer->environment_intensity = resource ? intensity : 0.0f;
   return true;
 }
 
@@ -1373,6 +1423,13 @@ static void s_renderer_lighting_select(LDKRenderer *renderer,
   params.fog_color[3] = 1.0f;
   params.fog_params[0] = renderer->fog.start;
   params.fog_params[1] = renderer->fog.enabled ? renderer->fog.density : 0.0f;
+  LDKRendererSkyboxResource *environment =
+      ldki_renderer_skybox_get_resource(renderer, renderer->environment_skybox);
+  if (environment && renderer->environment_bindings != LDK_RHI_INVALID_RESOURCE)
+  {
+    params.environment_params[0] = renderer->environment_intensity;
+    params.environment_params[1] = (float)(environment->mip_count - 1u);
+  }
 
   for (u32 i = 0; i < renderer->submitted_light_count; i++)
   {
@@ -1430,6 +1487,9 @@ static bool s_renderer_view_requires_hdr(LDKRendererView const* view)
 {
   return view != NULL && view->post_processing.enabled &&
       (view->post_processing.tonemapping_enabled ||
+          (view->post_processing.ssao_enabled &&
+              isfinite(view->post_processing.ssao_intensity) &&
+              view->post_processing.ssao_intensity > 0.0f) ||
           (view->post_processing.bloom_enabled &&
               isfinite(view->post_processing.bloom_intensity) &&
               view->post_processing.bloom_intensity > 0.0f));
@@ -1451,6 +1511,7 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
   if (view->target.color_texture != LDK_RHI_INVALID_RESOURCE &&
       view->target.color_format != scene_color_format)
   {
+    s_renderer_ssao_destroy(renderer, view);
     s_renderer_post_process_bindings_destroy(renderer, view);
     s_renderer_post_process_composite_bindings_destroy(renderer, view);
     s_renderer_post_process_blur_bindings_destroy(renderer, view);
@@ -1748,6 +1809,10 @@ void ldk_renderer_terminate(LDKRenderer* renderer)
   LDK_RENDERER_FREE(renderer->submitted_text_indices);
   LDK_RENDERER_FREE(renderer->submitted_text_vertices);
   ldki_renderer_destroy_material_resources(renderer);
+  if (renderer->rhi)
+  {
+    ldk_rhi_bindings_destroy(renderer->rhi, renderer->environment_bindings);
+  }
   ldki_renderer_destroy_skybox_resources(renderer);
   ldki_renderer_destroy_texture_resources(renderer);
   ldki_renderer_destroy_instance_set_resources(renderer);

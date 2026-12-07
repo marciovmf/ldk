@@ -89,6 +89,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.module.audio
    */
+  //@function context=audio
   LDK_API bool ldk_audio_master_volume_set(LDKAudio *audio, float volume);
 
   /** Return the current master volume, or 1.0 if audio is unavailable.
@@ -96,6 +97,7 @@ extern "C"
    * @return The resulting value.
    * @group ldk.module.audio
    */
+  //@function context=audio
   LDK_API float ldk_audio_master_volume_get(LDKAudio *audio);
 
   // -------------------------------------------------------------------------

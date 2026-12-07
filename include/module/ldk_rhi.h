@@ -692,6 +692,8 @@ extern "C"
     LDKRHIWrap wrap_u;
     LDKRHIWrap wrap_v;
     LDKRHIWrap wrap_w;
+    /* Zero or one disables anisotropic filtering. */
+    uint32_t anisotropy;
   } LDKRHISamplerDesc;
 
   /** @group ldk.module.rhi */

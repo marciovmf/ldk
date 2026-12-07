@@ -1358,6 +1358,60 @@ u64 ldk_ecs_entity_name_hash_get(LDKEntity entity)
   return ldk_entity_name_hash_get(ldk_ecs_entity_registry_get(), entity);
 }
 
+bool ldk_ecs_entity_is_alive(LDKEntity entity)
+{
+  return ldk_entity_is_alive(ldk_ecs_entity_registry_get(), entity);
+}
+
+typedef struct LDKECSEntityFindContext
+{
+  LDKEntity entity;
+  u64 name_hash;
+  u32 component_type;
+  bool by_component;
+} LDKECSEntityFindContext;
+
+static bool s_ecs_entity_find(LDKEntity entity, LDKEntityInfo *info, void *user)
+{
+  LDKECSEntityFindContext *context = user;
+  if (info->internal_flags &
+      (LDK_ENTITY_INTERNAL_EDITOR | LDK_ENTITY_INTERNAL_PENDING_DELETE))
+  {
+    return true;
+  }
+  if (context->by_component ?
+          ldk_entity_component_has(ldk_ecs_entity_registry_get(), entity, context->component_type) :
+          info->name_hash == context->name_hash)
+  {
+    context->entity = entity;
+    return false;
+  }
+  return true;
+}
+
+LDKEntity ldk_ecs_entity_find_by_name_hash(u64 hash)
+{
+  LDKECSEntityFindContext context = {.entity = x_handle_null(), .name_hash = hash};
+  if (hash)
+  {
+    ldk_entity_foreach(ldk_ecs_entity_registry_get(), s_ecs_entity_find, &context);
+  }
+  return context.entity;
+}
+
+LDKEntity ldk_ecs_entity_find_by_name(const char *name)
+{
+  return ldk_ecs_entity_find_by_name_hash(ldk_entity_name_hash(name));
+}
+
+LDKEntity ldk_ecs_entity_find_by_component(u32 component_type)
+{
+  LDKECSEntityFindContext context = {.entity = x_handle_null(),
+      .component_type = component_type, .by_component = true};
+  ldk_entity_foreach(ldk_ecs_entity_registry_get(), s_ecs_entity_find, &context);
+  return context.entity;
+}
+
 bool ldk_ecs_entity_name_hash_set(LDKEntity entity, u64 hash)
 {
   return ldk_entity_name_hash_set(
@@ -1696,6 +1750,38 @@ bool ldk_ecs_system_is_started(u64 id)
 {
   LDKSystemRegistry *registry = ldk_ecs_system_registry_get();
   return registry && ldk_system_registry_system_is_started(registry, id);
+}
+
+u64 ldk_ecs_system_find_by_name(const char *name)
+{
+  LDKSystemRegistry *registry = ldk_ecs_system_registry_get();
+  if (!registry || !name || !name[0])
+  {
+    return 0;
+  }
+  u32 count = ldk_system_registry_count(registry);
+  for (u32 i = 0; i < count; ++i)
+  {
+    LDKSystemDesc desc;
+    if (ldk_system_registry_at(registry, i, &desc) && desc.name &&
+        strcmp(desc.name, name) == 0)
+    {
+      return desc.id;
+    }
+  }
+  return 0;
+}
+
+bool ldk_ecs_system_pause_set(u64 id, bool paused)
+{
+  LDKSystemRegistry *registry = ldk_ecs_system_registry_get();
+  return registry && ldk_system_registry_system_pause_set(registry, id, paused);
+}
+
+bool ldk_ecs_system_is_paused_by_id(u64 id)
+{
+  LDKSystemRegistry *registry = ldk_ecs_system_registry_get();
+  return registry && ldk_system_registry_system_is_paused(registry, id);
 }
 
 bool ldk_ecs_system_pause(void)

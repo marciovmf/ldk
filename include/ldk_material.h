@@ -69,6 +69,7 @@ extern "C"
     LDK_MATERIAL_TEXTURE_SLOT_NORMAL = 1,
     LDK_MATERIAL_TEXTURE_SLOT_SPECULAR = 2,
     LDK_MATERIAL_TEXTURE_SLOT_3 = 3,
+    LDK_MATERIAL_TEXTURE_SLOT_AO = LDK_MATERIAL_TEXTURE_SLOT_3,
     LDK_MATERIAL_TEXTURE_SLOT_4 = 4,
     LDK_MATERIAL_TEXTURE_SLOT_5 = 5,
     LDK_MATERIAL_TEXTURE_SLOT_6 = 6,
@@ -86,6 +87,8 @@ extern "C"
     Vec2 uv_offset;
     /* Otherwise inherit the legacy material-wide settings. */
     bool independent;
+    /* Zero or one disables anisotropic filtering. */
+    u32 anisotropy;
   } LDKMaterialTextureSettings;
 
   /** @group ldk.asset.material */
@@ -102,6 +105,8 @@ extern "C"
     Vec2 uv_scale;
     Vec2 uv_offset;
     rgba32 color;
+    /* Zero or one disables anisotropic filtering. */
+    u32 anisotropy;
   } LDKMaterialTexturedArgs;
 
   /** @group ldk.asset.material */
@@ -126,6 +131,10 @@ extern "C"
     float emission;  /* Adds albedo * emission independently of lights. */
     LDKAssetImage normal_map;   /* Optional tangent-space normal map. */
     LDKAssetImage specular_map; /* Optional R-channel specular multiplier. */
+    float normal_strength; /* Zero selects the default (1). */
+    rgba32 emission_color; /* Zero uses albedo; otherwise RGB emission. */
+    float metallic; /* 0 = dielectric, 1 = metal. */
+    float ao_strength; /* 0 disables AO; slot 3 stores linear R-channel AO. */
   } LDKMaterialSurfaceArgs;
 
   /** @group ldk.asset.material */

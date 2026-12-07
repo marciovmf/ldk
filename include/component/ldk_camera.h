@@ -65,6 +65,8 @@ extern "C" {
     //@inspect hidden runtime
     u64 skybox_revision;
     //@inspect hidden runtime
+    LDKAssetSkybox runtime_skybox_asset;
+    //@inspect hidden runtime
     LDKResourceSkybox renderer_skybox;
     //@inspect hidden runtime
     struct LDKRenderer* renderer;
@@ -87,6 +89,7 @@ extern "C" {
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.component.camera
  */
+//@function
 LDK_API bool ldk_camera_look_at(LDKEntity entity, Vec3 target);
 /**
  * @brief Get camera world matrix.
@@ -95,6 +98,7 @@ LDK_API bool ldk_camera_look_at(LDKEntity entity, Vec3 target);
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.component.camera
  */
+//@function out
 LDK_API bool ldk_camera_get_world_matrix(LDKEntity entity, Mat4* out_world);
 /**
  * @brief Get camera view matrix.
@@ -103,6 +107,7 @@ LDK_API bool ldk_camera_get_world_matrix(LDKEntity entity, Mat4* out_world);
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.component.camera
  */
+//@function out
 LDK_API bool ldk_camera_get_view_matrix(LDKEntity entity, Mat4* out_view);
 /**
  * @brief Get camera projection matrix.
@@ -112,6 +117,7 @@ LDK_API bool ldk_camera_get_view_matrix(LDKEntity entity, Mat4* out_view);
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.component.camera
  */
+//@function out
 LDK_API bool ldk_camera_get_projection_matrix(LDKEntity entity, float aspect, Mat4* out_projection);
 
 #ifdef __cplusplus

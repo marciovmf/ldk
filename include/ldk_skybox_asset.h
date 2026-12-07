@@ -27,6 +27,7 @@ extern "C"
    * @return An invalid or empty handle.
    * @group ldk.asset.skybox
    */
+  //@function pure category=Skybox
   LDK_API LDKAssetSkybox ldk_asset_skybox_null(void);
   /**
    * @brief Get read-only access to the asset manager skybox.

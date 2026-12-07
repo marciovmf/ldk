@@ -1,0 +1,900 @@
+/**
+ * # Scene scripts
+ * Minimal serializable graph and native runtime for scene scripts.
+ */
+#ifndef LDK_SCRIPT_H
+#define LDK_SCRIPT_H
+
+#include <ldk_common.h>
+#include <ldk_asset.h>
+#include <ldk_function.h>
+#include <editor/ldk_component_metadata.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define LDK_SCRIPT_TML_VERSION 9u
+#define LDK_SCRIPT_VARIABLE_NAME_CAPACITY 64u
+#define LDK_SCRIPT_LITERAL_CAPACITY 96u
+
+typedef enum LDKScriptNodeKind
+{
+  LDK_SCRIPT_NODE_SCENE_START,
+  LDK_SCRIPT_NODE_FLOAT,
+  LDK_SCRIPT_NODE_ADD,
+  LDK_SCRIPT_NODE_PRINT,
+  LDK_SCRIPT_NODE_FUNCTION,
+  LDK_SCRIPT_NODE_STRING,
+  LDK_SCRIPT_NODE_SUBTRACT,
+  LDK_SCRIPT_NODE_MULTIPLY,
+  LDK_SCRIPT_NODE_DIVIDE,
+  LDK_SCRIPT_NODE_MODULO,
+  LDK_SCRIPT_NODE_NEGATE,
+  LDK_SCRIPT_NODE_I32_ADD,
+  LDK_SCRIPT_NODE_I32_SUBTRACT,
+  LDK_SCRIPT_NODE_I32_MULTIPLY,
+  LDK_SCRIPT_NODE_I32_DIVIDE,
+  LDK_SCRIPT_NODE_I32_MODULO,
+  LDK_SCRIPT_NODE_U32_ADD,
+  LDK_SCRIPT_NODE_U32_SUBTRACT,
+  LDK_SCRIPT_NODE_U32_MULTIPLY,
+  LDK_SCRIPT_NODE_U32_DIVIDE,
+  LDK_SCRIPT_NODE_U32_MODULO,
+  LDK_SCRIPT_NODE_U64_ADD,
+  LDK_SCRIPT_NODE_U64_SUBTRACT,
+  LDK_SCRIPT_NODE_U64_MULTIPLY,
+  LDK_SCRIPT_NODE_U64_DIVIDE,
+  LDK_SCRIPT_NODE_U64_MODULO,
+  LDK_SCRIPT_NODE_FLOAT_EQUAL,
+  LDK_SCRIPT_NODE_FLOAT_NOT_EQUAL,
+  LDK_SCRIPT_NODE_FLOAT_LESS,
+  LDK_SCRIPT_NODE_FLOAT_LESS_EQUAL,
+  LDK_SCRIPT_NODE_FLOAT_GREATER,
+  LDK_SCRIPT_NODE_FLOAT_GREATER_EQUAL,
+  LDK_SCRIPT_NODE_I32_EQUAL,
+  LDK_SCRIPT_NODE_I32_NOT_EQUAL,
+  LDK_SCRIPT_NODE_I32_LESS,
+  LDK_SCRIPT_NODE_I32_LESS_EQUAL,
+  LDK_SCRIPT_NODE_I32_GREATER,
+  LDK_SCRIPT_NODE_I32_GREATER_EQUAL,
+  LDK_SCRIPT_NODE_U32_EQUAL,
+  LDK_SCRIPT_NODE_U32_NOT_EQUAL,
+  LDK_SCRIPT_NODE_U32_LESS,
+  LDK_SCRIPT_NODE_U32_LESS_EQUAL,
+  LDK_SCRIPT_NODE_U32_GREATER,
+  LDK_SCRIPT_NODE_U32_GREATER_EQUAL,
+  LDK_SCRIPT_NODE_U64_EQUAL,
+  LDK_SCRIPT_NODE_U64_NOT_EQUAL,
+  LDK_SCRIPT_NODE_U64_LESS,
+  LDK_SCRIPT_NODE_U64_LESS_EQUAL,
+  LDK_SCRIPT_NODE_U64_GREATER,
+  LDK_SCRIPT_NODE_U64_GREATER_EQUAL,
+  LDK_SCRIPT_NODE_AND,
+  LDK_SCRIPT_NODE_OR,
+  LDK_SCRIPT_NODE_XOR,
+  LDK_SCRIPT_NODE_BOOL_EQUAL,
+  LDK_SCRIPT_NODE_NOT,
+  LDK_SCRIPT_NODE_ENTITY_EQUAL,
+  LDK_SCRIPT_NODE_I32_TO_FLOAT,
+  LDK_SCRIPT_NODE_U32_TO_FLOAT,
+  LDK_SCRIPT_NODE_U64_TO_FLOAT,
+  LDK_SCRIPT_NODE_BRANCH,
+  LDK_SCRIPT_NODE_FOR_RANGE,
+  LDK_SCRIPT_NODE_FOR_EACH_ENTITY,
+  LDK_SCRIPT_NODE_FOR_EACH_COMPONENT,
+  LDK_SCRIPT_NODE_VARIABLE_GET,
+  LDK_SCRIPT_NODE_VARIABLE_SET,
+  LDK_SCRIPT_NODE_ON_EVENT,
+  LDK_SCRIPT_NODE_TRIGGER_EVENT,
+  LDK_SCRIPT_NODE_ARRAY_CREATE,
+  LDK_SCRIPT_NODE_ARRAY_DESTROY,
+  LDK_SCRIPT_NODE_ARRAY_IS_ALIVE,
+  LDK_SCRIPT_NODE_ARRAY_COUNT,
+  LDK_SCRIPT_NODE_ARRAY_CLEAR,
+  LDK_SCRIPT_NODE_ARRAY_ADD,
+  LDK_SCRIPT_NODE_ARRAY_INSERT,
+  LDK_SCRIPT_NODE_ARRAY_REMOVE,
+  LDK_SCRIPT_NODE_ARRAY_GET,
+  LDK_SCRIPT_NODE_ARRAY_SET,
+  LDK_SCRIPT_NODE_ARRAY_FOR_EACH,
+  LDK_SCRIPT_NODE_UI_WINDOW,
+  LDK_SCRIPT_NODE_UI_HORIZONTAL,
+  LDK_SCRIPT_NODE_UI_VERTICAL,
+  LDK_SCRIPT_NODE_UI_PANEL,
+  LDK_SCRIPT_NODE_UI_SCROLLVIEW,
+  LDK_SCRIPT_NODE_UI_FONT,
+  LDK_SCRIPT_NODE_UI_TEXT_COLOR,
+  LDK_SCRIPT_NODE_UI_COMBO,
+  LDK_SCRIPT_NODE_SEQUENCE,
+  LDK_SCRIPT_NODE_COUNT
+} LDKScriptNodeKind;
+
+#define LDK_SCRIPT_SEQUENCE_CAPACITY 16u
+
+typedef enum LDKScriptPin
+{
+  LDK_SCRIPT_PIN_EXEC_IN = 1,
+  LDK_SCRIPT_PIN_EXEC_OUT,
+  LDK_SCRIPT_PIN_FLOAT_A,
+  LDK_SCRIPT_PIN_FLOAT_B,
+  LDK_SCRIPT_PIN_FLOAT_OUT,
+  LDK_SCRIPT_PIN_STRING_OUT = 6,
+  LDK_SCRIPT_PIN_EXEC_BODY = 7,
+  LDK_SCRIPT_PIN_EXEC_FALSE = 8,
+  LDK_SCRIPT_PIN_ARRAY_AUX = 9, /* Get: Success; For Each: Index. */
+  LDK_SCRIPT_PIN_FUNCTION_ARGUMENT = 16,
+  LDK_SCRIPT_PIN_FUNCTION_RESULT = 32,
+  LDK_SCRIPT_PIN_EXTRA_ARGUMENT = 64,
+  LDK_SCRIPT_PIN_EVENT_ARGUMENT = 96,
+  LDK_SCRIPT_PIN_SEQUENCE_FIRST = 128
+} LDKScriptPin;
+
+typedef struct LDKScriptNode
+{
+  u32 id;
+  LDKScriptNodeKind kind;
+  float x, y;
+  float value;
+  char function[LDK_FUNCTION_NAME_CAPACITY];
+  u32 signature;
+  char string[LDK_FUNCTION_STRING_CAPACITY]; /* string node or first string input */
+  char literals[LDK_FUNCTION_PARAMETER_CAPACITY][LDK_SCRIPT_LITERAL_CAPACITY]; /* includes additional string inputs */
+  char float_array[LDK_FUNCTION_STRING_CAPACITY];
+  char quat_array[LDK_FUNCTION_STRING_CAPACITY];
+  u32 variable_id;
+  LDKTypeRef variable_type; /* Also configured collection type on Array nodes. */
+  u32 input_count; /* zero means the original binary signature */
+  u32 sequence_count; /* Zero means two ordered execution outputs. */
+  u32 editor_group; /* Optional presentation-only group ID. */
+} LDKScriptNode;
+
+typedef struct LDKScriptLink
+{
+  u32 id;
+  u32 from_node, from_pin;
+  u32 to_node, to_pin;
+} LDKScriptLink;
+
+typedef struct LDKScriptVariable
+{
+  u32 id;
+  LDKTypeRef type;
+  char name[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
+  char initial[LDK_FUNCTION_STRING_CAPACITY];
+} LDKScriptVariable;
+
+typedef struct LDKScriptGroup
+{
+  u32 id;
+  bool folded;
+  char title[128];
+  char description[512];
+} LDKScriptGroup;
+
+/** Owning graph. Zero-initialize before use; clear when finished.
+ * Do not shallow-copy. Reserve before writing elements, then update counts. */
+typedef struct LDKScript
+{
+  LDKScriptNode *nodes;
+  LDKScriptLink *links;
+  LDKScriptVariable *variables;
+  u32 node_count, link_count, variable_count;
+  u32 node_capacity, link_capacity, variable_capacity;
+  LDKScriptGroup *groups;
+  u32 group_count, group_capacity;
+} LDKScript;
+
+typedef struct LDKScriptResult
+{
+  char error[256];
+} LDKScriptResult;
+
+/** Classification of dynamically reflected callables, not a second type system. */
+typedef enum LDKScriptCallableKind
+{
+  LDK_SCRIPT_CALLABLE_NATIVE,
+  LDK_SCRIPT_CALLABLE_COMPONENT_GET,
+  LDK_SCRIPT_CALLABLE_COMPONENT_SET,
+  LDK_SCRIPT_CALLABLE_SYSTEM_GET,
+  LDK_SCRIPT_CALLABLE_SYSTEM_SET,
+  LDK_SCRIPT_CALLABLE_ASSET_PATH
+} LDKScriptCallableKind;
+
+LDK_API LDKScriptCallableKind ldk_script_callable_kind(const LDKFunctionMeta *meta);
+LDK_API const LDKComponentFieldMeta *ldk_script_callable_field(const LDKFunctionMeta *meta);
+/** Reflected owner name, borrowed with the callable metadata. */
+LDK_API const char *ldk_script_callable_owner(const LDKFunctionMeta *meta);
+/** Returns zero for non-variadic operators. Binary is the default. */
+LDK_API u32 ldk_script_node_variadic_count(const LDKScriptNode *node);
+LDK_API u32 ldk_script_variadic_pin(u32 index);
+
+/** Script catalog: native functions plus reflected property access and conversions.
+ * Entries are borrowed until game metadata is unloaded. */
+LDK_API u32 ldk_script_callable_count(void);
+LDK_API const LDKFunctionMeta *ldk_script_callable_get(u32 index);
+LDK_API const LDKFunctionMeta *ldk_script_callable_find(const char *name);
+/** Enum-backed property setters currently use symbolic String inputs.
+ * Returns the existing Comet enum metadata for the corresponding input. */
+LDK_API const LDKEnumMeta *ldk_script_callable_input_enum(const LDKFunctionMeta *meta, u32 parameter);
+/** Resolve a reflected function by name and verify its saved signature. */
+LDK_API const LDKFunctionMeta *ldk_script_node_function(const LDKScriptNode *node);
+/** Resolve the reflected event selected in an OnEvent or Trigger Event node. */
+LDK_API const LDKFunctionMeta *ldk_script_node_event(const LDKScriptNode *node);
+/** Execution pins have type LDK_FIELD_VOID; false means unknown pin. */
+LDK_API bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
+    bool output, LDKTypeRef *type);
+/** True for the first string input, which uses node->string. Additional
+ * string inputs use node->literals[index]; linked strings always have full
+ * LDK_FUNCTION_STRING_CAPACITY. The index is the input parameter index. */
+LDK_API bool ldk_script_node_string_input_is_primary(const LDKScriptNode *node, u32 index);
+/** Names and pins of additional intrinsic nodes; NULL for legacy/native nodes. */
+LDK_API const char *ldk_script_builtin_name(LDKScriptNodeKind kind);
+LDK_API const char *ldk_script_builtin_pin_name(LDKScriptNodeKind kind, u32 pin, bool output);
+/** True for reflected asset handles supported by script variables. */
+LDK_API bool ldk_script_type_is_asset(LDKTypeRef type);
+/** Dynamic arrays are script-owned, homogeneous and reference-semantic.
+ * Their tokens are not serializable values and do not own contained assets.
+ * A variable starts with a null token; Create Array allocates storage.
+ * For Each visits a snapshot in index order; Get reports Success separately.
+ * Each array is limited to 1,048,576 elements and 64 MiB of backing storage.
+ * Nested arrays are not supported. The existing native fixed arrays are unchanged. */
+LDK_API bool ldk_script_node_is_collection(LDKScriptNodeKind kind);
+LDK_API bool ldk_script_node_is_ui(LDKScriptNodeKind kind);
+LDK_API u32 ldk_script_collection_element_type_count(void);
+LDK_API LDKTypeRef ldk_script_collection_element_type_get(u32 index);
+/** Types supported by the current script value storage, excluding execution. */
+LDK_API u32 ldk_script_variable_type_count(void);
+LDK_API LDKTypeRef ldk_script_variable_type_get(u32 index);
+/** Default text for inline-editable scalar/vector types; NULL for link-only types. */
+LDK_API const char *ldk_script_literal_default(LDKTypeRef type);
+/** Parse a scalar/vector literal, or a string, without exposing pointers. */
+LDK_API bool ldk_script_literal_parse(LDKTypeRef type, const char *text, LDKFunctionValue *out);
+/** Format an editable scalar/vector/string using the shared value codec. */
+LDK_API bool ldk_script_literal_format(const LDKFunctionValue *value, char *out, size_t capacity);
+/* Value-based adapters for native asset operations requiring pointer contexts
+ * or returning borrowed data. Assets remain manager-owned. */
+//@function category=Mesh string=path
+LDK_API LDKAssetMesh ldk_script_mesh_load(const char *path);
+//@function category=Material string=path
+LDK_API LDKAssetMaterial ldk_script_material_load(const char *path);
+//@function category=Skybox string=path
+LDK_API LDKAssetSkybox ldk_script_skybox_load(const char *path);
+//@function category=Material
+LDK_API bool ldk_script_material_is_alive(LDKAssetMaterial asset);
+//@function category=Skybox
+LDK_API bool ldk_script_skybox_is_alive(LDKAssetSkybox asset);
+//@function category=Audio
+LDK_API bool ldk_script_audio_play(LDKAssetAudio asset);
+//@function category=Image out
+LDK_API bool ldk_script_image_size(LDKAssetImage asset, u32 *width, u32 *height);
+//@function category=TextureAtlas
+LDK_API u32 ldk_script_atlas_region_count(LDKAssetTextureAtlas asset);
+//@function category=TextureAtlas
+LDK_API LDKAssetImage ldk_script_atlas_image(LDKAssetTextureAtlas asset);
+/* Regions are addressed by stable IDs (0 is invalid). Names are case-sensitive.
+ * Rect is (x,y,width,height) in pixels; pivot is fractional. UV is (left,top,right,bottom). */
+//@function category=TextureAtlas
+LDK_API u64 ldk_script_atlas_region_id(LDKAssetTextureAtlas asset, u32 index);
+//@function category=TextureAtlas string=name
+LDK_API u64 ldk_script_atlas_region_find(LDKAssetTextureAtlas asset, const char *name);
+//@function category=TextureAtlas out
+LDK_API bool ldk_script_atlas_region_info(LDKAssetTextureAtlas asset, u64 region, Vec4 *rect, Vec2 *pivot);
+//@function category=TextureAtlas out
+LDK_API bool ldk_script_atlas_region_uv(LDKAssetTextureAtlas asset, u64 region, Vec4 *uv);
+
+/* Entity-based adapters preserve component-specific native setters. */
+//@function category=ECS string=name
+LDK_API u32 ldk_script_component_type_find(const char *name);
+/* Catalog queries return UINT32_MAX or an empty string when unavailable.
+ * Scene load results report acceptance of the deferred request. */
+//@function category=Scene
+LDK_API u32 ldk_script_scene_count(void);
+//@function category=Scene
+LDK_API u32 ldk_script_scene_current(void);
+//@function category=Scene
+LDK_API const char *ldk_script_scene_current_path(void);
+//@function category=Scene
+LDK_API const char *ldk_script_scene_name(u32 index);
+//@function category=Scene
+LDK_API const char *ldk_script_scene_path(u32 index);
+//@function category=Scene string=path
+LDK_API u32 ldk_script_scene_find(const char *path);
+//@function category=Scene
+LDK_API bool ldk_script_scene_load_index(u32 index);
+//@function category=Scene string=path
+LDK_API bool ldk_script_scene_load(const char *path);
+//@function category=Scene
+LDK_API bool ldk_script_scene_load_next(void);
+//@function category=Scene
+LDK_API bool ldk_script_scene_reload(void);
+
+/* Input names use the existing keyboard/mouse identifiers, not platform codes. */
+//@function category=Input string=key
+LDK_API bool ldk_script_key_is_pressed(const char *key);
+//@function category=Input string=key
+LDK_API bool ldk_script_key_down(const char *key);
+//@function category=Input string=key
+LDK_API bool ldk_script_key_up(const char *key);
+//@function category=Input string=button
+LDK_API bool ldk_script_mouse_is_pressed(const char *button);
+//@function category=Input string=button
+LDK_API bool ldk_script_mouse_down(const char *button);
+//@function category=Input string=button
+LDK_API bool ldk_script_mouse_up(const char *button);
+//@function category=Input
+LDK_API i32 ldk_script_mouse_wheel_delta(void);
+//@function category=Input
+LDK_API Vec2 ldk_script_mouse_position(void);
+//@function category=Input
+LDK_API Vec2 ldk_script_mouse_delta(void);
+
+//@function category=ECS
+LDK_API bool ldk_script_component_add(LDKEntity entity, u32 component_type);
+//@function category=ECS
+LDK_API bool ldk_script_component_has(LDKEntity entity, u32 component_type);
+//@function category=ECS
+LDK_API u64 ldk_script_entity_name_hash(LDKEntity entity);
+
+//@function category=Hierarchy
+LDK_API LDKEntity ldk_script_first_child(LDKEntity entity);
+//@function category=Hierarchy
+LDK_API LDKEntity ldk_script_next_sibling(LDKEntity entity);
+//@function category=Hierarchy
+LDK_API u32 ldk_script_child_count(LDKEntity entity);
+//@function category=Hierarchy
+LDK_API LDKEntity ldk_script_child_at(LDKEntity entity, u32 index);
+//@function category=Hierarchy string=name
+LDK_API LDKEntity ldk_script_child_find(LDKEntity entity, const char *name);
+/* Expose a prepared entity reference as a data-only node. */
+//@function category=ECS pure
+LDK_API LDKEntity ldk_script_entity_get(LDKEntity entity);
+/* Resolve a unique authoring name among live non-editor entities. */
+//@function category=ECS string=name
+LDK_API LDKEntity ldk_script_entity_reference_resolve(const char *name);
+//@function category=Transform out
+LDK_API bool ldk_script_world_position_get(LDKEntity entity, Vec3 *position);
+//@function category=Transform out
+LDK_API bool ldk_script_world_rotation_get(LDKEntity entity, Quat *rotation);
+/* World orientation composes local rotations, independently of scale/shear. */
+//@function category=Transform
+LDK_API bool ldk_script_world_rotation_set(LDKEntity entity, Quat rotation);
+//@function category=Transform
+LDK_API bool ldk_script_world_position_set(LDKEntity entity, Vec3 position);
+
+//@function category=Scene
+LDK_API bool ldk_script_scene_ambient_set(u32 sky_color, u32 ground_color, float intensity);
+//@function category=Scene
+LDK_API bool ldk_script_scene_fog_set(bool enabled, u32 color, float density, float start);
+//@function category=Mesh
+LDK_API bool ldk_script_mesh_material_set(LDKEntity entity, u32 slot, LDKAssetMaterial asset);
+/* MeshSource setters also support the embedded source in InstancedMeshSource. */
+//@function category=Mesh
+LDK_API bool ldk_script_mesh_set(LDKEntity entity, LDKAssetMesh asset);
+//@function category=Mesh
+LDK_API bool ldk_script_mesh_index_set(LDKEntity entity, u32 index);
+//@function category=Mesh
+LDK_API u32 ldk_script_mesh_material_count(LDKEntity entity);
+
+/* Shared built-in geometry, owned by the asset manager. */
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_cube_get(void);
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_cone_get(void);
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_sphere_get(void);
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_capsule_get(void);
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_plane_get(void);
+//@function category=Mesh
+LDK_API LDKAssetMesh ldk_script_mesh_quad_get(void);
+
+/* Procedural resources belong to the executing script instance and are released
+ * after Scene.Stop. Builder IDs are opaque u64 values (0 is invalid).
+ * Add Vertex and Add Instance return UINT32_MAX on failure. Build copies CPU
+ * geometry; Update replaces only meshes created by this instance. */
+//@function category=MeshBuilder
+LDK_API u64 ldk_script_mesh_builder_create(void);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_destroy(u64 builder);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_clear(u64 builder);
+//@function category=MeshBuilder
+LDK_API u32 ldk_script_mesh_builder_vertex_add(u64 builder, Vec3 position, Vec3 normal, Vec2 uv, u32 color);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_vertex_set(u64 builder, u32 index, Vec3 position, Vec3 normal, Vec2 uv, u32 color);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_triangle_add(u64 builder, u32 a, u32 b, u32 c);
+//@function category=MeshBuilder
+LDK_API u32 ldk_script_mesh_builder_vertex_count(u64 builder);
+//@function category=MeshBuilder
+LDK_API u32 ldk_script_mesh_builder_triangle_count(u64 builder);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_normals_recalculate(u64 builder);
+//@function category=MeshBuilder
+LDK_API LDKAssetMesh ldk_script_mesh_builder_build(u64 builder);
+//@function category=MeshBuilder
+LDK_API bool ldk_script_mesh_builder_update(u64 builder, LDKAssetMesh mesh);
+//@function category=InstancedMesh
+LDK_API bool ldk_script_instance_count_set(LDKEntity entity, u32 count);
+//@function category=InstancedMesh
+LDK_API u32 ldk_script_instance_count_get(LDKEntity entity);
+//@function category=InstancedMesh
+LDK_API bool ldk_script_instance_transform_set(LDKEntity entity, u32 index, Mat4 transform);
+//@function category=InstancedMesh out
+LDK_API bool ldk_script_instance_transform_get(LDKEntity entity, u32 index, Mat4 *transform);
+//@function category=InstancedMesh
+LDK_API bool ldk_script_instance_color_set(LDKEntity entity, u32 index, u32 color);
+//@function category=InstancedMesh out
+LDK_API bool ldk_script_instance_color_get(LDKEntity entity, u32 index, u32 *color);
+//@function category=InstancedMesh
+LDK_API u32 ldk_script_instance_add(LDKEntity entity, Mat4 transform, u32 color);
+//@function category=InstancedMesh
+LDK_API bool ldk_script_instance_remove(LDKEntity entity, u32 index);
+//@function category=InstancedMesh
+LDK_API bool ldk_script_instance_clear(LDKEntity entity);
+//@function category=Material
+LDK_API LDKAssetMaterial ldk_script_material_create(bool textured, bool lit);
+//@function category=Material
+LDK_API LDKAssetMaterial ldk_script_material_clone(LDKAssetMaterial source);
+//@function category=Material
+LDK_API bool ldk_script_material_color_set(LDKAssetMaterial material, u32 color);
+//@function category=Material
+LDK_API bool ldk_script_material_texture_set(LDKAssetMaterial material, u32 slot, LDKAssetImage image);
+//@function category=Material
+LDK_API LDKAssetImage ldk_script_material_texture_get(LDKAssetMaterial material, u32 slot);
+//@function category=Material
+LDK_API bool ldk_script_material_specular_set(LDKAssetMaterial material, float value);
+//@function category=Material
+LDK_API bool ldk_script_material_shininess_set(LDKAssetMaterial material, float value);
+//@function category=Material
+LDK_API bool ldk_script_material_emission_set(LDKAssetMaterial material, float value);
+//@function category=Material
+LDK_API bool ldk_script_material_uv_scale_set(LDKAssetMaterial material, u32 slot, Vec2 scale);
+//@function category=Material
+LDK_API bool ldk_script_material_uv_offset_set(LDKAssetMaterial material, u32 slot, Vec2 offset);
+
+/* Procedural images use normalized RGBA colors (clamped to [0,1]).
+ * High precision selects RGBA16 UNORM; otherwise RGBA8 UNORM.
+ * Maximum dimensions: 4096 x 4096. Writes are staged on the CPU and only
+ * published by Apply. Get Pixel reads staged values for the owning script.
+ * Disk/shared images are read-only; clone before editing. Images are released
+ * after Scene.Stop. Apply refreshes the renderer's shared image textures.
+ * Terrain owns a separate heightmap copy; assign it again after Apply. */
+//@function category=Image
+LDK_API LDKAssetImage ldk_script_image_create(u32 width, u32 height, bool high_precision, Vec4 color);
+//@function category=Image
+LDK_API LDKAssetImage ldk_script_image_clone(LDKAssetImage source);
+//@function category=Image out
+LDK_API bool ldk_script_image_pixel_get(LDKAssetImage image, u32 x, u32 y, Vec4 *color);
+//@function category=Image
+LDK_API bool ldk_script_image_pixel_set(LDKAssetImage image, u32 x, u32 y, Vec4 color);
+//@function category=Image
+LDK_API bool ldk_script_image_fill(LDKAssetImage image, Vec4 color);
+//@function category=Image
+LDK_API bool ldk_script_image_region_fill(LDKAssetImage image, u32 x, u32 y, u32 width, u32 height, Vec4 color);
+//@function category=Image
+LDK_API bool ldk_script_image_apply(LDKAssetImage image);
+
+/* Explicitly destroy assets owned by the executing script only. Detach all
+ * consumers first (entities, material textures, etc.). Handles become invalid;
+ * renderer resources held by consumers retain their own lifetime. Pending
+ * image edits are discarded. Already destroyed or foreign assets return false. */
+//@function category=Mesh
+LDK_API bool ldk_script_mesh_destroy(LDKAssetMesh mesh);
+//@function category=Material
+LDK_API bool ldk_script_material_destroy(LDKAssetMaterial material);
+//@function category=Image
+LDK_API bool ldk_script_image_destroy(LDKAssetImage image);
+
+/* Joystick slots are zero-based, may be sparse, and use the OS identifiers.
+ * Invalid/disconnected slots return false or zero. Vibration is clamped
+ * to [0,1] and stopped when the controlling script instance is destroyed. */
+//@function category=Gamepad
+LDK_API u32 ldk_script_joystick_count(void);
+//@function category=Gamepad
+LDK_API bool ldk_script_joystick_is_connected(u32 joystick);
+//@function category=Gamepad string=button
+LDK_API bool ldk_script_joystick_button_is_pressed(u32 joystick, const char *button);
+//@function category=Gamepad string=button
+LDK_API bool ldk_script_joystick_button_down(u32 joystick, const char *button);
+//@function category=Gamepad string=button
+LDK_API bool ldk_script_joystick_button_up(u32 joystick, const char *button);
+//@function category=Gamepad string=axis
+LDK_API float ldk_script_joystick_axis_get(u32 joystick, const char *axis);
+//@function category=Gamepad
+LDK_API bool ldk_script_joystick_vibration_set(u32 joystick, float left, float right);
+
+/* Audio voice IDs are instance-owned runtime u64 tokens (zero is invalid).
+ * Play Audio retains its original signature. Tracked voices stop at Scene.Stop. */
+//@function category=Audio
+LDK_API u64 ldk_script_audio_voice_play(LDKAssetAudio asset, float volume, bool loop, bool spatialized, Vec3 position, float range);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_stop(u64 voice);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_is_alive(u64 voice);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_is_playing(u64 voice);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_volume_set(u64 voice, float volume);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_position_set(u64 voice, Vec3 position);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_range_set(u64 voice, float range);
+//@function category=Audio
+LDK_API bool ldk_script_audio_voice_loop_set(u64 voice, bool loop);
+//@function category=Audio string=priority
+LDK_API bool ldk_script_audio_voice_priority_set(u64 voice, const char *priority);
+
+/* Terrain edits address a terrain entity. Masks use the published red channel
+ * of a full-size image; a null mask clears the requested layer. Surface paint
+ * preserves other weights and clamps the new weight to the remaining capacity.
+ * Layer IDs are stable; layer configuration belongs to the editor. A null
+ * whole-layer density mask restores the unmasked distribution. */
+//@function category=Terrain out
+LDK_API bool ldk_script_terrain_heightmap_info(LDKEntity entity, u32 *width, u32 *height, bool *has_heightmap);
+/* Full assignment may resize the terrain and discard incompatible masks. */
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_heightmap_set(LDKEntity entity, LDKAssetImage image);
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_heightmap_region_set(LDKEntity entity, LDKAssetImage image, u32 x, u32 y, u32 width, u32 height);
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_surface_paint_set(LDKEntity entity, u32 surface, LDKAssetImage mask);
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_vegetation_density_set(LDKEntity entity, u64 layer, LDKAssetImage mask);
+/* Regional edits use full-size published masks; a null mask writes zero in
+ * the rectangle. Samples outside the rectangle and other layers are retained.
+ * An unmasked vegetation layer has implicit density 255 outside the edit. */
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_surface_paint_region_set(LDKEntity entity, u32 surface, LDKAssetImage mask, u32 x, u32 y, u32 width, u32 height);
+//@function category=Terrain
+LDK_API bool ldk_script_terrain_vegetation_density_region_set(LDKEntity entity, u64 layer, LDKAssetImage mask, u32 x, u32 y, u32 width, u32 height);
+//@function category=Terrain
+LDK_API u32 ldk_script_terrain_vegetation_layer_count(LDKEntity entity);
+//@function category=Terrain
+LDK_API u64 ldk_script_terrain_vegetation_layer_id(LDKEntity entity, u32 index);
+
+/* Debug shapes are queued for one game-view submission, not persistent.
+ * Success means accepted for submission, not that GPU rendering succeeded. */
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_line(Vec3 start, Vec3 end, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_arrow(Vec3 start, Vec3 end, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_box(Vec3 minimum, Vec3 maximum, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_sphere(Vec3 center, float radius, u32 segments, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_circle(Vec3 center, Vec3 normal, float radius, u32 segments, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_cone(Vec3 apex, Vec3 direction, float height, float radius, u32 segments, u32 color, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_axes(Mat4 world, float length, float thickness, bool depth_test);
+//@function category=Debug_Draw
+LDK_API bool ldk_script_debug_frustum(Mat4 inverse_view_projection, u32 color, float thickness, bool depth_test);
+
+/* Strings are bounded by LDK_FUNCTION_STRING_CAPACITY (including NUL).
+ * Length and substring use UTF-8 codepoints, comparisons are case-sensitive,
+ * and case conversion is ASCII-only. String results are borrowed until the
+ * next string-producing call on the gameplay thread (Comet copies immediately).
+ * Invalid input or oversized string results return an empty string. Numeric
+ * parsers return false on invalid input/overflow. Float To String supports
+ * 0..9 decimals. Format substitutes {0}, {1},
+ * {2}; double braces escape braces. It is not a printf format string. */
+//@function pure category=Strings string=text
+LDK_API u32 ldk_script_string_length(const char *text);
+//@function pure category=Strings string=a string=b
+LDK_API bool ldk_script_string_equal(const char *a, const char *b);
+//@function pure category=Strings string=a string=b
+LDK_API const char * ldk_script_string_concat(const char *a, const char *b);
+//@function pure category=Strings string=text string=needle
+LDK_API bool ldk_script_string_contains(const char *text, const char *needle);
+//@function pure category=Strings string=text string=prefix
+LDK_API bool ldk_script_string_starts_with(const char *text, const char *prefix);
+//@function pure category=Strings string=text string=suffix
+LDK_API bool ldk_script_string_ends_with(const char *text, const char *suffix);
+//@function pure category=Strings string=text
+LDK_API const char * ldk_script_string_substring(const char *text, u32 start, u32 count);
+//@function pure category=Strings string=text string=needle string=replacement
+LDK_API const char * ldk_script_string_replace(const char *text, const char *needle, const char *replacement);
+//@function pure category=Strings string=text
+LDK_API const char * ldk_script_string_upper(const char *text);
+//@function pure category=Strings string=text
+LDK_API const char * ldk_script_string_lower(const char *text);
+//@function pure category=Strings string=text out
+LDK_API bool ldk_script_string_to_float(const char *text, float *value);
+//@function pure category=Strings string=text out
+LDK_API bool ldk_script_string_to_integer(const char *text, i32 *value);
+//@function pure category=Strings
+LDK_API const char * ldk_script_string_from_float(float value, u32 decimals);
+//@function pure category=Strings
+LDK_API const char * ldk_script_string_from_integer(i32 value);
+//@function pure category=Strings string=format string=a string=b string=c
+LDK_API const char * ldk_script_string_format(const char *format, const char *a, const char *b, const char *c);
+
+/* Instance-owned simulation timers. Zero is an invalid ID; a one-shot
+ * expires before Timer.Elapsed is dispatched. Repeating timers emit at most
+ * once per tick, skipping missed periods while preserving their phase.
+ * Delay must be finite and positive. Timer.Elapsed carries the ID and tag.
+ * Cancel and pause can suppress a due notification not yet dispatched.
+ * Invalid IDs return false or zero; paused timers remain alive.
+ * Timers advance only on simulation ticks. New timers start aging on the
+ * next tick. Notifications are deferred if the event step budget is exhausted.
+ * Maximum 1024 live timers per instance, automatically freed at destruction. */
+//@function category=Timers string=tag
+LDK_API u64 ldk_script_timer_start(float seconds, bool repeat, const char *tag);
+//@function category=Timers
+LDK_API bool ldk_script_timer_cancel(u64 timer);
+//@function category=Timers
+LDK_API bool ldk_script_timer_pause(u64 timer);
+//@function category=Timers
+LDK_API bool ldk_script_timer_resume(u64 timer);
+//@function pure category=Timers
+LDK_API bool ldk_script_timer_is_alive(u64 timer);
+//@function pure category=Timers
+LDK_API bool ldk_script_timer_is_paused(u64 timer);
+//@function pure category=Timers
+LDK_API float ldk_script_timer_remaining(u64 timer);
+
+/* Game UI calls are valid only in Scene.UI, with a window or layout active
+ * for widgets. Scope nodes own matching Begin/End even on graph failure.
+ * Layout hints apply to the next item. Colors use the engine's packed RGBA.
+ * Image UV is (x,y,width,height), normalized; zero size selects image size.
+ * Input Box returns the edited text; store it in a script variable each frame.
+ * Capture queries describe the last completed UI frame and are also valid
+ * during Scene.Update. Keyboard capture means text input has focus, not a
+ * merely focused button. They do not automatically suppress gameplay input. */
+//@function category=Game_UI string=text
+LDK_API void ldk_script_ui_label(const char *text);
+//@function category=Game_UI string=text
+LDK_API bool ldk_script_ui_button(const char *text);
+//@function category=Game_UI
+LDK_API bool ldk_script_ui_checkbox(bool value);
+//@function category=Game_UI string=text
+LDK_API bool ldk_script_ui_toggle(const char *text, bool value);
+//@function category=Game_UI
+LDK_API float ldk_script_ui_slider(float value, float minimum, float maximum);
+//@function category=Game_UI string=text out
+LDK_API const char * ldk_script_ui_text_input(const char *text, bool *changed, bool *committed);
+//@function category=Game_UI
+LDK_API bool ldk_script_ui_image(LDKAssetImage image, Vec2 size, Vec4 uv);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_progress(float fraction);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_spacer(void);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_separator(void);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_width(float pixels);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_height(float pixels);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_size(Vec2 pixels);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_fill_width(void);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_fill_height(void);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_weight(float weight);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_padding(float pixels);
+//@function category=Game_UI
+LDK_API void ldk_script_ui_disabled(bool disabled);
+//@function category=Game_UI
+LDK_API Vec2 ldk_script_ui_viewport(void);
+//@function pure category=Game_UI
+LDK_API bool ldk_script_ui_mouse_captured(void);
+//@function pure category=Game_UI
+LDK_API bool ldk_script_ui_keyboard_captured(void);
+
+/* Independent deterministic PCG32 generators owned by the executing instance.
+ * Zero is an invalid ID; automatically released with the instance. Invalid
+ * sampling inputs return zero without advancing state. Integers are inclusive,
+ * Random Float is in [0,1); point samples are uniform inside the shape. */
+//@function category=Random
+LDK_API u64 ldk_script_random_create(u64 seed);
+//@function category=Random
+LDK_API bool ldk_script_random_seed_set(u64 generator, u64 seed);
+//@function category=Random
+LDK_API bool ldk_script_random_destroy(u64 generator);
+//@function category=Random
+LDK_API float ldk_script_random_float(u64 generator);
+//@function category=Random
+LDK_API float ldk_script_random_float_range(u64 generator, float minimum, float maximum);
+//@function category=Random
+LDK_API i32 ldk_script_random_integer(u64 generator, i32 minimum, i32 maximum);
+//@function category=Random
+LDK_API bool ldk_script_random_boolean(u64 generator);
+//@function category=Random
+LDK_API Vec2 ldk_script_random_vec2(u64 generator, Vec2 minimum, Vec2 maximum);
+//@function category=Random
+LDK_API Vec3 ldk_script_random_vec3(u64 generator, Vec3 minimum, Vec3 maximum);
+//@function category=Random
+LDK_API Vec2 ldk_script_random_circle(u64 generator, float radius);
+//@function category=Random
+LDK_API Vec3 ldk_script_random_sphere(u64 generator, float radius);
+
+/* Stateless seeded noise in [0,1]. Voronoi returns normalized nearest-point
+ * distance. FBM combines Perlin octaves (1..16), lacunarity >= 1, gain [0,1].
+ * Non-finite or out-of-range coordinates (absolute value > 1000000) and
+ * invalid FBM settings return zero. */
+//@function pure category=Noise
+LDK_API float ldk_script_noise_value2(Vec2 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_value3(Vec3 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_perlin2(Vec2 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_perlin3(Vec3 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_simplex2(Vec2 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_simplex3(Vec3 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_voronoi2(Vec2 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_voronoi3(Vec3 position, u32 seed);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_fbm2(Vec2 position, u32 seed, u32 octaves, float lacunarity, float gain);
+//@function pure category=Noise
+LDK_API float ldk_script_noise_fbm3(Vec3 position, u32 seed, u32 octaves, float lacunarity, float gain);
+
+/* Raycast distances are in the coordinate space of the normalized ray.
+ * On failure, output values are zero. Mesh queries use indexed triangles,
+ * not physics colliders. Entity queries use enabled ordinary MeshSources. */
+//@function category=Raycast pure out
+LDK_API bool ldk_script_raycast_plane(Vec3 origin, Vec3 direction,
+    Vec3 plane_point, Vec3 plane_normal, Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Raycast pure out
+LDK_API bool ldk_script_raycast_triangle(Vec3 origin, Vec3 direction,
+    Vec3 a, Vec3 b, Vec3 c, Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Raycast out
+LDK_API bool ldk_script_raycast_mesh(Vec3 origin, Vec3 direction,
+    LDKAssetMesh asset, u32 mesh_index, Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Raycast out
+LDK_API bool ldk_script_raycast_mesh_transformed(Vec3 origin, Vec3 direction,
+    LDKAssetMesh asset, u32 mesh_index, Mat4 world, Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Raycast out
+LDK_API bool ldk_script_raycast_entity(Vec3 origin, Vec3 direction,
+    LDKEntity entity, Vec3 *position, Vec3 *normal, float *distance);
+/* Brute-force closest hit against enabled non-editor ordinary MeshSources.
+ * Null entity indicates no hit within max_distance. */
+//@function category=Raycast out
+LDK_API LDKEntity ldk_script_raycast_scene_meshes(Vec3 origin, Vec3 direction,
+    float max_distance, Vec3 *position, Vec3 *normal, float *distance);
+/* Pixel coordinates relative to the supplied viewport, origin at top left.
+ * Ray starts at the camera near plane; supports perspective and orthographic. */
+//@function category=Raycast out
+LDK_API bool ldk_script_screen_ray(LDKEntity camera, Vec2 screen_position,
+    Vec2 viewport_size, Vec3 *origin, Vec3 *direction);
+
+/* RHI diagnostics use the last completed renderer frame, not the current pass. */
+//@function category=RHI
+LDK_API const char *ldk_script_rhi_backend_name(void);
+//@function category=RHI out
+LDK_API bool ldk_script_rhi_buffer_activity(u32 *created, u32 *destroyed, u32 *updated);
+//@function category=RHI out
+LDK_API bool ldk_script_rhi_texture_activity(u32 *created, u32 *destroyed);
+//@function category=RHI out
+LDK_API bool ldk_script_rhi_framebuffer_activity(u32 *created, u32 *destroyed);
+//@function category=RHI
+LDK_API u64 ldk_script_rhi_buffer_upload_bytes(void);
+//@function category=RHI out
+LDK_API bool ldk_script_rhi_geometry_upload_bytes(u64 *vertex, u64 *index, u64 *instance);
+//@function category=RHI out
+LDK_API bool ldk_script_rhi_other_upload_bytes(u64 *uniform, u64 *other);
+
+/* Line segments are local to the entity. Colors use 0xRRGGBBAA. */
+//@function category=Line out
+LDK_API bool ldk_script_line_add(LDKEntity entity, Vec3 start, Vec3 end,
+    u32 start_color, u32 end_color, float start_width, float end_width,
+    float start_alpha, float end_alpha, u32 *index);
+//@function category=Line
+LDK_API bool ldk_script_line_set(LDKEntity entity, u32 index, Vec3 start, Vec3 end,
+    u32 start_color, u32 end_color, float start_width, float end_width,
+    float start_alpha, float end_alpha);
+//@function category=Line out
+LDK_API bool ldk_script_line_positions_get(LDKEntity entity, u32 index, Vec3 *start, Vec3 *end);
+//@function category=Line out
+LDK_API bool ldk_script_line_colors_get(LDKEntity entity, u32 index, u32 *start_color, u32 *end_color);
+//@function category=Line out
+LDK_API bool ldk_script_line_widths_get(LDKEntity entity, u32 index, float *start_width, float *end_width);
+//@function category=Line out
+LDK_API bool ldk_script_line_alphas_get(LDKEntity entity, u32 index, float *start_alpha, float *end_alpha);
+//@function category=Line
+LDK_API bool ldk_script_line_remove(LDKEntity entity, u32 index);
+//@function category=Line
+LDK_API u32 ldk_script_line_count(LDKEntity entity);
+//@function category=Line
+LDK_API bool ldk_script_line_clear(LDKEntity entity);
+//@function category=Line
+LDK_API bool ldk_script_line_max_segments_set(LDKEntity entity, u32 maximum);
+//@function category=Trail
+LDK_API bool ldk_script_trail_clear(LDKEntity entity);
+
+//@function category=Particles
+LDK_API bool ldk_script_particle_play(LDKEntity entity);
+//@function category=Particles
+LDK_API bool ldk_script_particle_restart(LDKEntity entity);
+//@function category=Particles
+LDK_API bool ldk_script_particle_stop(LDKEntity entity);
+//@function category=Particles
+LDK_API bool ldk_script_particle_emit_bursts(LDKEntity entity, u32 count);
+//@function category=Particles
+LDK_API bool ldk_script_particle_emit_for(LDKEntity entity, float seconds);
+//@function category=Particles
+LDK_API bool ldk_script_particle_clear(LDKEntity entity);
+
+/** Grow storage without changing counts. Existing elements remain valid by
+ * index, not by address. On failure the graph still owns all allocated storage. */
+LDK_API bool ldk_script_reserve(LDKScript *script, u32 nodes, u32 links, u32 variables);
+LDK_API bool ldk_script_reserve_groups(LDKScript *script, u32 groups);
+/** Free owned storage and zero the graph. */
+LDK_API void ldk_script_clear(LDKScript *script);
+/** Replace a zero-initialized or owned destination with an independent copy.
+ * On failure the destination is unchanged. */
+LDK_API bool ldk_script_copy(LDKScript *out, const LDKScript *script);
+/** Validate structure, pin directions/types, single input sources and cycles. */
+LDK_API bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result);
+/** Parse TML into a zero-initialized or owned graph. On failure, out is unchanged. */
+LDK_API bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *result);
+/** Load through the engine Asset Source, including packaged assets. Out must be zero-initialized or owned. */
+LDK_API bool ldk_script_load(const char *path, LDKScript *out, LDKScriptResult *result);
+#ifdef LDK_EDITOR
+/** Save a validated graph to a loose file. */
+LDK_API bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptResult *result);
+#endif
+/** Persistent scene instance. Owns the graph and its current variables.
+ * Borrowed metadata must remain valid until instance destruction. */
+typedef struct LDKScriptInstance LDKScriptInstance;
+struct LDKTypedEvent;
+LDK_API LDKScriptInstance *ldk_script_instance_create(const LDKScript *script,
+    LDKScriptResult *result);
+LDK_API void ldk_script_instance_destroy(LDKScriptInstance *instance);
+LDK_API bool ldk_script_instance_start(LDKScriptInstance *instance, LDKScriptResult *result);
+/** Advance a standalone started instance by one simulation tick, dispatching
+ * due timers before Scene.Update. The engine drives its scene instance itself. */
+LDK_API bool ldk_script_instance_update(LDKScriptInstance *instance, float delta_time,
+    LDKScriptResult *result);
+/** Execute Scene.UI for a started standalone instance between UI BeginFrame
+ * and EndFrame. The engine calls this for its active scene. Does not advance
+ * simulation timers. The caller owns the initialized UI context. */
+struct LDKUIContext;
+LDK_API bool ldk_script_instance_ui(LDKScriptInstance *instance, struct LDKUIContext *ui,
+    float delta_time, LDKScriptResult *result);
+/** Deliver a queued, emittable event. Receive-only hooks are engine-owned. */
+LDK_API bool ldk_script_instance_event(LDKScriptInstance *instance,
+    const struct LDKTypedEvent *event, LDKScriptResult *result);
+
+/** Execute all Scene.Start entry points in deterministic graph order. */
+LDK_API bool ldk_script_scene_start(const LDKScript *script, LDKScriptResult *result);
+/** Install a private graph snapshot for a Play session, identified by asset
+ * reference. Matching scene starts use this snapshot instead of Asset Source.
+ * Call before starting gameplay. The caller retains ownership of script.
+ * The snapshot is released on game stop or explicitly by the caller. */
+LDK_API bool ldk_script_play_override_set(const char *reference,
+    const LDKScript *script, LDKScriptResult *result);
+LDK_API void ldk_script_play_override_clear(void);
+/* Set the authoring path for Play Current Scene without transferring scene ownership. */
+LDK_API bool ldk_script_play_scene_path_set(const char *path);
+/** Start the script referenced by the active scene; empty reference is valid. */
+LDK_API bool ldk_script_current_scene_start(void);
+LDK_API void ldk_script_current_scene_stop(void);
+#ifdef LDK_EDITOR
+/** Runtime feedback is read-only and available for the active script asset.
+ * State is sticky for errors, and recent execution is measured in ticks. */
+typedef enum LDKScriptDebugState
+{
+  LDK_SCRIPT_DEBUG_NONE,
+  LDK_SCRIPT_DEBUG_EXECUTED,
+  LDK_SCRIPT_DEBUG_ERROR,
+} LDKScriptDebugState;
+LDK_API bool ldk_script_scene_debug_info(const char *reference, bool *from_snapshot);
+LDK_API LDKScriptDebugState ldk_script_scene_debug_node(const char *reference, u32 node_id);
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+#endif // LDK_SCRIPT_H

@@ -2,6 +2,7 @@
 #include <component/ldk_keyframe_animation_source.h>
 #include <component/ldk_transform.h>
 #include <ldk.h>
+#include <ldk_function.h>
 #include <module/ldk_asset_manager.h>
 #include <module/ldk_ecs.h>
 
@@ -12,6 +13,24 @@
 
 static LDKKeyframeEventFn s_keyframe_source_event_handler;
 static void *s_keyframe_source_event_user;
+
+/* Queue a copied notification before invoking the synchronous C callback.
+ * The callback may mutate the source or unload its clip. */
+static void s_keyframe_source_event(LDKEntity root, const LDKKeyframeEvent *event, void *user)
+{
+  (void)user;
+  if (event->type == LDK_KEYFRAME_EVENT_INTEGER)
+    (void)ldk_animation_event_integer(root, event->time, event->number);
+  else if (event->type == LDK_KEYFRAME_EVENT_STRING && event->text)
+  {
+    if (strlen(event->text) < LDK_FUNCTION_STRING_CAPACITY)
+      (void)ldk_animation_event_string(root, event->time, event->text);
+    else
+      ldk_log_warning("[Animation] String marker exceeds the typed event payload capacity.\n");
+  }
+  if (s_keyframe_source_event_handler)
+    s_keyframe_source_event_handler(root, event, s_keyframe_source_event_user);
+}
 
 static LDKKeyFrameAnimationSource *s_keyframe_source_get(LDKEntity entity)
 {
@@ -295,7 +314,7 @@ bool ldk_keyframe_animation_source_play(LDKEntity root)
   if (restarting)
   {
     ldk_keyframe_animation_events_dispatch(clip, root, -FLT_EPSILON, 0.0f,
-        s_keyframe_source_event_handler, s_keyframe_source_event_user);
+        s_keyframe_source_event, NULL);
   }
   return true;
 }
@@ -417,7 +436,7 @@ static void s_keyframe_source_tick(LDKEntity root, float dt)
     source->time = next;
     (void)ldk_keyframe_animation_apply(clip, root, next);
     ldk_keyframe_animation_events_dispatch(clip, root, previous, next,
-        s_keyframe_source_event_handler, s_keyframe_source_event_user);
+        s_keyframe_source_event, NULL);
     return;
   }
 
@@ -428,7 +447,7 @@ static void s_keyframe_source_tick(LDKEntity root, float dt)
   {
     float segment = duration - cursor;
     ldk_keyframe_animation_events_dispatch(clip, root, cursor, duration,
-        s_keyframe_source_event_handler, s_keyframe_source_event_user);
+        s_keyframe_source_event, NULL);
     source = s_keyframe_source_get(root);
     if (!source || !source->playing ||
         !(clip = s_keyframe_source_clip(source)) ||
@@ -439,7 +458,7 @@ static void s_keyframe_source_tick(LDKEntity root, float dt)
     remaining -= segment;
     cursor = 0.0f;
     ldk_keyframe_animation_events_dispatch(clip, root, -FLT_EPSILON, 0.0f,
-        s_keyframe_source_event_handler, s_keyframe_source_event_user);
+        s_keyframe_source_event, NULL);
     source = s_keyframe_source_get(root);
     if (!source || !source->playing ||
         !(clip = s_keyframe_source_clip(source)) ||
@@ -456,7 +475,7 @@ static void s_keyframe_source_tick(LDKEntity root, float dt)
   source->time = remaining;
   (void)ldk_keyframe_animation_apply(clip, root, remaining);
   ldk_keyframe_animation_events_dispatch(clip, root, 0.0f, remaining,
-      s_keyframe_source_event_handler, s_keyframe_source_event_user);
+      s_keyframe_source_event, NULL);
 }
 
 void ldk_keyframe_animation_source_update_all(float delta_time)

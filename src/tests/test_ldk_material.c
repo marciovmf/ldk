@@ -102,6 +102,10 @@ static int test_material_defaults(void)
     ASSERT_EQ(desc.surface.specular, 0.0f);
     ASSERT_EQ(desc.surface.shininess, 32.0f);
     ASSERT_EQ(desc.surface.emission, 0.0f);
+    ASSERT_EQ(desc.surface.normal_strength, 1.0f);
+    ASSERT_EQ(desc.surface.emission_color, 0u);
+    ASSERT_EQ(desc.surface.metallic, 0.0f);
+    ASSERT_EQ(desc.surface.ao_strength, 0.0f);
     ASSERT_EQ(desc.surface.normal_map.h.index, X_HPOOL_NULL_INDEX);
     ASSERT_EQ(desc.surface.normal_map.h.version, 0u);
     ASSERT_EQ(desc.surface.specular_map.h.index, X_HPOOL_NULL_INDEX);
@@ -182,17 +186,44 @@ static int test_material_equality(void)
   a.surface.specular = b.surface.specular = 0.0f;
   a.surface.shininess = b.surface.shininess = 32.0f;
   a.surface.emission = b.surface.emission = 0.0f;
+  a.surface.normal_strength = b.surface.normal_strength = 1.0f;
+  a.surface.emission_color = b.surface.emission_color = 0u;
+  a.surface.metallic = b.surface.metallic = 0.0f;
+  a.surface.ao_strength = b.surface.ao_strength = 0.0f;
+  a.additional_textures[LDK_MATERIAL_TEXTURE_SLOT_AO - 3u].h = x_handle_null();
+  b.additional_textures[LDK_MATERIAL_TEXTURE_SLOT_AO - 3u].h = x_handle_null();
   a.surface.normal_map.h = b.surface.normal_map.h = x_handle_null();
   a.surface.specular_map.h = b.surface.specular_map.h = x_handle_null();
 
   ASSERT_TRUE(ldk_material_desc_equal(&a, &b));
   ASSERT_EQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
 
+  b.surface.metallic = 0.5f;
+  ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
+  ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
+  b = a;
+  b.surface.ao_strength = 0.5f;
+  ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
+  ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
+  b = a;
+  LDKAssetImage ao_image = {0};
+  ao_image.h.index = 9u;
+  ao_image.h.version = 1u;
+  ASSERT_TRUE(ldk_material_texture_slot_set(&b, LDK_MATERIAL_TEXTURE_SLOT_AO, ao_image));
+  ASSERT_EQ(ldk_material_texture_slot_get(&b, LDK_MATERIAL_TEXTURE_SLOT_AO).h.index, 9u);
+  ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
+  ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
+  b = a;
   b.surface.shininess = 0.0f;
   ASSERT_TRUE(ldk_material_desc_is_valid(&b));
   ASSERT_TRUE(ldk_material_desc_equal(&a, &b));
   ASSERT_EQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
   b.surface.shininess = a.surface.shininess;
+  b.surface.normal_strength = 0.0f;
+  ASSERT_TRUE(ldk_material_desc_is_valid(&b));
+  ASSERT_TRUE(ldk_material_desc_equal(&a, &b));
+  ASSERT_EQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
+  b.surface.normal_strength = a.surface.normal_strength;
   b.surface.specular = -0.0f;
   b.surface.emission = -0.0f;
   ASSERT_TRUE(ldk_material_desc_equal(&a, &b));
@@ -218,6 +249,14 @@ static int test_material_equality(void)
   ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
   b = a;
   b.surface.emission = 0.25f;
+  ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
+  ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
+  b = a;
+  b.surface.normal_strength = 0.5f;
+  ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
+  ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
+  b = a;
+  b.surface.emission_color = 0xffffffffu;
   ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
   ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
   b = a;
@@ -308,6 +347,10 @@ static int test_material_equality(void)
   b.surface.specular = 3.0f;
   b.surface.shininess = 128.0f;
   b.surface.emission = 2.0f;
+  b.surface.normal_strength = 0.5f;
+  b.surface.emission_color = 0xffffffffu;
+  b.surface.metallic = 1.0f;
+  b.surface.ao_strength = 1.0f;
   b.surface.normal_map.h.index = 11u;
   b.surface.specular_map.h.index = 12u;
   ASSERT_TRUE(ldk_material_desc_equal(&a, &b));
@@ -336,6 +379,19 @@ static int test_invalid_material_descriptors(void)
   ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
   invalid = valid;
   invalid.surface.emission = -1.0f;
+  ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
+  invalid = valid;
+  invalid.surface.normal_strength = -1.0f;
+  ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
+  invalid = valid;
+  invalid.surface.metallic = -0.1f;
+  ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
+  invalid.surface.metallic = 1.1f;
+  ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
+  invalid = valid;
+  invalid.surface.ao_strength = NAN;
+  ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
+  invalid.surface.ao_strength = 1.1f;
   ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
   invalid = valid;
   invalid.alpha_mode = LDK_MATERIAL_ALPHA_MODE_CUTOUT;
@@ -715,7 +771,20 @@ static int test_mesh_source_authored_material(void)
   mesh_source.renderer_mesh.id = 12u;
   ASSERT_TRUE(ldk_mesh_source_set_data(&mesh_source, asset));
   ASSERT_TRUE(mesh_source.dirty);
+  ASSERT_EQ(mesh_source.renderer_mesh.id, LDK_RHI_INVALID_RESOURCE);
+  ASSERT_EQ(mesh_source.source_asset.h.index, asset.h.index);
+  ASSERT_EQ(mesh_source.source_asset.h.version, asset.h.version);
+  ASSERT_TRUE(ldk_material_desc_equal(&mesh_source.material, &material));
+
+  /* Assigning the same asset and mesh index keeps the renderer resource. */
+  mesh_source.renderer_mesh.id = 12u;
+  ASSERT_TRUE(ldk_mesh_source_set_data(&mesh_source, asset));
   ASSERT_EQ(mesh_source.renderer_mesh.id, 12u);
+
+  /* A different asset generation must invalidate the old resource. */
+  asset.h.version += 1u;
+  ASSERT_TRUE(ldk_mesh_source_set_data(&mesh_source, asset));
+  ASSERT_EQ(mesh_source.renderer_mesh.id, LDK_RHI_INVALID_RESOURCE);
 
   return 0;
 }
@@ -868,6 +937,7 @@ static int test_material_sampling_reuses_image_texture(void)
   repeated_desc.args.textured.filter = LDK_MATERIAL_TEXTURE_FILTER_LINEAR;
   repeated_desc.args.textured.mip_filter =
       LDK_MATERIAL_TEXTURE_MIP_FILTER_LINEAR;
+  repeated_desc.args.textured.anisotropy = 8u;
   repeated_desc.args.textured.wrap_u = LDK_MATERIAL_TEXTURE_WRAP_REPEAT;
   repeated_desc.args.textured.wrap_v = LDK_MATERIAL_TEXTURE_WRAP_REPEAT;
   repeated_desc.args.textured.uv_scale = (Vec2){4.0f, 2.0f};
@@ -910,6 +980,8 @@ static int test_material_sampling_reuses_image_texture(void)
   ASSERT_EQ(backend.sampler_descs[0].mip_filter, LDK_RHI_FILTER_NONE);
   ASSERT_EQ(backend.sampler_descs[1].mip_filter, LDK_RHI_FILTER_NONE);
   ASSERT_EQ(backend.sampler_descs[2].mip_filter, LDK_RHI_FILTER_LINEAR);
+  ASSERT_EQ(backend.sampler_descs[2].min_filter, LDK_RHI_FILTER_LINEAR);
+  ASSERT_EQ(backend.sampler_descs[2].anisotropy, 8u);
 
   LDKRendererMaterialResource* resource_a =
       &renderer.materials[material_a.id - 1u];
@@ -1723,6 +1795,18 @@ static int test_independent_texture_settings(void)
   ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
   ASSERT_EQ(ldk_material_texture_settings_get(&b, 0).uv_scale.x, 4.0f);
   ASSERT_EQ(ldk_material_texture_settings_get(&b, 1).uv_scale.x, 8.0f);
+  LDKMaterialDesc c = b;
+  c.texture_settings[1].anisotropy = 1u;
+  ASSERT_TRUE(ldk_material_desc_equal(&b, &c));
+  ASSERT_EQ(ldk_material_desc_hash(&b), ldk_material_desc_hash(&c));
+  b.texture_settings[1].anisotropy = 8u;
+  ASSERT_FALSE(ldk_material_desc_equal(&b, &c));
+  ASSERT_NEQ(ldk_material_desc_hash(&b), ldk_material_desc_hash(&c));
+  ASSERT_EQ(ldk_material_texture_settings_get(&b, 1).anisotropy, 8u);
+  ASSERT_EQ(ldk_material_texture_settings_get(&b, 0).anisotropy, 0u);
+  b.texture_settings[1].anisotropy = 17u;
+  ASSERT_FALSE(ldk_material_desc_is_valid(&b));
+  b.texture_settings[1].anisotropy = 8u;
   b.texture_settings[1].uv_scale.x = NAN;
   ASSERT_FALSE(ldk_material_desc_is_valid(&b));
   b = a;

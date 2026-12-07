@@ -231,10 +231,10 @@ static inline void s_xinput_poll_events(void)
     LDKJoystickState *joystick_state = &s_oswin32.joystick_state[gamepadIndex];
 
     // ignore unconnected controllers
-    if (s_oswin32.xinput_get_state(gamepadIndex, &xinputState) ==
-        ERROR_DEVICE_NOT_CONNECTED)
+    if (s_oswin32.xinput_get_state(gamepadIndex, &xinputState) !=
+        ERROR_SUCCESS)
     {
-      joystick_state->connected = false;
+      memset(joystick_state, 0, sizeof(*joystick_state));
       continue;
     }
 
@@ -249,6 +249,11 @@ static inline void s_xinput_poll_events(void)
     isDown = (buttons & XINPUT_GAMEPAD_DPAD_UP) > 0;
     wasDown = joystick_state->button[LDK_JOYSTICK_BUTTON_DPAD_UP] & pressedBit;
     joystick_state->button[LDK_JOYSTICK_BUTTON_DPAD_UP] =
+        ((isDown ^ wasDown) << 1) | isDown;
+
+    isDown = (buttons & XINPUT_GAMEPAD_DPAD_DOWN) > 0;
+    wasDown = joystick_state->button[LDK_JOYSTICK_BUTTON_DPAD_DOWN] & pressedBit;
+    joystick_state->button[LDK_JOYSTICK_BUTTON_DPAD_DOWN] =
         ((isDown ^ wasDown) << 1) | isDown;
 
     isDown = (buttons & XINPUT_GAMEPAD_DPAD_LEFT) > 0;
@@ -1545,6 +1550,14 @@ static LRESULT s_window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
   }
   break;
 
+  case WM_SYSCHAR:
+    // Alt shortcuts are handled as keyboard events, not text input.
+    if (wParam == VK_SPACE)
+      return DefWindowProc(hwnd, uMsg, wParam, lParam);
+    break;
+
+  case WM_SYSKEYDOWN:
+  case WM_SYSKEYUP:
   case WM_KEYDOWN:
   case WM_KEYUP:
   {
@@ -1586,7 +1599,12 @@ static LRESULT s_window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     e->keyboard_event.shift_is_down =
         s_oswin32.keyboard_state.key[LDK_KEYCODE_SHIFT];
     e->keyboard_event.alt_is_down =
-        s_oswin32.keyboard_state.key[LDK_KEYCODE_ALT];
+        (s_oswin32.keyboard_state.key[LDK_KEYCODE_ALT] &
+            LDK_KEYBOARD_PRESSED_BIT) != 0;
+
+    // Preserve native close and system-menu shortcuts.
+    if (uMsg == WM_SYSKEYDOWN && (wParam == VK_F4 || wParam == VK_SPACE))
+      return DefWindowProc(hwnd, uMsg, wParam, lParam);
   }
   break;
 

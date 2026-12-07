@@ -11,7 +11,7 @@
 #include <module/ldk_renderer.h>
 #include <editor/ldk_editor.h>
 #include "ldk_editor_atlas.h"
-#include "ldk_editor_undo.h"
+#include "undo/ldk_editor_undo.h"
 #include "../ldk_stdx.h"
 
 #define LDK_EDITOR_COLOR_FILE 0xFFFFFFFF

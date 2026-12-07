@@ -234,6 +234,30 @@ LDKResourceMesh ldk_renderer_mesh_asset_acquire(LDKRenderer *renderer,
   return mesh;
 }
 
+/* Allocate both buffers before swapping a live shared resource. */
+static bool s_renderer_mesh_replace_buffers(LDKRenderer *renderer,
+    LDKRendererMeshResource *resource, const LDKRendererMeshDesc *desc)
+{
+  LDKRendererMeshResource replacement = {0};
+  if (!s_renderer_mesh_resource_create_buffers(renderer, &replacement, desc))
+  {
+    return false;
+  }
+
+  LDKRHIBuffer old_vertex_buffer = resource->vertex_buffer;
+  LDKRHIBuffer old_index_buffer = resource->index_buffer;
+  replacement.alive = resource->alive;
+  replacement.ref_count = resource->ref_count;
+  replacement.shared_asset_mesh = resource->shared_asset_mesh;
+  replacement.source_asset = resource->source_asset;
+  replacement.source_mesh_index = resource->source_mesh_index;
+  *resource = replacement;
+
+  ldk_rhi_buffer_destroy(renderer->rhi, old_vertex_buffer);
+  ldk_rhi_buffer_destroy(renderer->rhi, old_index_buffer);
+  return true;
+}
+
 bool ldk_renderer_mesh_update(LDKRenderer* renderer, LDKResourceMesh mesh,
     LDKRendererMeshDesc const* desc)
 {
@@ -284,25 +308,32 @@ bool ldk_renderer_mesh_update(LDKRenderer* renderer, LDKResourceMesh mesh,
     return true;
   }
 
-  /* Growth is transactional. Build a complete replacement before touching
-   * the live mesh so a failed allocation cannot turn a valid mesh into an
-   * invalid one. Capacity then becomes a high-water mark for later updates. */
-  LDKRendererMeshResource replacement = {0};
-  if (!s_renderer_mesh_resource_create_buffers(renderer, &replacement, desc))
-  {
+  return s_renderer_mesh_replace_buffers(renderer, resource, desc);
+}
+
+bool ldk_renderer_mesh_asset_update(LDKRenderer *renderer, LDKAssetMesh asset,
+    u32 mesh_index, const LDKRendererMeshDesc *desc)
+{
+  if (!renderer || x_handle_is_null(asset.h) || !s_renderer_mesh_desc_is_valid(desc))
     return false;
+  LDKRendererMeshResource *match = NULL;
+  for (u32 i = 0; i < renderer->mesh_count; ++i)
+  {
+    LDKRendererMeshResource *resource = &renderer->meshes[i];
+    if (resource->alive && resource->shared_asset_mesh &&
+        resource->source_asset.h.index == asset.h.index &&
+        resource->source_asset.h.version == asset.h.version &&
+        resource->source_mesh_index == mesh_index)
+    {
+      /* Do not partially update an ambiguous cache. */
+      if (match) return false;
+      match = resource;
+    }
   }
-
-  LDKRHIBuffer old_vertex_buffer = resource->vertex_buffer;
-  LDKRHIBuffer old_index_buffer = resource->index_buffer;
-  bool alive = resource->alive;
-
-  *resource = replacement;
-  resource->alive = alive;
-
-  ldk_rhi_buffer_destroy(renderer->rhi, old_vertex_buffer);
-  ldk_rhi_buffer_destroy(renderer->rhi, old_index_buffer);
-  return true;
+  /* A not-yet-rendered asset will be uploaded lazily at first acquisition. */
+  if (!match) return true;
+  return renderer->is_initialized && renderer->rhi &&
+      s_renderer_mesh_replace_buffers(renderer, match, desc);
 }
 
 void ldk_renderer_mesh_destroy(LDKRenderer* renderer, LDKResourceMesh mesh)

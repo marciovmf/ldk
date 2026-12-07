@@ -48,12 +48,14 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.audio_source
    */
+  //@function
   LDK_API bool ldk_audio_source_play(LDKEntity entity);
   /**
    * @brief Stop the audio source.
    * @param entity Entity to inspect or modify.
    * @group ldk.component.audio_source
    */
+  //@function
   LDK_API void ldk_audio_source_stop(LDKEntity entity);
   /**
    * @brief Check whether the audio source is playing.
@@ -61,6 +63,7 @@ extern "C"
    * @return True when the queried condition holds; false otherwise.
    * @group ldk.component.audio_source
    */
+  //@function
   LDK_API bool ldk_audio_source_is_playing(LDKEntity entity);
 
 #ifdef LDK_ENGINE

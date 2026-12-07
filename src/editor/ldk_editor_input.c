@@ -1,13 +1,13 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_camera.h"
-#include "ldk_editor_dock.h"
+#include "dock/ldk_editor_dock.h"
 #include "ldk_editor_entity_ops.h"
-#include "ldk_editor_file_explorer.h"
+#include "file_explorer/ldk_editor_file_explorer.h"
 #include "ldk_editor_hierarchy_viewer.h"
 #include "ldk_editor_input.h"
 #include "ldk_editor_play.h"
-#include "ldk_editor_project.h"
-#include "ldk_editor_scene_ops.h"
+#include "project/ldk_editor_project.h"
+#include "scene/ldk_editor_scene_ops.h"
 #include <ldk_os.h>
 #include <module/ldk_ecs.h>
 #include <math.h>
@@ -59,6 +59,21 @@ bool ldki_editor_event_keyboard(const LDKEvent *event, void *state)
       return true;
     }
     return false;
+  }
+  if (ldk_input_game_ui_has_text_focus() && ldki_editor_window_is_focused(editor, LDK_EDITOR_WINDOW_GAME))
+  {
+    if (event->keyboard_event.type == LDK_KEYBOARD_EVENT_KEY_DOWN &&
+        event->keyboard_event.ctrl_is_down && event->keyboard_event.keyCode == LDK_KEYCODE_P)
+    {
+      ldk_editor_state_set_stop(editor);
+      return true;
+    }
+    return false;
+  }
+  if (ldki_editor_dock_switcher_key(editor, &event->keyboard_event))
+  {
+    ldki_editor_camera_navigation_stop(editor);
+    return true;
   }
   if (event->keyboard_event.type == LDK_KEYBOARD_EVENT_KEY_DOWN)
   {
@@ -272,6 +287,8 @@ bool ldki_editor_event_text(const LDKEvent *event, void *state)
   {
     return false;
   }
+  if (ldk_input_game_ui_has_text_focus() && ldki_editor_window_is_focused(editor, LDK_EDITOR_WINDOW_GAME))
+    return false;
   if (event->text_event.type == LDK_TEXT_EVENT_CHARACTER_INPUT)
   {
     if (editor->text_input_state.codepoint_count <

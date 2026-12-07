@@ -73,7 +73,8 @@ extern "C" {
     LDK_SHADER_TERRAIN_PASS,
     LDK_SHADER_WATER_PASS,
     LDK_SHADER_BLOOM_EXTRACT_PASS,
-    LDK_SHADER_POST_PROCESS_COMPOSITE_PASS
+    LDK_SHADER_POST_PROCESS_COMPOSITE_PASS,
+    LDK_SHADER_SSAO_PASS
   } LDKShader;
 
   /** @group ldk.module.renderer */
@@ -159,6 +160,7 @@ extern "C" {
     float detail_speed;
     float specular;
     float shininess;
+    float reflection_minimum; // Artistic environment reflectivity floor [0, 1].
     rgba32 foam_color;
     float foam_width; // Horizontal surface distance in world units.
     float foam_strength;
@@ -689,6 +691,11 @@ extern "C" {
     float retro_dither_offset_y;
     bool retro_dither_horizontal_band_enabled;
     float retro_dither_band_half_height;
+    bool ssao_enabled;
+    float ssao_radius;
+    float ssao_intensity;
+    float ssao_bias;
+    bool ssao_half_resolution;
   } LDKRendererPostProcessing;
 
   /** @group ldk.module.renderer */
@@ -706,6 +713,9 @@ extern "C" {
     LDKRHIBuffer params_buffer;
     LDKRHISampler sampler;
     bool is_initialized;
+    LDKRHIShaderModule ssao_fragment_shader_module;
+    LDKRHIPipeline ssao_pipeline;
+    LDKRHIBuffer ssao_params_buffer;
   } LDKRendererPostProcessPass;
 
   /** @group ldk.module.renderer */
@@ -803,6 +813,10 @@ extern "C" {
     LDKResourceSkybox skybox;
     bool submitted;
     bool frustum_valid;
+    LDKRHITexture ssao_textures[2];
+    LDKRHIBindings ssao_bindings[2];
+    u32 ssao_width;
+    u32 ssao_height;
   } LDKRendererView;
 
   /** @group ldk.module.renderer */
@@ -824,6 +838,8 @@ extern "C" {
     LDKRHIWrap wrap_u;
     LDKRHIWrap wrap_v;
     LDKRHIWrap wrap_w;
+    /* Zero or one disables anisotropic filtering. */
+    u32 anisotropy;
   } LDKRendererTextureOptions;
 
   /** @group ldk.module.renderer */
@@ -848,6 +864,7 @@ extern "C" {
     LDKRHISampler sampler;
     LDKRHIBindings bindings;
     u32 size;
+    u32 mip_count;
     bool alive;
   } LDKRendererSkyboxResource;
 
@@ -902,6 +919,10 @@ extern "C" {
     float specular;
     float shininess;
     float emission;
+    float normal_strength; /* Zero selects the default (1). */
+    rgba32 emission_color; /* Zero uses albedo. */
+    float metallic;
+    float ao_strength;
     /* Optional vertex deformation used by procedural vegetation. */
     float vegetation_curvature;
     float vegetation_wind_strength;
@@ -1037,6 +1058,9 @@ extern "C" {
     u32 font_page_capacity;
 
     LDKRendererAmbientLight ambient_light;
+    LDKResourceSkybox environment_skybox;
+    LDKRHIBindings environment_bindings;
+    float environment_intensity;
     LDKRendererFog fog;
 
     LDKResourceTexture vegetation_interaction_texture;
@@ -1148,6 +1172,14 @@ extern "C" {
    */
   LDK_API bool ldk_renderer_ambient_light_set(LDKRenderer *renderer,
       u32 sky_color, u32 ground_color, float intensity);
+
+  /** Set the scene-wide specular environment. The skybox is borrowed, not
+   * owned by the renderer's environment state. A null skybox disables it.
+   * Intensity must be finite and non-negative.
+   * @group ldk.module.renderer
+   */
+  LDK_API bool ldk_renderer_environment_set(LDKRenderer *renderer,
+      LDKResourceSkybox skybox, float intensity);
 
   /** Set scene-wide exponential distance fog.
    * Fog affects world geometry and water but not editor overlays or UI.
@@ -1544,6 +1576,13 @@ extern "C" {
   LDK_API LDKResourceMesh ldk_renderer_mesh_asset_acquire(LDKRenderer *renderer,
       LDKAssetMesh asset, u32 mesh_index, const LDKRendererMeshDesc *desc);
 
+  /* Replace a live shared asset/index cache entry transactionally, preserving
+   * all resource handles and reference counts. If it has never been acquired,
+   * no upload is necessary. Call before render submission, then commit the
+   * corresponding CPU asset data on success. */
+  LDK_API bool ldk_renderer_mesh_asset_update(LDKRenderer *renderer,
+      LDKAssetMesh asset, u32 mesh_index, const LDKRendererMeshDesc *desc);
+
   /**
    * @brief Update the renderer mesh.
    * @param renderer Renderer receiving this request.
@@ -1739,7 +1778,7 @@ extern "C" {
    * includes a full mip chain; sampler state decides whether mip levels are
    * used. Identity includes manager, asset index and generation. Release
    * once per acquisition; do not destroy the borrowed texture directly.
-   * In-place image edits/hot reload are not tracked by this snapshot cache.
+   * In-place image edits require an explicit image_refresh call.
    */
   /**
    * @brief Acquire a renderer resource for an image asset.
@@ -1752,6 +1791,11 @@ extern "C" {
   LDK_API LDKResourceTexture ldk_renderer_image_acquire(
       LDKRenderer* renderer, struct LDKAssetManager* assets,
       LDKAssetImage image);
+  /* Upload the current image pixels to every cached variant (linear/sRGB).
+   * Does not replace texture handles or modify their acquisition counts.
+   * Returns false if any upload fails; callers may retry. */
+  LDK_API bool ldk_renderer_image_refresh(LDKRenderer *renderer,
+      struct LDKAssetManager *assets, LDKAssetImage image);
   /**
    * @brief Release a renderer resource acquired for an image asset.
    * @param renderer Renderer receiving this request.

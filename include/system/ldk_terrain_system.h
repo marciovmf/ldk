@@ -29,12 +29,14 @@ extern "C" {
  * embedded heightmap are managed by their LDKTerrainComponent.
  * @group ldk.system.terrain_system
  */
+//@function category=Terrain
 LDK_API bool ldk_terrain_heightmap_set(LDKAssetImage image);
 /**
  * @brief Check whether the terrain system is active.
  * @return True when the queried condition holds; false otherwise.
  * @group ldk.system.terrain_system
  */
+//@function
 LDK_API bool ldk_terrain_system_is_active(void);
 /**
  * @brief Revision of the currently queryable terrain geometry.
@@ -44,6 +46,7 @@ LDK_API bool ldk_terrain_system_is_active(void);
  * @return Nonzero terrain geometry revision, or zero if unavailable.
  * @group ldk.system.terrain_system
  */
+//@function
 LDK_API u64 ldk_terrain_geometry_revision_get(void);
 /**
  * @brief Query terrain height at a world-space X/Z point.
@@ -53,6 +56,7 @@ LDK_API u64 ldk_terrain_geometry_revision_get(void);
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.system.terrain_system
  */
+//@function out
 LDK_API bool ldk_terrain_height_at_world(
     float world_x, float world_z, float *out_height);
 
@@ -61,14 +65,17 @@ LDK_API bool ldk_terrain_height_at_world(
  * @return False if there is no active terrain at the position.
  * @group ldk.system.terrain_system
  */
+//@function out
 LDK_API bool ldk_terrain_normal_at_world(
     float world_x, float world_z, Vec3 *out_normal);
 
 /** Query a specific terrain entity rather than the highest surface at X/Z.
  * Only upright terrain transforms are supported by height queries.
  */
+//@function out
 LDK_API bool ldk_terrain_entity_height_at_world(
     LDKEntity entity, float world_x, float world_z, float *out_height);
+//@function out
 LDK_API bool ldk_terrain_entity_normal_at_world(
     LDKEntity entity, float world_x, float world_z, Vec3 *out_normal);
 

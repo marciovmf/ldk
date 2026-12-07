@@ -131,7 +131,7 @@ static bool s_renderer_mesh_pass_create_bindings_layout(
 {
   LDKRHIBindingsLayoutDesc desc = {0};
   ldk_rhi_bindings_layout_desc_defaults(&desc);
-  desc.entry_count = 14;
+  desc.entry_count = 15;
   desc.entries[0].slot = 0;
   desc.entries[0].type = LDK_RHI_BINDING_TYPE_UNIFORM_BUFFER;
   desc.entries[0].stages =
@@ -169,6 +169,10 @@ static bool s_renderer_mesh_pass_create_bindings_layout(
     desc.entries[entry].type = LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER;
     desc.entries[entry].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
   }
+
+  desc.entries[14].slot = 14;
+  desc.entries[14].type = LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER;
+  desc.entries[14].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
 
   pass->bindings_layout =
       ldk_rhi_bindings_layout_create(pass->rhi, &desc);
@@ -1448,6 +1452,20 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
       }
     }
 
+    if (!textured && lit)
+    {
+      u32 slot = LDK_MATERIAL_TEXTURE_SLOT_AO;
+      LDKRendererTextureResource *ao = ldki_renderer_texture_get_resource(
+          renderer, material->desc.additional_textures[slot - 3u]);
+      if (ao)
+      {
+        textures[slot] = ao->texture;
+        samplers[slot] = material->texture_samplers[slot] !=
+                LDK_RHI_INVALID_RESOURCE
+            ? material->texture_samplers[slot] : ao->sampler;
+      }
+    }
+
     if (material->selection == LDK_RENDERER_MATERIAL_SELECTION_TERRAIN &&
         material->desc.terrain_paint_enabled)
     {
@@ -1574,6 +1592,13 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
     material_params.specular = material->desc.specular;
     material_params.shininess = material->desc.shininess;
     material_params.emission = material->desc.emission;
+    material_params.surface_detail[0] = material->desc.normal_strength;
+    material_params.surface_detail[1] = material->desc.metallic;
+    material_params.surface_detail[2] = material->desc.ao_strength;
+    material_params.emission_color =
+        ldki_renderer_color_from_rgba32(material->desc.emission_color);
+    material_params.emission_color.a = material->desc.emission_color != 0u
+        ? 1.0f : 0.0f;
   }
   ldk_rhi_buffer_update(pass->rhi, pass->material_buffer, 0,
       sizeof(material_params), &material_params);
@@ -1631,6 +1656,11 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
 
       ldk_rhi_pipeline_bind(pass->rhi, pipeline);
       ldk_rhi_bindings_bind(pass->rhi, bindings);
+      if (renderer->environment_intensity > 0.0f &&
+          renderer->environment_bindings != LDK_RHI_INVALID_RESOURCE)
+      {
+        ldk_rhi_bindings_bind(pass->rhi, renderer->environment_bindings);
+      }
       ldk_rhi_vertex_buffer_bind_at(
           pass->rhi, 0, mesh->vertex_buffer, 0);
       ldk_rhi_vertex_buffer_bind_at(
@@ -1676,6 +1706,11 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
 
   ldk_rhi_pipeline_bind(pass->rhi, pipeline);
   ldk_rhi_bindings_bind(pass->rhi, bindings);
+  if (renderer->environment_intensity > 0.0f &&
+      renderer->environment_bindings != LDK_RHI_INVALID_RESOURCE)
+  {
+    ldk_rhi_bindings_bind(pass->rhi, renderer->environment_bindings);
+  }
   ldk_rhi_vertex_buffer_bind(pass->rhi, mesh->vertex_buffer, 0);
   ldk_rhi_index_buffer_bind(pass->rhi, mesh->index_buffer, 0,
       LDK_RHI_INDEX_TYPE_UINT32);

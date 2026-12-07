@@ -2,8 +2,8 @@
 #include "ldk_editor_gizmo.h"
 #include "ldk_editor_hierarchy_viewer.h"
 #include "ldk_editor_input.h"
-#include "ldk_editor_undo_property.h"
-#include "ldk_editor_scene_ops.h"
+#include "undo/ldk_editor_undo_property.h"
+#include "scene/ldk_editor_scene_ops.h"
 
 #include <ldk.h>
 #include <ldk_mesh.h>

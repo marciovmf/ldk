@@ -222,6 +222,18 @@ extern "C" {
     //@inspect slider min=0.0 max=0.5 label="Band Half Height"
     float retro_dither_band_half_height;
     //@end_group
+    //@begin_group "SSAO"
+    //@inspect header_toggle
+    bool ssao_enabled;
+    //@inspect slider min=0.01 max=5.0 label=Radius
+    float ssao_radius;
+    //@inspect slider min=0.0 max=2.0 label=Intensity
+    float ssao_intensity;
+    //@inspect slider min=0.0 max=0.2 label=Bias
+    float ssao_bias;
+    //@inspect label="Half Resolution"
+    bool ssao_half_resolution;
+    //@end_group
   } LDKPostProcessing;
 
 #ifdef LDK_ENGINE

@@ -1,162 +1,56 @@
 #include "ldk_comet_internal.h"
 
+/* One mapping from C spelling to reflection identity. The optional widget
+ * and invocation member describe supported native storage/adaptation, not
+ * different types. Pointer adapters are enabled only by function annotations. */
+static const LDKMetaTypeInfo s_type_info[] = {
+    {"bool", "LDK_FIELD_BOOL", "LDK_FIELD_WIDGET_CHECKBOX", "boolean"},
+    {"i32", "LDK_FIELD_I32", "LDK_FIELD_WIDGET_I32", "int32"},
+    {"int", "LDK_FIELD_I32", "LDK_FIELD_WIDGET_I32", "int32"},
+    {"u64", "LDK_FIELD_U64", "LDK_FIELD_WIDGET_DEFAULT", "uint64"},
+    {"u32", "LDK_FIELD_U32", "LDK_FIELD_WIDGET_U32", "uint32"},
+    {"float", "LDK_FIELD_FLOAT", "LDK_FIELD_WIDGET_FLOAT", "f32"},
+    {"XSmallstr", "LDK_FIELD_STRING", "LDK_FIELD_WIDGET_STRING", NULL},
+    {"Vec2", "LDK_FIELD_VEC2", "LDK_FIELD_WIDGET_VEC2", "vec2"},
+    {"Vec3", "LDK_FIELD_VEC3", "LDK_FIELD_WIDGET_VEC3", "vec3"},
+    {"Vec4", "LDK_FIELD_VEC4", "LDK_FIELD_WIDGET_VEC4", "vec4"},
+    {"Quat", "LDK_FIELD_QUAT", "LDK_FIELD_WIDGET_QUAT", "quat"},
+    {"Mat4", "LDK_FIELD_MAT4", "LDK_FIELD_WIDGET_MAT4", "mat4"},
+    {"LDKEntity", "LDK_FIELD_ENTITY", "LDK_FIELD_WIDGET_ENTITY", "entity"},
+    {"LDKAssetMesh", "LDK_FIELD_ASSET_MESH", "LDK_FIELD_WIDGET_ASSET_MESH", "mesh"},
+    {"LDKAssetFont", "LDK_FIELD_ASSET_FONT", "LDK_FIELD_WIDGET_ASSET_FONT", "font"},
+    {"LDKAssetTextureAtlas", "LDK_FIELD_ASSET_TEXTURE_ATLAS", "LDK_FIELD_WIDGET_ASSET_TEXTURE_ATLAS", "atlas"},
+    {"LDKAssetImage", "LDK_FIELD_ASSET_IMAGE", "LDK_FIELD_WIDGET_ASSET_IMAGE", "image"},
+    {"LDKAssetPrefab", "LDK_FIELD_ASSET_PREFAB", "LDK_FIELD_WIDGET_ASSET_PREFAB", "prefab"},
+    {"LDKAssetMaterial", "LDK_FIELD_ASSET_MATERIAL", "LDK_FIELD_WIDGET_ASSET_MATERIAL", "material"},
+    {"LDKAssetSkybox", "LDK_FIELD_ASSET_SKYBOX", "LDK_FIELD_WIDGET_ASSET_SKYBOX", "skybox"},
+    {"LDKAssetKeyframeAnimation", "LDK_FIELD_ASSET_KEYFRAME_ANIMATION", "LDK_FIELD_WIDGET_ASSET_KEYFRAME_ANIMATION", "animation"},
+    {"LDKAssetAudio", "LDK_FIELD_ASSET_AUDIO", "LDK_FIELD_WIDGET_ASSET_AUDIO", "audio"},
+    {"LDKResourceMesh", "LDK_FIELD_RESOURCE_MESH", "LDK_FIELD_WIDGET_RESOURCE_MESH", NULL},
+    {"void", "LDK_FIELD_VOID", NULL, ""},
+    {"int32_t", "LDK_FIELD_I32", NULL, "int32"},
+    {"Mat2", "LDK_FIELD_MAT2", NULL, "mat2"},
+    {"Mat3", "LDK_FIELD_MAT3", NULL, "mat3"},
+    {"QuatDual", "LDK_FIELD_QUATDUAL", NULL, "quatdual"},
+    {"const char *", "LDK_FIELD_STRING", NULL, "string"},
+    {"const float *", "LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT)", NULL, "float_array"},
+    {"const Quat *", "LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT)", NULL, "quat_array"},
+};
+
+const LDKMetaTypeInfo *ldk_meta_type_find(const char *name)
+{
+  for (u32 i = 0; i < sizeof(s_type_info) / sizeof(s_type_info[0]); ++i)
+    if (!strcmp(s_type_info[i].name, name)) return &s_type_info[i];
+  return NULL;
+}
+
 bool ldk_meta_kind_from_type(const char* type_name, char* out_kind, size_t out_size, char* out_widget, size_t out_widget_size)
 {
-  if (strcmp(type_name, "bool") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_BOOL");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_CHECKBOX");
-    return true;
-  }
-
-  if (strcmp(type_name, "i32") == 0 || strcmp(type_name, "int") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_I32");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_I32");
-    return true;
-  }
-
-  if (strcmp(type_name, "u64") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_U64");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_DEFAULT");
-    return true;
-  }
-
-  if (strcmp(type_name, "u32") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_U32");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_U32");
-    return true;
-  }
-
-  if (strcmp(type_name, "float") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_FLOAT");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_FLOAT");
-    return true;
-  }
-
-  if (strcmp(type_name, "XSmallstr") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_STRING");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_STRING");
-    return true;
-  }
-
-  if (strcmp(type_name, "Vec2") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_VEC2");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_VEC2");
-    return true;
-  }
-
-  if (strcmp(type_name, "Vec3") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_VEC3");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_VEC3");
-    return true;
-  }
-
-  if (strcmp(type_name, "Vec4") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_VEC4");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_VEC4");
-    return true;
-  }
-
-  if (strcmp(type_name, "Quat") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_QUAT");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_QUAT");
-    return true;
-  }
-
-  if (strcmp(type_name, "Mat4") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_MAT4");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_MAT4");
-    return true;
-  }
-
-  if (strcmp(type_name, "LDKEntity") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_ENTITY");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_ENTITY");
-    return true;
-  }
-
-  if (strcmp(type_name, "LDKAssetMesh") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_ASSET_MESH");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_ASSET_MESH");
-    return true;
-  }
-
-  if (strcmp(type_name, "LDKAssetFont") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_ASSET_FONT");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_ASSET_FONT");
-    return true;
-  }
-
-  if (strcmp(type_name, "LDKAssetTextureAtlas") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_ASSET_TEXTURE_ATLAS");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_ASSET_TEXTURE_ATLAS");
-    return true;
-  }
-
-  if (strcmp(type_name, "LDKAssetImage") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_ASSET_IMAGE");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_ASSET_IMAGE");
-    return true;
-  }
-
-  if (strcmp(type_name, "LDKAssetPrefab") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_ASSET_PREFAB");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_ASSET_PREFAB");
-    return true;
-  }
-
-  if (strcmp(type_name, "LDKAssetMaterial") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_ASSET_MATERIAL");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_ASSET_MATERIAL");
-    return true;
-  }
-
-  if (strcmp(type_name, "LDKAssetSkybox") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_ASSET_SKYBOX");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_ASSET_SKYBOX");
-    return true;
-  }
-
-  if (strcmp(type_name, "LDKAssetKeyframeAnimation") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_ASSET_KEYFRAME_ANIMATION");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_ASSET_KEYFRAME_ANIMATION");
-    return true;
-  }
-
-  if (strcmp(type_name, "LDKAssetAudio") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_ASSET_AUDIO");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_ASSET_AUDIO");
-    return true;
-  }
-
-  if (strcmp(type_name, "LDKResourceMesh") == 0)
-  {
-    snprintf(out_kind, out_size, "LDK_FIELD_RESOURCE_MESH");
-    snprintf(out_widget, out_widget_size, "LDK_FIELD_WIDGET_RESOURCE_MESH");
-    return true;
-  }
-
-  return false;
+  const LDKMetaTypeInfo *type = ldk_meta_type_find(type_name);
+  if (!type || !type->widget) return false;
+  snprintf(out_kind, out_size, "%s", type->kind);
+  snprintf(out_widget, out_widget_size, "%s", type->widget);
+  return true;
 }
 
 static bool ldk_meta_copy_option(LDKMetaState *state, char *dst,

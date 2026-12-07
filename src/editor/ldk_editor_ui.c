@@ -1,7 +1,7 @@
 #include <module/ldk_asset_source.h>
 #include "ldk_editor_color_picker.h"
 #include "ldk_editor_internal.h"
-#include "ldk_editor_file_explorer.h"
+#include "file_explorer/ldk_editor_file_explorer.h"
 #include "ldk_editor_ui.h"
 #include "ldk_ui_drag_n_drop.h"
 #include "ldk_os.h"
@@ -644,8 +644,8 @@ static bool s_editor_ui_asset_clear_button(LDKEditorContext *editor,
   return clear;
 }
 
-static LDKEditorUIRowSlotAction s_editor_ui_row_slot_asset(
-    LDKEditorContext *editor, const char *label, u32 group_depth,
+LDKEditorUIRowSlotAction ldk_editor_ui_asset_slot(
+    LDKEditorContext *editor,
     const LDKAssetInfo *info, bool readonly, bool optional, bool has_value,
     const char *dialog_title, const char *filter, XFSPath *path)
 {
@@ -664,7 +664,6 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_asset(
   LDKAssetPath resolved_path = {0};
   snprintf(display, sizeof(display), "%s",
       s_editor_asset_info_path(info, &resolved_path));
-  ldk_editor_ui_row_begin(editor, label, group_depth);
   ldk_ui_begin_disabled(ui, true);
   ldk_ui_input_box(ui, display, sizeof(display));
   target = ldk_ui_last_bounding_rect(ui);
@@ -714,11 +713,23 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_asset(
   {
     clear = s_editor_ui_asset_clear_button(editor, readonly, has_value);
   }
-  ldk_ui_end_horizontal(ui);
 
   return clear ? LDK_EDITOR_UI_ROW_SLOT_CLEAR
                : assign ? LDK_EDITOR_UI_ROW_SLOT_ASSIGN
                         : LDK_EDITOR_UI_ROW_SLOT_NONE;
+}
+
+static LDKEditorUIRowSlotAction s_editor_ui_row_slot_asset(
+    LDKEditorContext *editor, const char *label, u32 group_depth,
+    const LDKAssetInfo *info, bool readonly, bool optional, bool has_value,
+    const char *dialog_title, const char *filter, XFSPath *path)
+{
+  if (!editor || !path) return LDK_EDITOR_UI_ROW_SLOT_NONE;
+  ldk_editor_ui_row_begin(editor, label, group_depth);
+  LDKEditorUIRowSlotAction action = ldk_editor_ui_asset_slot(editor, info,
+      readonly, optional, has_value, dialog_title, filter, path);
+  ldk_ui_end_horizontal(&editor->ui);
+  return action;
 }
 
 #define S_EDITOR_SLOT_ROW(name, filter_title, filter_string) \

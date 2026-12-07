@@ -40,6 +40,19 @@ static int s_test_rejected(char const *source, char const *diagnostic)
   return 0;
 }
 
+static int test_default_slider_fill(void)
+{
+  const LDKUIThemeType types[] = {LDK_UI_THEME_DEFAULT_DARK, LDK_UI_THEME_DEFAULT_LIGHT};
+  for (u32 i = 0; i < sizeof(types) / sizeof(types[0]); ++i)
+  {
+    LDKUITheme theme;
+    TEST_CHECK(ldk_ui_theme_get(types[i], &theme));
+    TEST_CHECK(theme.colors[LDK_UI_COLOR_SLIDER_FILL] != theme.colors[LDK_UI_COLOR_SLIDER_TRACK]);
+    TEST_CHECK((theme.colors[LDK_UI_COLOR_SLIDER_FILL] & 0xFFu) == 0xFFu);
+  }
+  return 0;
+}
+
 static int test_inheritance(void)
 {
   LDKUIThemeFile result;
@@ -318,6 +331,7 @@ static int test_invalid_arguments(void)
 int main(void)
 {
   int failures = 0;
+  failures += test_default_slider_fill();
   failures += test_inheritance();
   failures += test_overrides_and_references();
   failures += test_icon_tint();

@@ -29,29 +29,30 @@
 #include "ldk_editor_camera.h"
 #include "ldk_editor_cmd.h"
 #include "ldk_editor_console.h"
-#include "ldk_editor_dock.h"
-#include "ldk_editor_file_explorer.h"
+#include "dock/ldk_editor_dock.h"
+#include "file_explorer/ldk_editor_file_explorer.h"
 #include "ldk_editor_font.h"
 #include "ldk_editor_game_module.h"
 #include "ldk_editor_game_viewer.h"
+#include "schematics/ldk_editor_schematics.h"
 #include "ldk_editor_gizmo.h"
 #include "ldk_editor_grid.h"
 #include "ldk_editor_input.h"
-#include "ldk_editor_undo_property.h"
+#include "undo/ldk_editor_undo_property.h"
 #include "ldk_editor_menubar.h"
 #include "ldk_editor_play.h"
 #include "ldk_editor_profiler.h"
-#include "ldk_editor_project.h"
-#include "ldk_editor_scene_catalog.h"
+#include "project/ldk_editor_project.h"
+#include "scene/ldk_editor_scene_catalog.h"
 #include "ldk_editor_settings.h"
 #include "ldk_editor_statusbar.h"
 #include "ldk_editor_terrain.h"
 #include "ldk_editor_toolbar.h"
 #include "ldk_editor_ui.h"
 #include "ldk_editor_asset_registry.h"
-#include "ldk_editor_project_create.h"
-#include "ldk_editor_scene_ops.h"
-#include "ldk_editor_scene_apply.h"
+#include "project/ldk_editor_project_create.h"
+#include "scene/ldk_editor_scene_ops.h"
+#include "scene/ldk_editor_scene_apply.h"
 #include "ldk_editor_theme.h"
 #include "ldk_ui_drag_n_drop.h"
 
@@ -172,6 +173,8 @@ static bool on_event_frame(const LDKEvent *event, void *state)
   ldki_editor_game_only_update(editor);
   if (editor->game_only_active)
   {
+    ldki_editor_schematics_capture_stop();
+    ldki_editor_dock_switcher_cancel(editor);
     if (editor->show_statistics)
     {
       ldki_editor_statistics_only(
@@ -209,7 +212,9 @@ static bool on_event_window(const LDKEvent *event, void *state)
       event->window_event.type == LDK_WINDOW_EVENT_MINIMIZED ||
       event->window_event.type == LDK_WINDOW_EVENT_CLOSE)
   {
+    ldki_editor_schematics_capture_stop();
     ldki_editor_camera_navigation_stop(editor);
+    ldki_editor_dock_switcher_cancel(editor);
   }
 
   if (event->window_event.type == LDK_WINDOW_EVENT_CLOSE)
@@ -270,6 +275,9 @@ static void s_draw_editor_ui(LDKEditorContext *editor, float delta_time)
   LDK_PROFILE_BEGIN("Editor Status");
   ldki_editor_status_show(editor);
   LDK_PROFILE_END();
+
+  ldki_editor_schematics_library_show(editor);
+  ldki_editor_dock_switcher_draw(editor);
 }
 
 static void s_editor_update(LDKEditorContext *editor, i32 window_width,
@@ -296,6 +304,7 @@ static void s_editor_update(LDKEditorContext *editor, i32 window_width,
     kbd_state.key[LDK_KEYCODE_TAB] = 0;
     editor->camera_navigation_tab_consumed = false;
   }
+  ldki_editor_dock_switcher_filter_input(editor, &kbd_state, &mouse_state);
   ldk_input_game_view_clear();
   ldki_editor_gizmo_begin_ui_frame(editor);
 
@@ -315,6 +324,7 @@ static void s_editor_update(LDKEditorContext *editor, i32 window_width,
   LDK_PROFILE_BEGIN("Editor UI Build");
   editor->undo_row_seen = false;
   s_draw_editor_ui(editor, delta_time);
+  ldki_editor_schematics_frame_end(editor);
   ldki_editor_terrain_frame_end(editor);
   ldki_editor_undo_frame_end(editor);
   if (editor->undo.position != editor->scene_undo_position_seen)
@@ -402,6 +412,7 @@ static void s_editor_terminate(LDKEditorContext *editor)
   ldk_event_handler_remove(eq, on_event_window);
   ldki_editor_gizmo_terminate(editor);
   ldki_editor_theme_terminate(editor);
+  ldki_editor_schematics_terminate();
   ldki_editor_dock_terminate(editor);
   ldk_editor_undo_terminate(&editor->undo);
   ldki_editor_retired_fonts_release(editor);

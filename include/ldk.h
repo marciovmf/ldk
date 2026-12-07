@@ -270,6 +270,7 @@ extern "C"
    * @group ldk.input
    */
   LDK_API void ldk_input_game_view_clear(void);
+  LDK_API bool ldk_input_game_ui_has_text_focus(void);
 #endif
 
 #ifndef LDK_MONOLITHIC

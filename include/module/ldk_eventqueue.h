@@ -11,16 +11,9 @@
 
 #include <ldk_common.h>
 #include <ldk_event.h>
+#include <ldk_function.h>
 
-#ifndef LDK_EVENT_QUEUE_SIZE
-/** @group ldk.module.eventqueue */
-#define LDK_EVENT_QUEUE_SIZE 255
-#endif
-
-#ifndef LDK_EVENT_HANDLERS_MAX
-/** @group ldk.module.eventqueue */
-#define LDK_EVENT_HANDLERS_MAX 32
-#endif
+#include <stdx/stdx_array.h>
 
 /**
  * @brief Callback handling an engine event.
@@ -35,15 +28,17 @@ typedef bool (*LDKEventHandler)(const LDKEvent* event, void* optional);
 extern "C" {
 #endif
 
-/** @group ldk.module.eventqueue */
+/** Queue-owned storage; do not copy an initialized queue.
+ * @group ldk.module.eventqueue */
 typedef struct
 {
-  LDKEventHandler callbacks[LDK_EVENT_HANDLERS_MAX];
-  LDKEventType    mask[LDK_EVENT_HANDLERS_MAX];
-  void*           data[LDK_EVENT_QUEUE_SIZE];
-  LDKEvent        events[LDK_EVENT_QUEUE_SIZE];
-  u32             numEvents;
-  u32             numHandlers;
+  XArray* events;
+  XArray* handlers;
+  bool broadcasting;
+  bool discard_typed;
+  u32 typed_pending;
+  u32 typed_pending_limit;
+  bool typed_overload_reported;
 } LDKEventQueue;
 
 /**
@@ -54,7 +49,7 @@ typedef struct
  */
 LDK_API bool ldk_event_queue_initialize(LDKEventQueue* queue);
 /**
- * @brief Shut down the event queue.
+ * @brief Shut down the event queue. Call outside dispatch.
  * @param queue Queue used by this operation.
  * @group ldk.module.eventqueue
  */
@@ -75,8 +70,18 @@ LDK_API void ldk_event_push(LDKEventQueue* queue, LDKEvent* event);
  * @group ldk.module.eventqueue
  */
 LDK_API void ldk_event_handler_add(LDKEventQueue* queue, LDKEventHandler handler, LDKEventType mask, void* optional);
+/** Register a callback, returning false if registration fails. A callback added
+ * during dispatch is eligible starting with the next event. */
+LDK_API bool ldk_event_handler_try_add(LDKEventQueue* queue,
+    LDKEventHandler handler, LDKEventType mask, void* optional);
+/** Number of queued entries. During dispatch, includes the current batch
+ * until it is compacted. */
+LDK_API u32 ldk_event_queue_count(const LDKEventQueue* queue);
+/** Number of active registrations. */
+LDK_API u32 ldk_event_handler_count(const LDKEventQueue* queue);
 /**
- * @brief Remove an engine event callback.
+ * @brief Remove all registrations of an engine event callback. Removal takes
+ * effect immediately, including during dispatch.
  * @param queue Queue used by this operation.
  * @param handler Handler called for the corresponding event or diagnostic.
  * @group ldk.module.eventqueue
@@ -110,6 +115,35 @@ LDK_API void ldk_event_queue_clear(LDKEventQueue* queue);
  * @group ldk.module.eventqueue
  */
 LDK_API void ldk_event_queue_broadcast(LDKEventQueue* queue);
+
+/** A typed custom event is borrowed only during its handler callback. */
+typedef struct LDKTypedEvent
+{
+  char name[LDK_FUNCTION_NAME_CAPACITY];
+  u32 signature;
+  u32 count;
+  LDKFunctionValue args[LDK_FUNCTION_PARAMETER_CAPACITY];
+} LDKTypedEvent;
+
+/** Queue a copied event payload. The caller retains ownership of args.
+ * Engine-owned lifecycle names are reserved and cannot be queued here. */
+LDK_API bool ldk_event_queue_push_typed(LDKEventQueue *queue, const char *name,
+    u32 signature, const LDKFunctionValue *args, u32 count);
+/** Emit a reflected custom event on the engine thread. Used by generated emitters. */
+LDK_API bool ldk_event_emit(const char *name, u32 signature,
+    const LDKFunctionValue *args, u32 count);
+LDK_API const LDKTypedEvent *ldk_event_typed_get(const LDKEvent *event);
+/** Deliver (or discard) the current batch of typed events at a safe simulation point.
+ * Events emitted by handlers are deferred to the next tick. */
+LDK_API void ldk_event_queue_broadcast_typed(LDKEventQueue *queue, bool deliver);
+/** Set a gameplay admission policy, independent of allocated capacity.
+ * Zero disables the limit. Existing queued events are not discarded. */
+LDK_API void ldk_event_queue_typed_pending_limit_set(LDKEventQueue *queue, u32 limit);
+typedef bool (*LDKEventDispatchContinue)(void *user);
+/** Deliver at most max_events from the initial typed batch. Return false
+ * when work is deferred. Unprocessed events retain FIFO order. */
+LDK_API bool ldk_event_queue_broadcast_typed_limited(LDKEventQueue *queue,
+    u32 max_events, LDKEventDispatchContinue can_continue, void *user);
 
 #ifdef __cplusplus
 }

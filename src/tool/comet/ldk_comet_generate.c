@@ -73,6 +73,12 @@ bool ldk_meta_generate_header_with_external_systems(
     ok = false;
   }
 
+  if (ok && !ldk_meta_validate_functions(&state, &external))
+  {
+    ldk_meta_print_error(&state, NULL);
+    ok = false;
+  }
+
   if (ok && !ldk_meta_validate_editor_callbacks(&state))
   {
     ldk_meta_print_error(&state, NULL);
@@ -146,6 +152,7 @@ bool ldk_meta_generate_header_with_external_systems(
   free(state.systems);
   free(state.enums);
   free(state.editor_callbacks);
+  free(state.functions);
   free(external.structures);
   free(external.components);
   free(external.fields);
@@ -153,6 +160,7 @@ bool ldk_meta_generate_header_with_external_systems(
   free(external.systems);
   free(external.enums);
   free(external.editor_callbacks);
+  free(external.functions);
 
   return ok;
 }

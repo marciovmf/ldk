@@ -182,7 +182,7 @@ LDK_API const LDKScene *ldk_scene_manager_load_path(
 LDK_API const LDKScene *ldk_scene_manager_load_next(
     LDKSceneManager *manager, LDKSceneResult *result);
 
-/** Removes all current ECS contents and clears current_scene.
+/** Stops an active game session, removes all current ECS contents and clears current_scene.
  * @param manager Asset manager that owns or resolves the asset.
  * @return True if the operation succeeds; false otherwise.
  * @group ldk.module.scene_manager

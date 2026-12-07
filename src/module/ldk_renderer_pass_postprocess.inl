@@ -61,6 +61,13 @@ typedef struct LDKRendererBlurParams
   float dof_projection[4];
 } LDKRendererBlurParams;
 
+typedef struct LDKRendererSSAOParams
+{
+  Mat4 projection;
+  Mat4 inverse_projection;
+  float options[4];
+} LDKRendererSSAOParams;
+
 static float s_renderer_saturate(float value)
 {
   if (!isfinite(value))
@@ -248,6 +255,31 @@ static void s_renderer_post_process_blur_textures_destroy(
   view->post_process_blur_format = LDK_RHI_FORMAT_INVALID;
 }
 
+static void s_renderer_ssao_destroy(LDKRenderer* renderer, LDKRendererView* view)
+{
+  // Downstream passes can retain bindings to the composed HDR texture.
+  if (view->ssao_textures[0] || view->ssao_textures[1])
+  {
+    s_renderer_post_process_bindings_destroy(renderer, view);
+    s_renderer_post_process_blur_bindings_destroy(renderer, view);
+    s_renderer_post_process_bloom_bindings_destroy(renderer, view);
+  }
+  for (u32 i = 0; i < 2; ++i)
+  {
+    if (view->ssao_bindings[i] != LDK_RHI_INVALID_RESOURCE)
+      ldk_rhi_bindings_destroy(renderer->rhi, view->ssao_bindings[i]);
+    view->ssao_bindings[i] = LDK_RHI_INVALID_RESOURCE;
+  }
+  for (u32 i = 0; i < 2; ++i)
+  {
+    if (view->ssao_textures[i] != LDK_RHI_INVALID_RESOURCE)
+      ldk_rhi_texture_destroy(renderer->rhi, view->ssao_textures[i]);
+    view->ssao_textures[i] = LDK_RHI_INVALID_RESOURCE;
+  }
+  view->ssao_width = 0;
+  view->ssao_height = 0;
+}
+
 static void s_renderer_post_process_view_destroy(
     LDKRenderer* renderer, LDKRendererView* view)
 {
@@ -256,6 +288,7 @@ static void s_renderer_post_process_view_destroy(
     return;
   }
 
+  s_renderer_ssao_destroy(renderer, view);
   s_renderer_post_process_blur_textures_destroy(renderer, view);
   s_renderer_post_process_bloom_textures_destroy(renderer, view);
 
@@ -588,9 +621,9 @@ static bool s_renderer_post_process_bloom_bindings_ensure(
 
 static bool s_renderer_post_process_bindings_ensure(
     LDKRenderer* renderer, LDKRendererView* view,
-    LDKRHITexture blurred_texture, LDKRHITexture bloom_texture)
+    LDKRHITexture input_texture, LDKRHITexture blurred_texture,
+    LDKRHITexture bloom_texture)
 {
-  LDKRHITexture input_texture;
 
   if (renderer == NULL || view == NULL ||
       !renderer->post_process_pass.is_initialized)
@@ -598,7 +631,6 @@ static bool s_renderer_post_process_bindings_ensure(
     return false;
   }
 
-  input_texture = view->target.color_texture;
   if (input_texture == LDK_RHI_INVALID_RESOURCE ||
       blurred_texture == LDK_RHI_INVALID_RESOURCE ||
       bloom_texture == LDK_RHI_INVALID_RESOURCE)
@@ -1082,6 +1114,22 @@ static bool s_renderer_post_process_pass_initialize(
     return false;
   }
 
+  pass->ssao_fragment_shader_module = ldk_rhi_create_builtin_shader_module(
+      pass->rhi, LDK_SHADER_SSAO_PASS, LDK_RHI_SHADER_STAGE_FRAGMENT);
+  if (!pass->ssao_fragment_shader_module)
+  {
+    s_renderer_post_process_pass_terminate(pass);
+    return false;
+  }
+  pipeline.fragment_shader_module = pass->ssao_fragment_shader_module;
+  pipeline.color_formats[0] = LDK_RHI_FORMAT_RGBA16_FLOAT;
+  pass->ssao_pipeline = ldk_rhi_pipeline_create(pass->rhi, &pipeline);
+  if (!pass->ssao_pipeline)
+  {
+    s_renderer_post_process_pass_terminate(pass);
+    return false;
+  }
+
   LDKRHIBufferDesc vertex_buffer = {0};
   ldk_rhi_buffer_desc_defaults(&vertex_buffer);
   vertex_buffer.size = (u32)sizeof(vertices);
@@ -1104,6 +1152,14 @@ static bool s_renderer_post_process_pass_initialize(
   params_buffer.memory_usage = LDK_RHI_MEMORY_USAGE_CPU_TO_GPU;
   pass->params_buffer = ldk_rhi_buffer_create(pass->rhi, &params_buffer);
   if (pass->params_buffer == LDK_RHI_INVALID_RESOURCE)
+  {
+    s_renderer_post_process_pass_terminate(pass);
+    return false;
+  }
+
+  params_buffer.size = sizeof(LDKRendererSSAOParams);
+  pass->ssao_params_buffer = ldk_rhi_buffer_create(pass->rhi, &params_buffer);
+  if (!pass->ssao_params_buffer)
   {
     s_renderer_post_process_pass_terminate(pass);
     return false;
@@ -1132,6 +1188,12 @@ static void s_renderer_post_process_pass_terminate(
 
   if (pass->rhi != NULL)
   {
+    if (pass->ssao_pipeline)
+      ldk_rhi_pipeline_destroy(pass->rhi, pass->ssao_pipeline);
+    if (pass->ssao_fragment_shader_module)
+      ldk_rhi_shader_module_destroy(pass->rhi, pass->ssao_fragment_shader_module);
+    if (pass->ssao_params_buffer)
+      ldk_rhi_buffer_destroy(pass->rhi, pass->ssao_params_buffer);
     if (pass->sampler != LDK_RHI_INVALID_RESOURCE)
     {
       ldk_rhi_sampler_destroy(pass->rhi, pass->sampler);
@@ -1337,15 +1399,120 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
   return true;
 }
 
+static bool s_renderer_ssao_draw(LDKRenderer* renderer, LDKRendererView* view,
+    LDKRHITexture* out_texture)
+{
+  *out_texture = view->target.color_texture;
+  LDKRendererPostProcessing const* pp = &view->post_processing;
+  if (!pp->enabled || !pp->ssao_enabled || !isfinite(pp->ssao_intensity) ||
+      pp->ssao_intensity <= 0.0f)
+  {
+    s_renderer_ssao_destroy(renderer, view);
+    return true;
+  }
+  LDKRendererPostProcessPass* pass = &renderer->post_process_pass;
+  LDKRendererSSAOParams params = {0};
+  bool invertible = false;
+  params.projection = view->projection;
+  params.inverse_projection = mat4_inverse_full(view->projection, &invertible);
+  if (!invertible || view->target.color_format != LDK_RHI_FORMAT_RGBA16_FLOAT)
+    return true;
+  params.options[0] = s_renderer_clamp_finite(pp->ssao_radius, 0.01f, 5.0f, 0.5f);
+  params.options[1] = s_renderer_clamp_finite(pp->ssao_intensity, 0.0f, 2.0f, 1.0f);
+  params.options[2] = s_renderer_clamp_finite(pp->ssao_bias, 0.0f, 0.2f, 0.025f);
+  u32 width = pp->ssao_half_resolution ? (view->width + 1) / 2 : view->width;
+  u32 height = pp->ssao_half_resolution ? (view->height + 1) / 2 : view->height;
+  if (view->ssao_width != width || view->ssao_height != height ||
+      !view->ssao_textures[0] || !view->ssao_textures[1] ||
+      !view->ssao_bindings[0] || !view->ssao_bindings[1])
+  {
+    s_renderer_ssao_destroy(renderer, view);
+    for (u32 i = 0; i < 2; ++i)
+    {
+      LDKRHITextureDesc desc = {0};
+      ldk_rhi_texture_desc_defaults(&desc);
+      desc.type = LDK_RHI_TEXTURE_TYPE_2D;
+      desc.format = LDK_RHI_FORMAT_RGBA16_FLOAT;
+      desc.width = i == 0 ? width : view->width;
+      desc.height = i == 0 ? height : view->height;
+      desc.depth = 1;
+      desc.mip_count = 1;
+      desc.layer_count = 1;
+      desc.usage = LDK_RHI_TEXTURE_USAGE_RENDER_TARGET | LDK_RHI_TEXTURE_USAGE_SAMPLED;
+      view->ssao_textures[i] = ldk_rhi_texture_create(renderer->rhi, &desc);
+      if (!view->ssao_textures[i])
+      {
+        s_renderer_ssao_destroy(renderer, view);
+        return false;
+      }
+      LDKRHIBindingsDesc bindings = {0};
+      ldk_rhi_bindings_desc_defaults(&bindings);
+      bindings.layout = pass->composite_bindings_layout;
+      bindings.binding_count = 4;
+      bindings.bindings[0].slot = 0;
+      bindings.bindings[0].buffer = pass->ssao_params_buffer;
+      bindings.bindings[0].buffer_size = sizeof(params);
+      bindings.bindings[1].slot = 1;
+      bindings.bindings[1].texture = view->target.color_texture;
+      bindings.bindings[2].slot = 2;
+      // Do not bind the raw AO target for sampling during its own draw.
+      bindings.bindings[2].texture = i == 0 ? view->target.color_texture : view->ssao_textures[0];
+      bindings.bindings[3].slot = 3;
+      bindings.bindings[3].texture = view->target.depth_texture;
+      for (u32 j = 1; j < 4; ++j)
+        bindings.bindings[j].sampler = pass->sampler;
+      view->ssao_bindings[i] = ldk_rhi_bindings_create(renderer->rhi, &bindings);
+      if (!view->ssao_bindings[i])
+      {
+        s_renderer_ssao_destroy(renderer, view);
+        return false;
+      }
+    }
+    view->ssao_width = width;
+    view->ssao_height = height;
+  }
+  for (u32 i = 0; i < 2; ++i)
+  {
+    params.options[3] = (float)i;
+    if (!ldk_rhi_buffer_update(renderer->rhi, pass->ssao_params_buffer, 0,
+            sizeof(params), &params))
+      return false;
+    LDKRHIPassDesc desc = {0};
+    ldk_rhi_pass_desc_defaults(&desc);
+    desc.color_attachment_count = 1;
+    desc.color_attachments[0].texture = view->ssao_textures[i];
+    desc.color_attachments[0].load_op = LDK_RHI_LOAD_OP_CLEAR;
+    desc.color_attachments[0].store_op = LDK_RHI_STORE_OP_STORE;
+    desc.has_viewport = true;
+    desc.viewport.width = (float)(i == 0 ? width : view->width);
+    desc.viewport.height = (float)(i == 0 ? height : view->height);
+    desc.viewport.max_depth = 1.0f;
+    ldk_rhi_pass_begin(renderer->rhi, &desc);
+    ldk_rhi_pipeline_bind(renderer->rhi, pass->ssao_pipeline);
+    ldk_rhi_bindings_bind(renderer->rhi, view->ssao_bindings[i]);
+    ldk_rhi_vertex_buffer_bind(renderer->rhi, pass->vertex_buffer, 0);
+    LDKRHIDrawDesc draw = {0};
+    draw.vertex_count = 6;
+    ldk_rhi_draw(renderer->rhi, &draw);
+    ldk_rhi_pass_end(renderer->rhi);
+    LDKRendererFrameDomainStats* stats = s_renderer_frame_stats_for_view(renderer, view);
+    if (stats != NULL)
+      stats->draw_call_count += 1;
+  }
+  *out_texture = view->ssao_textures[1];
+  return true;
+}
+
 static bool s_renderer_bloom_draw(LDKRenderer* renderer,
-    LDKRendererView* view, LDKRHITexture* out_texture)
+    LDKRendererView* view, LDKRHITexture input_texture,
+    LDKRHITexture* out_texture)
 {
   if (renderer == NULL || view == NULL || out_texture == NULL)
   {
     return false;
   }
 
-  *out_texture = view->target.color_texture;
+  *out_texture = input_texture;
   if (!s_renderer_bloom_active(&view->post_processing))
   {
     return true;
@@ -1354,7 +1521,7 @@ static bool s_renderer_bloom_draw(LDKRenderer* renderer,
   if (view->target.color_format != LDK_RHI_FORMAT_RGBA16_FLOAT ||
       !s_renderer_post_process_bloom_textures_ensure(renderer, view) ||
       !s_renderer_post_process_bloom_bindings_ensure(renderer, view, 0,
-          view->target.color_texture) ||
+          input_texture) ||
       !s_renderer_post_process_bloom_bindings_ensure(renderer, view, 1,
           view->post_process_bloom_textures[0]) ||
       !s_renderer_post_process_bloom_bindings_ensure(renderer, view, 2,
@@ -1479,11 +1646,12 @@ static void s_renderer_post_process_fullscreen_draw(LDKRenderer* renderer,
 
 static bool s_renderer_post_process_color_draw(LDKRenderer* renderer,
     LDKRendererView* view, LDKRHITexture output_texture,
-    LDKRHITexture blurred_texture, LDKRHITexture bloom_texture,
+    LDKRHITexture input_texture, LDKRHITexture blurred_texture,
+    LDKRHITexture bloom_texture,
     bool apply_blur)
 {
   if (!s_renderer_post_process_bindings_ensure(
-          renderer, view, blurred_texture, bloom_texture))
+          renderer, view, input_texture, blurred_texture, bloom_texture))
   {
     return false;
   }
@@ -1640,13 +1808,16 @@ static bool s_renderer_post_process_draw(
 
   /* Bloom remains attached to the HDR scene before tonemapping, regardless
    * of blur order. It must not be extracted from dithered LDR pixels. */
-  LDKRHITexture bloom_texture = view->target.color_texture;
-  if (!s_renderer_bloom_draw(renderer, view, &bloom_texture))
+  LDKRHITexture scene_texture = view->target.color_texture;
+  if (!s_renderer_ssao_draw(renderer, view, &scene_texture))
+    return false;
+  LDKRHITexture bloom_texture = scene_texture;
+  if (!s_renderer_bloom_draw(renderer, view, scene_texture, &bloom_texture))
   {
     return false;
   }
 
-  LDKRHITexture blurred_texture = view->target.color_texture;
+  LDKRHITexture blurred_texture = scene_texture;
   if (s_renderer_blur_after_dither(&view->post_processing))
   {
     /* Stage color+retro exactly once. No in-place sampling: the staged LDR
@@ -1654,7 +1825,7 @@ static bool s_renderer_post_process_draw(
     if (!s_renderer_post_process_staging_texture_ensure(renderer, view) ||
         !s_renderer_post_process_color_draw(renderer, view,
             view->post_process_staging_texture,
-            view->target.color_texture, bloom_texture, false) ||
+            scene_texture, scene_texture, bloom_texture, false) ||
         !s_renderer_blur_draw(renderer, view,
             view->post_process_staging_texture, LDK_RHI_FORMAT_RGBA8_UNORM,
             &blurred_texture) ||
@@ -1668,10 +1839,10 @@ static bool s_renderer_post_process_draw(
   {
     /* Legacy order: preserve original post-process shader and blur focus
      * composition behavior, with no extra draws or intermediate targets. */
-    if (!s_renderer_blur_draw(renderer, view, view->target.color_texture,
+    if (!s_renderer_blur_draw(renderer, view, scene_texture,
             view->target.color_format, &blurred_texture) ||
         !s_renderer_post_process_color_draw(renderer, view,
-            view->post_process_texture, blurred_texture, bloom_texture,
+            view->post_process_texture, scene_texture, blurred_texture, bloom_texture,
             s_renderer_blur_active(&view->post_processing)))
     {
       return false;
@@ -1709,6 +1880,7 @@ bool ldk_renderer_view_post_processing_set(
           view->target.height != (i32)view->height ||
           view->target.color_format != scene_color_format))
   {
+    s_renderer_ssao_destroy(renderer, view);
     s_renderer_post_process_bindings_destroy(renderer, view);
     s_renderer_post_process_composite_bindings_destroy(renderer, view);
     s_renderer_post_process_blur_bindings_destroy(renderer, view);

@@ -36,6 +36,7 @@ extern "C" {
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.module.scenegraph
    */
+  //@function category=Hierarchy
   LDK_API bool ldk_scenegraph_set_parent(LDKEntity child_entity, LDKEntity parent_entity);
   /**
    * @brief Detach an entity from the scene graph.
@@ -43,6 +44,7 @@ extern "C" {
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.module.scenegraph
    */
+  //@function category=Hierarchy
   LDK_API bool ldk_scenegraph_detach(LDKEntity entity);
   /**
    * @brief Read the scene-graph parent of an entity.

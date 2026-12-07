@@ -414,6 +414,7 @@ extern "C"
     LDK_UI_ITEM_TAB_BAR = 17,
     LDK_UI_ITEM_RESIZE_HANDLE = 18,
     LDK_UI_ITEM_SLIDER_INPUT = 19,
+    LDK_UI_ITEM_GRAPH = 20,
   } LDKUIItemType;
 
   /** @group ldk.module.ui */
@@ -831,6 +832,7 @@ extern "C"
     bool has_next_min_size;
     bool has_next_weight;
     u32 root_item_count;
+    bool stable_next_item_id; /* Opt-in: use explicit ID scope, not item order. */
 
     LDKUITheme theme;
     LDKUIRenderData render_data;
@@ -1569,6 +1571,8 @@ extern "C"
    * @group ldk.module.ui
    */
   LDK_API void ldk_ui_horizontal_line(LDKUIContext *ctx);
+  /** Noninteractive progress indicator. Fraction is clamped to [0,1]. */
+  LDK_API void ldk_ui_progress_bar(LDKUIContext *ctx, float fraction);
   /**
    * @brief Draw and interact with a resize handle horizontal control.
    * @param ctx UI context used by this operation.

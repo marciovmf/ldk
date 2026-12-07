@@ -13,9 +13,14 @@
 #define game_editor_component_callback_function_get ldk_engine_generated_editor_component_callback_function_get
 #define game_editor_system_callback_function_get ldk_engine_generated_editor_system_callback_function_get
 
+#define game_function_metadata_count ldk_engine_generated_function_metadata_count
+#define game_function_metadata_get ldk_engine_generated_function_metadata_get
+
 #define LDK_COMPONENT_METADATA_IMPLEMENTATION
 #include <generated_engine_component_metadata.h>
 
+#undef game_function_metadata_count
+#undef game_function_metadata_get
 #undef game_component_metadata_count
 #undef game_component_metadata_get
 #undef game_system_metadata_count
@@ -79,3 +84,13 @@ LDK_API LDKEditorSystemCallbackFn ldk_engine_editor_system_callback_get(u32 inde
   return ldk_engine_generated_editor_system_callback_function_get(index);
 }
 #endif
+
+LDK_API u32 ldk_engine_function_metadata_count(void)
+{
+  return ldk_engine_generated_function_metadata_count();
+}
+
+LDK_API const LDKFunctionMeta *ldk_engine_function_metadata_get(u32 index)
+{
+  return ldk_engine_generated_function_metadata_get(index);
+}
