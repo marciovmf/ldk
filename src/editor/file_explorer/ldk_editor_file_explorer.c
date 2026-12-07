@@ -202,7 +202,7 @@ static const ProjectExplorerFileIcon s_project_explorer_file_icons[] = {
     {"fbx", LDK_EDITOR_ICON_OBJECT},
     {"gltf", LDK_EDITOR_ICON_OBJECT},
     {"glb", LDK_EDITOR_ICON_OBJECT},
-    {"box", LDK_EDITOR_ICON_FILE_TYPE_BOX},
+    {"box", LDK_EDITOR_ICON_BOX},
 };
 
 static LDKEditorIcon s_project_explorer_file_icon_get(const XFSPath *path)

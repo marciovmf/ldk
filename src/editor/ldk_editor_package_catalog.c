@@ -55,6 +55,9 @@ typedef struct LDKEditorPackageCatalogState
   char error[256];
   bool loaded;
   bool close_requested;
+  bool project_packages_expanded;
+  bool rules_help_expanded;
+  bool imported_packages_expanded;
 } LDKEditorPackageCatalogState;
 
 static LDKEditorPackageCatalogState s_package_catalog = {
@@ -485,6 +488,8 @@ static bool s_package_catalog_load(LDKEditorContext *editor)
   {
     s_package_catalog.selected = 0;
   }
+  s_package_catalog.project_packages_expanded = true;
+  s_package_catalog.imported_packages_expanded = true;
   s_package_catalog.loaded = true;
   return true;
 }
@@ -1657,6 +1662,152 @@ static void s_package_catalog_size_format(
   }
 }
 
+/* Use the editor's atlas and theme, just like the hierarchy and Inspector. */
+static LDKUIIcon s_package_catalog_icon(
+    LDKEditorContext *editor, LDKEditorIcon index)
+{
+  LDKUIIcon icon = {0};
+  icon.size = ldk_sizef(16.0f, 16.0f);
+  icon.texture =
+      ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
+  icon.color = editor->ui.theme.colors[LDK_UI_COLOR_ICON_TINT];
+  icon.uv = ldk_editor_icon_rects[index];
+  return icon;
+}
+
+static bool s_package_catalog_remove_button(LDKEditorContext *editor)
+{
+  LDKUIContext *ui = &editor->ui;
+  float size = LDK_UI_DEFAULT_CONTROL_HEIGHT;
+  ldk_ui_set_next_size(ui, ldk_ui_px(size), ldk_ui_px(size));
+  ldk_ui_set_next_weight(ui, 0.0f);
+  return ldk_ui_icon_button(ui,
+      s_package_catalog_icon(editor, LDK_EDITOR_ICON_DELETE), NULL);
+}
+
+/* Match Editor Settings: header actions are explicit-rectangle widgets,
+ * emitted after the area so they take precedence over its fold hit target. */
+static LDKUIRect s_package_catalog_header_action_rect(LDKUIRect *remaining,
+    float width, float height)
+{
+  LDKUIRect rect = *remaining;
+  rect.w = width < remaining->w ? width : remaining->w;
+  rect.h = height < remaining->h ? height : remaining->h;
+  rect.x += remaining->w - rect.w;
+  rect.y += (remaining->h - rect.h) * 0.5f;
+  remaining->w -= rect.w;
+  if (remaining->w > LDK_UI_DEFAULT_SPACING)
+    remaining->w -= LDK_UI_DEFAULT_SPACING;
+  else
+    remaining->w = 0.0f;
+  return rect;
+}
+
+static LDKUIRect s_package_catalog_header_actions_begin(LDKUIContext *ui)
+{
+  LDKUIRect rect = ldk_ui_area_header_rect(ui);
+  rect.w = rect.w > LDK_UI_DEFAULT_PADDING
+      ? rect.w - LDK_UI_DEFAULT_PADDING : 0.0f;
+  return rect;
+}
+
+static bool s_package_catalog_header_button(LDKUIContext *ui,
+    LDKUIRect *remaining, LDKUIId id, const char *label, bool disabled)
+{
+  LDKUIRect rect = s_package_catalog_header_action_rect(remaining,
+      ldk_ttf_measure_text_cstr(ui->font, label).w + 16.0f,
+      LDK_UI_DEFAULT_CONTROL_HEIGHT);
+  if (rect.w <= 0.0f || rect.h <= 0.0f)
+    return false;
+  ldk_ui_set_next_disabled(ui, disabled);
+  return ldk_ui_widget_button_flat(ui, id, label, rect);
+}
+
+static bool s_package_catalog_header_remove_button(LDKEditorContext *editor,
+    LDKUIRect *remaining, LDKUIId id)
+{
+  LDKUIRect rect = s_package_catalog_header_action_rect(remaining,
+      LDK_UI_DEFAULT_CONTROL_HEIGHT, LDK_UI_DEFAULT_CONTROL_HEIGHT);
+  if (rect.w <= 0.0f || rect.h <= 0.0f)
+    return false;
+  return ldk_ui_widget_icon_button_flat(&editor->ui, id,
+      s_package_catalog_icon(editor, LDK_EDITOR_ICON_DELETE), NULL, rect);
+}
+
+/* Give input rows a fixed height rather than sharing the area's spare
+ * vertical space. Account for the user's chosen editor font size as well. */
+static float s_package_catalog_input_row_height(LDKUIContext *ui)
+{
+  float height = ldk_ttf_measure_text_cstr(ui->font, "Ag").h + 8.0f;
+  return height > LDK_UI_DEFAULT_CONTROL_HEIGHT
+      ? height : LDK_UI_DEFAULT_CONTROL_HEIGHT;
+}
+
+static void s_package_catalog_secondary_label(LDKUIContext *ui,
+    const char *label)
+{
+  /* The icon-label widget supports the theme's subdued text color. */
+  ldk_ui_set_next_disabled(ui, true);
+  ldk_ui_icon_label(ui, (LDKUIIcon){0}, label);
+}
+
+static void s_package_catalog_section_spacing(LDKUIContext *ui)
+{
+  /* Match the spacing between areas in Editor Settings. */
+  ldk_ui_set_next_height(ui, ldk_ui_px(0.0f));
+  ldk_ui_spacer(ui);
+}
+
+static bool s_package_catalog_drop_released(LDKUIContext *ui,
+    bool editable, LDKUIRect rect)
+{
+  if (!editable || !ui->mouse || !ui->active_id || !ui->current_window ||
+      ui->hovered_window_id != ui->current_window->id ||
+      ui->active_window_id == ui->current_window->id ||
+      !ldk_os_mouse_button_up(
+          (LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT))
+  {
+    return false;
+  }
+  LDKPoint cursor = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
+  return ldk_rectf_contains(&rect, (float)cursor.x, (float)cursor.y) &&
+      ldk_rectf_contains(&ui->clip_rect, (float)cursor.x, (float)cursor.y);
+}
+
+/* Dropping on a rule replaces that rule, rather than appending to the
+ * package as a drop on its header does. */
+static void s_package_catalog_rule_drop(LDKEditorContext *editor,
+    u32 package_index, LDKEditorPackageRule *rule)
+{
+  u32 type = 0;
+  XSmallstr payload = {0};
+  if (!ldk_ui_drag_n_drop_payload_get_and_remove(&type, &payload) ||
+      type != LDK_EDITOR_DRAG_N_DROP_PAYLOAD_FILE_PATH)
+  {
+    return;
+  }
+
+  XFSPath path = {0};
+  XSmallstr replacement = {0};
+  x_fs_path_set(&path, payload.buf);
+  bool is_directory = x_fs_path_is_directory(&path);
+  if (!is_directory && !x_fs_path_is_file(&path))
+  {
+    s_package_catalog_error_set("Dropped path no longer exists.");
+    return;
+  }
+  if (!s_package_catalog_path_rule(editor, &path, is_directory, &replacement))
+  {
+    s_package_catalog_error_set(
+        "Only files and folders inside the project runtree can be packaged.");
+    return;
+  }
+
+  rule->text = replacement;
+  s_package_catalog.selected = package_index;
+  s_package_catalog.error[0] = 0;
+}
+
 static void s_package_catalog_build_info_show(
     LDKEditorContext *editor, const LDKEditorPackageDefinition *definition)
 {
@@ -1674,7 +1825,7 @@ static void s_package_catalog_build_info_show(
       !x_fs_path_is_file(&path) ||
       !x_fs_file_stat(path.buf, &stat))
   {
-    ldk_ui_label(&editor->ui, "Never built");
+    s_package_catalog_secondary_label(&editor->ui, "Never built");
     return;
   }
 
@@ -1700,7 +1851,7 @@ static void s_package_catalog_build_info_show(
   snprintf(label, sizeof(label), "Last build: %s  |  %u files  |  %s",
       date_text, count, size_text);
   ldk_package_close(package);
-  ldk_ui_label(&editor->ui, label);
+  s_package_catalog_secondary_label(&editor->ui, label);
   if (guid_count != count)
     ldk_ui_label(&editor->ui, "Missing GUIDs: rebuild with the updated box tool.");
 }
@@ -1744,205 +1895,279 @@ void ldki_editor_package_catalog_show(LDKEditor *instance, void *data)
 
   ldk_ui_begin_disabled(ui, !editable);
 
-  ldk_ui_set_next_weight(ui, 0.0f);
-  ldk_ui_begin_horizontal(ui);
-  u32 package_input_result = ldk_ui_input_box(ui,
-      s_package_catalog.package_input,
-      (u32)sizeof(s_package_catalog.package_input));
-  ldk_ui_set_next_weight(ui, 0.0f);
-  bool add_package = ldk_ui_button(ui, "Add Package") ||
-                     (package_input_result & LDK_UI_INPUT_BOX_COMMITTED) != 0;
-  ldk_ui_set_next_weight(ui, 0.0f);
-  bool build_all = ldk_ui_button(ui, "BUILD ALL");
-  ldk_ui_end_horizontal(ui);
-
-  if (add_package)
-  {
-    s_package_catalog_package_add();
-  }
-  if (build_all && x_array_count(s_package_catalog.packages) > 0)
-  {
-    s_package_catalog_build_request(editor, -1);
-  }
-
-  ldk_ui_set_next_weight(ui, 0.0f);
-  ldk_ui_label(ui,
-      "Rules: * matches within a directory  |  ** matches recursively  |  ! excludes a path");
+  /* Capture the window content bounds before entering the scrollview or
+   * any fold: neither the button nor the nested layout anchors the popup. */
+  const LDKUIRect catalog_content_rect = ui->current_layout->content_rect;
 
   s_package_catalog.scroll = ldk_ui_begin_scrollview(
       ui, s_package_catalog.scroll,
       LDK_UI_SCROLL_VERTICAL | LDK_UI_SCROLL_IF_NEEDED);
 
-  for (u32 package_i = 0;
-       package_i < x_array_count(s_package_catalog.packages); ++package_i)
+  s_package_catalog.project_packages_expanded = ldk_ui_begin_area(
+      ui, "Project Packages", s_package_catalog.project_packages_expanded);
+  LDKUIRect project_actions = s_package_catalog_header_actions_begin(ui);
+  bool build_all = s_package_catalog_header_button(ui, &project_actions,
+      0x504b4241u, "Build All",
+      x_array_count(s_package_catalog.packages) == 0);
+  if (s_package_catalog_header_button(ui, &project_actions,
+          0x504b484cu, "?", false))
   {
-    LDKEditorPackageDefinition *package =
-        x_array_get(s_package_catalog.packages, package_i);
+    s_package_catalog.rules_help_expanded =
+        !s_package_catalog.rules_help_expanded;
+  }
+  if (build_all && x_array_count(s_package_catalog.packages) > 0)
+  {
+    s_package_catalog_build_request(editor, -1);
+  }
+  if (s_package_catalog.project_packages_expanded)
+  {
+    if (s_package_catalog.rules_help_expanded)
+    {
+      ldk_ui_label(ui, "* matches within a directory");
+      ldk_ui_label(ui, "** matches recursively");
+      ldk_ui_label(ui, "! excludes a path");
+    }
 
-    ldk_ui_push_id_u32(ui, package_i);
+    ldk_ui_set_next_height(ui, ldk_ui_px(s_package_catalog_input_row_height(ui)));
     ldk_ui_begin_horizontal(ui);
     ldk_ui_set_next_weight(ui, 1.0f);
-    u32 tree_result = ldk_ui_tree_node_ex(ui, package->name.buf,
-        (LDKUIIcon){0}, package->expanded, 0,
-        LDK_UI_TREE_NODE_NONE);
-    LDKUIRect package_rect = ldk_ui_last_bounding_rect(ui);
-    if (tree_result & LDK_UI_TREE_NODE_RESULT_TOGGLED)
-    {
-      package->expanded = !package->expanded;
-    }
-    if (tree_result & LDK_UI_TREE_NODE_RESULT_CLICKED)
-    {
-      s_package_catalog.selected = package_i;
-    }
-
-    ldk_ui_set_next_width(ui, ldk_ui_px(72.0f));
-    if (ldk_ui_button(ui, "BUILD"))
-    {
-      s_package_catalog_build_request(editor, (i32)package_i);
-    }
-
-    ldk_ui_set_next_width(ui, ldk_ui_px(72.0f));
-    if (ldk_ui_button(ui, "+ Rule"))
-    {
-      LDKEditorPackageRule rule = {0};
-      x_smallstr_from_cstr(&rule.text, "assets/**");
-      if (x_array_add(package->rules, &rule) == 0)
-      {
-        package->expanded = true;
-        s_package_catalog.selected = package_i;
-      }
-      else
-      {
-        s_package_catalog_error_set("Could not add package rule.");
-      }
-    }
-
-    ldk_ui_set_next_width(ui, ldk_ui_px(72.0f));
-    if (ldk_ui_button(ui, "Delete"))
-    {
-      action = ACTION_REMOVE_PACKAGE;
-      action_package = package_i;
-    }
+    u32 package_input_result = ldk_ui_input_box(ui,
+        s_package_catalog.package_input,
+        (u32)sizeof(s_package_catalog.package_input));
+    ldk_ui_set_next_weight(ui, 0.0f);
+    bool add_package = ldk_ui_button(ui, "Add Package") ||
+        (package_input_result & LDK_UI_INPUT_BOX_COMMITTED) != 0;
     ldk_ui_end_horizontal(ui);
 
-    if (editable && ui->mouse && ui->active_id && ui->current_window &&
-        ui->hovered_window_id == ui->current_window->id &&
-        ldk_os_mouse_button_up(
-            (LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT))
+    if (add_package)
     {
-      LDKPoint cursor = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
-      if (ldk_rectf_contains(&package_rect, (float)cursor.x, (float)cursor.y) &&
-          ldk_rectf_contains(
-              &ui->clip_rect, (float)cursor.x, (float)cursor.y))
+      s_package_catalog_package_add();
+    }
+    if (x_array_count(s_package_catalog.packages) == 0)
+    {
+      s_package_catalog_secondary_label(ui, "No project packages.");
+    }
+
+    for (u32 package_i = 0;
+         package_i < x_array_count(s_package_catalog.packages); ++package_i)
+    {
+      LDKEditorPackageDefinition *package =
+          x_array_get(s_package_catalog.packages, package_i);
+
+      ldk_ui_push_id_cstr(ui, package->name.buf);
+      bool was_expanded = package->expanded;
+      package->expanded = ldk_ui_begin_area(ui, package->name.buf,
+          package->expanded);
+      LDKUIRect package_rect = ldk_ui_area_header_rect(ui);
+      if (package->expanded != was_expanded)
+      {
+        s_package_catalog.selected = package_i;
+      }
+
+      /* Preserve the File Explorer drop target even for collapsed packages. */
+      if (s_package_catalog_drop_released(ui, editable, package_rect))
       {
         s_package_catalog.selected = package_i;
         s_package_catalog_drop(editor);
       }
-    }
 
-    if (package->expanded)
-    {
-      for (u32 rule_i = 0; rule_i < x_array_count(package->rules); ++rule_i)
+      LDKUIRect package_actions = s_package_catalog_header_actions_begin(ui);
+      if (s_package_catalog_header_remove_button(editor, &package_actions,
+              0x504b0001u + 2u * package_i))
       {
-        LDKEditorPackageRule *rule = x_array_get(package->rules, rule_i);
-        ldk_ui_push_id_u32(ui, rule_i);
-        ldk_ui_begin_horizontal(ui);
-        ldk_ui_input_box(ui, rule->text.buf, (u32)sizeof(rule->text.buf));
-        rule->text.length = (u32)strlen(rule->text.buf);
-        ldk_ui_set_next_width(ui, ldk_ui_px(72.0f));
-        if (ldk_ui_button(ui, "Delete"))
-        {
-          action = ACTION_REMOVE_RULE;
-          action_package = package_i;
-          action_rule = rule_i;
-        }
-        ldk_ui_end_horizontal(ui);
-        ldk_ui_pop_id(ui);
+        action = ACTION_REMOVE_PACKAGE;
+        action_package = package_i;
+      }
+      if (s_package_catalog_header_button(ui, &package_actions,
+              0x504b0002u + 2u * package_i, "Build", false))
+      {
+        s_package_catalog_build_request(editor, (i32)package_i);
       }
 
-        ldk_ui_begin_horizontal(ui);
-        ldk_ui_spacer(ui);
+      if (package->expanded)
+      {
         s_package_catalog_build_info_show(editor, package);
-        ldk_ui_spacer(ui);
+        ldk_ui_horizontal_line(ui);
+
+        ldk_ui_begin_horizontal(ui);
+        ldk_ui_set_next_weight(ui, 1.0f);
+        ldk_ui_label(ui, "Rules");
+        ldk_ui_set_next_weight(ui, 0.0f);
+        if (ldk_ui_button(ui, "+ Add rule"))
+        {
+          LDKEditorPackageRule rule = {0};
+          x_smallstr_from_cstr(&rule.text, "assets/**");
+          if (x_array_add(package->rules, &rule) == 0)
+          {
+            s_package_catalog.selected = package_i;
+          }
+          else
+          {
+            s_package_catalog_error_set("Could not add package rule.");
+          }
+        }
         ldk_ui_end_horizontal(ui);
+
+        if (x_array_count(package->rules) == 0)
+        {
+          s_package_catalog_secondary_label(ui, "No rules. Drop files or folders on the header.");
+        }
+
+        for (u32 rule_i = 0; rule_i < x_array_count(package->rules); ++rule_i)
+        {
+          LDKEditorPackageRule *rule = x_array_get(package->rules, rule_i);
+          ldk_ui_push_id_u32(ui, rule_i + 1u);
+          ldk_ui_set_next_height(ui,
+              ldk_ui_px(s_package_catalog_input_row_height(ui)));
+          ldk_ui_begin_horizontal(ui);
+          ldk_ui_set_next_weight(ui, 1.0f);
+          ldk_ui_input_box(ui, rule->text.buf, (u32)sizeof(rule->text.buf));
+          rule->text.length = (u32)strlen(rule->text.buf);
+          LDKUIRect rule_rect = ldk_ui_last_bounding_rect(ui);
+          if (s_package_catalog_drop_released(ui, editable, rule_rect))
+          {
+            s_package_catalog_rule_drop(editor, package_i, rule);
+          }
+          if (s_package_catalog_remove_button(editor))
+          {
+            action = ACTION_REMOVE_RULE;
+            action_package = package_i;
+            action_rule = rule_i;
+          }
+          ldk_ui_end_horizontal(ui);
+          ldk_ui_pop_id(ui);
+        }
+      }
+
+      ldk_ui_end_area(ui);
+      ldk_ui_pop_id(ui);
+      if (package_i + 1u < x_array_count(s_package_catalog.packages))
+      {
+        s_package_catalog_section_spacing(ui);
+      }
     }
-
-    ldk_ui_spacer(ui);
-    ldk_ui_horizontal_line(ui);
-    ldk_ui_pop_id(ui);
   }
+  ldk_ui_end_area(ui);
 
-  ldk_ui_horizontal_line(ui);
-  ldk_ui_begin_horizontal(ui);
-  ldk_ui_set_next_weight(ui, 1.0f);
-  ldk_ui_label(ui, "Imported Packages");
-  ldk_ui_set_next_width(ui, ldk_ui_px(88.0f));
-  bool import_package = ldk_ui_button(ui, "Import");
-  ldk_ui_set_next_width(ui, ldk_ui_px(144.0f));
-  bool import_engine_package = ldk_ui_button(ui, "Import from engine");
-  ldk_ui_end_horizontal(ui);
-
-  ldk_ui_label(ui, "Drop .box files from File Explorer here");
-  LDKUIRect import_drop_rect = ldk_ui_last_bounding_rect(ui);
-  if (editable && ui->mouse && ui->active_id && ui->current_window &&
-      ui->hovered_window_id == ui->current_window->id &&
-      ldk_os_mouse_button_up(
-          (LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT))
-  {
-    LDKPoint cursor = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
-    if (ldk_rectf_contains(
-            &import_drop_rect, (float)cursor.x, (float)cursor.y) &&
-        ldk_rectf_contains(
-            &ui->clip_rect, (float)cursor.x, (float)cursor.y))
-    {
-      s_package_catalog_import_drop(editor);
-    }
-  }
-
+  s_package_catalog_section_spacing(ui);
+  s_package_catalog.imported_packages_expanded = ldk_ui_begin_area(
+      ui, "Imported Packages", s_package_catalog.imported_packages_expanded);
+  const LDKUIRect import_header_rect = ldk_ui_area_header_rect(ui);
+  LDKUIRect import_actions = s_package_catalog_header_actions_begin(ui);
+  bool import_engine_package = s_package_catalog_header_button(ui,
+      &import_actions, 0x504b4945u, "From Engine", false);
+  bool import_package = s_package_catalog_header_button(ui,
+      &import_actions, 0x504b494du, "Import", false);
   if (import_package)
   {
     s_package_catalog_import_dialog(editor);
   }
-  if (import_engine_package &&
-      s_package_catalog_engine_packages_scan(editor))
+  if ((import_engine_package && s_package_catalog_engine_packages_scan(editor)) ||
+      ldk_ui_popup_is_open(ui, LDK_EDITOR_PACKAGE_IMPORT_POPUP_ID))
   {
-    ldk_ui_open_popup(ui, LDK_EDITOR_PACKAGE_IMPORT_POPUP_ID);
+    /* Keep the popup aligned with the catalog, including after resizing.
+     * Only the vertical placement follows the section header. */
+    const LDKUIPoint popup_position = {catalog_content_rect.x,
+        import_header_rect.y + import_header_rect.h};
+    ldk_ui_open_popup_at(ui, LDK_EDITOR_PACKAGE_IMPORT_POPUP_ID,
+        popup_position);
   }
 
-  float import_popup_width = ui->current_layout->content_rect.w >
-          LDK_UI_DEFAULT_PADDING * 2.0f
-      ? ui->current_layout->content_rect.w - LDK_UI_DEFAULT_PADDING * 2.0f
-      : 0.0f;
-  s_package_catalog_engine_packages_popup(editor, ui, import_popup_width);
-
-  for (u32 import_i = 0;
-       import_i < x_array_count(s_package_catalog.imports); ++import_i)
+  if (s_package_catalog.imported_packages_expanded)
   {
-    LDKEditorPackageImport *import =
-        x_array_get(s_package_catalog.imports, import_i);
-    ldk_ui_push_id_u32(ui, 0x80000000u | import_i);
-    ldk_ui_begin_horizontal(ui);
-    ldk_ui_set_next_weight(ui, 1.0f);
-    ldk_ui_label(ui, import->path.buf);
-    ldk_ui_set_next_weight(ui, 0.0f);
-    import->distribute = ldk_ui_toggle(ui, import->distribute);
-    ldk_ui_set_next_width(ui, ldk_ui_px(72.0f));
-    ldk_ui_label(ui, "Distribute");
-    ldk_ui_set_next_width(ui, ldk_ui_px(72.0f));
-    if (ldk_ui_button(ui, "Delete"))
+    float distribute_width = ldk_ttf_measure_text_cstr(ui->font,
+        "Distribute").w + 8.0f;
+    if (distribute_width < LDK_UI_DEFAULT_CONTROL_HEIGHT)
     {
-      action = ACTION_REMOVE_IMPORT;
-      action_import = import_i;
+      distribute_width = LDK_UI_DEFAULT_CONTROL_HEIGHT;
     }
-    ldk_ui_end_horizontal(ui);
-    ldk_ui_pop_id(ui);
+
+    if (x_array_count(s_package_catalog.imports) > 0)
+    {
+      ldk_ui_begin_horizontal(ui);
+      ldk_ui_set_next_weight(ui, 1.0f);
+      s_package_catalog_secondary_label(ui, "Package");
+      ldk_ui_set_next_width(ui, ldk_ui_px(distribute_width));
+      ldk_ui_set_next_weight(ui, 0.0f);
+      s_package_catalog_secondary_label(ui, "Distribute");
+      ldk_ui_set_next_width(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+      ldk_ui_set_next_weight(ui, 0.0f);
+      ldk_ui_spacer(ui);
+      ldk_ui_end_horizontal(ui);
+      ldk_ui_horizontal_line(ui);
+    }
+    else
+    {
+      s_package_catalog_secondary_label(ui, "No imported packages.");
+    }
+
+    for (u32 import_i = 0;
+         import_i < x_array_count(s_package_catalog.imports); ++import_i)
+    {
+      LDKEditorPackageImport *import =
+          x_array_get(s_package_catalog.imports, import_i);
+      ldk_ui_push_id_u32(ui, 0x80000000u | import_i);
+      ldk_ui_begin_horizontal(ui);
+      ldk_ui_set_next_weight(ui, 1.0f);
+      ldk_ui_icon_label(ui,
+          s_package_catalog_icon(editor, LDK_EDITOR_ICON_BOX),
+          import->path.buf);
+      ldk_ui_set_next_width(ui, ldk_ui_px(distribute_width));
+      ldk_ui_set_next_weight(ui, 0.0f);
+      ldk_ui_begin_horizontal(ui);
+      ldk_ui_set_padding(ui, 0.0f);
+      ldk_ui_spacer(ui);
+      ldk_ui_set_next_size(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT),
+          ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+      ldk_ui_set_next_weight(ui, 0.0f);
+      import->distribute = ldk_ui_toggle(ui, import->distribute);
+      ldk_ui_spacer(ui);
+      ldk_ui_end_horizontal(ui);
+      if (s_package_catalog_remove_button(editor))
+      {
+        action = ACTION_REMOVE_IMPORT;
+        action_import = import_i;
+      }
+      ldk_ui_end_horizontal(ui);
+      ldk_ui_pop_id(ui);
+    }
+
+    /* The drop target is also a shortcut to the existing import dialog. */
+    ldk_ui_set_next_weight(ui, 0.0f);
+    bool import_drop_clicked = ldk_ui_button(ui, "Drop .box files here or browse...");
+    LDKUIRect import_drop_rect = ldk_ui_last_bounding_rect(ui);
+    if (s_package_catalog_drop_released(ui, editable, import_drop_rect))
+    {
+      s_package_catalog_import_drop(editor);
+    }
+    else if (import_drop_clicked)
+    {
+      s_package_catalog_import_dialog(editor);
+    }
   }
+  ldk_ui_end_area(ui);
 
   ldk_ui_end_scrollview(ui);
 
-  if (action == ACTION_REMOVE_PACKAGE)
+  /* Popup layouts add their own padding on both sides. */
+  float import_popup_width = catalog_content_rect.w >
+          LDK_UI_DEFAULT_PADDING * 2.0f
+      ? catalog_content_rect.w - LDK_UI_DEFAULT_PADDING * 2.0f
+      : 0.0f;
+  s_package_catalog_engine_packages_popup(editor, ui, import_popup_width);
+
+  if (action == ACTION_REMOVE_PACKAGE && editable &&
+      action_package < x_array_count(s_package_catalog.packages))
   {
-    s_package_catalog_package_remove(action_package);
+    const LDKEditorPackageDefinition *package =
+        x_array_get(s_package_catalog.packages, action_package);
+    char message[X_SMALLSTR_MAX_LENGTH + 128];
+    snprintf(message, sizeof(message),
+        "Remove '%s' and its rules from the package catalog?", package->name.buf);
+    if (ldk_os_dialog_show_yes_no(editor->window, "Remove package?", message))
+    {
+      s_package_catalog_package_remove(action_package);
+    }
   }
   else if (action == ACTION_REMOVE_RULE)
   {
@@ -1951,7 +2176,16 @@ void ldki_editor_package_catalog_show(LDKEditor *instance, void *data)
   else if (action == ACTION_REMOVE_IMPORT && s_package_catalog.imports &&
            action_import < x_array_count(s_package_catalog.imports))
   {
-    x_array_delete_at(s_package_catalog.imports, action_import);
+    const LDKEditorPackageImport *import =
+        x_array_get(s_package_catalog.imports, action_import);
+    char message[X_SMALLSTR_MAX_LENGTH + 128];
+    snprintf(message, sizeof(message),
+        "Remove '%s' from the project imports?", import->path.buf);
+    if (ldk_os_dialog_show_yes_no(editor->window, "Remove imported package?",
+            message))
+    {
+      x_array_delete_at(s_package_catalog.imports, action_import);
+    }
   }
 
   if (s_package_catalog.error[0])
