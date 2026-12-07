@@ -29,6 +29,7 @@ extern "C"
     bool output;
     float widget_width; /* optional inline input widget, in graph units */
     bool execution; /* Semantic execution pin, independent of color. */
+    bool primary_execution; /* Default forward flow output, independent of label. */
   } LDKUIGraphPin;
 
   typedef struct LDKUIGraphNode
@@ -86,6 +87,10 @@ extern "C"
     u32 last_frame;
     bool box_selection; /* True when selected flags define the selection. */
     LDKUIPoint box_origin;
+    u32 node_press_id;
+    u32 node_click_id;
+    u64 node_click_ticks;
+    LDKUIPoint node_click_position;
     u32 branch_click_node;
     u32 branch_last_click_node;
     u64 branch_last_click_ticks;

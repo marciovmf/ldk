@@ -26,7 +26,7 @@
 
 static const LDKUIGraphPin s_start_pins[] = {
     {.id = LDK_SCRIPT_PIN_EXEC_OUT, .label = "Exec",
-        .color = S_SCHEMATICS_EXEC_COLOR, .output = true, .execution = true},
+        .color = S_SCHEMATICS_EXEC_COLOR, .output = true, .execution = true, .primary_execution = true},
 };
 static const LDKUIGraphPin s_float_pins[] = {
     {LDK_SCRIPT_PIN_FLOAT_OUT, "Value", S_SCHEMATICS_FLOAT_COLOR, true},
@@ -43,7 +43,7 @@ static const LDKUIGraphPin s_print_pins[] = {
     {.id = LDK_SCRIPT_PIN_EXEC_IN, .label = "Exec",
         .color = S_SCHEMATICS_EXEC_COLOR, .execution = true},
     {.id = LDK_SCRIPT_PIN_EXEC_OUT, .label = "Then",
-        .color = S_SCHEMATICS_EXEC_COLOR, .output = true, .execution = true},
+        .color = S_SCHEMATICS_EXEC_COLOR, .output = true, .execution = true, .primary_execution = true},
     {LDK_SCRIPT_PIN_FLOAT_A, "Value", S_SCHEMATICS_FLOAT_COLOR, false},
 };
 
@@ -721,7 +721,8 @@ static void s_editor_schematics_function_pin(LDKEditorSchematics *graph, u32 ind
         s_editor_schematics_type_name(type));
   graph->function_pins[index][p] = (LDKUIGraphPin){.id = id, .label = label,
       .color = s_editor_schematics_type_color(type), .output = output,
-      .execution = type == LDK_FIELD_VOID};
+      .execution = type == LDK_FIELD_VOID,
+      .primary_execution = output && type == LDK_FIELD_VOID && id == LDK_SCRIPT_PIN_EXEC_OUT};
   if (!output && !s_editor_schematics_pin_connected(graph, node->id, id))
     graph->function_pins[index][p].widget_width = s_editor_schematics_widget_width(type);
 }
