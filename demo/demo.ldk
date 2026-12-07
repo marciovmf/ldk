@@ -125,6 +125,7 @@ b3270e4074934ad693aa2c6a9c47f1af=asset/dungeon/textures/passage_arch_alpha.png
 b981ad736c8348f2801c853bb478da1f=asset/textures/container2_specular.png
 c27814d2491f43e996afd7852db83567=material/tree_leaves.material
 c3c7030459b44521a1d7246a3b64d653=asset/textures/water/water_noise.png
+c556e54bb4894b9ca1a727135f67a2e3=assets/skybox/sky_06.skybox
 d03ab81bb3d742308b2101a7f64bf1d1=test.script
 d0d925a271be42a19505d1cb28acbfe0=asset/textures/water/voronoise_3.png
 d66384e3cacf4e929156bd8d9dd640e4=asset/textures/particle/transparent/light_03.png

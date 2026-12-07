@@ -696,6 +696,7 @@
 "  vec4 u_shadow_params;\n"\
 "  vec4 u_fog_color;\n"\
 "  vec4 u_fog_params;\n"\
+"  vec4 u_environment_params;\n"\
 "};\n"
 
 #define LDK_GL33_FOG_APPLY_GLSL "vec3 ldk_apply_fog(vec3 color)\n"\
@@ -710,6 +711,7 @@
 
 #define LDK_GL33_LIGHTING_GLSL LDK_GL33_MESH_FOG_GLSL \
   "uniform sampler2D LDK_TEXTURE_5;\n"                                         \
+  "uniform samplerCube LDK_TEXTURE_14;\n" \
   "float ldk_shadow_visibility(vec3 n, vec3 to_light)\n"                       \
   "{\n"                                                                        \
   "  vec4 clip = u_shadow_view_projection * vec4(v_world_position, 1.0);\n"    \
@@ -750,6 +752,22 @@
   "      u_ambient_sky.rgb, sky_weight);\n"                                     \
   "  diffuse = ambient_color * u_ambient_sky.a * ao * (1.0 - metallic);\n" \
   "  specular = vec3(0.0);\n"                                                  \
+  "  if (u_environment_params.x > 0.0 && ndotv > 0.0 &&\n" \
+  "      (specular_strength > 0.0 || metallic > 0.0))\n" \
+  "  {\n" \
+  "    vec3 reflected = reflect(-view_direction, n);\n" \
+  "    vec3 dielectric_f0 = vec3(0.04);\n" \
+  "    vec3 metal_f0 = clamp(albedo, 0.0, 1.0);\n" \
+  "    float grazing = pow(1.0 - ndotv, 5.0);\n" \
+  "    vec3 dielectric_f = mix(dielectric_f0,\n" \
+  "        max(vec3(1.0 - roughness), dielectric_f0), grazing);\n" \
+  "    vec3 metal_f = mix(metal_f0,\n" \
+  "        max(vec3(1.0 - roughness), metal_f0), grazing);\n" \
+  "    vec3 reflectance = mix(dielectric_f * specular_strength, metal_f, metallic);\n" \
+  "    vec3 radiance = textureLod(LDK_TEXTURE_14, reflected,\n" \
+  "        roughness * u_environment_params.y).rgb;\n" \
+  "    specular += radiance * reflectance * u_environment_params.x * ao;\n" \
+  "  }\n" \
   "  for (int i = 0; i < min(u_light_count.x, 16); ++i)\n"                     \
   "  {\n"                                                                      \
   "    LDKLight light = u_lights[i];\n"                                        \
@@ -1853,7 +1871,7 @@
   "void main()\n" \
   "{\n" \
   "  vec3 direction = normalize(v_direction);\n" \
-  "  out_color = texture(LDK_TEXTURE_1, direction);\n" \
+  "  out_color = textureLod(LDK_TEXTURE_1, direction, 0.0);\n" \
   "  float horizon = 1.0 - smoothstep(0.0, 0.16, abs(direction.y));\n" \
   "  float fog_enabled = step(0.000001, u_fog_params.y);\n" \
   "  out_color.rgb = mix(out_color.rgb, u_fog_color.rgb,\n" \

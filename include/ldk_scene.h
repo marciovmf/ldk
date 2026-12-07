@@ -61,6 +61,8 @@ typedef struct LDKSceneProperties
   float fog_start;
   u32 script_count;
   LDKAssetPath scripts[LDK_SCENE_SCRIPT_CAPACITY]; // Ordered script asset references.
+  LDKAssetPath environment_map;
+  float environment_intensity;
 } LDKSceneProperties;
 
 /** @group ldk.scene */

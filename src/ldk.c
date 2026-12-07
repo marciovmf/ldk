@@ -66,6 +66,12 @@ struct LDKRoot
   LDKFontInstance *game_ui_font_instance;
   LDKRHIContext rhi;
   LDKRenderer renderer;
+  LDKAssetPath environment_path;
+  u64 environment_source_revision;
+  u64 environment_registry_revision;
+  LDKAssetSkybox environment_asset;
+  u64 environment_asset_revision;
+  LDKResourceSkybox environment_resource;
   XLogger logger;
   i32 exit_code;
   bool running;
@@ -142,6 +148,56 @@ static void s_camera_skybox_runtime_sync(LDKRoot *e, LDKCamera *camera)
   }
 }
 
+
+static void s_environment_sync(LDKRoot *e, const LDKSceneProperties *properties)
+{
+  const LDKAssetPath *path = &properties->environment_map;
+  if (strcmp(e->environment_path.buf, path->buf) ||
+      e->environment_source_revision != e->asset_source.revision ||
+      e->environment_registry_revision != e->asset_source.registry_revision)
+  {
+    ldk_renderer_skybox_destroy(&e->renderer, e->environment_resource);
+    e->environment_resource = ldk_renderer_skybox_null();
+    e->environment_asset_revision = 0;
+    e->environment_asset = ldk_asset_skybox_null();
+    e->environment_path = *path;
+    e->environment_source_revision = e->asset_source.revision;
+    e->environment_registry_revision = e->asset_source.registry_revision;
+    LDKAssetPath resolved;
+    if (path->length && ldk_asset_source_reference_resolve(
+            &e->asset_source, path->buf, &resolved))
+    {
+      LDKSkyboxIOContext context = {0};
+      context.assets = &e->asset_manager;
+      e->environment_asset = ldk_asset_manager_skybox_load_shared(
+          &context, resolved.buf, NULL);
+    }
+    if (path->length && x_handle_is_null(e->environment_asset.h))
+    {
+      ldk_log_warning("Cannot load environment map '%s'. Reflections disabled.\n",
+          path->buf);
+    }
+  }
+  const LDKAssetSkyboxData *data = path->length &&
+      !x_handle_is_null(e->environment_asset.h)
+      ? ldk_asset_manager_skybox_get_const(&e->asset_manager, e->environment_asset)
+      : NULL;
+  if (data && (!ldk_renderer_skybox_is_valid(&e->renderer, e->environment_resource) ||
+                  data->revision != e->environment_asset_revision))
+  {
+    ldk_renderer_skybox_destroy(&e->renderer, e->environment_resource);
+    e->environment_resource = ldk_renderer_skybox_create(
+        &e->renderer, &e->asset_manager, &data->descriptor);
+    e->environment_asset_revision = data->revision;
+  }
+  if (!data)
+  {
+    ldk_renderer_skybox_destroy(&e->renderer, e->environment_resource);
+    e->environment_resource = ldk_renderer_skybox_null();
+  }
+  ldk_renderer_environment_set(&e->renderer, e->environment_resource,
+      properties->environment_intensity);
+}
 
 static LDKRoot g_engine;
 static bool g_engine_initialized = false;
@@ -2156,6 +2212,7 @@ void ldk_engine_frame(void)
 
     if (scene_properties)
     {
+      s_environment_sync(e, scene_properties);
       ldk_renderer_ambient_light_set(&e->renderer,
           scene_properties->ambient_sky_color,
           scene_properties->ambient_ground_color,

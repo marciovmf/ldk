@@ -3327,6 +3327,39 @@ static int test_script_timer_reschedule(void)
   return 0;
 }
 
+static int test_scene_environment_properties(void)
+{
+  LDKSceneProperties saved = *ldk_scene_properties_get();
+  LDKSceneProperties properties;
+  ldk_scene_properties_defaults(&properties);
+  ASSERT_EQ(properties.environment_map.length, 0u);
+  ASSERT_TRUE(properties.environment_intensity == 1.0f);
+  ASSERT_TRUE(ldk_asset_path_set(&properties.environment_map,
+      "asset/skybox/test.skybox"));
+  properties.environment_intensity = 0.75f;
+  ASSERT_TRUE(ldk_scene_properties_set(&properties));
+  ASSERT_TRUE(!strcmp(ldk_scene_properties_get()->environment_map.buf,
+      "asset/skybox/test.skybox"));
+  ASSERT_TRUE(ldk_scene_properties_get()->environment_intensity == 0.75f);
+  properties.environment_intensity = -1.0f;
+  ASSERT_FALSE(ldk_scene_properties_set(&properties));
+  ASSERT_TRUE(ldk_scene_properties_get()->environment_intensity == 0.75f);
+  properties.environment_intensity = 0.0f;
+  ASSERT_TRUE(ldk_scene_properties_set(&properties));
+  ASSERT_TRUE(ldk_asset_path_set(&properties.environment_map,
+      "guid:893154950fb043dfaa01290b8d6d6448"));
+  ASSERT_TRUE(ldk_scene_properties_set(&properties));
+  ASSERT_TRUE(!strcmp(ldk_scene_properties_get()->environment_map.buf,
+      properties.environment_map.buf));
+  properties.environment_map.length = LDK_ASSET_PATH_MAX_LENGTH + 1u;
+  ASSERT_FALSE(ldk_scene_properties_set(&properties));
+  ldk_scene_properties_defaults(&properties);
+  ASSERT_TRUE(ldk_scene_properties_set(&properties));
+  ASSERT_EQ(ldk_scene_properties_get()->environment_map.length, 0u);
+  ASSERT_TRUE(ldk_scene_properties_set(&saved));
+  return 0;
+}
+
 static int test_script_scene_associations(void)
 {
   LDKSceneProperties saved = *ldk_scene_properties_get();
@@ -3357,6 +3390,7 @@ static int test_script_scene_associations(void)
 int main(void)
 {
   STDXTestCase tests[] = {
+      X_TEST(test_scene_environment_properties),
       X_TEST(test_script_scene_associations),
       X_TEST(test_script_ui_catalog),
       X_TEST(test_script_ui_scopes),

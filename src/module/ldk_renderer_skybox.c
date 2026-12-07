@@ -108,6 +108,10 @@ LDKResourceSkybox ldk_renderer_skybox_create(LDKRenderer *renderer,
   texture_desc.height = faces[0].height;
   texture_desc.depth = 1;
   texture_desc.mip_count = 1;
+  for (u32 size = faces[0].width; size > 1; size >>= 1)
+  {
+    ++texture_desc.mip_count;
+  }
   texture_desc.layer_count = LDK_SKYBOX_FACE_COUNT;
   texture_desc.usage =
       LDK_RHI_TEXTURE_USAGE_SAMPLED | LDK_RHI_TEXTURE_USAGE_TRANSFER_DST;
@@ -160,6 +164,7 @@ LDKResourceSkybox ldk_renderer_skybox_create(LDKRenderer *renderer,
   }
 
   resource.size = faces[0].width;
+  resource.mip_count = texture_desc.mip_count;
   resource.alive = true;
   u32 index = renderer->skybox_count++;
   renderer->skyboxes[index] = resource;
@@ -178,6 +183,10 @@ void ldk_renderer_skybox_destroy(
     return;
   }
 
+  if (renderer->environment_skybox.id == skybox.id)
+  {
+    ldk_renderer_environment_set(renderer, ldk_renderer_skybox_null(), 0.0f);
+  }
   ldk_rhi_bindings_destroy(renderer->rhi, resource->bindings);
   ldk_rhi_sampler_destroy(renderer->rhi, resource->sampler);
   ldk_rhi_texture_destroy(renderer->rhi, resource->texture);

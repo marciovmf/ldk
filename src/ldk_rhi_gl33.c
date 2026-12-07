@@ -1334,6 +1334,7 @@ static bool ldk_rhi_gl33_pass_fbo_ensure(LDKRHIGL33Backend* backend)
 static void ldk_rhi_gl33_frame_begin(void* backend_user_data)
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
+  glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
   if (!ldk_rhi_gl33_pass_fbo_ensure(backend))
   {
     fprintf(stderr, "LDK RHI GL33: failed to create persistent pass framebuffer\n");

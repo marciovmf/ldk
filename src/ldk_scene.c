@@ -91,7 +91,7 @@ static bool s_scene_entity_is_editor_only(LDKEntity entity)
 static LDKSceneDiagnosticFn s_scene_diagnostic_handler;
 static void *s_scene_diagnostic_user;
 static LDKSceneProperties s_scene_properties = {
-    0xc4dcffffu, 0x786c60ffu, 0.3f, false, 0xb0c4d8ffu, 0.01f, 10.0f, 0, {{0}}};
+    0xc4dcffffu, 0x786c60ffu, 0.3f, false, 0xb0c4d8ffu, 0.01f, 10.0f, 0, {{0}}, {0}, 1.0f};
 
 void ldk_scene_diagnostic_handler_set(
     LDKSceneDiagnosticFn handler, void *user)
@@ -110,6 +110,8 @@ void ldk_scene_properties_defaults(LDKSceneProperties *properties)
   properties->ambient_sky_color = 0xc4dcffffu;
   properties->ambient_ground_color = 0x786c60ffu;
   properties->ambient_intensity = 0.3f;
+  memset(&properties->environment_map, 0, sizeof(properties->environment_map));
+  properties->environment_intensity = 1.0f;
   properties->fog_enabled = false;
   properties->fog_color = 0xb0c4d8ffu;
   properties->fog_density = 0.01f;
@@ -127,6 +129,8 @@ bool ldk_scene_properties_set(const LDKSceneProperties *properties)
 {
   if (!properties || !isfinite(properties->ambient_intensity) ||
       properties->ambient_intensity < 0.0f ||
+      !isfinite(properties->environment_intensity) ||
+      properties->environment_intensity < 0.0f ||
       !isfinite(properties->fog_density) || properties->fog_density < 0.0f ||
       !isfinite(properties->fog_start) || properties->fog_start < 0.0f)
   {
@@ -135,6 +139,16 @@ bool ldk_scene_properties_set(const LDKSceneProperties *properties)
 
   if (properties->script_count > LDK_SCENE_SCRIPT_CAPACITY) return false;
   LDKSceneProperties normalized = *properties;
+  memset(&normalized.environment_map, 0, sizeof(normalized.environment_map));
+  const LDKAssetPath *environment = &properties->environment_map;
+  if (environment->length &&
+      (environment->length > LDK_ASSET_PATH_MAX_LENGTH ||
+          environment->buf[environment->length] != 0 ||
+          memchr(environment->buf, 0, environment->length) ||
+          !ldk_asset_path_set(&normalized.environment_map, environment->buf)))
+  {
+    return false;
+  }
   memset(normalized.scripts, 0, sizeof(normalized.scripts));
   for (u32 i = 0; i < properties->script_count; ++i)
   {
@@ -781,6 +795,35 @@ static bool s_read_scene_properties(const TMLDocument *doc,
                    out_properties->ambient_intensity < 0.0f))
   {
     s_result_error(result, "invalid scene ambient intensity");
+    return false;
+  }
+
+  entry = s_node_find_entry(doc, node, "environment_map");
+  if (entry)
+  {
+    TMLString reference;
+    if (!tml_node_get_string(doc, node, "environment_map", &reference) ||
+        reference.size > LDK_ASSET_PATH_MAX_LENGTH ||
+        memchr(reference.data, 0, reference.size))
+    {
+      s_result_error(result, "invalid scene environment map");
+      return false;
+    }
+    char path[LDK_ASSET_PATH_MAX_LENGTH + 1u];
+    memcpy(path, reference.data, reference.size);
+    path[reference.size] = 0;
+    if (reference.size && !ldk_asset_path_set(&out_properties->environment_map, path))
+    {
+      s_result_error(result, "invalid scene environment map");
+      return false;
+    }
+  }
+  entry = s_node_find_entry(doc, node, "environment_intensity");
+  if (entry && (!s_entry_get_float(entry, &out_properties->environment_intensity) ||
+                   !isfinite(out_properties->environment_intensity) ||
+                   out_properties->environment_intensity < 0.0f))
+  {
+    s_result_error(result, "invalid scene environment intensity");
     return false;
   }
 
@@ -3983,6 +4026,14 @@ static bool s_scene_to_tml(XStrBuilder *out,
       properties->ambient_ground_color);
   x_strbuilder_append_format(out, "    ambient_intensity: %#.9g\n",
       (double)properties->ambient_intensity);
+  if (properties->environment_map.length)
+  {
+    x_strbuilder_append(out, "    environment_map: ");
+    s_append_asset_reference(out, properties->environment_map.buf);
+    x_strbuilder_append(out, "\n");
+  }
+  x_strbuilder_append_format(out, "    environment_intensity: %#.9g\n",
+      (double)properties->environment_intensity);
   x_strbuilder_append_format(out, "    fog_enabled: %s\n",
       properties->fog_enabled ? "true" : "false");
   x_strbuilder_append_format(out, "    fog_color: %u\n", properties->fog_color);

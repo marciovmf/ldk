@@ -12,6 +12,7 @@
 #include "../scene/ldk_editor_scene_apply.h"
 #include "../ldk_ui_drag_n_drop.h"
 #include <ldk_material_asset.h>
+#include "../ldk_editor_asset_field.h"
 #include <ldk_scene.h>
 #include <ldk_property.h>
 #include <module/ldk_asset_source.h>
@@ -140,6 +141,18 @@ static const LDKComponentFieldMeta s_editor_scene_properties_fields[] =
     NULL,
     NULL,
     "Ambient Intensity",
+  },
+  {
+    "Environment Intensity",
+    LDK_FIELD_FLOAT,
+    offsetof(LDKSceneProperties, environment_intensity),
+    LDK_FIELD_FLAG_NONE,
+    LDK_FIELD_WIDGET_FLOAT,
+    0.0f,
+    0.0f,
+    NULL,
+    NULL,
+    "Environment Intensity",
   },
   {
     "Fog Enabled",
@@ -899,6 +912,27 @@ static void s_editor_inspector_flags_draw(
   }
 }
 
+static void s_editor_inspector_environment_map_draw(
+    LDKEditorContext *editor, LDKAssetPath *reference)
+{
+  LDKAssetInfo info = {0};
+  info.asset_path = *reference;
+  XFSPath selected = {0};
+  LDKEditorUIRowSlotAction action = ldk_editor_ui_row_slot_skybox(editor,
+      "Environment Map", 0, reference->length ? &info : NULL, false, true,
+      reference->length != 0, &selected, NULL);
+  if (action == LDK_EDITOR_UI_ROW_SLOT_CLEAR)
+  {
+    memset(reference, 0, sizeof(*reference));
+  }
+  else if (action == LDK_EDITOR_UI_ROW_SLOT_ASSIGN &&
+      ldki_editor_asset_reference_assign(editor, LDK_FIELD_ASSET_SKYBOX,
+          reference->buf, sizeof(reference->buf), &selected))
+  {
+    reference->length = strlen(reference->buf);
+  }
+}
+
 static void s_editor_inspector_scene_properties_draw(
     LDKEditorContext *editor)
 {
@@ -955,6 +989,10 @@ static void s_editor_inspector_scene_properties_draw(
 
   for (u32 i = 0; i < meta.field_count; ++i)
   {
+    if (meta.fields[i].offset == offsetof(LDKSceneProperties, environment_intensity))
+    {
+      s_editor_inspector_environment_map_draw(editor, &properties.environment_map);
+    }
     ldki_editor_inspector_field_draw(
         editor, key, 0, &meta, &meta.fields[i], &properties);
   }
@@ -966,6 +1004,8 @@ static void s_editor_inspector_scene_properties_draw(
       (properties.ambient_sky_color != current->ambient_sky_color ||
           properties.ambient_ground_color != current->ambient_ground_color ||
           properties.ambient_intensity != current->ambient_intensity ||
+          properties.environment_intensity != current->environment_intensity ||
+          strcmp(properties.environment_map.buf, current->environment_map.buf) ||
           properties.fog_enabled != current->fog_enabled ||
           properties.fog_color != current->fog_color ||
           properties.fog_density != current->fog_density ||

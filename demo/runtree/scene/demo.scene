@@ -4,6 +4,8 @@ scene:
     ambient_sky_color: 3302817791
     ambient_ground_color: 2020368639
     ambient_intensity: 0.300000012
+    environment_map: "guid:2d68ad6a816c478ebf5f37ffa9509fab"
+    environment_intensity: 1.00000000
     fog_enabled: true
     fog_color: 3975207423
     fog_density: 0.00999999978
@@ -31,7 +33,7 @@ scene:
             enabled: true
             background_mode: 1
             background_color: 2880154623
-            skybox_asset: "guid:893154950fb043dfaa01290b8d6d6448"
+            skybox_asset: "guid:2d68ad6a816c478ebf5f37ffa9509fab"
         - type: 4294967286 # LDKPostProcessing
           fields:
             tonemapping_enabled: true
@@ -93,6 +95,11 @@ scene:
             retro_dither_offset_y: 0.00000000
             retro_dither_horizontal_band_enabled: false
             retro_dither_band_half_height: 0.200000003
+            ssao_enabled: true
+            ssao_radius: 3.31632137
+            ssao_intensity: 1.00000000
+            ssao_bias: 0.0250000004
+            ssao_half_resolution: true
     - entity: 1
       parent: 45
       flags: 0
@@ -913,3 +920,26 @@ scene:
             intensity: 0.400000006
             enabled: true
             casts_shadows: true
+    - entity: 47
+      parent: -1
+      flags: 0
+      name: "Sphere"
+      name_hash: "0x6e9ec2fc72e7f158"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 0.00000000, 3.49736118, 0.00000000
+            local_scale: 3.30729175, 3.30729175, 3.30729175
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xe0af37ff
+            material_specular: 1
+            material_shininess: 13.8993664
+            material_emission: 0
+            material_metallic: 0.682703614

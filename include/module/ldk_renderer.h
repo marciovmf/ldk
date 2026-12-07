@@ -863,6 +863,7 @@ extern "C" {
     LDKRHISampler sampler;
     LDKRHIBindings bindings;
     u32 size;
+    u32 mip_count;
     bool alive;
   } LDKRendererSkyboxResource;
 
@@ -1056,6 +1057,9 @@ extern "C" {
     u32 font_page_capacity;
 
     LDKRendererAmbientLight ambient_light;
+    LDKResourceSkybox environment_skybox;
+    LDKRHIBindings environment_bindings;
+    float environment_intensity;
     LDKRendererFog fog;
 
     LDKResourceTexture vegetation_interaction_texture;
@@ -1167,6 +1171,14 @@ extern "C" {
    */
   LDK_API bool ldk_renderer_ambient_light_set(LDKRenderer *renderer,
       u32 sky_color, u32 ground_color, float intensity);
+
+  /** Set the scene-wide specular environment. The skybox is borrowed, not
+   * owned by the renderer's environment state. A null skybox disables it.
+   * Intensity must be finite and non-negative.
+   * @group ldk.module.renderer
+   */
+  LDK_API bool ldk_renderer_environment_set(LDKRenderer *renderer,
+      LDKResourceSkybox skybox, float intensity);
 
   /** Set scene-wide exponential distance fog.
    * Fog affects world geometry and water but not editor overlays or UI.

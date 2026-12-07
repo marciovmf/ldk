@@ -131,7 +131,7 @@ static bool s_renderer_mesh_pass_create_bindings_layout(
 {
   LDKRHIBindingsLayoutDesc desc = {0};
   ldk_rhi_bindings_layout_desc_defaults(&desc);
-  desc.entry_count = 14;
+  desc.entry_count = 15;
   desc.entries[0].slot = 0;
   desc.entries[0].type = LDK_RHI_BINDING_TYPE_UNIFORM_BUFFER;
   desc.entries[0].stages =
@@ -169,6 +169,10 @@ static bool s_renderer_mesh_pass_create_bindings_layout(
     desc.entries[entry].type = LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER;
     desc.entries[entry].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
   }
+
+  desc.entries[14].slot = 14;
+  desc.entries[14].type = LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER;
+  desc.entries[14].stages = LDK_RHI_SHADER_STAGE_FRAGMENT;
 
   pass->bindings_layout =
       ldk_rhi_bindings_layout_create(pass->rhi, &desc);
@@ -1652,6 +1656,11 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
 
       ldk_rhi_pipeline_bind(pass->rhi, pipeline);
       ldk_rhi_bindings_bind(pass->rhi, bindings);
+      if (renderer->environment_intensity > 0.0f &&
+          renderer->environment_bindings != LDK_RHI_INVALID_RESOURCE)
+      {
+        ldk_rhi_bindings_bind(pass->rhi, renderer->environment_bindings);
+      }
       ldk_rhi_vertex_buffer_bind_at(
           pass->rhi, 0, mesh->vertex_buffer, 0);
       ldk_rhi_vertex_buffer_bind_at(
@@ -1697,6 +1706,11 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
 
   ldk_rhi_pipeline_bind(pass->rhi, pipeline);
   ldk_rhi_bindings_bind(pass->rhi, bindings);
+  if (renderer->environment_intensity > 0.0f &&
+      renderer->environment_bindings != LDK_RHI_INVALID_RESOURCE)
+  {
+    ldk_rhi_bindings_bind(pass->rhi, renderer->environment_bindings);
+  }
   ldk_rhi_vertex_buffer_bind(pass->rhi, mesh->vertex_buffer, 0);
   ldk_rhi_index_buffer_bind(pass->rhi, mesh->index_buffer, 0,
       LDK_RHI_INDEX_TYPE_UINT32);
