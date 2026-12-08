@@ -268,6 +268,11 @@ typedef struct LDKGrassRuntime
   LDKGrassTerrainLayerCache *terrain_layers;
   u32 terrain_layer_count;
   u32 terrain_layer_capacity;
+  /* Sorted sparse tombstones, independent of patch/batch lifetimes. */
+  LDKDecorationId *suppressed_decorations;
+  u32 suppressed_decoration_count;
+  u32 suppressed_decoration_capacity;
+  u32 decoration_query_depth;
 
   LDKGrassInteraction *interactions;
   u32 interaction_count;
@@ -296,6 +301,8 @@ typedef struct LDKGrassRuntime
 
 static LDKGrassRuntime s_grass;
 static bool s_grass_editor_preview_active;
+
+static void s_decoration_patch_apply_suppressions(LDKGrassPatchEntry *entry);
 
 static LDKGrassBladeMeshGenerator
     s_custom_generators[LDK_GRASS_CUSTOM_BLADE_PRESET_COUNT];
@@ -2249,6 +2256,10 @@ static bool s_patch_instances_generate(const LDKGrassResolvedDesc *desc,
       index = s_terrain_candidate_index_make(count);
       *index_io = index;
     }
+    /* Mesh-backed terrain queries must never expose an unstable dense
+     * ordinal when the candidate map cannot be allocated. */
+    if (!index && desc->kind != LDK_GRASS_LAYER_VEGETATION)
+      return false;
     use_index = index && index->ready && clip;
     if (use_index)
       s_terrain_candidate_iterator_init(&iterator, index,
@@ -3922,6 +3933,7 @@ static bool s_config_rebuild(LDKGrassSystem *system)
     entry->batch_index = batch_index;
     entry->bounds_min = item->bounds_min;
     entry->bounds_max = item->bounds_max;
+    s_decoration_patch_apply_suppressions(entry);
     s_grass.batches[batch_index].dirty = true;
   }
 
@@ -4125,6 +4137,7 @@ bool ldk_grass_update(LDKGrassPatch patch,
     s_grass.batches[old_batch_index].dirty = true;
   }
   s_grass.batches[batch_index].dirty = true;
+  s_decoration_patch_apply_suppressions(entry);
   return true;
 }
 
@@ -4516,6 +4529,7 @@ static bool s_terrain_layer_patches_create(const LDKGrassSystem *system,
       entry->terrain_owned = true;
       entry->terrain_tile_x = tx;
       entry->terrain_tile_z = tz;
+      s_decoration_patch_apply_suppressions(entry);
       ++*patch_total;
     }
   }
@@ -4725,6 +4739,192 @@ static bool s_terrain_patch_instance_reserve(LDKGrassPatchEntry *entry,
   entry->terrain_normals = normals;
   entry->instance_capacity = capacity;
   return true;
+}
+
+/* Hash only the inputs that determine candidate X/Z placement. In particular,
+ * density changes the number of candidates, not their random sequences.
+ * Do not hash struct padding, mask data, mesh data or the world transform. */
+static LDKDecorationId s_decoration_patch_id(const LDKGrassPatchEntry *entry)
+{
+  u64 hash = UINT64_C(14695981039346656037);
+  /* Bump when changing the candidate placement algorithm. */
+  const u32 scatter_version = 1u;
+#define HASH_FIELD(x) s_hash_bytes(&hash, &(x), sizeof(x))
+  HASH_FIELD(scatter_version);
+  HASH_FIELD(entry->desc.seed);
+  HASH_FIELD(entry->desc.plane.origin.x);
+  HASH_FIELD(entry->desc.plane.origin.y);
+  HASH_FIELD(entry->desc.plane.origin.z);
+  HASH_FIELD(entry->desc.plane.axis_u.x);
+  HASH_FIELD(entry->desc.plane.axis_u.y);
+  HASH_FIELD(entry->desc.plane.axis_u.z);
+  HASH_FIELD(entry->desc.plane.axis_v.x);
+  HASH_FIELD(entry->desc.plane.axis_v.y);
+  HASH_FIELD(entry->desc.plane.axis_v.z);
+  HASH_FIELD(entry->type.clumping);
+  HASH_FIELD(entry->type.clump_radius);
+#undef HASH_FIELD
+  LDKDecorationId id = {0};
+  id.terrain_entity = entry->desc.terrain_entity;
+  id.layer_id = entry->desc.terrain_vegetation_layer_id;
+  id.tile_x = entry->terrain_tile_x;
+  id.tile_z = entry->terrain_tile_z;
+  id.scatter_id = hash ? hash : UINT64_C(1);
+  return id;
+}
+
+static int s_decoration_id_compare(LDKDecorationId a, LDKDecorationId b)
+{
+#define COMPARE_FIELD(field) \
+  if (a.field != b.field) return a.field < b.field ? -1 : 1
+  COMPARE_FIELD(terrain_entity.index);
+  COMPARE_FIELD(terrain_entity.version);
+  COMPARE_FIELD(layer_id);
+  COMPARE_FIELD(tile_x);
+  COMPARE_FIELD(tile_z);
+  COMPARE_FIELD(scatter_id);
+  COMPARE_FIELD(candidate_index);
+#undef COMPARE_FIELD
+  return 0;
+}
+
+static u32 s_decoration_suppression_lower_bound(LDKDecorationId id)
+{
+  u32 first = 0u;
+  u32 last = s_grass.suppressed_decoration_count;
+  while (first < last)
+  {
+    u32 mid = first + (last - first) / 2u;
+    if (s_decoration_id_compare(s_grass.suppressed_decorations[mid], id) < 0)
+      first = mid + 1u;
+    else
+      last = mid;
+  }
+  return first;
+}
+
+static bool s_decoration_suppression_matches(u32 index, LDKDecorationId id)
+{
+  return index < s_grass.suppressed_decoration_count &&
+      s_decoration_id_compare(s_grass.suppressed_decorations[index], id) == 0;
+}
+
+static bool s_decoration_suppression_reserve(u32 needed)
+{
+  if (needed <= s_grass.suppressed_decoration_capacity) return true;
+  u32 capacity = s_grass.suppressed_decoration_capacity;
+  capacity = capacity > UINT32_MAX / 2u ? UINT32_MAX : capacity * 2u;
+  if (capacity < 16u) capacity = 16u;
+  if (capacity < needed) capacity = needed;
+  if (!s_allocation_size_is_valid(capacity,
+          sizeof(*s_grass.suppressed_decorations))) return false;
+  LDKDecorationId *items = realloc(s_grass.suppressed_decorations,
+      (size_t)capacity * sizeof(*items));
+  if (!items) return false;
+  s_grass.suppressed_decorations = items;
+  s_grass.suppressed_decoration_capacity = capacity;
+  return true;
+}
+
+static bool s_decoration_patch_has_index(const LDKGrassPatchEntry *entry)
+{
+  return entry->candidate_index && entry->candidate_index->ready &&
+      entry->candidate_index->candidate_slots &&
+      entry->candidate_index->slot_candidates;
+}
+
+static bool s_decoration_patch_matches(const LDKGrassPatchEntry *entry,
+    LDKDecorationId id)
+{
+  if (!entry->alive || !entry->terrain_owned ||
+      entry->type.kind == LDK_GRASS_LAYER_VEGETATION ||
+      !s_entity_equal(entry->desc.terrain_entity, id.terrain_entity) ||
+      entry->desc.terrain_vegetation_layer_id != id.layer_id ||
+      entry->terrain_tile_x != id.tile_x || entry->terrain_tile_z != id.tile_z)
+    return false;
+  return s_decoration_patch_id(entry).scatter_id == id.scatter_id;
+}
+
+static LDKGrassPatchEntry *s_decoration_patch_find(LDKDecorationId id)
+{
+  for (u32 i = 0u; i < s_grass.patch_count; ++i)
+    if (s_decoration_patch_matches(&s_grass.patches[i], id))
+      return &s_grass.patches[i];
+  return NULL;
+}
+
+static void s_decoration_patch_remove(LDKGrassPatchEntry *entry, u32 id)
+{
+  if (!s_decoration_patch_has_index(entry) ||
+      id >= entry->candidate_index->count ||
+      entry->candidate_index->candidate_slots[id] == UINT32_MAX) return;
+  s_terrain_patch_candidate_remove(entry, id);
+  /* The old bounds still conservatively contain the remaining instances. */
+  if (entry->batch_index < s_grass.batch_count)
+    s_grass.batches[entry->batch_index].dirty = true;
+}
+
+static void s_decoration_patch_apply_suppressions(LDKGrassPatchEntry *entry)
+{
+  if (!s_grass.suppressed_decoration_count || !entry->terrain_owned ||
+      entry->type.kind == LDK_GRASS_LAYER_VEGETATION ||
+      !s_decoration_patch_has_index(entry)) return;
+  LDKDecorationId base = s_decoration_patch_id(entry);
+  /* Search by patch prefix, then visit only this patch's tombstones. */
+  for (u32 i = s_decoration_suppression_lower_bound(base);
+       i < s_grass.suppressed_decoration_count; ++i)
+  {
+    LDKDecorationId id = s_grass.suppressed_decorations[i];
+    base.candidate_index = id.candidate_index;
+    if (s_decoration_id_compare(base, id) != 0) break;
+    s_decoration_patch_remove(entry, id.candidate_index);
+  }
+}
+
+/* Restore just one candidate from its cached local position and RNG state.
+ * The existing regional generator applies the current density/height rules.
+ * Other candidates are not modified, even if they share the same position. */
+static bool s_decoration_patch_restore(LDKGrassPatchEntry *entry, u32 id)
+{
+  if (!s_decoration_patch_has_index(entry) ||
+      id >= entry->candidate_index->count ||
+      entry->candidate_index->candidate_slots[id] != UINT32_MAX) return true;
+  LDKGrassResolvedDesc resolved;
+  if (!s_resolved_desc_build(s_grass.owner, &entry->type, &entry->desc,
+          &resolved)) return false;
+  Vec2 p = entry->candidate_index->candidates[id].position;
+  LDKGrassTerrainClip clip = {p.x, p.y, p.x, p.y};
+  Mat4 *instances = NULL;
+  Vec3 *normals = NULL;
+  u32 *ids = NULL;
+  u32 count = 0u;
+  if (!s_patch_instances_generate(&resolved, &instances, &normals, &count,
+          &clip, &entry->candidate_index, &ids)) return false;
+  bool ok = true;
+  for (u32 i = 0u; i < count; ++i)
+  {
+    if (ids[i] != id) continue;
+    if (entry->instance_count == UINT32_MAX ||
+        !s_terrain_patch_instance_reserve(entry, entry->instance_count + 1u))
+    {
+      ok = false;
+      break;
+    }
+    u32 slot = entry->instance_count++;
+    entry->instances[slot] = instances[i];
+    entry->terrain_normals[slot] = normals[i];
+    entry->candidate_index->candidate_slots[id] = slot;
+    entry->candidate_index->slot_candidates[slot] = id;
+    s_patch_bounds_calculate(&resolved, entry->instances, entry->instance_count,
+        &entry->bounds_min, &entry->bounds_max);
+    if (entry->batch_index < s_grass.batch_count)
+      s_grass.batches[entry->batch_index].dirty = true;
+    break;
+  }
+  free(instances);
+  free(normals);
+  free(ids);
+  return ok;
 }
 
 /* Density changes preserve the candidate sequence. Only candidates whose
@@ -4969,6 +5169,7 @@ static bool s_terrain_layer_patches_density_refresh(
       entry->instance_count = combined_count;
       free(new_ids);
     }
+    s_decoration_patch_apply_suppressions(entry);
     s_patch_bounds_calculate(&resolved, entry->instances,
         entry->instance_count, &entry->bounds_min, &entry->bounds_max);
     if (entry->batch_index < s_grass.batch_count)
@@ -5719,6 +5920,123 @@ LDK_API void ldk_grass_system_editor_clear(void)
   s_grass_editor_preview_active = false;
 }
 
+LDKDecorationId ldk_decoration_hit_id(const LDKDecorationHit *hit)
+{
+  LDKDecorationId id = {0};
+  if (hit)
+  {
+    id.terrain_entity = hit->terrain_entity;
+    id.layer_id = hit->layer_id;
+    id.tile_x = hit->tile_x;
+    id.tile_z = hit->tile_z;
+    id.scatter_id = hit->scatter_id;
+    id.candidate_index = hit->candidate_index;
+  }
+  return id;
+}
+
+bool ldk_decoration_id_equal(LDKDecorationId a, LDKDecorationId b)
+{
+  return s_decoration_id_compare(a, b) == 0;
+}
+
+static bool s_decoration_id_valid(LDKDecorationId id)
+{
+  return id.layer_id && id.scatter_id && id.candidate_index != UINT32_MAX &&
+      !x_handle_is_null(id.terrain_entity);
+}
+
+/* Only accepted candidates have a dense instance slot. The ID never
+ * contains a pointer into that storage. */
+static LDKDecorationHit s_decoration_hit_make(
+    const LDKGrassPatchEntry *entry, LDKDecorationId id, u32 slot)
+{
+  LDKDecorationHit hit = {0};
+  hit.terrain_entity = id.terrain_entity;
+  hit.layer_id = id.layer_id;
+  hit.candidate_index = id.candidate_index;
+  hit.tile_x = id.tile_x;
+  hit.tile_z = id.tile_z;
+  hit.scatter_id = id.scatter_id;
+  hit.world = entry->instances[slot];
+  hit.position = vec3_make(hit.world.m[12], hit.world.m[13], hit.world.m[14]);
+  return hit;
+}
+
+bool ldk_decoration_get(LDKDecorationId id, LDKDecorationHit *out_hit)
+{
+  if (!s_grass.initialized || !out_hit || !s_decoration_id_valid(id))
+    return false;
+  const LDKGrassPatchEntry *entry = s_decoration_patch_find(id);
+  if (!entry || !entry->type.mesh_path.length ||
+      !s_decoration_patch_has_index(entry) ||
+      id.candidate_index >= entry->candidate_index->count)
+    return false;
+  const u32 slot = entry->candidate_index->candidate_slots[id.candidate_index];
+  if (slot >= entry->instance_count) return false;
+  *out_hit = s_decoration_hit_make(entry, id, slot);
+  return true;
+}
+
+bool ldk_decoration_is_suppressed(LDKDecorationId id)
+{
+  return s_grass.initialized && s_decoration_id_valid(id) &&
+      s_decoration_suppression_matches(
+          s_decoration_suppression_lower_bound(id), id);
+}
+
+bool ldk_decoration_suppress(LDKDecorationId id)
+{
+  if (!s_grass.initialized || s_grass.decoration_query_depth ||
+      !s_decoration_id_valid(id)) return false;
+  u32 index = s_decoration_suppression_lower_bound(id);
+  if (s_decoration_suppression_matches(index, id)) return true;
+  /* Allow saved suppressions before generation, but reject unknown terrains
+   * and non-mesh-backed layers. */
+  const LDKTerrainComponent *component = ldk_ecs_component_get_const(
+      id.terrain_entity, LDK_COMPONENT_TYPE_TERRAIN);
+  if (!component) return false;
+  bool layer_found = false;
+  for (u32 i = 0u; i < component->terrain.vegetation_layer_count; ++i)
+  {
+    const LDKTerrainVegetationLayer *layer =
+        &component->terrain.vegetation_layers[i];
+    if (layer->id == id.layer_id &&
+        layer->type.kind != LDK_GRASS_LAYER_VEGETATION)
+    {
+      layer_found = true;
+      break;
+    }
+  }
+  if (!layer_found || s_grass.suppressed_decoration_count == UINT32_MAX ||
+      !s_decoration_suppression_reserve(
+          s_grass.suppressed_decoration_count + 1u)) return false;
+  LDKDecorationId *items = s_grass.suppressed_decorations;
+  memmove(items + index + 1u, items + index,
+      (size_t)(s_grass.suppressed_decoration_count - index) * sizeof(*items));
+  items[index] = id;
+  ++s_grass.suppressed_decoration_count;
+  LDKGrassPatchEntry *entry = s_decoration_patch_find(id);
+  if (entry) s_decoration_patch_remove(entry, id.candidate_index);
+  return true;
+}
+
+bool ldk_decoration_restore(LDKDecorationId id)
+{
+  if (!s_grass.initialized || s_grass.decoration_query_depth ||
+      !s_decoration_id_valid(id)) return false;
+  u32 index = s_decoration_suppression_lower_bound(id);
+  if (!s_decoration_suppression_matches(index, id)) return true;
+  LDKGrassPatchEntry *entry = s_decoration_patch_find(id);
+  if (entry && !s_decoration_patch_restore(entry, id.candidate_index))
+    return false;
+  LDKDecorationId *items = s_grass.suppressed_decorations;
+  --s_grass.suppressed_decoration_count;
+  memmove(items + index, items + index + 1u,
+      (size_t)(s_grass.suppressed_decoration_count - index) * sizeof(*items));
+  return true;
+}
+
 /* A decoration query reads the retained terrain patches, not the submitted
  * instance set. Hence frustum culling cannot remove gameplay results. */
 u32 ldk_decoration_query_internal(LDKEntity terrain_entity,
@@ -5749,7 +6067,8 @@ u32 ldk_decoration_query_internal(LDKEntity terrain_entity,
     const LDKGrassPatchEntry *patch = &s_grass.patches[i];
     if (!patch->alive || !patch->terrain_owned ||
         patch->type.kind == LDK_GRASS_LAYER_VEGETATION || !patch->type.mesh_path.length ||
-        !s_entity_equal(patch->desc.terrain_entity, terrain_entity))
+        !s_entity_equal(patch->desc.terrain_entity, terrain_entity) ||
+        !s_decoration_patch_has_index(patch))
       continue;
     if (!all)
     {
@@ -5766,6 +6085,7 @@ u32 ldk_decoration_query_internal(LDKEntity terrain_entity,
         fminf(z, patch->bounds_max.z));
     if ((closest_x-x)*(closest_x-x)+(closest_z-z)*(closest_z-z) >
         radius_sq) continue;
+    const LDKDecorationId base = s_decoration_patch_id(patch);
     for (u32 n = 0u; n < patch->instance_count; ++n)
     {
       Mat4 transform = patch->instances[n];
@@ -5773,14 +6093,14 @@ u32 ldk_decoration_query_internal(LDKEntity terrain_entity,
           transform.m[14]);
       float dx = position.x - x, dz = position.z - z;
       if (dx*dx + dz*dz > radius_sq) continue;
-      LDKDecorationHit hit = {0};
-      hit.terrain_entity = terrain_entity;
-      hit.layer_id = patch->desc.terrain_vegetation_layer_id;
-      hit.candidate_index = n; /* Patch-local ordinal, not a persistent ID. */
-      hit.world = transform;
-      hit.position = position;
+      LDKDecorationId id = base;
+      id.candidate_index = patch->candidate_index->slot_candidates[n];
+      const LDKDecorationHit hit = s_decoration_hit_make(patch, id, n);
       ++visited;
-      if (!fn(&hit, user)) return visited;
+      ++s_grass.decoration_query_depth;
+      const bool keep_going = fn(&hit, user);
+      --s_grass.decoration_query_depth;
+      if (!keep_going) return visited;
     }
   }
   return visited;
@@ -5801,5 +6121,6 @@ void ldk_grass_system_terminate(void *data)
   free(s_grass.patches);
   free(s_grass.batches);
   free(s_grass.terrain_layers);
+  free(s_grass.suppressed_decorations);
   memset(&s_grass, 0, sizeof(s_grass));
 }

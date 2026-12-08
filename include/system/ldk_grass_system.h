@@ -548,6 +548,7 @@ LDK_API bool ldk_grass_update(LDKGrassPatch patch,
 LDK_API bool ldk_grass_remove(LDKGrassPatch patch);
 
 /** Remove every live patch. Renderer-side style resources remain cached.
+ * Recorded decoration suppressions survive this operation.
  * @group ldk.system.grass_system
  */
 LDK_API void ldk_grass_clear(void);
@@ -567,9 +568,25 @@ LDK_API void ldk_grass_clear(void);
 LDK_API bool ldk_grass_interact(
     Vec3 from, Vec3 to, float radius, float strength);
 
+/** Stable identity of a terrain-owned imported-mesh candidate.
+ * The candidate index is local to a tile's scatter, not a dense render slot.
+ * scatter_id identifies the local patch geometry, seed and clumping recipe.
+ * Density masks, height edits, world transforms, LOD and material changes
+ * do not change this identity. A changed scatter recipe can produce new IDs.
+ * Entity handles are session-local; rebind terrain_entity when loading a save.
+ */
+typedef struct LDKDecorationId
+{
+  LDKEntity terrain_entity;
+  u64 layer_id;
+  u32 tile_x;
+  u32 tile_z;
+  u64 scatter_id;
+  u32 candidate_index;
+} LDKDecorationId;
+
 /** One imported-mesh decoration/tree instance. Result is a value, never a pointer
- * into a render batch. The candidate index is deterministic for the current
- * terrain recipe and is independent of frustum visibility. */
+ * into a render batch. Use ldk_decoration_hit_id() for the complete identity. */
 typedef struct LDKDecorationHit
 {
   LDKEntity terrain_entity;
@@ -577,7 +594,43 @@ typedef struct LDKDecorationHit
   u32 candidate_index;
   Vec3 position;
   Mat4 world;
+  u32 tile_x;
+  u32 tile_z;
+  u64 scatter_id;
 } LDKDecorationHit;
+
+/** Extract the stable identity from a query result. */
+LDK_API LDKDecorationId ldk_decoration_hit_id(const LDKDecorationHit *hit);
+
+/** Compare identities by value, not by padding or world transform. */
+LDK_API bool ldk_decoration_id_equal(LDKDecorationId a, LDKDecorationId b);
+
+/** Read a live, unsuppressed candidate by its complete identity.
+ * Returns false if the candidate is absent or not currently accepted.
+ * On failure, out_hit is left unchanged.
+ */
+LDK_API bool ldk_decoration_get(LDKDecorationId id, LDKDecorationHit *out_hit);
+
+/** Suppress a candidate without editing its density mask. Idempotent.
+ * A saved identity may be registered before its patch has been generated.
+ * True means the suppression is recorded, not necessarily that an instance
+ * currently exists. The terrain and mesh-backed layer must exist.
+ * Queries change immediately; rendering changes on the next GrassSystem
+ * submission. Suppressions survive patch rebuilds, including grass_clear(),
+ * but are discarded when GrassSystem terminates. The caller owns persistence.
+ * Call on the main thread, outside decoration query callbacks.
+ */
+LDK_API bool ldk_decoration_suppress(LDKDecorationId id);
+
+/** Remove a suppression, idempotently. A candidate is restored immediately
+ * if its retained patch and current placement rules permit it; otherwise it
+ * can reappear when those rules permit it on a later patch rebuild.
+ * False leaves the suppression intact. Call outside query callbacks.
+ */
+LDK_API bool ldk_decoration_restore(LDKDecorationId id);
+
+/** Whether the identity has a recorded suppression in this GrassSystem. */
+LDK_API bool ldk_decoration_is_suppressed(LDKDecorationId id);
 
 typedef bool (*LDKDecorationQueryFn)(const LDKDecorationHit *hit, void *user);
 
@@ -588,6 +641,8 @@ typedef bool (*LDKDecorationQueryFn)(const LDKDecorationHit *hit, void *user);
  * The callback may return false to end enumeration early. Returns the number
  * of results visited. This queries retained terrain patches, whether or not
  * they are currently visible; it requires an initialized GrassSystem.
+ * Suppressed candidates are not visited. Do not mutate grass patches, terrain
+ * or suppressions from the callback; copy the hit and act after enumeration.
  * All variadic layer IDs must be u64, including LDK_DECORATION_ALL.
  */
 LDK_API u32 ldk_decoration_query_internal(LDKEntity terrain_entity,
