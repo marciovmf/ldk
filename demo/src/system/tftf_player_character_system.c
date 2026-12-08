@@ -596,6 +596,45 @@ static void s_aim_marker_update(TFTFPlayerCharacter *system,
   }
 }
 
+/* Temporary lifecycle test: track only the trees removed by this system. */
+#define TFTF_TREE_TEST_MAX_PENDING 64u
+#define TFTF_TREE_TEST_DELAY 5.0f
+
+typedef struct TFTFTreeTestPending
+{
+  LDKDecorationId id;
+  float remaining;
+} TFTFTreeTestPending;
+
+static TFTFTreeTestPending s_tree_test_pending[TFTF_TREE_TEST_MAX_PENDING];
+static u32 s_tree_test_count;
+
+static void s_tree_test_update(float dt)
+{
+  u32 i = 0u;
+  while (i < s_tree_test_count)
+  {
+    TFTFTreeTestPending *pending = &s_tree_test_pending[i];
+    pending->remaining -= dt;
+    if (pending->remaining <= 0.0f &&
+        ldk_decoration_restore(pending->id))
+    {
+      s_tree_test_pending[i] = s_tree_test_pending[--s_tree_test_count];
+      continue;
+    }
+    ++i;
+  }
+}
+
+static void s_tree_test_clear(void)
+{
+  for (u32 i = 0u; i < s_tree_test_count; ++i)
+  {
+    (void)ldk_decoration_restore(s_tree_test_pending[i].id);
+  }
+  s_tree_test_count = 0u;
+}
+
 int tftf_player_character_system_initialize(void *data)
 {
   TFTFPlayerCharacter *system = (TFTFPlayerCharacter *)data;
@@ -605,6 +644,7 @@ int tftf_player_character_system_initialize(void *data)
     return -1;
   }
 
+  s_tree_test_clear();
   system->aim_marker_entity = x_handle_null();
   system->aim_marker_bound_prefab = ldk_asset_prefab_null();
   system->aim_marker_created = false;
@@ -620,6 +660,7 @@ void tftf_player_character_system_terminate(void *data)
     return;
   }
 
+  s_tree_test_clear();
   s_aim_marker_destroy(system);
 }
 
@@ -947,13 +988,65 @@ static bool s_decoration_target_hit(const LDKDecorationHit *hit, void *user)
   return true;
 }
 
-static void s_player_decoration_target_update(LDKEntity entity,
+static void s_player_decoration_target_clear(
     TFTFPlayerCharacterComponent *player)
 {
   player->decoration_target_valid = false;
   player->decoration_target_layer = (XSmallstr){0};
   player->decoration_target_position = vec3_make(0.0f, 0.0f, 0.0f);
   player->decoration_target = (LDKDecorationHit){0};
+}
+
+/* Return true when the selected tree consumes the interaction. */
+static bool s_player_tree_test(TFTFPlayerCharacterComponent *player)
+{
+  if (!player->decoration_target_valid)
+  {
+    return false;
+  }
+
+  const LDKDecorationId id = ldk_decoration_hit_id(&player->decoration_target);
+  const LDKTerrainComponent *component = ldk_ecs_component_get_const(
+      id.terrain_entity, LDK_COMPONENT_TYPE_TERRAIN);
+  if (!component)
+  {
+    return false;
+  }
+
+  const TFTFPlayerDecorationQuery query = {
+    .terrain = &component->terrain,
+  };
+  const LDKTerrainVegetationLayer *layer = s_decoration_layer_find(
+      &query, id.layer_id);
+  if (!layer || layer->type.kind != LDK_GRASS_LAYER_TREE)
+  {
+    return false;
+  }
+
+  if (s_tree_test_count >= TFTF_TREE_TEST_MAX_PENDING)
+  {
+    ldk_log_warning("Tree test: no free restoration slots.\n");
+    return true;
+  }
+
+  LDKDecorationHit hit;
+  if (!ldk_decoration_get(id, &hit) || !ldk_decoration_suppress(id))
+  {
+    return true;
+  }
+
+  s_tree_test_pending[s_tree_test_count++] = (TFTFTreeTestPending){
+    .id = id,
+    .remaining = TFTF_TREE_TEST_DELAY,
+  };
+  s_player_decoration_target_clear(player);
+  return true;
+}
+
+static void s_player_decoration_target_update(LDKEntity entity,
+    TFTFPlayerCharacterComponent *player)
+{
+  s_player_decoration_target_clear(player);
 
   TFTFPlayerDecorationQuery query;
   Mat4 world;
@@ -1146,7 +1239,13 @@ void tftf_player_character_system_update(
   float orbit_input = 0.0f;
   u32 component_type = ldk_component_type(TFTFPlayerCharacterComponent);
 
-  if (!system || !group || !isfinite(dt) || dt <= 0.0f)
+  if (!system || !isfinite(dt) || dt <= 0.0f)
+  {
+    return;
+  }
+
+  s_tree_test_update(dt);
+  if (!group)
   {
     return;
   }
@@ -1220,7 +1319,7 @@ void tftf_player_character_system_update(
 
     s_player_decoration_target_update(entity, player);
 
-    if (cut_grass)
+    if (cut_grass && !s_player_tree_test(player))
     {
       s_player_cut_vegetation(entity, player);
     }
