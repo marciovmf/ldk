@@ -24,6 +24,14 @@ static TFTFPlayerCharacterComponent s_tftf_player_character_default(void)
   player.thorns_cut_density_scale = 0.75f;
   player.cut_distance = 1.0f;
 
+  player.decoration_reach = 1.5f;
+  player.decoration_half_width = 0.35f;
+  player.decoration_debug = true;
+  player.decoration_collision = true;
+  player.collision_radius = 0.25f;
+  player.tree_collision_radius = 0.30f;
+  player.boulder_collision_radius = 0.60f;
+
   player.deep_water_speed_scale = 1.0f;
   player.shallow_water_speed_scale = 1.0f;
   player.shore_speed_scale = 1.0f;
@@ -76,6 +84,10 @@ static bool s_tftf_player_character_attach(
   player->camera_initial_rotation = quat_id();
   player->player_initial_rotation = quat_id();
   player->camera_initialized = false;
+  player->decoration_target_valid = false;
+  player->decoration_target_layer = (XSmallstr){0};
+  player->decoration_target_position = vec3_make(0.0f, 0.0f, 0.0f);
+  player->decoration_target = (LDKDecorationHit){0};
   return true;
 }
 

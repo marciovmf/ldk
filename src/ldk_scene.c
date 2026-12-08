@@ -1683,22 +1683,47 @@ static bool s_mesh_material_field_name(const char *name)
   return false;
 }
 
+static bool s_array_field_error(LDKSceneResult *result,
+    const LDKComponentMeta *meta, const LDKComponentFieldMeta *field,
+    const char *reason)
+{
+  char message[256];
+  snprintf(message, sizeof(message), "%s.%s: %s",
+      meta->name ? meta->name : "<unnamed>", field->name, reason);
+  s_result_error(result, message);
+  return false;
+}
+
 /* Restore an XArray through its Comet element metadata. Build a new list
- * completely before replacing the old one so invalid TML cannot corrupt it. */
+ * completely before replacing the old one so invalid TML cannot corrupt it.
+ * Missing fields retain the element initializer's defaults. */
 static bool s_apply_array_field(const TMLDocument *doc,
     const TMLNode *fields, const LDKComponentMeta *component_meta,
     const LDKComponentFieldMeta *field, void *component,
-    const LDKSceneEntityMap *entity_map)
+    const LDKSceneEntityMap *entity_map, LDKSceneResult *result)
 {
   const TMLNode *node = s_node_find_child(doc, fields, field->name);
   const LDKArrayFieldMeta *array_meta = field->array_meta;
   const LDKComponentMeta *item_meta = array_meta && array_meta->element_meta
       ? array_meta->element_meta() : NULL;
+  const char *owner = component_meta->name ? component_meta->name : "<unnamed>";
   if (!node || !item_meta || !item_meta->size || !item_meta->field_count ||
-      field->offset > component_meta->size ||
-      sizeof(XArray *) > component_meta->size - field->offset) return false;
+      !item_meta->fields || field->offset > component_meta->size ||
+      sizeof(XArray *) > component_meta->size - field->offset)
+  {
+    return s_array_field_error(result, component_meta, field,
+        "invalid array metadata or node");
+  }
+  if (node->entry_count)
+  {
+    return s_array_field_error(result, component_meta, field,
+        "expected array elements, not scalar fields");
+  }
   if (array_meta->max_count && node->child_count > array_meta->max_count)
-    return false;
+  {
+    return s_array_field_error(result, component_meta, field,
+        "array exceeds max_count");
+  }
   if (array_meta->limit_field)
   {
     for (u32 i = 0; i < component_meta->field_count; ++i)
@@ -1708,38 +1733,86 @@ static bool s_apply_array_field(const TMLDocument *doc,
           limit->type == LDK_FIELD_U32 &&
           limit->offset <= component_meta->size - sizeof(u32) &&
           node->child_count > *(u32 *)((u8 *)component + limit->offset))
+      {
+        char message[256];
+        snprintf(message, sizeof(message),
+            "%s.%s: array exceeds limit_field '%s'",
+            owner, field->name, limit->name);
+        s_result_error(result, message);
         return false;
+      }
     }
   }
   XArray *parsed = x_array_create(item_meta->size, node->child_count);
-  if (!parsed) return false;
+  if (!parsed)
+  {
+    return s_array_field_error(result, component_meta, field,
+        "failed to allocate array");
+  }
   for (u32 i = 0; i < node->child_count; ++i)
   {
     const TMLNode *item_node = tml_node_child_at(doc, node, i);
     void *item = calloc(1, item_meta->size);
-    if (!item || !item_node)
+    if (!item || !item_node || item_node->name.size)
     {
-      free(item); x_array_destroy(parsed); return false;
+      char message[256];
+      snprintf(message, sizeof(message), "%s.%s[%u]: %s",
+          owner, field->name, i, !item_node || item_node->name.size
+              ? "invalid array element node" : "failed to allocate element");
+      free(item);
+      x_array_destroy(parsed);
+      s_result_error(result, message);
+      return false;
     }
-    if (array_meta->element_initialize) array_meta->element_initialize(item);
-    bool ok = true;
+    if (array_meta->element_initialize)
+    {
+      array_meta->element_initialize(item);
+    }
     for (u32 j = 0; j < item_meta->field_count; ++j)
     {
       const LDKComponentFieldMeta *subfield = &item_meta->fields[j];
       if (!ldk_scene_component_field_is_serializable(item_meta, subfield))
+      {
         continue;
+      }
       const TMLEntry *entry = s_node_find_entry(doc, item_node, subfield->name);
-      if (!entry || !s_apply_field_value(doc, entry,
-              entity_map, subfield, item)) { ok = false; break; }
+      if (!entry && !s_node_find_child(doc, item_node, subfield->name))
+      {
+        continue;
+      }
+      if (!entry || !s_apply_field_value(doc, entry, entity_map, subfield, item))
+      {
+        char message[256];
+        snprintf(message, sizeof(message), "%s.%s[%u].%s: invalid value",
+            owner, field->name, i, subfield->name);
+        free(item);
+        x_array_destroy(parsed);
+        s_result_error(result, message);
+        return false;
+      }
     }
-    if (ok) ok = x_array_add(parsed, item) == XARRAY_OK;
+    bool ok = x_array_add(parsed, item) == XARRAY_OK;
     free(item);
-    if (!ok) { x_array_destroy(parsed); return false; }
+    if (!ok)
+    {
+      char message[256];
+      snprintf(message, sizeof(message),
+          "%s.%s[%u]: failed to append array element", owner, field->name, i);
+      x_array_destroy(parsed);
+      s_result_error(result, message);
+      return false;
+    }
   }
   XArray **destination = (XArray **)((u8 *)component + field->offset);
-  if (*destination) x_array_destroy(*destination);
+  if (*destination)
+  {
+    x_array_destroy(*destination);
+  }
   *destination = parsed;
-  if (array_meta->on_change) array_meta->on_change(component);
+  if (array_meta->on_change)
+  {
+    array_meta->on_change(component);
+  }
   return true;
 }
 
@@ -1814,11 +1887,9 @@ static bool s_apply_component_fields(const TMLDocument *doc,
     if (field->type != LDK_FIELD_ARRAY ||
         !ldk_scene_component_field_is_serializable(meta, field)) continue;
     if (!s_node_find_child(doc, fields_node, field->name)) continue;
-    if (!s_apply_array_field(doc, fields_node, meta, field,
-            component, map))
-      s_recoverable_error_format(
-          "invalid component array; keeping defaults: %s.%s",
-          meta->name, field->name);
+    /* Array loading reports its own diagnostic and preserves the old value
+     * on failure. Component field errors remain recoverable. */
+    s_apply_array_field(doc, fields_node, meta, field, component, map, NULL);
   }
   return true;
 }
@@ -2656,7 +2727,10 @@ static bool s_apply_system_fields(const TMLDocument *doc,
       const LDKComponentFieldMeta *field = NULL;
       if (!array)
       {
-        s_result_error(result, "invalid system data node");
+        char error[256];
+        snprintf(error, sizeof(error), "%s: invalid system data node",
+            meta->name);
+        s_result_error(result, error);
         return false;
       }
       for (u32 k = 0; k < meta->field_count; ++k)
@@ -2670,11 +2744,18 @@ static bool s_apply_system_fields(const TMLDocument *doc,
         }
       }
       if (!field || field->type != LDK_FIELD_ARRAY ||
-          !s_system_field_is_serializable(field) ||
-          !s_apply_array_field(doc, data, &field_meta, field,
-              systems->data[i], map))
+          !s_system_field_is_serializable(field))
       {
-        s_result_error(result, "invalid system array field");
+        char error[256];
+        snprintf(error, sizeof(error), "%s.%.*s: invalid system array field",
+            meta->name, (int)array->name.size,
+            array->name.data ? array->name.data : "");
+        s_result_error(result, error);
+        return false;
+      }
+      if (!s_apply_array_field(doc, data, &field_meta, field,
+              systems->data[i], map, result))
+      {
         return false;
       }
     }

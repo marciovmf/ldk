@@ -14,6 +14,9 @@ void tftf_island_system_update(
     void *data, const LDKEntityGroup *group, float dt);
 void tftf_island_system_terminate(void *data);
 
+/* Active procedural island terrain; valid only during the island session. */
+bool tftf_island_terrain_entity_get(LDKEntity *out_entity);
+
 bool tftf_island_grass_state_at(Vec3 world_position,
     float *out_density, float *out_min_height);
 bool tftf_island_grass_density_multiply_at(
@@ -79,11 +82,17 @@ typedef struct IslandBiomeDesc
 {
   //@inspect headline
   XSmallstr name;
-  /** Bit i enables terrain vegetation layer i for this biome. Multiple
-   * bits may coexist in the same cell. Zero disables procedural vegetation.
-   * Layer appearance and distribution settings live in TerrainComponent. */
-  //@inspect min=0 max=65535
-  u32 vegetation_layer_mask;
+  /** Enable terrain layers by name. Appearance and density settings live
+   * in TerrainComponent. Layer order does not affect biome configuration. */
+  bool high_grass;
+  bool low_grass;
+  bool thin_grass;
+  bool thorns;
+  bool trees;
+  bool boulders;
+  bool pebbles;
+  bool bushes;
+  bool flowers;
 
   /** Explicit surface association takes precedence over gameplay_tag. */
   bool generator_surface_enabled;

@@ -481,7 +481,7 @@ scene:
                   min_slope_degrees: 0.0
                   slope_blend_degrees: 0.0
                   paint_mask: ""
-              next_vegetation_id: 6
+              next_vegetation_id: 8
               vegetation:
                 - id: 1
                   density_scale: 1.0
@@ -504,7 +504,7 @@ scene:
                     rotation_max: 0.0, 0.0, 0.0
                     align_to_normal: false
                     follow_terrain: true
-                    name: "dry_grass"
+                    name: "thin_grass"
                     blade_preset: 0
                     density: 6.0
                     clumping: 0.0
@@ -545,7 +545,7 @@ scene:
                     rotation_max: 0.0, 0.0, 0.0
                     align_to_normal: false
                     follow_terrain: true
-                    name: "grass"
+                    name: "high_grass"
                     blade_preset: 0
                     density: 40.0
                     clumping: 0.0
@@ -586,7 +586,7 @@ scene:
                     rotation_max: 0.0, 0.0, 0.0
                     align_to_normal: false
                     follow_terrain: true
-                    name: "forest_grass"
+                    name: "low_grass"
                     blade_preset: 0
                     density: 30.0
                     clumping: 0.83960849
@@ -627,7 +627,7 @@ scene:
                     rotation_max: 0.0, 0.0, 0.0
                     align_to_normal: false
                     follow_terrain: true
-                    name: "thorn_grass"
+                    name: "thorns"
                     blade_preset: 4
                     density: 18.0
                     clumping: 0.0
@@ -688,6 +688,47 @@ scene:
                     noise_color_stop_1_color: 2797234943
                     noise_color_stop_2_color: 1890277119
                     noise_color_stop_3_color: 1115506943
+                - id: 6
+                  density_scale: 1.0
+                  seed: 0
+                  type_settings:
+                    kind: 2
+                    mesh: "guid:6704beeb58694bbdab0049718ce23e2f"
+                    material_0: ""
+                    material_1: ""
+                    material_2: ""
+                    material_3: ""
+                    material_4: ""
+                    material_5: ""
+                    material_6: ""
+                    material_7: ""
+                    mesh_index: 2
+                    scale_min: 1.0, 1.0, 1.0
+                    scale_max: 1.0, 1.0, 1.0
+                    rotation_min: 0.0, 0.0, 0.0
+                    rotation_max: 0.0, 344.978027, 0.0
+                    align_to_normal: false
+                    follow_terrain: true
+                    name: "trees"
+                    blade_preset: 0
+                    density: 0.300000012
+                    clumping: 0.0
+                    clump_radius: 0.5
+                    min_height: 0.800000012
+                    max_height: 1.0
+                    use_noise_height: false
+                    blade_width: 0.100000001
+                    curvature: 0.0799999982
+                    wind_strength: 0.0799999982
+                    interaction_recovery_time: 2.5
+                    bottom_color: 4294967295
+                    top_color: 4294967295
+                    use_noise_color: false
+                    use_custom_noise_palette: false
+                    noise_color_stop_0_color: 3401742847
+                    noise_color_stop_1_color: 2797234943
+                    noise_color_stop_2_color: 1890277119
+                    noise_color_stop_3_color: 1115506943
             chunk_size: 16
             mesh_sample_step: 1
             cull: true
@@ -730,7 +771,15 @@ scene:
         underwater_depth_scale: 0.500000000
         biomes:
           - name: "Deep Water"
-            vegetation_layer_mask: 0
+            high_grass: false
+            low_grass: false
+            thin_grass: false
+            thorns: false
+            trees: false
+            boulders: false
+            pebbles: false
+            bushes: false
+            flowers: false
             generator_surface_enabled: true
             generator_surface: 0
             gameplay_tag: 0
@@ -748,7 +797,15 @@ scene:
             decoration_6_chance: 0.00000000
             decoration_7_chance: 0.00000000
           - name: "Shallow Water"
-            vegetation_layer_mask: 16
+            high_grass: false
+            low_grass: false
+            thin_grass: false
+            thorns: false
+            trees: false
+            boulders: false
+            pebbles: false
+            bushes: false
+            flowers: false
             generator_surface_enabled: true
             generator_surface: 1
             gameplay_tag: 1
@@ -766,7 +823,15 @@ scene:
             decoration_6_chance: 0.00000000
             decoration_7_chance: 0.00000000
           - name: "Sand"
-            vegetation_layer_mask: 0
+            high_grass: false
+            low_grass: true
+            thin_grass: true
+            thorns: true
+            trees: false
+            boulders: false
+            pebbles: false
+            bushes: false
+            flowers: false
             generator_surface_enabled: true
             generator_surface: 2
             gameplay_tag: 2
@@ -784,7 +849,15 @@ scene:
             decoration_6_chance: 0.00000000
             decoration_7_chance: 0.00000000
           - name: "Grass"
-            vegetation_layer_mask: 2
+            high_grass: true
+            low_grass: false
+            thin_grass: false
+            thorns: false
+            trees: true
+            boulders: false
+            pebbles: false
+            bushes: false
+            flowers: false
             generator_surface_enabled: true
             generator_surface: 3
             gameplay_tag: 4
@@ -802,7 +875,15 @@ scene:
             decoration_6_chance: 0.00000000
             decoration_7_chance: 0.00000000
           - name: "Dry"
-            vegetation_layer_mask: 1
+            high_grass: false
+            low_grass: false
+            thin_grass: true
+            thorns: false
+            trees: false
+            boulders: true
+            pebbles: false
+            bushes: false
+            flowers: false
             generator_surface_enabled: true
             generator_surface: 4
             gameplay_tag: 3
@@ -820,7 +901,15 @@ scene:
             decoration_6_chance: 0.00000000
             decoration_7_chance: 0.00000000
           - name: "Forest"
-            vegetation_layer_mask: 4
+            high_grass: false
+            low_grass: true
+            thin_grass: true
+            thorns: true
+            trees: true
+            boulders: true
+            pebbles: false
+            bushes: false
+            flowers: false
             generator_surface_enabled: true
             generator_surface: 5
             gameplay_tag: 5
@@ -838,7 +927,15 @@ scene:
             decoration_6_chance: 0.00000000
             decoration_7_chance: 0.00000000
           - name: "Tall Grass"
-            vegetation_layer_mask: 2
+            high_grass: true
+            low_grass: false
+            thin_grass: false
+            thorns: false
+            trees: false
+            boulders: false
+            pebbles: false
+            bushes: false
+            flowers: false
             generator_surface_enabled: true
             generator_surface: 6
             gameplay_tag: 4
@@ -856,7 +953,15 @@ scene:
             decoration_6_chance: 0.00000000
             decoration_7_chance: 0.00000000
           - name: "Thorns"
-            vegetation_layer_mask: 8
+            high_grass: false
+            low_grass: false
+            thin_grass: false
+            thorns: true
+            trees: false
+            boulders: false
+            pebbles: false
+            bushes: false
+            flowers: false
             generator_surface_enabled: true
             generator_surface: 7
             gameplay_tag: 6
@@ -874,7 +979,15 @@ scene:
             decoration_6_chance: 0.00000000
             decoration_7_chance: 0.00000000
           - name: "Rock"
-            vegetation_layer_mask: 0
+            high_grass: false
+            low_grass: false
+            thin_grass: false
+            thorns: false
+            trees: false
+            boulders: false
+            pebbles: false
+            bushes: false
+            flowers: false
             generator_surface_enabled: true
             generator_surface: 8
             gameplay_tag: 7

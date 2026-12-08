@@ -1258,6 +1258,18 @@ static LDKTerrainComponent *s_island_terrain_component(void)
       s_runtime.terrain_entity, LDK_COMPONENT_TYPE_TERRAIN);
 }
 
+bool tftf_island_terrain_entity_get(LDKEntity *out_entity)
+{
+  if (!out_entity || !s_island_terrain_component() ||
+      !ldk_ecs_component_is_enabled(s_runtime.terrain_entity,
+          LDK_COMPONENT_TYPE_TERRAIN))
+  {
+    return false;
+  }
+  *out_entity = s_runtime.terrain_entity;
+  return true;
+}
+
 bool tftf_island_grass_state_at(Vec3 world_position,
     float *out_density, float *out_min_height)
 {
@@ -1275,6 +1287,10 @@ bool tftf_island_grass_state_at(Vec3 world_position,
   {
     const LDKTerrainVegetationLayer *layer =
         &component->terrain.vegetation_layers[i];
+    if (layer->type.kind != LDK_GRASS_LAYER_VEGETATION)
+    {
+      continue;
+    }
     const u8 *mask = ldk_terrain_component_vegetation_density_get(
         component, layer->id);
     if (!mask || !mask[index] || layer->type.density <= 0.0f)
@@ -1318,6 +1334,10 @@ bool tftf_island_grass_density_multiply_at(
   {
     const LDKTerrainVegetationLayer *layer =
         &component->terrain.vegetation_layers[i];
+    if (layer->type.kind != LDK_GRASS_LAYER_VEGETATION)
+    {
+      continue;
+    }
     const u8 *mask = ldk_terrain_component_vegetation_density_get(
         component, layer->id);
     if (!mask || !mask[index])
@@ -2061,9 +2081,51 @@ static bool s_tftf_terrain_restore(void)
   return true;
 }
 
+/* Resolve the biome's named settings to the current terrain layer indices. */
+static u32 s_island_biome_vegetation_mask(const IslandBiomeDesc *biome,
+    const LDKTerrain *terrain)
+{
+  const struct
+  {
+    const char *name;
+    bool enabled;
+  } layers[] = {
+    {"high_grass", biome->high_grass},
+    {"low_grass", biome->low_grass},
+    {"thin_grass", biome->thin_grass},
+    {"thorns", biome->thorns},
+    {"trees", biome->trees},
+    {"boulders", biome->boulders},
+    {"pebbles", biome->pebbles},
+    {"bushes", biome->bushes},
+    {"flowers", biome->flowers},
+  };
+  u32 mask = 0u;
+  for (u32 i = 0u; i < ARRAY_COUNT(layers); ++i)
+  {
+    if (!layers[i].enabled)
+      continue;
+    bool found = false;
+    for (u32 j = 0u; j < terrain->vegetation_layer_count; ++j)
+    {
+      const char *name =
+          x_smallstr_cstr(&terrain->vegetation_layers[j].type.name);
+      if (strcmp(name, layers[i].name) != 0 &&
+          !(strcmp(layers[i].name, "pebbles") == 0 &&
+              strcmp(name, "peebles") == 0))
+        continue;
+      mask |= 1u << j;
+      found = true;
+    }
+    if (!found)
+      ldk_log_warning("TFTF biome '%s': missing terrain layer '%s'.\n",
+          x_smallstr_cstr(&biome->name), layers[i].name);
+  }
+  return mask;
+}
+
 /* Convert procedural density into one R8 mask per authored vegetation layer.
- * Each biome contains a bitmask of layer indices, allowing multiple layers
- * to occupy the same cell. Zero never creates vegetation. */
+ * Multiple enabled layers may occupy the same cell. */
 static bool s_tftf_terrain_publish(TFTFIslandSystem *system)
 {
   LDKTerrainComponent *component = s_island_terrain_component();
@@ -2103,18 +2165,11 @@ static bool s_tftf_terrain_publish(TFTFIslandSystem *system)
   {
     return false;
   }
-  const u32 allowed_layers = generated.vegetation_layer_count ==
-      LDK_TERRAIN_VEGETATION_LAYER_COUNT ? 0xffffu :
-      (1u << generated.vegetation_layer_count) - 1u;
-  for (u32 i = 0u; i < s_island_biome_count(system); ++i)
-  {
-    const IslandBiomeDesc *biome = s_island_biome_get(system, i);
-    if ((biome->vegetation_layer_mask & ~allowed_layers) != 0u)
-    {
-      ldk_log_error("Biome %u references a missing vegetation layer.\n", i);
-      return false;
-    }
-  }
+  u32 biome_masks[ISLAND_BIOME_INVALID] = {0};
+  const u32 biome_count = s_island_biome_count(system);
+  for (u32 i = 0u; i < biome_count; ++i)
+    biome_masks[i] = s_island_biome_vegetation_mask(
+        s_island_biome_get(system, i), &generated);
 
   const u64 count = (u64)s_map.width * s_map.height;
   if (!count || count > SIZE_MAX || count > UINT64_MAX / 8u)
@@ -2146,12 +2201,9 @@ static bool s_tftf_terrain_publish(TFTFIslandSystem *system)
     for (u64 at = 0u; at < count; ++at)
     {
       const IslandMapCell *cell = &s_map.cells[at];
-      const IslandBiomeDesc *biome = s_island_biome_get(system, cell->biome);
-      if (!biome)
-      {
+      if (cell->biome >= biome_count)
         continue;
-      }
-      const u32 enabled = biome->vegetation_layer_mask;
+      const u32 enabled = biome_masks[cell->biome];
       if (!enabled)
       {
         continue;

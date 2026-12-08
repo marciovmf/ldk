@@ -3,6 +3,8 @@
 
 #include <ldk_common.h>
 #include <stdx/stdx_math.h>
+#include <stdx/stdx_string.h>
+#include <system/ldk_grass_system.h>
 
 //@component
 typedef struct TFTFPlayerCharacterComponent
@@ -56,6 +58,28 @@ typedef struct TFTFPlayerCharacterComponent
   float cut_distance;
   //@end_group
 
+  //@begin_group "Decoration Interaction"
+  /** Forward reach in world units; zero disables target detection. */
+  //@inspect min=0
+  float decoration_reach;
+  /** Half width of the forward interaction corridor. */
+  //@inspect min=0
+  float decoration_half_width;
+  bool decoration_debug;
+  //@end_group
+
+  //@begin_group "Decoration Collision"
+  bool decoration_collision;
+  /** Player footprint radius in world units. */
+  //@inspect min=0
+  float collision_radius;
+  /** Footprint radii before the instance's X/Z scale is applied. */
+  //@inspect min=0
+  float tree_collision_radius;
+  //@inspect min=0
+  float boulder_collision_radius;
+  //@end_group
+
   //@begin_group "Tile Movement"
   //@inspect slider min=0 max=1
   float deep_water_speed_scale;
@@ -74,6 +98,15 @@ typedef struct TFTFPlayerCharacterComponent
   //@end_group
 
   //@begin_group "Runtime"
+  /** Target is a transient query result, not a persistent instance ID. */
+  //@inspect runtime
+  bool decoration_target_valid;
+  //@inspect runtime
+  XSmallstr decoration_target_layer;
+  //@inspect runtime
+  Vec3 decoration_target_position;
+  //@inspect hidden runtime
+  LDKDecorationHit decoration_target;
   //@inspect runtime
   Vec3 velocity;
   //@inspect runtime

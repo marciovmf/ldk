@@ -5,9 +5,11 @@
 
 #include <component/ldk_camera.h>
 #include <component/ldk_terrain_follower.h>
+#include <component/ldk_terrain_component.h>
 #include <component/ldk_transform.h>
 #include <generated_component_metadata.h>
 #include <ldk.h>
+#include <ldk_debug_draw.h>
 #include <ldk_raycast.h>
 #include <module/ldk_asset_manager.h>
 #include <module/ldk_ecs.h>
@@ -16,6 +18,7 @@
 #include <stdx/stdx_math.h>
 
 #include <math.h>
+#include <string.h>
 
 typedef struct TFTFPlayerCameraSearch
 {
@@ -659,6 +662,386 @@ static bool s_slope_segment_walkable(Vec3 origin, Vec3 destination,
   return true;
 }
 
+/* The island owns the terrain selection. Query results are transient values,
+ * and no decoration becomes an ECS entity just because it is nearby. */
+typedef struct TFTFPlayerDecorationQuery
+{
+  LDKEntity terrain_entity;
+  const LDKTerrain *terrain;
+  const TFTFPlayerCharacterComponent *player;
+  float max_radius;
+} TFTFPlayerDecorationQuery;
+
+static float s_decoration_base_radius(const LDKTerrainVegetationLayer *layer,
+    const TFTFPlayerCharacterComponent *player)
+{
+  const char *name = x_smallstr_cstr(&layer->type.name);
+  if (layer->type.kind == LDK_GRASS_LAYER_TREE)
+  {
+    return s_finite_non_negative(player->tree_collision_radius, 0.0f);
+  }
+  if (layer->type.kind == LDK_GRASS_LAYER_DECORATION &&
+      strcmp(name, "boulders") == 0)
+  {
+    return s_finite_non_negative(player->boulder_collision_radius, 0.0f);
+  }
+  return 0.0f;
+}
+
+static bool s_decoration_query_prepare(
+    const TFTFPlayerCharacterComponent *player,
+    TFTFPlayerDecorationQuery *query)
+{
+  if (!tftf_island_terrain_entity_get(&query->terrain_entity))
+  {
+    return false;
+  }
+  const LDKTerrainComponent *component = ldk_ecs_component_get_const(
+      query->terrain_entity, LDK_COMPONENT_TYPE_TERRAIN);
+  if (!component)
+  {
+    return false;
+  }
+  query->terrain = &component->terrain;
+  query->player = player;
+  query->max_radius = 0.0f;
+  for (u32 i = 0u; i < query->terrain->vegetation_layer_count; ++i)
+  {
+    const LDKTerrainVegetationLayer *layer =
+        &query->terrain->vegetation_layers[i];
+    const float base = s_decoration_base_radius(layer, player);
+    /* The GrassSystem composes each world transform from the layer's
+     * scale range. Include the largest possible footprint in broad phase. */
+    const float scale = float_max(layer->type.scale_max.x,
+        layer->type.scale_max.z);
+    query->max_radius = float_max(query->max_radius,
+        base * s_finite_non_negative(scale, 0.0f));
+  }
+  return true;
+}
+
+static const LDKTerrainVegetationLayer *s_decoration_layer_find(
+    const TFTFPlayerDecorationQuery *query, u64 id)
+{
+  for (u32 i = 0u; i < query->terrain->vegetation_layer_count; ++i)
+  {
+    const LDKTerrainVegetationLayer *layer =
+        &query->terrain->vegetation_layers[i];
+    if (layer->id == id)
+    {
+      return layer;
+    }
+  }
+  return NULL;
+}
+
+static float s_decoration_radius(const LDKTerrainVegetationLayer *layer,
+    const TFTFPlayerCharacterComponent *player, const LDKDecorationHit *hit)
+{
+  const float base = s_decoration_base_radius(layer, player);
+  const float sx = vec3_len(vec3_make(hit->world.m[0], hit->world.m[1],
+      hit->world.m[2]));
+  const float sz = vec3_len(vec3_make(hit->world.m[8], hit->world.m[9],
+      hit->world.m[10]));
+  return base * s_finite_non_negative(float_max(sx, sz), 0.0f);
+}
+
+static void s_decoration_query_visit(const TFTFPlayerDecorationQuery *query,
+    Vec3 center, float radius, LDKDecorationQueryFn fn, void *user)
+{
+  (void)ldk_decoration_query(query->terrain_entity, center.x, center.z,
+      radius, fn, user, LDK_DECORATION_ALL);
+}
+
+/* Find the first entry along a segment into a circle in XZ. Starting inside
+ * an obstacle is allowed to move outward, so procedural generation cannot
+ * permanently trap a player who spawns overlapping an obstacle. */
+static bool s_decoration_sweep_circle(Vec3 origin, Vec3 delta, Vec3 center,
+    float radius, float *out_time, Vec3 *out_normal)
+{
+  Vec3 offset = vec3_sub(origin, center);
+  offset.y = 0.0f;
+  delta.y = 0.0f;
+  const float a = vec3_len2(delta);
+  const float b = vec3_dot(offset, delta);
+  const float c = vec3_len2(offset) - radius * radius;
+  if (a <= STDXM_EPS * STDXM_EPS || b >= 0.0f)
+  {
+    return false;
+  }
+  float t = 0.0f;
+  if (c > 0.0f)
+  {
+    const float discriminant = b * b - a * c;
+    if (discriminant <= 0.0f)
+    {
+      return false;
+    }
+    /* Equivalent to (-b - sqrt(discriminant)) / a, avoiding cancellation
+     * near the surface. */
+    t = c / (-b + sqrtf(discriminant));
+    if (t > 1.0f)
+    {
+      return false;
+    }
+  }
+  Vec3 normal = vec3_add(offset, vec3_mul(delta, t));
+  if (vec3_len2(normal) <= STDXM_EPS * STDXM_EPS)
+  {
+    return false;
+  }
+  *out_time = t;
+  *out_normal = vec3_norm(normal);
+  return true;
+}
+
+typedef struct TFTFPlayerDecorationSweep
+{
+  const TFTFPlayerDecorationQuery *query;
+  Vec3 origin;
+  Vec3 delta;
+  float player_radius;
+  float time;
+  Vec3 normal;
+  bool hit;
+} TFTFPlayerDecorationSweep;
+
+static bool s_decoration_sweep_hit(const LDKDecorationHit *hit, void *user)
+{
+  TFTFPlayerDecorationSweep *sweep = user;
+  const LDKTerrainVegetationLayer *layer =
+      s_decoration_layer_find(sweep->query, hit->layer_id);
+  if (!layer)
+  {
+    return true;
+  }
+  const float radius = s_decoration_radius(layer, sweep->query->player, hit);
+  float time;
+  Vec3 normal;
+  if (radius > 0.0f && s_decoration_sweep_circle(sweep->origin, sweep->delta,
+          hit->position, radius + sweep->player_radius, &time, &normal) &&
+      (!sweep->hit || time < sweep->time))
+  {
+    sweep->time = time;
+    sweep->normal = normal;
+    sweep->hit = true;
+  }
+  return true;
+}
+
+/* Stop just before the earliest contact, then sweep the tangential remainder.
+ * Bound the number of contacts so a dense forest cannot stall the frame. */
+static Vec3 s_decoration_move(const TFTFPlayerDecorationQuery *query,
+    Vec3 origin, Vec3 delta, float max_slope, Vec3 *velocity)
+{
+  const float player_radius = s_finite_non_negative(
+      query->player->collision_radius, 0.0f);
+  Vec3 position = origin;
+  Vec3 remaining = delta;
+  if (query->max_radius <= 0.0f)
+  {
+    return delta;
+  }
+  for (u32 i = 0u; i < 3u; ++i)
+  {
+    const float length = vec3_len(remaining);
+    if (length <= STDXM_EPS)
+    {
+      break;
+    }
+    TFTFPlayerDecorationSweep sweep = {0};
+    sweep.query = query;
+    sweep.origin = position;
+    sweep.delta = remaining;
+    sweep.player_radius = player_radius;
+    s_decoration_query_visit(query, position,
+        length + player_radius + query->max_radius, s_decoration_sweep_hit,
+        &sweep);
+    const float time = sweep.hit
+        ? float_max(0.0f, sweep.time - 0.001f / length) : 1.0f;
+    const Vec3 destination = vec3_add(position, vec3_mul(remaining, time));
+    if (!s_slope_segment_walkable(position, destination, max_slope))
+    {
+      *velocity = vec3_make(0.0f, 0.0f, 0.0f);
+      break;
+    }
+    position = destination;
+    if (!sweep.hit)
+    {
+      break;
+    }
+    remaining = vec3_mul(remaining, 1.0f - time);
+    remaining = vec3_sub(remaining, vec3_mul(sweep.normal,
+        float_min(0.0f, vec3_dot(remaining, sweep.normal))));
+    *velocity = vec3_sub(*velocity, vec3_mul(sweep.normal,
+        float_min(0.0f, vec3_dot(*velocity, sweep.normal))));
+  }
+  return vec3_sub(position, origin);
+}
+
+typedef struct TFTFPlayerDecorationTarget
+{
+  const TFTFPlayerDecorationQuery *query;
+  Vec3 origin;
+  Vec3 forward;
+  float reach;
+  float half_width;
+  float score;
+  float distance_sq;
+  LDKDecorationHit hit;
+  const LDKTerrainVegetationLayer *layer;
+  LDKDebugDraw *draw;
+  u32 debug_count;
+} TFTFPlayerDecorationTarget;
+
+static bool s_decoration_target_hit(const LDKDecorationHit *hit, void *user)
+{
+  TFTFPlayerDecorationTarget *target = user;
+  const LDKTerrainVegetationLayer *layer =
+      s_decoration_layer_find(target->query, hit->layer_id);
+  if (!layer)
+  {
+    return true;
+  }
+  const float radius = s_decoration_radius(layer, target->query->player, hit);
+  if (target->draw && radius > 0.0f && target->debug_count < 64u)
+  {
+    Vec3 center = hit->position;
+    center.y += 0.05f;
+    target->draw->color = 0xff7040ffu;
+    (void)ldk_debug_draw_circle(target->draw, center,
+        vec3_make(0.0f, 1.0f, 0.0f), radius, 24u);
+    ++target->debug_count;
+  }
+  Vec3 offset = vec3_sub(hit->position, target->origin);
+  offset.y = 0.0f;
+  const float distance_sq = vec3_len2(offset);
+  const float along = vec3_dot(offset, target->forward);
+  if (along <= 0.0f)
+  {
+    return true;
+  }
+  /* Select the first intersection of the facing ray with the object's
+   * footprint expanded by the interaction half width. Small props use
+   * their origin, with the half width supplying the selection tolerance. */
+  const float lateral_sq = float_max(0.0f, distance_sq - along * along);
+  const float expanded = radius + target->half_width;
+  if (lateral_sq > expanded * expanded)
+  {
+    return true;
+  }
+  const float score = float_max(0.0f,
+      along - sqrtf(float_max(0.0f, expanded * expanded - lateral_sq)));
+  if (score > target->reach)
+  {
+    return true;
+  }
+  if (!target->layer || score < target->score ||
+      (score == target->score && distance_sq < target->distance_sq))
+  {
+    target->hit = *hit;
+    target->layer = layer;
+    target->score = score;
+    target->distance_sq = distance_sq;
+  }
+  return true;
+}
+
+static void s_player_decoration_target_update(LDKEntity entity,
+    TFTFPlayerCharacterComponent *player)
+{
+  player->decoration_target_valid = false;
+  player->decoration_target_layer = (XSmallstr){0};
+  player->decoration_target_position = vec3_make(0.0f, 0.0f, 0.0f);
+  player->decoration_target = (LDKDecorationHit){0};
+
+  TFTFPlayerDecorationQuery query;
+  Mat4 world;
+  const float reach = s_finite_non_negative(player->decoration_reach, 0.0f);
+  if (reach <= 0.0f || !s_decoration_query_prepare(player, &query) ||
+      !ldk_scenegraph_update_entity(entity) ||
+      !ldk_transform_get_world_matrix(entity, &world))
+  {
+    return;
+  }
+  Vec3 forward = mat4_mul_dir(world, vec3_make(0.0f, 0.0f, -1.0f));
+  forward.y = 0.0f;
+  if (vec3_len2(forward) <= STDXM_EPS * STDXM_EPS)
+  {
+    return;
+  }
+  TFTFPlayerDecorationTarget target = {0};
+  target.query = &query;
+  target.origin = vec3_make(world.m[12], world.m[13], world.m[14]);
+  target.forward = vec3_norm(forward);
+  target.reach = reach;
+  target.half_width = s_finite_non_negative(player->decoration_half_width,
+      0.0f);
+
+  LDKDebugDraw draw;
+  if (player->decoration_debug)
+  {
+    LDKRenderer *renderer = ldk_module_get(LDK_MODULE_RENDERER);
+    if (renderer)
+    {
+      /* The game view is assigned after UPDATE, during scene submission. */
+      draw = ldk_debug_draw_make(renderer, LDK_RENDERER_VIEW_ALL);
+      draw.depth_test = false;
+      draw.thickness = 0.025f;
+      target.draw = &draw;
+    }
+  }
+  s_decoration_query_visit(&query, target.origin,
+      reach + target.half_width + query.max_radius, s_decoration_target_hit,
+      &target);
+  if (target.layer)
+  {
+    player->decoration_target_valid = true;
+    player->decoration_target = target.hit;
+    player->decoration_target_layer = target.layer->type.name;
+    player->decoration_target_position = target.hit.position;
+  }
+  if (target.draw)
+  {
+    Vec3 origin = target.origin;
+    const LDKTerrainFollowerComponent *follower = ldk_ecs_component_get_const(
+        entity, LDK_COMPONENT_TYPE_TERRAIN_FOLLOWER);
+    if (follower && isfinite(follower->height_offset))
+    {
+      origin.y -= follower->height_offset;
+    }
+    origin.y += 0.05f;
+    draw.color = 0x40b8ffffu;
+    const float radius = s_finite_non_negative(player->collision_radius, 0.0f);
+    if (radius > 0.0f)
+    {
+      (void)ldk_debug_draw_circle(&draw, origin,
+          vec3_make(0.0f, 1.0f, 0.0f), radius, 24u);
+    }
+    Vec3 end = vec3_add(origin, vec3_mul(target.forward, reach));
+    (void)ldk_debug_draw_arrow(&draw, origin, end);
+    Vec3 side = vec3_mul(vec3_make(-target.forward.z, 0.0f,
+        target.forward.x), target.half_width);
+    (void)ldk_debug_draw_line(&draw, vec3_add(origin, side),
+        vec3_add(end, side));
+    (void)ldk_debug_draw_line(&draw, vec3_sub(origin, side),
+        vec3_sub(end, side));
+    if (target.layer)
+    {
+      draw.color = 0x70ff60ffu;
+      Vec3 center = target.hit.position;
+      center.y += 0.1f;
+      const float marker_radius = float_max(0.15f,
+          s_decoration_radius(target.layer, player, &target.hit));
+      (void)ldk_debug_draw_circle(&draw, center,
+          vec3_make(0.0f, 1.0f, 0.0f), marker_radius, 24u);
+      (void)ldk_debug_draw_line(&draw, origin, center);
+      (void)ldk_debug_draw_line(&draw, center,
+          vec3_add(center, vec3_make(0.0f, 0.5f, 0.0f)));
+    }
+  }
+}
+
 static void s_player_character_update(LDKEntity entity,
     TFTFPlayerCharacterComponent *player, Vec3 input_direction, float dt)
 {
@@ -733,6 +1116,15 @@ static void s_player_character_update(LDKEntity entity,
         delta.z = 0.0f;
         player->velocity.x = 0.0f;
         player->velocity.z = 0.0f;
+      }
+    }
+    if (player->decoration_collision)
+    {
+      TFTFPlayerDecorationQuery query;
+      if (s_decoration_query_prepare(player, &query))
+      {
+        delta = s_decoration_move(&query, world_position, delta,
+            max_slope, &player->velocity);
       }
     }
   }
@@ -825,6 +1217,8 @@ void tftf_player_character_system_update(
     {
       (void)s_player_face_direction(entity, player->velocity);
     }
+
+    s_player_decoration_target_update(entity, player);
 
     if (cut_grass)
     {
