@@ -7,55 +7,77 @@
 #include <module/ldk_asset_source.h>
 #include "ldk_editor_console.h"
 
+bool ldki_editor_asset_registry_prepare(LDKEditorContext *editor)
+{
+  if (!editor || !editor->project.loaded) return false;
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  if (!source) return false;
+  if (source->registry_manifest_path.length) return true;
+  return ldk_asset_source_registry_load(source,
+      editor->project.project_file_path.buf, true);
+}
+
+/* A missing registry entry must not make an otherwise valid path unusable.
+ * Keep the logical path for the typed asset loaders (some inspect extensions).
+ * If actual persistence fails, keep the path and report the failure. */
+static bool s_editor_asset_path_accept(LDKEditorContext *editor,
+    const char *path, LDKAssetPath *out_asset_path)
+{
+  if (!ldk_asset_path_set(out_asset_path, path)) return false;
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  bool editable = editor->project.loaded &&
+      ldki_editor_asset_registry_prepare(editor);
+  if (ldk_asset_reference_is_guid(path))
+  {
+    LDKAssetPath resolved = {0};
+    if (!source || !ldk_asset_source_reference_resolve(source, path, &resolved))
+    {
+      ldk_log_warning("[Asset Registry] Cannot recover '%s' without an "
+          "asset path.\n", path);
+      return false;
+    }
+    *out_asset_path = resolved;
+  }
+  LDKAssetSourceFile file = {0};
+  if (editor->project.loaded && source &&
+      ldk_asset_source_find(source, out_asset_path->buf, &file))
+  {
+    char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+    if (!editable ||
+        !ldk_asset_source_reference_ensure(source, out_asset_path->buf, reference))
+      ldk_log_warning("[Asset Registry] Could not persist '%s'; retaining "
+          "its direct path.\n", out_asset_path->buf);
+  }
+  return true;
+}
+
 bool ldki_editor_asset_path_validate(
     LDKEditorContext *editor, const XFSPath *path, const char *title,
     const char *message, LDKAssetPath *out_asset_path)
 {
-  XFSPath normalized = {0};
-  XFSPath root;
-  XFSPath relative = {0};
+  if (!editor || !path || !out_asset_path) return false;
 
-  if (!editor || !path || !out_asset_path)
-  {
-    return false;
-  }
-
-  normalized = *path;
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  XFSPath normalized = *path;
   if (!x_fs_path_is_absolute(&normalized))
   {
     for (size_t i = 0; normalized.buf[i]; ++i)
     {
       if (normalized.buf[i] == '\\') normalized.buf[i] = '/';
     }
-    return ldk_asset_path_set(out_asset_path, normalized.buf);
+    LDKAssetSourceFile file = {0};
+    if (ldk_asset_reference_is_guid(normalized.buf) ||
+        (source && ldk_asset_source_find(source, normalized.buf, &file)))
+      return s_editor_asset_path_accept(editor, normalized.buf, out_asset_path);
   }
 
-  root = editor->project.run_root_path;
-  x_fs_path_normalize(&normalized);
-  x_fs_path_normalize(&root);
+  LDKAssetPath logical = {0};
+  if (editor->project.loaded && source &&
+      ldk_asset_source_path_from_filesystem(source, path, &logical))
+    return s_editor_asset_path_accept(editor, logical.buf, out_asset_path);
 
-  if (!editor->project.loaded || !root.length ||
-      !x_fs_path_common_prefix(root.buf, normalized.buf, &relative) ||
-      !relative.length || strcmp(relative.buf, ".") == 0)
-  {
-    ldk_os_dialog_show_error(editor->window, title, message);
-    return false;
-  }
-
-  for (size_t i = 0; relative.buf[i]; ++i)
-  {
-    if (relative.buf[i] == '\\')
-    {
-      relative.buf[i] = '/';
-    }
-  }
-
-  if (!ldk_asset_path_set(out_asset_path, relative.buf))
-  {
-    ldk_os_dialog_show_error(editor->window, title, message);
-    return false;
-  }
-  return true;
+  ldk_os_dialog_show_error(editor->window, title, message);
+  return false;
 }
 
 bool ldki_editor_image_asset_field_ex(LDKEditorContext *editor,
@@ -228,14 +250,16 @@ bool ldki_editor_asset_reference_assign(LDKEditorContext *editor,
     }
   }
   char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
-  if (!ldk_asset_source_reference_for_path(source, path.buf, reference) ||
-      !ldk_asset_source_registry_flush(source))
+  const char *stored = reference;
+  if (!ldki_editor_asset_registry_prepare(editor) ||
+      !ldk_asset_source_reference_ensure(source, path.buf, reference))
   {
-    ldki_editor_log_error(editor, "Cannot persist asset reference.");
-    return false;
+    ldki_editor_log_warning(editor,
+        "Cannot persist asset GUID; retaining the direct reference.");
+    stored = path.buf;
   }
-  if (strlen(reference) >= capacity || !strcmp(value, reference)) return false;
-  memcpy(value, reference, strlen(reference) + 1u);
+  if (strlen(stored) >= capacity || !strcmp(value, stored)) return false;
+  memcpy(value, stored, strlen(stored) + 1u);
   return true;
 }
 

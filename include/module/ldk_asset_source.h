@@ -112,6 +112,13 @@ extern "C"
   LDK_API bool ldk_asset_source_runtree_set(
       LDKAssetSource *source, const char *runtree_path);
 
+  /* Convert an absolute or cwd-relative filesystem path below the configured
+   * runtree to a logical asset path. Does not resolve packages or GUIDs and
+   * does not require the file to exist (e.g. a Save As destination). */
+  LDK_API bool ldk_asset_source_path_from_filesystem(
+      const LDKAssetSource *source, const XFSPath *path,
+      LDKAssetPath *out_path);
+
   /* GUID references have the form guid:<32 lowercase/uppercase hex digits>.
    * Ordinary logical paths remain valid and are never implicitly registered. */
   LDK_API bool ldk_asset_reference_is_guid(const char *reference);
@@ -136,12 +143,29 @@ extern "C"
       LDKAssetSource *source, const char *path,
       char out_reference[LDK_ASSET_REFERENCE_LENGTH + 1u]);
 
-  /* Write pending registry changes to .ldk and runtree/game.ini.
-   * No effect for a read-only (runtime) registry. */
+  /* Ensure an existing asset has a persistent reference. Missing entries in
+   * an editable registry are added immediately. Unknown GUIDs cannot be
+   * recovered without a path. A read-only registry is never modified. */
+  LDK_API bool ldk_asset_source_reference_ensure(LDKAssetSource *source,
+      const char *path, char out_reference[LDK_ASSET_REFERENCE_LENGTH + 1u]);
+
+  /* Write pending registry changes to the editable project .ldk only.
+   * The runtime game.ini is derived from the project during build. */
   LDK_API bool ldk_asset_source_registry_flush(LDKAssetSource *source);
 
-  /* Called by editor file operations only after a successful filesystem move.
-   * Renaming a directory updates all registered descendants. */
+  /* Register an existing filesystem asset (or a directory tree) and persist
+   * its identity. A newly created/copied path replaces stale identities at
+   * that path; updating an existing asset preserves its identity. */
+  LDK_API bool ldk_asset_source_registry_register_path(LDKAssetSource *source,
+      const char *path, bool directory, bool created);
+
+  /* Delete a filesystem asset or directory and retire its identities.
+   * Filesystem and registry changes are rolled back if persistence fails. */
+  LDK_API bool ldk_asset_source_registry_delete(LDKAssetSource *source,
+      const char *path, bool directory);
+
+  /* Called after a successful, non-overwriting filesystem move. Retires
+   * stale destination identities and updates all registered descendants. */
   LDK_API bool ldk_asset_source_registry_move(LDKAssetSource *source,
       const char *old_path, const char *new_path, bool directory);
 

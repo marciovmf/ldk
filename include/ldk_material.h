@@ -135,6 +135,7 @@ extern "C"
     rgba32 emission_color; /* Zero uses albedo; otherwise RGB emission. */
     float metallic; /* 0 = dielectric, 1 = metal. */
     float ao_strength; /* 0 disables AO; slot 3 stores linear R-channel AO. */
+    float emission_fog_resistance; /* 0 = normal fog, 1 = emission ignores fog. */
   } LDKMaterialSurfaceArgs;
 
   /** @group ldk.asset.material */

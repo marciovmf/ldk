@@ -461,6 +461,22 @@ const LDKEnumMeta *ldk_script_callable_input_enum(const LDKFunctionMeta *meta, u
     if (!strcmp(meta->name, "ldk_script_audio_voice_priority_set"))
       return &s_script_audio_priority_enum;
   }
+  if (meta->invoke && parameter < meta->parameter_count &&
+      meta->parameters[parameter].type == LDK_FIELD_STRING)
+  {
+    if (parameter == 1u)
+    {
+      if (!strcmp(meta->name, "ldk_script_input_action_bind_key")) return &s_script_key_enum;
+      if (!strcmp(meta->name, "ldk_script_input_action_bind_mouse")) return &s_script_button_enum;
+    }
+    if (parameter == 2u)
+    {
+      if (!strcmp(meta->name, "ldk_script_input_action_bind_joystick_button"))
+        return &s_script_joystick_button_enum;
+      if (!strcmp(meta->name, "ldk_script_input_action_bind_joystick_axis"))
+        return &s_script_joystick_axis_enum;
+    }
+  }
   if (meta->invoke || !s_property_catalog_build()) return NULL;
   for (u32 i = 0; i < s_property_catalog_count; ++i)
   {

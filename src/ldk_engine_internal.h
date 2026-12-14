@@ -12,6 +12,9 @@ const LDKFunctionMeta *ldki_event_lifecycle_metadata_find(const char *name);
  * stop or a scene change. Defer those requests until the callback returns. */
 bool ldki_script_lifecycle_is_executing(void);
 bool ldki_engine_game_stop_requested(void);
+void ldki_input_actions_update(float delta_time, bool enabled, bool edges,
+    Vec2 mouse_delta, float mouse_wheel);
+void ldki_input_actions_clear(void);
 void ldki_script_current_scene_update(float delta_time);
 bool ldki_script_current_scene_has_ui(void);
 void ldki_script_current_scene_ui(LDKUIContext *ui, float delta_time);

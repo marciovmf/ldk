@@ -56,7 +56,7 @@ static bool s_editor_hierarchy_window_empty_drop(LDKUIContext *ui)
              (LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT);
 }
 
-static bool s_editor_hierarchy_can_edit(const LDKEditorContext *editor)
+static bool s_editor_hierarchy_scripts_can_edit(const LDKEditorContext *editor)
 {
   return editor != NULL && editor->project.loaded &&
          editor->editor_state == LDK_EDITOR_STATE_STOPED &&
@@ -245,7 +245,7 @@ bool ldki_editor_entity_add(
 {
   LDKEntity entity;
 
-  if (!editor || !ecs || !s_editor_hierarchy_can_edit(editor))
+  if (!ecs || !ldki_editor_scene_entities_can_edit(editor))
   {
     return false;
   }
@@ -265,7 +265,10 @@ bool ldki_editor_entity_add(
   editor->selected_entity = entity;
   editor->selected_system_id = 0;
   editor->scene_properties_selected = false;
-  ldki_editor_scene_dirty_set(editor, true);
+  if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
+  {
+    ldki_editor_scene_dirty_set(editor, true);
+  }
   return true;
 }
 
@@ -296,7 +299,7 @@ static void s_editor_hierarchy_entity_destroy_subtree(
 static bool s_editor_hierarchy_entity_remove(
     LDKEditorContext *editor, LDKECS *ecs, LDKEntity entity)
 {
-  if (!editor || !ecs || !s_editor_hierarchy_can_edit(editor) ||
+  if (!ecs || !ldki_editor_scene_entities_can_edit(editor) ||
       !ldk_entity_is_alive(&ecs->entity, entity) ||
       ldk_entity_internal_flags_has(
           &ecs->entity, entity, LDK_ENTITY_INTERNAL_EDITOR))
@@ -305,7 +308,10 @@ static bool s_editor_hierarchy_entity_remove(
   }
 
   s_editor_hierarchy_entity_destroy_subtree(editor, ecs, entity);
-  ldki_editor_scene_dirty_set(editor, true);
+  if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
+  {
+    ldki_editor_scene_dirty_set(editor, true);
+  }
   if (!x_handle_is_null(editor->selected_entity) &&
       !ldk_entity_is_alive(&ecs->entity, editor->selected_entity))
   {
@@ -384,7 +390,7 @@ static void s_editor_hierarchy_entity_draw(LDKEditorContext *editor,
 
   LDKUIIcon delete_icon = icon;
   delete_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_DELETE];
-  bool can_edit = s_editor_hierarchy_can_edit(editor) &&
+  bool can_edit = ldki_editor_scene_entities_can_edit(editor) &&
                   !ldk_entity_internal_flags_has(
                       &ecs->entity, entity, LDK_ENTITY_INTERNAL_EDITOR);
 
@@ -508,7 +514,7 @@ static void s_editor_hierarchy_scripts_draw(
   const LDKUIId ADD_SCRIPT_BUTTON = 0x53435241u;
   LDKUIContext *ui = &editor->ui;
   const LDKSceneProperties *properties = ldk_scene_properties_get();
-  bool can_edit = s_editor_hierarchy_can_edit(editor);
+  bool can_edit = s_editor_hierarchy_scripts_can_edit(editor);
 
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_CODE];
   ldk_ui_push_id_cstr(ui, "scripts");
@@ -811,7 +817,7 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
 
   bool add_entity_requested = false;
   LDKEntity remove_entity = x_handle_null();
-  bool can_edit = s_editor_hierarchy_can_edit(editor);
+  bool can_edit = ldki_editor_scene_entities_can_edit(editor);
 
   scroll = ldk_ui_begin_scrollview(
       ui, scroll, LDK_UI_SCROLL_VERTICAL | LDK_UI_SCROLL_IF_NEEDED);

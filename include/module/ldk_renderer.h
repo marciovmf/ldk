@@ -923,6 +923,7 @@ extern "C" {
     rgba32 emission_color; /* Zero uses albedo. */
     float metallic;
     float ao_strength;
+    float emission_fog_resistance; /* 0 = normal fog, 1 = emission ignores fog. */
     /* Optional vertex deformation used by procedural vegetation. */
     float vegetation_curvature;
     float vegetation_wind_strength;

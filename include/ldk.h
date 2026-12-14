@@ -13,6 +13,7 @@
 #include <ldk_common.h>
 #include <ldk_asset.h>
 #include <ldk_os.h>
+#include <ldk_input_action.h>
 #include <stdx/stdx_log.h>
 #include <stdx/stdx_filesystem.h>
 #include <stdx/stdx_string.h>

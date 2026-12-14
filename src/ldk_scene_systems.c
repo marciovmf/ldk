@@ -846,150 +846,6 @@ failed:
 
 #include <stdx/stdx_strbuilder.h>
 
-/* Protect persistent references when an incomplete scene was loaded with
- * missing assets. A failed asset load can leave a null handle which otherwise
- * serializes as -1, permanently replacing the original GUID. */
-static bool s_scene_systems_guid_references_check(const char *text,
-    size_t size, LDKAssetSource *source, LDKSceneResult *result,
-    bool existing_scene)
-{
-  if (!source || !text)
-  {
-    return true;
-  }
-
-  const size_t quoted_length = LDK_ASSET_REFERENCE_LENGTH + 2u;
-  for (size_t i = 0; i + quoted_length <= size; ++i)
-  {
-    if (text[i] != '"' ||
-        memcmp(text + i + 1u, "guid:", 5u) != 0 ||
-        text[i + quoted_length - 1u] != '"')
-    {
-      continue;
-    }
-
-    char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
-    memcpy(reference, text + i + 1u, LDK_ASSET_REFERENCE_LENGTH);
-    reference[LDK_ASSET_REFERENCE_LENGTH] = 0;
-    if (!ldk_asset_reference_is_guid(reference))
-    {
-      continue;
-    }
-
-    /* Scene properties retain their original reference even if loading the
-     * asset fails. A changed environment_map therefore represents an actual
-     * replacement or clear, not a missing handle serialized as null. */
-    if (existing_scene)
-    {
-      static const char prefix[] = "    environment_map: ";
-      const size_t prefix_size = sizeof(prefix) - 1u;
-      const LDKSceneProperties *properties = ldk_scene_properties_get();
-      if (properties && i >= prefix_size &&
-          (i == prefix_size || text[i - prefix_size - 1u] == '\n') &&
-          memcmp(text + i - prefix_size, prefix, prefix_size) == 0 &&
-          strcmp(properties->environment_map.buf, reference) != 0)
-      {
-        i += quoted_length - 1u;
-        continue;
-      }
-    }
-
-    LDKAssetSourceFile file = {0};
-    if (!ldk_asset_source_find(source, reference, &file))
-    {
-      LDKAssetPath resolved = {0};
-      bool registered = ldk_asset_source_reference_resolve(
-          source, reference, &resolved);
-      char message[256];
-      if (!registered)
-      {
-        ldk_log_error("[Scene Asset Check] GUID '%s' not registered; "
-            "registry entries=%u; manifest='%s'\n", reference,
-            source->registry_count, source->registry_manifest_path.buf);
-        snprintf(message, sizeof(message),
-            "Scene save blocked: GUID '%s' is not registered.", reference);
-      }
-      else
-      {
-        ldk_log_error("[Scene Asset Check] GUID '%s' resolves to '%s'; "
-            "file not found; mounted packages=%s; runtree='%s'\n",
-            reference, resolved.buf, source->packages ? "yes" : "no",
-            source->runtree_path.buf);
-        snprintf(message, sizeof(message),
-            "Scene save blocked: AssetPath '%.160s' not found.", resolved.buf);
-      }
-      ldk_scene_result_set_error(result, message);
-      return false;
-    }
-    /* Persist identities referenced by the new scene, including GUIDs
-     * resolved directly from a mounted BOX. Never mint a replacement GUID. */
-    if (!existing_scene && source->registry_manifest_path.length)
-    {
-      char canonical[LDK_ASSET_REFERENCE_LENGTH + 1u];
-      if (!ldk_asset_source_reference_for_path(source, reference, canonical))
-      {
-        ldk_scene_result_set_error(result,
-            "failed to register scene asset reference");
-        return false;
-      }
-    }
-    i += quoted_length - 1u;
-  }
-  return true;
-}
-
-static bool s_scene_systems_existing_guids_check(const char *path,
-    LDKAssetSource *source, LDKSceneResult *result)
-{
-  if (!source)
-  {
-    return true;
-  }
-
-  FILE *file = fopen(path, "rb");
-  if (!file)
-  {
-    if (errno == ENOENT)
-    {
-      return true;
-    }
-    ldk_scene_result_set_error(result,
-        "failed to inspect existing scene before saving");
-    return false;
-  }
-
-  bool ok = fseek(file, 0, SEEK_END) == 0;
-  long length = ok ? ftell(file) : -1;
-  ok = length >= 0 && (u64)length <= UINT64_C(64) * 1024u * 1024u &&
-      fseek(file, 0, SEEK_SET) == 0;
-  char *data = ok ? malloc((size_t)length + 1u) : NULL;
-  if (!data)
-  {
-    ok = false;
-  }
-  if (ok)
-  {
-    ok = fread(data, 1, (size_t)length, file) == (size_t)length;
-  }
-  if (fclose(file) != 0)
-  {
-    ok = false;
-  }
-  if (ok)
-  {
-    data[length] = 0;
-    ok = s_scene_systems_guid_references_check(
-        data, (size_t)length, source, result, true);
-  }
-  else
-  {
-    ldk_scene_result_set_error(result,
-        "failed to read existing scene before saving");
-  }
-  free(data);
-  return ok;
-}
-
 bool ldk_scene_systems_to_tml(XStrBuilder *out,
     const LDKSceneSystems *systems, LDKSceneResult *result)
 {
@@ -1032,10 +888,7 @@ bool ldk_scene_systems_save_tml_file(const char *path,
 
   source = x_strbuilder_to_string(out);
   size = x_strbuilder_length(out);
-  if (!s_scene_systems_guid_references_check(
-          source, size, asset_source, result, false) ||
-      !s_scene_systems_existing_guids_check(path, asset_source, result) ||
-      (asset_source && !ldk_asset_source_registry_flush(asset_source)))
+  if (asset_source && !ldk_asset_source_registry_flush(asset_source))
   {
     x_strbuilder_destroy(out);
     if (!result || result->ok)
@@ -1046,6 +899,24 @@ bool ldk_scene_systems_save_tml_file(const char *path,
     return false;
   }
 
+  XFSPath physical = {0};
+  LDKAssetPath relative = {0};
+  bool editable = asset_source && asset_source->registry_manifest_path.length;
+  if (editable && (!x_fs_path_set(&physical, path) ||
+          !ldk_asset_source_path_from_filesystem(asset_source, &physical, &relative)))
+  {
+    x_strbuilder_destroy(out);
+    ldk_scene_result_set_error(result, "scene path must be inside the project runtree");
+    return false;
+  }
+  bool created = editable && !x_fs_path_exists(&physical);
+  if (editable && !created && !ldk_asset_source_registry_register_path(
+          asset_source, relative.buf, false, false))
+  {
+    x_strbuilder_destroy(out);
+    ldk_scene_result_set_error(result, "failed to register scene asset GUID");
+    return false;
+  }
   file = fopen(path, "wb");
   if (!file)
   {
@@ -1065,10 +936,19 @@ bool ldk_scene_systems_save_tml_file(const char *path,
   {
     ldk_scene_result_set_error(result, "failed to write scene TML file");
   }
-  else if (asset_source)
+  else if (created && !ldk_asset_source_registry_register_path(
+          asset_source, relative.buf, false, true))
+  {
+    ldk_scene_result_set_error(result, "failed to register scene asset GUID");
+    ok = false;
+  }
+  else if (asset_source && !editable)
   {
     ldk_asset_source_registry_touch(asset_source);
   }
+  if (!ok && created && x_fs_path_exists(&physical) &&
+      !x_fs_file_delete(physical.buf))
+    ldk_log_error("Failed to remove unsuccessful scene creation: '%s'.\n", path);
   return ok;
 }
 

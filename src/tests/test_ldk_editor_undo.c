@@ -389,6 +389,7 @@ static int test_undo_material_snapshots(void)
   state.asset.surface.specular = 0.5f;
   state.asset.surface.shininess = 16.0f;
   state.asset.surface.emission = 1.25f;
+  state.asset.surface.emission_fog_resistance = 0.75f;
   state.asset.alpha_cutoff = 0.4f;
   ASSERT_TRUE(ldk_editor_undo_end_change_resolved(&undo));
   ASSERT_EQ(undo.count, 1u);
@@ -396,9 +397,11 @@ static int test_undo_material_snapshots(void)
   ASSERT_EQ(state.asset.args.vertex_color.color, 0x112233FFu);
   ASSERT_EQ(state.asset.surface.specular, 0.1f);
   ASSERT_EQ(state.asset.surface.emission, 0.0f);
+  ASSERT_EQ(state.asset.surface.emission_fog_resistance, 0.0f);
   ASSERT_TRUE(ldk_editor_undo_redo(&undo));
   ASSERT_EQ(state.asset.args.vertex_color.color, 0xAABBCC40u);
   ASSERT_EQ(state.asset.surface.emission, 1.25f);
+  ASSERT_EQ(state.asset.surface.emission_fog_resistance, 0.75f);
   ASSERT_EQ(state.asset_updates, 2u);
 
   /* Add, assign, change settings, and remove a texture in an inline slot. */

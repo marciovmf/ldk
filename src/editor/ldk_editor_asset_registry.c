@@ -940,16 +940,8 @@ static void s_registry_migrate_legacy(LDKEditorContext *editor,
     begin = end;
   }
   if (migrated)
-  {
-    /* The project catalog may have been rewritten after the registry flush.
-     * Refresh the runtime INI from the final .ldk, when necessary. */
-    if (!ldk_project_write_runtime_ini(&editor->project))
-      ldki_editor_log_error(editor,
-          "Asset Registry: failed to synchronize runtime game.ini.");
-    else
-      ldki_editor_log_info(editor,
-          "Asset Registry: legacy asset references migrated to GUIDs.");
-  }
+    ldki_editor_log_info(editor,
+        "Asset Registry: legacy asset references migrated to GUIDs.");
 }
 
 void ldki_editor_asset_registry_scan_poll(LDKEditorContext *editor)

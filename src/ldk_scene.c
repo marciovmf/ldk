@@ -1071,7 +1071,9 @@ static bool s_apply_field_value(const TMLDocument *doc,
 
       if (x_handle_is_null(asset.h))
       {
-        return false;
+        s_recoverable_error_format(
+            "asset reference could not be loaded for field %s: %s; using null",
+            field->name, reference_path);
       }
 
       *(LDKAssetMesh *)ptr = asset;
@@ -1108,6 +1110,8 @@ static bool s_apply_field_value(const TMLDocument *doc,
         return false;
       }
       memcpy(reference_path, reference.data, reference.size);
+      LDKAssetPath asset_path;
+      if (!ldk_asset_path_set(&asset_path, reference_path)) return false;
       asset_manager = (LDKAssetManager *)ldk_module_get(
           LDK_MODULE_ASSET_MANAGER);
       if (!asset_manager)
@@ -1118,7 +1122,9 @@ static bool s_apply_field_value(const TMLDocument *doc,
           asset_manager, reference_path);
       if (x_handle_is_null(asset.h))
       {
-        return false;
+        s_recoverable_error_format(
+            "asset reference could not be loaded for field %s: %s; using null",
+            field->name, reference_path);
       }
       *(LDKAssetFont *)ptr = asset;
       break;
@@ -1144,10 +1150,17 @@ static bool s_apply_field_value(const TMLDocument *doc,
         memchr(reference.data, 0, reference.size)) return false;
     memcpy(path, reference.data, reference.size);
     path[reference.size] = 0;
+    LDKAssetPath asset_path;
+    if (!ldk_asset_path_set(&asset_path, path)) return false;
     assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
     if (!assets) return false;
     atlas = ldk_asset_manager_texture_atlas_load_shared(assets, path);
-    if (x_handle_is_null(atlas.h)) return false;
+    if (x_handle_is_null(atlas.h))
+    {
+      s_recoverable_error_format(
+          "asset reference could not be loaded for field %s: %s; using null",
+          field->name, path);
+    }
     *(LDKAssetTextureAtlas *)ptr = atlas;
   }
   break;
@@ -1174,13 +1187,19 @@ static bool s_apply_field_value(const TMLDocument *doc,
           memchr(reference.data, 0, reference.size))
         return false;
       memcpy(reference_path, reference.data, reference.size);
+      LDKAssetPath asset_path;
+      if (!ldk_asset_path_set(&asset_path, reference_path)) return false;
       asset_manager = (LDKAssetManager *)ldk_module_get(
           LDK_MODULE_ASSET_MANAGER);
       if (!asset_manager)
         return false;
       asset = ldk_asset_manager_image_load_shared(asset_manager, reference_path);
       if (x_handle_is_null(asset.h))
-        return false;
+      {
+        s_recoverable_error_format(
+            "asset reference could not be loaded for field %s: %s; using null",
+            field->name, reference_path);
+      }
       *(LDKAssetImage *)ptr = asset;
       break;
     }
@@ -1205,10 +1224,17 @@ static bool s_apply_field_value(const TMLDocument *doc,
         memchr(reference.data, 0, reference.size)) return false;
     memcpy(path, reference.data, reference.size);
     path[reference.size] = 0;
+    LDKAssetPath asset_path;
+    if (!ldk_asset_path_set(&asset_path, path)) return false;
     assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
     if (!assets) return false;
     prefab = ldk_asset_manager_prefab_load_shared(assets, path);
-    if (x_handle_is_null(prefab.h)) return false;
+    if (x_handle_is_null(prefab.h))
+    {
+      s_recoverable_error_format(
+          "asset reference could not be loaded for field %s: %s; using null",
+          field->name, path);
+    }
     *(LDKAssetPrefab *)ptr = prefab;
   }
   break;
@@ -1260,7 +1286,9 @@ static bool s_apply_field_value(const TMLDocument *doc,
           &context, asset_path.buf, &material_result);
       if (x_handle_is_null(asset.h))
       {
-        return false;
+        s_recoverable_error_format(
+            "asset reference could not be loaded for field %s: %s; using null",
+            field->name, reference_path);
       }
 
       *(LDKAssetMaterial *)ptr = asset;
@@ -1318,7 +1346,9 @@ static bool s_apply_field_value(const TMLDocument *doc,
           &context, asset_path.buf, &skybox_result);
       if (x_handle_is_null(asset.h))
       {
-        return false;
+        s_recoverable_error_format(
+            "asset reference could not be loaded for field %s: %s; using null",
+            field->name, reference_path);
       }
 
       *(LDKAssetSkybox *)ptr = asset;
@@ -1358,6 +1388,8 @@ static bool s_apply_field_value(const TMLDocument *doc,
       }
 
       memcpy(reference_path, reference.data, reference.size);
+      LDKAssetPath asset_path;
+      if (!ldk_asset_path_set(&asset_path, reference_path)) return false;
       asset_manager = (LDKAssetManager *)ldk_module_get(
           LDK_MODULE_ASSET_MANAGER);
       if (!asset_manager)
@@ -1369,7 +1401,9 @@ static bool s_apply_field_value(const TMLDocument *doc,
           asset_manager, reference_path);
       if (x_handle_is_null(asset.h))
       {
-        return false;
+        s_recoverable_error_format(
+            "asset reference could not be loaded for field %s: %s; using null",
+            field->name, reference_path);
       }
 
       *(LDKAssetAudio *)ptr = asset;
@@ -1393,12 +1427,15 @@ static bool s_apply_field_value(const TMLDocument *doc,
       return null_value == -1;
     }
     if (!tml_entry_get_string(entry, &saved_path) ||
-        saved_path.size == 0 || saved_path.size > LDK_ASSET_PATH_MAX_LENGTH)
+        saved_path.size == 0 || saved_path.size > LDK_ASSET_PATH_MAX_LENGTH ||
+        memchr(saved_path.data, 0, saved_path.size))
     {
       return false;
     }
     memcpy(path, saved_path.data, saved_path.size);
     path[saved_path.size] = 0;
+    LDKAssetPath asset_path;
+    if (!ldk_asset_path_set(&asset_path, path)) return false;
     assets = (LDKAssetManager *)ldk_module_get(LDK_MODULE_ASSET_MANAGER);
     if (!assets)
     {
@@ -1407,7 +1444,9 @@ static bool s_apply_field_value(const TMLDocument *doc,
     animation = ldk_asset_manager_keyframe_animation_load_shared(assets, path);
     if (x_handle_is_null(animation.h))
     {
-      return false;
+      s_recoverable_error_format(
+          "asset reference could not be loaded for field %s: %s; using null",
+          field->name, path);
     }
     *(LDKAssetKeyframeAnimation *)ptr = animation;
   }
@@ -1629,6 +1668,7 @@ static bool s_mesh_material_field_name(const char *name)
       "material_specular",
       "material_shininess",
       "material_emission",
+      "material_emission_fog_resistance",
       "material_normal_strength",
       "material_emission_color",
       "material_metallic",
@@ -4311,8 +4351,7 @@ static bool s_file_write_text(const char *path, const char *text)
     return false;
   }
 
-  fclose(file);
-  return true;
+  return fclose(file) == 0;
 }
 
 bool ldk_scene_save_tml_file(
@@ -4386,11 +4425,42 @@ bool ldk_prefab_save_tml_file(
     return false;
   }
   LDKAssetSource *registry_source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  XFSPath physical = {0};
+  LDKAssetPath relative = {0};
+  bool editable = registry_source && registry_source->registry_manifest_path.length;
+  if (editable && (!x_fs_path_set(&physical, path) ||
+          !ldk_asset_source_path_from_filesystem(
+              registry_source, &physical, &relative)))
+  {
+    x_strbuilder_destroy(builder);
+    s_result_error(result, "prefab path must be inside the project runtree");
+    return false;
+  }
+  bool created = editable && !x_fs_path_exists(&physical);
   ok = ldk_prefab_to_tml(root, builder, result) &&
-      (!registry_source || ldk_asset_source_registry_flush(registry_source)) &&
-      s_file_write_text(path, x_strbuilder_to_string(builder));
+      (!registry_source || ldk_asset_source_registry_flush(registry_source));
+  if (ok && editable && !created &&
+      !ldk_asset_source_registry_register_path(
+          registry_source, relative.buf, false, false))
+  {
+    s_result_error(result, "failed to register prefab asset GUID");
+    ok = false;
+  }
+  if (ok)
+  {
+    ok = s_file_write_text(path, x_strbuilder_to_string(builder));
+    if (ok && created && !ldk_asset_source_registry_register_path(
+            registry_source, relative.buf, false, true))
+    {
+      s_result_error(result, "failed to register prefab asset GUID");
+      ok = false;
+    }
+    if (!ok && created && x_fs_path_exists(&physical) &&
+        !x_fs_file_delete(physical.buf))
+      ldk_log_error("Failed to remove unsuccessful prefab creation: '%s'.\n", path);
+  }
   x_strbuilder_destroy(builder);
-  if (ok && registry_source)
+  if (ok && registry_source && !editable)
     ldk_asset_source_registry_touch(registry_source);
   if (!ok && (!result || result->ok))
   {

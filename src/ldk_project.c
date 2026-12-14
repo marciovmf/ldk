@@ -542,6 +542,8 @@ static LDKOSProcess *s_project_process_start(const LDKProject *project,
   process_desc.working_directory = x_fs_path_cstr(&project->project_root_path);
   process_desc.new_console = desc->new_console;
 
+  printf("%s %s\n", process_desc.executable, process_desc.arguments);
+
   process = ldk_os_process_start(&process_desc, out_result);
   x_strbuilder_destroy(arguments);
   return process;

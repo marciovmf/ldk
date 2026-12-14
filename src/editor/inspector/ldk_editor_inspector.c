@@ -34,7 +34,7 @@ static void s_editor_inspector_prefab_save(
     LDKEditorContext *editor, LDKEntity root, const char *asset_path)
 {
   XFSPath path = {0};
-  XFSPath relative = {0};
+  LDKAssetPath relative = {0};
   LDKSceneResult result;
   const bool updating = asset_path != NULL && asset_path[0] != '\0';
 
@@ -44,6 +44,12 @@ static void s_editor_inspector_prefab_save(
     return;
   }
 
+  if (!ldki_editor_asset_registry_prepare(editor))
+  {
+    ldki_editor_log_error(editor,
+        "Cannot initialize the asset registry from the project manifest.");
+    return;
+  }
   if (updating)
   {
     /* Resolve the displayed logical path to the actual file. Package-backed
@@ -73,8 +79,9 @@ static void s_editor_inspector_prefab_save(
   {
     x_fs_path_change_extension(&path, ".prefab");
   }
-  if (x_fs_path_relative_to(
-          &editor->project.run_root_path, &path, &relative) <= 0)
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  if (!source || !ldk_asset_source_path_from_filesystem(
+          source, &path, &relative))
   {
     ldk_os_dialog_show_error(editor->window, "Invalid prefab path",
         "Prefab files must be saved inside the project runtree.");
@@ -1333,7 +1340,10 @@ static void s_editor_inspector_add_component_draw(
         ldki_editor_entity_required_systems_add(editor, entity,
             first_component, false);
         s_editor_inspector_component_expanded_set(component_type, true);
-        ldki_editor_scene_dirty_set(editor, true);
+        if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
+        {
+          ldki_editor_scene_dirty_set(editor, true);
+        }
         ldk_ui_close_current_popup(ui);
         added = true;
       }
@@ -1570,7 +1580,15 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       /* Reuse the Inspector's standard label/splitter/field row. The field
        * is read-only, but clicking it still reveals its asset in Explorer. */
       char display[X_FS_PATH_MAX_LENGTH];
-      snprintf(display, sizeof(display), "%s", path);
+      LDKAssetPath resolved = {0};
+      LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+      const char *display_path = path;
+      if (ldk_asset_reference_is_guid(path))
+      {
+        display_path = source && ldk_asset_source_reference_resolve(
+            source, path, &resolved) ? resolved.buf : "(missing asset)";
+      }
+      snprintf(display, sizeof(display), "%s", display_path);
       ldki_editor_inspector_row_begin(editor, "Path");
       ldk_ui_begin_disabled(ui, true);
       (void)ldk_ui_input_box(ui, display, sizeof(display));
@@ -1934,7 +1952,10 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       }
       else
       {
-        ldki_editor_scene_dirty_set(editor, true);
+        if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
+        {
+          ldki_editor_scene_dirty_set(editor, true);
+        }
         // Removing a component changes the directory being traversed.
         stop_inspector = true;
         break;

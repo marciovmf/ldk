@@ -23,6 +23,7 @@ bool ldki_editor_scene_path_is_scene(const XFSPath *path);
 bool ldki_editor_scene_new(struct LDKEditorContext *editor);
 bool ldki_editor_scene_new_at_path(
     struct LDKEditorContext *editor, const XFSPath *path);
+bool ldki_editor_scene_entities_can_edit(const struct LDKEditorContext *editor);
 bool ldki_editor_scene_add_primitive(struct LDKEditorContext *editor,
     LDKMeshPrimitive primitive, const char *name);
 

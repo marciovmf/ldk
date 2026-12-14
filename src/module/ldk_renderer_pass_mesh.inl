@@ -1595,6 +1595,7 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
     material_params.surface_detail[0] = material->desc.normal_strength;
     material_params.surface_detail[1] = material->desc.metallic;
     material_params.surface_detail[2] = material->desc.ao_strength;
+    material_params.surface_detail[3] = material->desc.emission_fog_resistance;
     material_params.emission_color =
         ldki_renderer_color_from_rgba32(material->desc.emission_color);
     material_params.emission_color.a = material->desc.emission_color != 0u

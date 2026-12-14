@@ -446,6 +446,21 @@ bool ldki_editor_scene_new(LDKEditorContext *editor)
   return ldki_editor_scene_new_at_path(editor, &path);
 }
 
+bool ldki_editor_scene_entities_can_edit(const LDKEditorContext *editor)
+{
+  if (!editor || !editor->project.loaded || ldk_game_instance_is_updating())
+  {
+    return false;
+  }
+
+  if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
+  {
+    return editor->current_scene_path.length != 0;
+  }
+
+  return ldk_game_instance_is_started();
+}
+
 bool ldki_editor_scene_add_primitive(
     LDKEditorContext *editor, LDKMeshPrimitive primitive, const char *name)
 {
@@ -456,9 +471,7 @@ bool ldki_editor_scene_add_primitive(
 
   ldki_editor_scene_state_sync(editor);
 
-  if (!editor || !editor->project.loaded ||
-      editor->editor_state != LDK_EDITOR_STATE_STOPED ||
-      editor->current_scene_path.length == 0)
+  if (!ldki_editor_scene_entities_can_edit(editor))
   {
     return false;
   }
@@ -496,7 +509,11 @@ bool ldki_editor_scene_add_primitive(
 
   editor->selected_entity = entity;
   editor->selected_system_id = 0;
-  ldki_editor_scene_dirty_set(editor, true);
+  editor->scene_properties_selected = false;
+  if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
+  {
+    ldki_editor_scene_dirty_set(editor, true);
+  }
   return true;
 }
 

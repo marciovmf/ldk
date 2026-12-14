@@ -295,6 +295,23 @@ static bool s_project_explorer_duplicate_path_get(
   return x_fs_path(out_path, x_fs_path_cstr(&directory), name);
 }
 
+static bool s_project_explorer_registry_register_created(
+    const XFSPath *path, bool directory)
+{
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  XFSPath relative = {0};
+  if (!source || !source->registry_manifest_path.length) return true;
+  if (!x_fs_path_relative_to(&source->runtree_path, path, &relative) ||
+      !ldk_package_path_is_valid(relative.buf)) return true;
+  if (ldk_asset_source_registry_register_path(source, relative.buf,
+          directory, true)) return true;
+  bool removed = directory ? x_fs_directory_delete_recursive(path->buf)
+                           : x_fs_file_delete(path->buf);
+  if (!removed)
+    ldk_log_error("[Asset Registry] Creation rollback failed: '%s'.\n", path->buf);
+  return false;
+}
+
 bool ldki_editor_file_explorer_path_duplicate(
     const XFSPath *path, bool is_directory, XFSPath *out_path)
 {
@@ -319,11 +336,11 @@ bool ldki_editor_file_explorer_path_duplicate(
                         ? x_fs_directory_copy(path->buf, destination.buf)
                         : x_fs_file_copy(path->buf, destination.buf);
 
-      if (copied)
-      {
-        *out_path = destination;
-      }
-      return copied;
+      if (!copied) return false;
+      if (!s_project_explorer_registry_register_created(&destination, is_directory))
+        return false;
+      *out_path = destination;
+      return true;
     }
   }
 
@@ -796,7 +813,7 @@ bool ldki_editor_file_explorer_material_create(LDKEditorContext *editor,
     }
     return false;
   }
-  return true;
+  return s_project_explorer_registry_register_created(created, false);
 }
 
 bool ldki_editor_file_explorer_script_create(LDKEditorContext *editor,
@@ -816,7 +833,7 @@ bool ldki_editor_file_explorer_script_create(LDKEditorContext *editor,
     ldki_editor_log_error(editor, result.error);
     return false;
   }
-  return true;
+  return s_project_explorer_registry_register_created(created, false);
 }
 
 bool ldki_editor_file_explorer_animation_create(
@@ -840,7 +857,7 @@ bool ldki_editor_file_explorer_animation_create(
   {
     return false;
   }
-  return true;
+  return s_project_explorer_registry_register_created(created, false);
 }
 
 bool ldki_editor_file_explorer_atlas_create(
@@ -860,12 +877,81 @@ bool ldki_editor_file_explorer_atlas_create(
   {
     return false;
   }
-  return true;
+  return s_project_explorer_registry_register_created(created, false);
+}
+
+typedef struct ProjectExplorerAssetDelete
+{
+  LDKAssetSource *source;
+  const char *path;
+  size_t length;
+  bool directory;
+  bool ok;
+} ProjectExplorerAssetDelete;
+
+static bool s_project_explorer_asset_path_retire(
+    LDKAssetPath *path, const ProjectExplorerAssetDelete *operation)
+{
+  if (!path->length || ldk_asset_reference_is_guid(path->buf) ||
+      strncmp(path->buf, operation->path, operation->length) != 0)
+    return true;
+  const char *suffix = path->buf + operation->length;
+  if (*suffix && (!operation->directory || *suffix != '/')) return true;
+
+  /* Preserve the old identity even for a loaded legacy path. After deletion
+   * this GUID will no longer resolve, rather than aliasing a new asset. */
+  char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+  for (u32 i = 0; i < ldk_asset_source_registry_count(operation->source); ++i)
+  {
+    LDKAssetRegistryEntry entry;
+    if (ldk_asset_source_registry_at(operation->source, i, &entry) &&
+        strcmp(entry.path.buf, path->buf) == 0)
+    {
+      snprintf(reference, sizeof(reference), "guid:%s", entry.guid);
+      return ldk_asset_path_set(path, reference);
+    }
+  }
+  return ldk_asset_source_registry_register_path(operation->source,
+             path->buf, false, false) &&
+      ldk_asset_source_reference_for_path(
+          operation->source, path->buf, reference) &&
+      ldk_asset_path_set(path, reference);
+}
+
+static bool s_project_explorer_asset_retire_loaded(
+    LDKAssetHandle handle, LDKAssetInfo *info, void *user)
+{
+  ProjectExplorerAssetDelete *operation = user;
+  (void)handle;
+  if (!info || info->source_revision != operation->source->revision)
+    return true;
+  operation->ok = s_project_explorer_asset_path_retire(&info->asset_path, operation);
+  if (operation->ok && info->type == LDK_ASSET_TYPE_TEXTURE_ATLAS && info->data)
+  {
+    LDKAssetTextureAtlasData *atlas = info->data;
+    operation->ok = s_project_explorer_asset_path_retire(
+        &atlas->atlas.texture_path, operation);
+  }
+  return operation->ok;
 }
 
 bool ldki_editor_file_explorer_path_delete(
     const XFSPath *path, bool is_directory)
 {
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  XFSPath relative = {0};
+  if (source && source->registry_manifest_path.length &&
+      x_fs_path_relative_to(&source->runtree_path, path, &relative) &&
+      ldk_package_path_is_valid(relative.buf))
+  {
+    LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+    ProjectExplorerAssetDelete operation = {
+        source, relative.buf, relative.length, is_directory, true};
+    if (assets) ldk_asset_foreach(assets, s_project_explorer_asset_retire_loaded,
+        &operation);
+    if (!operation.ok) return false;
+    return ldk_asset_source_registry_delete(source, relative.buf, is_directory);
+  }
   return is_directory ? x_fs_directory_delete_recursive(path->buf)
                       : x_fs_file_delete(path->buf);
 }

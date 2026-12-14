@@ -5293,6 +5293,70 @@ static bool s_script_joystick_axis(const char *name, LDKJoystickAxis *out)
   return false;
 }
 
+bool ldk_script_input_action_define_digital(const char *action)
+{
+  return ldk_input_action_define(action, LDK_INPUT_ACTION_DIGITAL, false);
+}
+
+bool ldk_script_input_action_define_axis(const char *action, bool delta)
+{
+  return ldk_input_action_define(action, LDK_INPUT_ACTION_AXIS1D, delta);
+}
+
+bool ldk_script_input_action_define_axis2d(const char *action, bool delta)
+{
+  return ldk_input_action_define(action, LDK_INPUT_ACTION_AXIS2D, delta);
+}
+
+bool ldk_script_input_action_bind_key(const char *action, const char *key, Vec2 scale)
+{
+  LDKKeycode code;
+  return s_script_keycode(key, &code) && ldk_input_action_bind(action,
+      (LDKInputBinding){LDK_INPUT_BINDING_KEY, (u32)code, 0, scale, 0.0f});
+}
+
+bool ldk_script_input_action_bind_mouse(const char *action, const char *button, Vec2 scale)
+{
+  LDKMouseButton code;
+  return s_script_mouse_button(button, &code) && ldk_input_action_bind(action,
+      (LDKInputBinding){LDK_INPUT_BINDING_MOUSE_BUTTON, (u32)code, 0, scale, 0.0f});
+}
+
+bool ldk_script_input_action_bind_joystick_button(const char *action, u32 joystick,
+    const char *button, Vec2 scale)
+{
+  LDKJoystickButton code;
+  return s_script_joystick_button(button, &code) && ldk_input_action_bind(action,
+      (LDKInputBinding){LDK_INPUT_BINDING_JOYSTICK_BUTTON, (u32)code, joystick, scale, 0.0f});
+}
+
+bool ldk_script_input_action_bind_joystick_axis(const char *action, u32 joystick,
+    const char *axis, Vec2 scale, float dead_zone)
+{
+  LDKJoystickAxis code;
+  return s_script_joystick_axis(axis, &code) && ldk_input_action_bind(action,
+      (LDKInputBinding){LDK_INPUT_BINDING_JOYSTICK_AXIS, (u32)code, joystick, scale, dead_zone});
+}
+
+bool ldk_script_input_action_bind_joystick_stick(const char *action, u32 joystick,
+    bool right_stick, Vec2 scale, float dead_zone)
+{
+  return ldk_input_action_bind(action, (LDKInputBinding){LDK_INPUT_BINDING_JOYSTICK_STICK,
+      right_stick ? LDK_JOYSTICK_AXIS_RX : LDK_JOYSTICK_AXIS_LX, joystick, scale, dead_zone});
+}
+
+bool ldk_script_input_action_bind_mouse_delta(const char *action, Vec2 scale)
+{
+  return ldk_input_action_bind(action,
+      (LDKInputBinding){LDK_INPUT_BINDING_MOUSE_DELTA, 0, 0, scale, 0.0f});
+}
+
+bool ldk_script_input_action_bind_mouse_wheel(const char *action, Vec2 scale)
+{
+  return ldk_input_action_bind(action,
+      (LDKInputBinding){LDK_INPUT_BINDING_MOUSE_WHEEL, 0, 0, scale, 0.0f});
+}
+
 u32 ldk_script_joystick_count(void)
 {
   return ldk_os_joystick_count();

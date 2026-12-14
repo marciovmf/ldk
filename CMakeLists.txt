@@ -562,6 +562,7 @@ list(APPEND LDK_SOURCE
 
   # Core
   ${INCLUDE_DIR}/ldk.h              src/ldk.c
+  ${INCLUDE_DIR}/ldk_input_action.h src/ldk_input_action.c
   ${INCLUDE_DIR}/ldk_property.h     src/ldk_property.c
   ${INCLUDE_DIR}/ldk_keyframe_animation.h src/ldk_keyframe_animation.c
   ${INCLUDE_DIR}/ldk_texture_atlas.h src/ldk_texture_atlas.c
@@ -840,6 +841,7 @@ if (NOT OPTION_LDK_USE_PREBUILT OR OPTION_BUILD_GAME_LAUNCHER)
     ${INCLUDE_DIR}/ldk_material_asset.h
     ${INCLUDE_DIR}/ldk_skybox_asset.h
     ${INCLUDE_DIR}/ldk_script.h
+    ${INCLUDE_DIR}/ldk_input_action.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ldk_script_math.h
   )
 
@@ -1162,6 +1164,17 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
   ldk_test_build(TARGET test_module_entity SOURCES src/tests/test_ldk_entity.c)
   ldk_test_build(TARGET test_module_component SOURCES src/tests/test_ldk_component.c)
   ldk_test_build(TARGET test_module_system SOURCES src/tests/test_ldk_system.c)
+  # Standalone action evaluator test: supplies synthetic platform snapshots.
+  add_executable(test_ldk_input_action
+    src/tests/test_ldk_input_action.c src/ldk_input_action.c)
+  ldk_target_defaults(test_ldk_input_action)
+  target_compile_definitions(test_ldk_input_action PRIVATE LDK_ENGINE)
+  target_include_directories(test_ldk_input_action PRIVATE ${INCLUDE_DIR})
+  ldk_target_output_dirs(test_ldk_input_action RUNTIME "${LDK_OUTPUT_DIR}")
+  add_custom_target(test_test_ldk_input_action ALL
+    COMMAND $<TARGET_FILE:test_ldk_input_action>
+    COMMENT "Testing $<TARGET_FILE:test_ldk_input_action>"
+    DEPENDS test_ldk_input_action)
   ldk_test_build(TARGET test_ldk_script SOURCES src/tests/test_ldk_script.c)
   target_compile_definitions(test_ldk_script PRIVATE LDK_EDITOR)
   ldk_test_build(TARGET test_ldk_comet SOURCES src/tests/test_ldk_comet.c ${LDK_COMET_SOURCES})

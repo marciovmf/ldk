@@ -1,4 +1,5 @@
 #include <module/ldk_asset_manager.h>
+#include <ldk.h>
 #include <stdx/stdx_io.h>
 #include <stdx/stdx_tml.h>
 
@@ -782,6 +783,7 @@ const LDKAssetPrefabData *ldk_asset_manager_prefab_get_const(
 typedef struct LDKSharedPrefabLookup
 {
   LDKAssetPath path;
+  const LDKAssetSource *source;
   u64 revision;
   LDKAssetPrefab result;
 } LDKSharedPrefabLookup;
@@ -790,9 +792,14 @@ static bool s_shared_prefab_find(
     LDKAssetHandle handle, LDKAssetInfo *info, void *user)
 {
   LDKSharedPrefabLookup *lookup = user;
+  LDKAssetPath resolved = {0}, requested = {0};
   if (info->type == LDK_ASSET_TYPE_PREFAB &&
       info->source_revision == lookup->revision &&
-      strcmp(info->asset_path.buf, lookup->path.buf) == 0)
+      ldk_asset_source_reference_resolve(lookup->source,
+          info->asset_path.buf, &resolved) &&
+      ldk_asset_source_reference_resolve(lookup->source,
+          lookup->path.buf, &requested) &&
+      strcmp(resolved.buf, requested.buf) == 0)
   {
     lookup->result.h = handle.h;
     return false;
@@ -819,7 +826,39 @@ static bool s_prefab_asset_path_valid(const char *path)
   return true;
 }
 
-static bool s_prefab_source_valid(const char *source)
+/* Promote legacy prefabs to persistent identities in an editable project.
+ * Standalone runtime loads never create or write registry entries. */
+static void s_prefab_registry_identity(LDKAssetSource *source,
+    LDKAssetPath *path)
+{
+  if (ldk_asset_reference_is_guid(path->buf)) return;
+  if (source->registry_manifest_path.length)
+  {
+    char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+    if (ldk_asset_source_reference_ensure(source, path->buf, reference))
+    {
+      (void)ldk_asset_path_set(path, reference);
+      return;
+    }
+    ldk_log_warning("[Asset Registry] Could not persist prefab '%s'; "
+        "retaining its direct path.\n", path->buf);
+    return;
+  }
+  for (u32 i = 0; i < ldk_asset_source_registry_count(source); ++i)
+  {
+    LDKAssetRegistryEntry entry;
+    if (ldk_asset_source_registry_at(source, i, &entry) &&
+        strcmp(entry.path.buf, path->buf) == 0)
+    {
+      char reference[LDK_ASSET_REFERENCE_LENGTH + 1u];
+      snprintf(reference, sizeof(reference), "guid:%s", entry.guid);
+      (void)ldk_asset_path_set(path, reference);
+      return;
+    }
+  }
+}
+
+static bool s_prefab_source_valid(const char *source, const char *path)
 {
   TMLParseResult parse;
   const TMLNode *prefab;
@@ -838,6 +877,8 @@ static bool s_prefab_source_valid(const char *source)
   parse = tml_parse(source);
   if (!parse.ok)
   {
+    ldk_log_error("[Prefab] TML parse error in '%s' at %u:%u: %s\n",
+        path, parse.line, parse.column, parse.error);
     return false;
   }
   prefab = tml_path_find_node(parse.document, "prefab");
@@ -871,6 +912,11 @@ static bool s_prefab_source_valid(const char *source)
     }
   }
   valid = valid && root_found;
+  if (!valid)
+  {
+    ldk_log_error("[Prefab] Invalid structure in '%s': expected version 1, "
+        "a root entity and unique non-negative entity IDs.\n", path);
+  }
   tml_document_free(parse.document);
   return valid;
 }
@@ -888,23 +934,52 @@ LDKAssetPrefab ldk_asset_manager_prefab_load_shared(
   if (!manager || !manager->source || !s_prefab_asset_path_valid(path) ||
       !ldk_asset_path_set(&lookup.path, path))
   {
+    ldk_log_error("[Prefab] Invalid load context or reference '%s'.\n",
+        path ? path : "<null>");
     return lookup.result;
   }
+  LDKAssetSourceFile file = {0};
+  if (!ldk_asset_source_find(manager->source, path, &file))
+  {
+    LDKAssetPath resolved = {0};
+    bool known = ldk_asset_source_reference_resolve(
+        manager->source, path, &resolved);
+    ldk_log_error("[Prefab] Asset not found: '%s' (resolved: '%s', "
+        "runtree: '%s').\n", path, known ? resolved.buf : "<unresolved>",
+        manager->source->runtree_path.buf);
+    return lookup.result;
+  }
+  lookup.source = manager->source;
   lookup.revision = manager->source->revision;
   ldk_asset_foreach(manager, s_shared_prefab_find, &lookup);
   if (!x_handle_is_null(lookup.result.h))
   {
+    LDKAssetHandle handle = {lookup.result.h};
+    LDKAssetInfo *cached = ldk_asset_get_info(manager, handle);
+    if (cached) s_prefab_registry_identity(manager->source, &cached->asset_path);
     return lookup.result;
   }
 
   data = calloc(1, sizeof(*data));
   if (!data)
   {
+    ldk_log_error("[Prefab] Failed to allocate data for '%s'.\n", path);
     return lookup.result;
   }
   data->source = s_asset_source_read(
       manager, path, &lookup.path, &source_size, true);
-  if (!data->source || !s_prefab_source_valid(data->source))
+  if (!data->source)
+  {
+    const XFSPath *physical_path = file.origin == LDK_ASSET_SOURCE_ORIGIN_PACKAGE
+        ? ldk_asset_source_package_path_get(manager->source,
+              file.location.package.package)
+        : &file.location.filesystem_path;
+    ldk_log_error("[Prefab] Failed to read '%s' (%llu bytes) from %s '%s'.\n",
+        path, (unsigned long long)file.size,
+        file.origin == LDK_ASSET_SOURCE_ORIGIN_PACKAGE ? "box" : "filesystem",
+        physical_path ? physical_path->buf : "<unknown>");
+  }
+  if (!data->source || !s_prefab_source_valid(data->source, path))
   {
     free(data->source);
     free(data);
@@ -915,6 +990,7 @@ LDKAssetPrefab ldk_asset_manager_prefab_load_shared(
   info = x_handle_is_null(handle) ? NULL : x_hpool_get(&manager->pool, handle);
   if (!info)
   {
+    ldk_log_error("[Prefab] Failed to allocate asset handle for '%s'.\n", path);
     if (!x_handle_is_null(handle))
     {
       x_hpool_free(&manager->pool, handle);
@@ -925,6 +1001,7 @@ LDKAssetPrefab ldk_asset_manager_prefab_load_shared(
   }
   info->type = LDK_ASSET_TYPE_PREFAB;
   info->data = data;
+  s_prefab_registry_identity(manager->source, &lookup.path);
   info->asset_path = lookup.path;
   info->source_revision = lookup.revision;
 #ifdef LDK_DEBUG
@@ -949,6 +1026,9 @@ bool ldk_asset_manager_prefab_reload(
     return false;
   }
 
+  LDKAssetSourceFile file = {0};
+  if (!ldk_asset_source_find(manager->source, path, &file)) return false;
+  lookup.source = manager->source;
   lookup.revision = manager->source->revision;
   lookup.result = ldk_asset_prefab_null();
   ldk_asset_foreach(manager, s_shared_prefab_find, &lookup);
@@ -964,7 +1044,7 @@ bool ldk_asset_manager_prefab_reload(
   {
     return false;
   }
-  if (!s_prefab_source_valid(source))
+  if (!s_prefab_source_valid(source, path))
   {
     free(source);
     return false;
@@ -981,6 +1061,7 @@ bool ldk_asset_manager_prefab_reload(
   }
 
   /* Keep the handle stable: scene instance origins reference this asset. */
+  s_prefab_registry_identity(manager->source, &info->asset_path);
   free(data->source);
   data->source = source;
   return true;

@@ -3,6 +3,7 @@
 
 #include "ldk_editor_internal.h"
 
+bool ldki_editor_asset_registry_prepare(LDKEditorContext *editor);
 bool ldki_editor_asset_path_validate(
     LDKEditorContext *editor, const XFSPath *path, const char *title,
     const char *message, LDKAssetPath *out_asset_path);

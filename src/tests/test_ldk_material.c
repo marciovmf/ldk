@@ -102,6 +102,7 @@ static int test_material_defaults(void)
     ASSERT_EQ(desc.surface.specular, 0.0f);
     ASSERT_EQ(desc.surface.shininess, 32.0f);
     ASSERT_EQ(desc.surface.emission, 0.0f);
+    ASSERT_EQ(desc.surface.emission_fog_resistance, 0.0f);
     ASSERT_EQ(desc.surface.normal_strength, 1.0f);
     ASSERT_EQ(desc.surface.emission_color, 0u);
     ASSERT_EQ(desc.surface.metallic, 0.0f);
@@ -186,6 +187,7 @@ static int test_material_equality(void)
   a.surface.specular = b.surface.specular = 0.0f;
   a.surface.shininess = b.surface.shininess = 32.0f;
   a.surface.emission = b.surface.emission = 0.0f;
+  a.surface.emission_fog_resistance = b.surface.emission_fog_resistance = 0.0f;
   a.surface.normal_strength = b.surface.normal_strength = 1.0f;
   a.surface.emission_color = b.surface.emission_color = 0u;
   a.surface.metallic = b.surface.metallic = 0.0f;
@@ -249,6 +251,10 @@ static int test_material_equality(void)
   ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
   b = a;
   b.surface.emission = 0.25f;
+  ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
+  ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
+  b = a;
+  b.surface.emission_fog_resistance = 0.5f;
   ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
   ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
   b = a;
@@ -381,6 +387,15 @@ static int test_invalid_material_descriptors(void)
   invalid.surface.emission = -1.0f;
   ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
   invalid = valid;
+  invalid.surface.emission_fog_resistance = -0.1f;
+  ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
+  invalid.surface.emission_fog_resistance = 1.1f;
+  ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
+  invalid.surface.emission_fog_resistance = NAN;
+  ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
+  invalid.surface.emission_fog_resistance = 1.0f;
+  ASSERT_TRUE(ldk_material_desc_is_valid(&invalid));
+  invalid = valid;
   invalid.surface.normal_strength = -1.0f;
   ASSERT_FALSE(ldk_material_desc_is_valid(&invalid));
   invalid = valid;
@@ -440,6 +455,7 @@ static int test_renderer_material_lifecycle(void)
   desc.specular = 0.25f;
   desc.shininess = 0.0f;
   desc.emission = 0.5f;
+  desc.emission_fog_resistance = 0.75f;
 
   LDKResourceMaterial material = ldk_renderer_material_create(&renderer, &desc);
   ASSERT_TRUE(ldk_renderer_material_is_valid(&renderer, material));
@@ -453,6 +469,7 @@ static int test_renderer_material_lifecycle(void)
   ASSERT_EQ(renderer.materials[0].desc.specular, 0.25f);
   ASSERT_EQ(renderer.materials[0].desc.shininess, 32.0f);
   ASSERT_EQ(renderer.materials[0].desc.emission, 0.5f);
+  ASSERT_EQ(renderer.materials[0].desc.emission_fog_resistance, 0.75f);
   ASSERT_EQ(renderer.materials[0].desc.alpha_mode,
       LDK_MATERIAL_ALPHA_MODE_OPAQUE);
   ASSERT_EQ(renderer.materials[0].desc.alpha_cutoff, 0.5f);
@@ -553,6 +570,7 @@ static int test_renderer_textured_material(void)
   ASSERT_NEQ(renderer.materials[0].render_key, 0u);
 
   desc.type = LDK_MATERIAL_TYPE_TEXTURED_UNLIT;
+  desc.emission_fog_resistance = 1.0f;
   LDKResourceMaterial unlit_material =
       ldk_renderer_material_create(&renderer, &desc);
   ASSERT_TRUE(ldk_renderer_material_is_valid(&renderer, unlit_material));
@@ -560,6 +578,7 @@ static int test_renderer_textured_material(void)
   ASSERT_EQ(
       renderer.materials[1].desc.specular_map.id, LDK_RHI_INVALID_RESOURCE);
   ASSERT_EQ(renderer.materials[1].desc.shininess, 32.0f);
+  ASSERT_EQ(renderer.materials[1].desc.emission_fog_resistance, 0.0f);
   ASSERT_EQ(renderer.materials[1].selection,
       LDK_RENDERER_MATERIAL_SELECTION_TEXTURED_UNLIT);
   ASSERT_NEQ(renderer.materials[0].render_key,
@@ -714,6 +733,16 @@ static int test_renderer_material_rejects_invalid_input(void)
   ASSERT_FALSE(ldk_renderer_material_is_valid(
       &renderer, ldk_renderer_material_create(&renderer, &desc)));
   desc.emission = 0.0f;
+  desc.emission_fog_resistance = -0.1f;
+  ASSERT_FALSE(ldk_renderer_material_is_valid(
+      &renderer, ldk_renderer_material_create(&renderer, &desc)));
+  desc.emission_fog_resistance = 1.1f;
+  ASSERT_FALSE(ldk_renderer_material_is_valid(
+      &renderer, ldk_renderer_material_create(&renderer, &desc)));
+  desc.emission_fog_resistance = NAN;
+  ASSERT_FALSE(ldk_renderer_material_is_valid(
+      &renderer, ldk_renderer_material_create(&renderer, &desc)));
+  desc.emission_fog_resistance = 0.0f;
   desc.normal_map.id = 1u;
   ASSERT_FALSE(ldk_renderer_material_is_valid(
       &renderer, ldk_renderer_material_create(&renderer, &desc)));

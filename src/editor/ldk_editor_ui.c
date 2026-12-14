@@ -644,6 +644,20 @@ static bool s_editor_ui_asset_clear_button(LDKEditorContext *editor,
   return clear;
 }
 
+/* File Explorer drag payloads distinguish physical files from package
+ * entries. Never interpret a physical relative path as a package key. */
+static bool s_editor_ui_asset_filesystem_selection(
+    LDKEditorContext *editor, XFSPath *path)
+{
+  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+  LDKAssetPath logical = {0};
+  if (source && ldk_asset_source_path_from_filesystem(source, path, &logical))
+    return x_fs_path_set(path, logical.buf);
+  ldk_os_dialog_show_error(editor->window, "Asset",
+      "Choose an asset inside the runtree folder.");
+  return false;
+}
+
 LDKEditorUIRowSlotAction ldk_editor_ui_asset_slot(
     LDKEditorContext *editor,
     const LDKAssetInfo *info, bool readonly, bool optional, bool has_value,
@@ -697,6 +711,8 @@ LDKEditorUIRowSlotAction ldk_editor_ui_asset_slot(
           &payload_type, path) &&
           (payload_type == LDK_EDITOR_DRAG_N_DROP_PAYLOAD_FILE_PATH ||
            payload_type == LDK_EDITOR_DRAG_N_DROP_PAYLOAD_ASSET_PATH);
+      if (assign && payload_type == LDK_EDITOR_DRAG_N_DROP_PAYLOAD_FILE_PATH)
+        assign = s_editor_ui_asset_filesystem_selection(editor, path);
     }
   }
 
@@ -706,6 +722,7 @@ LDKEditorUIRowSlotAction ldk_editor_ui_asset_slot(
   {
     assign = ldk_os_dialog_show_open_file(
         editor->window, dialog_title, filter, path);
+    if (assign) assign = s_editor_ui_asset_filesystem_selection(editor, path);
   }
   ldk_ui_end_disabled(ui);
 
@@ -863,6 +880,8 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_image_filtered(LDKEditorCon
       assign = ldk_ui_drag_n_drop_payload_get_and_remove(&payload_type, path) &&
           (payload_type == LDK_EDITOR_DRAG_N_DROP_PAYLOAD_FILE_PATH ||
            payload_type == LDK_EDITOR_DRAG_N_DROP_PAYLOAD_ASSET_PATH);
+      if (assign && payload_type == LDK_EDITOR_DRAG_N_DROP_PAYLOAD_FILE_PATH)
+        assign = s_editor_ui_asset_filesystem_selection(editor, path);
     }
   }
 
@@ -872,6 +891,7 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_image_filtered(LDKEditorCon
   {
     assign = ldk_os_dialog_show_open_file(editor->window, dialog_title,
         file_filter, path);
+    if (assign) assign = s_editor_ui_asset_filesystem_selection(editor, path);
   }
   ldk_ui_end_disabled(ui);
 

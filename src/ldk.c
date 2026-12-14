@@ -83,6 +83,7 @@ struct LDKRoot
   bool game_ui_initialized;
   bool game_ui_attempted;
   bool game_ui_input_focused;
+  bool input_window_focused;
   LDKUITextInputState game_ui_text_input;
   LDKWindow window;
   LDKGCtx graphics;
@@ -1465,6 +1466,7 @@ bool ldk_game_instance_start(void)
 
     e->game_updating = false;
     e->game_started = false;
+    ldki_input_actions_clear();
     ldk_keyframe_animation_source_reset_all();
     e->game_paused = false;
     ldk_scene_systems_stop_missing(&e->ecs.system, NULL);
@@ -1542,6 +1544,7 @@ bool ldk_game_instance_stop(void)
     e->game_updating = false;
   }
   s_game_ui_terminate(e);
+  ldki_input_actions_clear();
 
   if (e->ecs.system.is_started)
   {
@@ -2053,8 +2056,32 @@ void ldk_engine_frame(void)
 #else
   e->game_ui_input_focused = true;
 #endif
+  Vec2 action_mouse_delta = {0};
+  float action_mouse_wheel = 0.0f;
   while (ldk_os_event_next(&event))
   {
+    if (event.window == e->window)
+    {
+      if (event.type == LDK_EVENT_TYPE_WINDOW)
+      {
+        if (event.window_event.type == LDK_WINDOW_EVENT_ACTIVATE)
+          e->input_window_focused = true;
+        else if (event.window_event.type == LDK_WINDOW_EVENT_DEACTIVATE)
+        {
+          e->input_window_focused = false;
+          action_mouse_delta = (Vec2){0};
+          action_mouse_wheel = 0.0f;
+        }
+      }
+      else if (e->input_window_focused && (event.type == LDK_EVENT_TYPE_MOUSE_MOVE ||
+          event.type == LDK_EVENT_TYPE_MOUSE_BUTTON || event.type == LDK_EVENT_TYPE_MOUSE_WHEEL))
+      {
+        action_mouse_delta.x += (float)event.mouse_event.xRel;
+        action_mouse_delta.y += (float)event.mouse_event.yRel;
+        if (event.type == LDK_EVENT_TYPE_MOUSE_WHEEL)
+          action_mouse_wheel += (float)event.mouse_event.wheel_delta;
+      }
+    }
     if (event.type == LDK_EVENT_TYPE_WINDOW && event.window_event.type == LDK_WINDOW_EVENT_DEACTIVATE)
     {
       e->game_ui_input_focused = false;
@@ -2080,6 +2107,10 @@ void ldk_engine_frame(void)
                1000.0f;
   e->previous_ticks = current_ticks;
   LDKSize window_size = ldk_os_window_client_area_size_get(e->window);
+
+  ldki_input_actions_update(delta_time, e->game_started && e->input_window_focused &&
+      e->game_ui_input_focused && !e->game_stop_requested,
+      !e->game_paused || e->game_step_requested, action_mouse_delta, action_mouse_wheel);
 
   e->game_updating = true;
   s_broadcast_frame_event(

@@ -428,9 +428,7 @@ bool ldki_editor_selected_entity_duplicate(LDKEditorContext *editor)
   XArray *duplicates;
   bool result;
 
-  if (!editor || !editor->project.loaded ||
-      editor->editor_state != LDK_EDITOR_STATE_STOPED ||
-      editor->current_scene_path.length == 0)
+  if (!ldki_editor_scene_entities_can_edit(editor))
   {
     return false;
   }
@@ -489,7 +487,10 @@ bool ldki_editor_selected_entity_duplicate(LDKEditorContext *editor)
     ldki_editor_entity_required_systems_add(editor, duplicate, 0u, true);
     editor->selected_entity = duplicate;
     editor->selected_system_id = 0;
-    ldki_editor_scene_dirty_set(editor, true);
+    if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
+    {
+      ldki_editor_scene_dirty_set(editor, true);
+    }
   }
 
   x_array_destroy(duplicates);

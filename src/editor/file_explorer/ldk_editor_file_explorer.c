@@ -1167,22 +1167,40 @@ static void s_project_explorer_on_file_double_click(
   else if (x_slice_eq_ci(extension, x_slice("prefab")))
   {
     XFSPath relative = {0};
+    LDKAssetPath asset_path = {0};
     const char *logical = NULL;
     LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
 
-    if (entry->package_backed)
+    if (editor->project.loaded)
+    {
+      /* Package entries already carry a logical path, not a physical file. */
+      XFSPath selected = {0};
+      LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
+      LDKAssetPath physical_logical = {0};
+      if ((entry->package_backed
+              ? x_fs_path_set(&selected, entry->asset_path.buf)
+              : source && ldk_asset_source_path_from_filesystem(
+                    source, &entry->path, &physical_logical) &&
+                  x_fs_path_set(&selected, physical_logical.buf)) &&
+          ldki_editor_asset_path_validate(editor, &selected, "Prefab",
+              "Choose a prefab inside the project's runtree or a mounted box.",
+              &asset_path))
+      {
+        logical = asset_path.buf;
+      }
+    }
+    else if (entry->package_backed)
     {
       logical = entry->asset_path.buf[0] ? entry->asset_path.buf : NULL;
     }
-    else if (x_fs_path_relative_to(
-                 editor->project.loaded ? &editor->project.run_root_path
-                                        : &editor->engine_runtree,
+    else if (x_fs_path_relative_to(&editor->engine_runtree,
                  &entry->path, &relative) > 0)
     {
       logical = relative.buf;
     }
 
-    if (editor->editor_state != LDK_EDITOR_STATE_STOPED || !assets ||
+    if ((editor->editor_state != LDK_EDITOR_STATE_STOPED &&
+            !ldki_editor_scene_entities_can_edit(editor)) || !assets ||
         !logical)
     {
       ldki_editor_log_error(editor, "Prefab cannot be instantiated here.");

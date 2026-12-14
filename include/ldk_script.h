@@ -329,6 +329,32 @@ LDK_API Vec2 ldk_script_mouse_position(void);
 //@function category=Input
 LDK_API Vec2 ldk_script_mouse_delta(void);
 
+/* Input action definitions and bindings are session-wide. Axis delta actions
+ * combine incremental mouse values and continuous inputs scaled by dt. */
+//@function category=Input string=action
+LDK_API bool ldk_script_input_action_define_digital(const char *action);
+//@function category=Input string=action
+LDK_API bool ldk_script_input_action_define_axis(const char *action, bool delta);
+//@function category=Input string=action
+LDK_API bool ldk_script_input_action_define_axis2d(const char *action, bool delta);
+//@function category=Input string=action string=key
+LDK_API bool ldk_script_input_action_bind_key(const char *action, const char *key, Vec2 scale);
+//@function category=Input string=action string=button
+LDK_API bool ldk_script_input_action_bind_mouse(const char *action, const char *button, Vec2 scale);
+//@function category=Input string=action string=button
+LDK_API bool ldk_script_input_action_bind_joystick_button(const char *action, u32 joystick,
+    const char *button, Vec2 scale);
+//@function category=Input string=action string=axis
+LDK_API bool ldk_script_input_action_bind_joystick_axis(const char *action, u32 joystick,
+    const char *axis, Vec2 scale, float dead_zone);
+//@function category=Input string=action
+LDK_API bool ldk_script_input_action_bind_joystick_stick(const char *action, u32 joystick,
+    bool right_stick, Vec2 scale, float dead_zone);
+//@function category=Input string=action
+LDK_API bool ldk_script_input_action_bind_mouse_delta(const char *action, Vec2 scale);
+//@function category=Input string=action
+LDK_API bool ldk_script_input_action_bind_mouse_wheel(const char *action, Vec2 scale);
+
 //@function category=ECS
 LDK_API bool ldk_script_component_add(LDKEntity entity, u32 component_type);
 //@function category=ECS

@@ -10,18 +10,20 @@ scene:
     fog_color: 3975207423
     fog_density: 0.00999999978
     fog_start: 10.0000000
+    scripts:
+      - path: "guid:9f1a996ea56f4781a845f73c49d65062"
   entities:
     - entity: 0
-      parent: -1
+      parent: 48
       flags: 0
       name: "camera"
       name_hash: "0x6fcfdf926f11594e"
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: -16.5213528, 1.84469080, 18.3577271
-            local_scale: 1.00000000, 1.00000000, 1.00000000
-            local_rotation: -0.0149585148, -0.191095531, -0.00291252253, 0.981453180
+            local_position: 0.00000000, 0.821190357, 3.66921806
+            local_scale: 1.00000000, 0.999999940, 1.00000000
+            local_rotation: -0.0256075710, 0.000824747491, -2.11267143e-05, 0.999671757
         - type: 4294967293 # LDKCamera
           fields:
             projection: 0
@@ -33,7 +35,7 @@ scene:
             enabled: true
             background_mode: 1
             background_color: 2880154623
-            skybox_asset: "guid:2d68ad6a816c478ebf5f37ffa9509fab"
+            skybox_asset: -1
         - type: 4294967286 # LDKPostProcessing
           fields:
             tonemapping_enabled: true
@@ -96,10 +98,10 @@ scene:
             retro_dither_horizontal_band_enabled: false
             retro_dither_band_half_height: 0.200000003
             ssao_enabled: true
-            ssao_radius: 3.31632137
-            ssao_intensity: 1.00000000
-            ssao_bias: 0.0250000004
-            ssao_half_resolution: true
+            ssao_radius: 2.95060968
+            ssao_intensity: 1.99246693
+            ssao_bias: 0.0364735387
+            ssao_half_resolution: false
     - entity: 1
       parent: 45
       flags: 0
@@ -943,3 +945,25 @@ scene:
             material_shininess: 13.8993664
             material_emission: 0
             material_metallic: 0.682703614
+    - entity: 48
+      parent: -1
+      flags: 0
+      name: "Player"
+      name_hash: "0x333dc56ddffd8ea0"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: -11.1808853, 0.945107818, 10.2331190
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/capsule"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0

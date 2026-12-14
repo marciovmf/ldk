@@ -285,9 +285,7 @@ static void s_editor_menu_bar(LDKEditorContext *editor)
   if (ldk_ui_begin_popup(ui, MENU_ID_SCENE))
   {
     LDKUIMark mark = ldk_ui_mark(ui);
-    bool can_add = editor->project.loaded &&
-                   editor->editor_state == LDK_EDITOR_STATE_STOPED &&
-                   editor->current_scene_path.length != 0;
+    bool can_add = ldki_editor_scene_entities_can_edit(editor);
 
     ldk_ui_set_next_disabled(ui, !can_add);
     if (ldk_ui_button_flat(ui, "Add Cube"))

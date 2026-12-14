@@ -688,6 +688,9 @@ bool ldk_material_desc_read(const LDKMaterialIOContext *context,
         (tml_node_find_entry(doc, fields, "material_emission") &&
             !s_node_get_float(doc, fields, "material_emission",
                 &desc.surface.emission)) ||
+        (tml_node_find_entry(doc, fields, "material_emission_fog_resistance") &&
+            !s_node_get_float(doc, fields, "material_emission_fog_resistance",
+                &desc.surface.emission_fog_resistance)) ||
         (tml_node_find_entry(doc, fields, "material_normal_strength") &&
             !s_node_get_float(doc, fields, "material_normal_strength",
                 &desc.surface.normal_strength)) ||
@@ -1044,6 +1047,12 @@ bool ldk_material_desc_write(const LDKMaterialIOContext *context,
     s_append_indent(out, indent);
     x_strbuilder_append_format(out, "material_emission: %.9g\n",
         (double)desc->surface.emission);
+    if (desc->surface.emission_fog_resistance != 0.0f)
+    {
+      s_append_indent(out, indent);
+      x_strbuilder_append_format(out, "material_emission_fog_resistance: %.9g\n",
+          (double)desc->surface.emission_fog_resistance);
+    }
     if (desc->surface.normal_strength != 0.0f &&
         desc->surface.normal_strength != 1.0f)
     {

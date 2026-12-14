@@ -257,6 +257,7 @@ static bool s_renderer_material_resolve_internal(LDKRenderer *renderer,
     desc.specular = material_desc->surface.specular;
     desc.shininess = material_desc->surface.shininess;
     desc.emission = material_desc->surface.emission;
+    desc.emission_fog_resistance = material_desc->surface.emission_fog_resistance;
     desc.normal_strength = material_desc->surface.normal_strength;
     desc.emission_color = material_desc->surface.emission_color;
     desc.metallic = material_desc->surface.metallic;
@@ -841,6 +842,9 @@ static bool s_renderer_material_desc_is_valid(
   return isfinite(desc->specular) && desc->specular >= 0.0f &&
          isfinite(desc->shininess) && desc->shininess >= 0.0f &&
          isfinite(desc->emission) && desc->emission >= 0.0f &&
+         isfinite(desc->emission_fog_resistance) &&
+         desc->emission_fog_resistance >= 0.0f &&
+         desc->emission_fog_resistance <= 1.0f &&
          isfinite(desc->normal_strength) && desc->normal_strength >= 0.0f &&
          isfinite(desc->metallic) && desc->metallic >= 0.0f &&
          desc->metallic <= 1.0f &&
@@ -906,6 +910,8 @@ LDKResourceMaterial ldk_renderer_material_create(
   resource->desc.shininess =
       lit && desc->shininess != 0.0f ? desc->shininess : 32.0f;
   resource->desc.emission = lit ? desc->emission : 0.0f;
+  resource->desc.emission_fog_resistance =
+      lit ? desc->emission_fog_resistance : 0.0f;
   resource->desc.normal_strength = lit && desc->normal_strength != 0.0f
       ? desc->normal_strength : 1.0f;
   resource->desc.emission_color = lit ? desc->emission_color : 0u;

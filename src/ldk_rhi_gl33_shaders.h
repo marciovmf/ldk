@@ -704,6 +704,13 @@
 "  float amount = ldk_fog_factor(\n"\
 "      v_world_position, u_camera_position.xyz, u_fog_params);\n"\
 "  return mix(color, u_fog_color.rgb, amount);\n"\
+"}\n"\
+"vec3 ldk_apply_fog_emission(vec3 lighting, vec3 emission, float resistance)\n"\
+"{\n"\
+"  float amount = ldk_fog_factor(\n"\
+"      v_world_position, u_camera_position.xyz, u_fog_params);\n"\
+"  return mix(lighting + emission, u_fog_color.rgb, amount) +\n"\
+"      emission * (amount * resistance);\n"\
 "}\n"
 
 #define LDK_GL33_MESH_FOG_GLSL \
@@ -890,8 +897,8 @@
   "  ldk_lighting(normal, specular_strength, u_surface.y, color.rgb,\n" \
   "      u_surface_detail.y, ao, diffuse, specular);\n" \
   "  vec3 emission = mix(color.rgb, u_emission_color.rgb, u_emission_color.a) * u_surface.z;\n" \
-  "  out_color = vec4(ldk_apply_fog(color.rgb * diffuse + specular +\n" \
-  "      emission), color.a);\n" \
+  "  out_color = vec4(ldk_apply_fog_emission(color.rgb * diffuse + specular,\n" \
+  "      emission, u_surface_detail.w), color.a);\n" \
   "}\n"
 
 #define LDK_RHI_GL33_TERRAIN_PASS_FRAGMENT_SHADER \
@@ -1006,8 +1013,8 @@
   "  ldk_lighting(normal, u_surface.x, u_surface.y, color.rgb,\n" \
   "      u_surface_detail.y, ao, diffuse, specular);\n" \
   "  vec3 emission = mix(color.rgb, u_emission_color.rgb, u_emission_color.a) * u_surface.z;\n" \
-  "  out_color = vec4(ldk_apply_fog(color.rgb * diffuse + specular +\n" \
-  "      emission), color.a);\n" \
+  "  out_color = vec4(ldk_apply_fog_emission(color.rgb * diffuse + specular,\n" \
+  "      emission, u_surface_detail.w), color.a);\n" \
   "}\n"
 
 #define LDK_RHI_GL33_VEGETATION_PASS_FRAGMENT_SHADER \
@@ -1046,8 +1053,8 @@
   "  ldk_lighting(normal, u_surface.x, u_surface.y, color.rgb,\n" \
   "      u_surface_detail.y, ao, diffuse, specular);\n" \
   "  vec3 emission = mix(color.rgb, u_emission_color.rgb, u_emission_color.a) * u_surface.z;\n" \
-  "  out_color = vec4(ldk_apply_fog(color.rgb * diffuse + specular +\n" \
-  "      emission), color.a);\n" \
+  "  out_color = vec4(ldk_apply_fog_emission(color.rgb * diffuse + specular,\n" \
+  "      emission, u_surface_detail.w), color.a);\n" \
   "}\n"
 
 #define LDK_RHI_GL33_VEGETATION_PASS_UNLIT_FRAGMENT_SHADER \
@@ -1164,8 +1171,8 @@
   "  ldk_lighting(normal, specular_strength, u_surface.y, color.rgb,\n" \
   "      u_surface_detail.y, ao, diffuse, specular);\n" \
   "  vec3 emission = mix(color.rgb, u_emission_color.rgb, u_emission_color.a) * u_surface.z;\n" \
-  "  out_color = vec4(ldk_apply_fog(color.rgb * diffuse + specular +\n" \
-  "      emission), color.a);\n" \
+  "  out_color = vec4(ldk_apply_fog_emission(color.rgb * diffuse + specular,\n" \
+  "      emission, u_surface_detail.w), color.a);\n" \
   "}\n"
 
 #define LDK_RHI_GL33_MESH_PASS_TEXTURED_UNLIT_FRAGMENT_SHADER \
@@ -1226,8 +1233,8 @@
   "  ldk_lighting(normal, specular_strength, u_surface.y, color.rgb,\n" \
   "      u_surface_detail.y, ao, diffuse, specular);\n" \
   "  vec3 emission = mix(color.rgb, u_emission_color.rgb, u_emission_color.a) * u_surface.z;\n" \
-  "  out_color = vec4(ldk_apply_fog(color.rgb * diffuse + specular +\n" \
-  "      emission), color.a);\n" \
+  "  out_color = vec4(ldk_apply_fog_emission(color.rgb * diffuse + specular,\n" \
+  "      emission, u_surface_detail.w), color.a);\n" \
   "}\n"
 
 #define LDK_RHI_GL33_MESH_PASS_TEXTURED_UNLIT_CUTOUT_FRAGMENT_SHADER \

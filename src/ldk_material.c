@@ -110,6 +110,7 @@ bool ldk_material_desc_defaults(LDKMaterialType type, LDKMaterialDesc *out_desc)
   out_desc->surface.specular = 0.0f;
   out_desc->surface.shininess = 32.0f;
   out_desc->surface.emission = 0.0f;
+  out_desc->surface.emission_fog_resistance = 0.0f;
   out_desc->surface.normal_strength = 1.0f;
   out_desc->alpha_mode = LDK_MATERIAL_ALPHA_MODE_OPAQUE;
   out_desc->alpha_cutoff = 0.5f;
@@ -221,6 +222,9 @@ bool ldk_material_desc_is_valid(LDKMaterialDesc const *desc)
   return isfinite(desc->surface.specular) && desc->surface.specular >= 0.0f &&
          isfinite(desc->surface.shininess) && desc->surface.shininess >= 0.0f &&
          isfinite(desc->surface.emission) && desc->surface.emission >= 0.0f &&
+         isfinite(desc->surface.emission_fog_resistance) &&
+         desc->surface.emission_fog_resistance >= 0.0f &&
+         desc->surface.emission_fog_resistance <= 1.0f &&
          isfinite(desc->surface.normal_strength) &&
          desc->surface.normal_strength >= 0.0f &&
          isfinite(desc->surface.metallic) && desc->surface.metallic >= 0.0f &&
@@ -398,6 +402,7 @@ bool ldk_material_desc_equal(LDKMaterialDesc const *a, LDKMaterialDesc const *b)
          s_material_shininess(a->surface.shininess) ==
              s_material_shininess(b->surface.shininess) &&
          a->surface.emission == b->surface.emission &&
+         a->surface.emission_fog_resistance == b->surface.emission_fog_resistance &&
          (a->surface.normal_strength == 0.0f ? 1.0f : a->surface.normal_strength) ==
              (b->surface.normal_strength == 0.0f ? 1.0f : b->surface.normal_strength) &&
          a->surface.emission_color == b->surface.emission_color &&
@@ -492,6 +497,7 @@ u64 ldk_material_desc_hash(LDKMaterialDesc const *desc)
     hash = s_material_hash_float(
         hash, s_material_shininess(desc->surface.shininess));
     hash = s_material_hash_float(hash, desc->surface.emission);
+    hash = s_material_hash_float(hash, desc->surface.emission_fog_resistance);
     hash = s_material_hash_float(hash, desc->surface.normal_strength == 0.0f
         ? 1.0f : desc->surface.normal_strength);
     hash = s_material_hash_u32(hash, desc->surface.emission_color);

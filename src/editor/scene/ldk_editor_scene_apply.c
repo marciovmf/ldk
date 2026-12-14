@@ -2,6 +2,7 @@
 #include "ldk_editor_scene_ops.h"
 #include "../ldk_editor_internal.h"
 #include "../ldk_editor_console.h"
+#include "../ldk_editor_entity_ops.h"
 #include <ldk_scene.h>
 #include <ldk_game.h>
 #include <component/ldk_instanced_mesh_source.h>
@@ -906,7 +907,9 @@ static bool s_editor_play_scene_component_override_apply(
   game = ldk_game_get();
   entity = restored_entities[override->scene_entity_id];
   component = ldk_ecs_component_get(entity, override->component_type);
-  if (!component)
+  const bool component_added = component == NULL;
+  const u32 first_component = ldk_ecs_entity_component_count(entity);
+  if (component_added)
   {
     component = ldk_ecs_component_add(entity, override->component_type, NULL);
     if (!component)
@@ -969,6 +972,12 @@ static bool s_editor_play_scene_component_override_apply(
     {
       return false;
     }
+  }
+
+  if (component_added)
+  {
+    // Associate required systems only in the restored authoring scene.
+    ldki_editor_entity_required_systems_add(editor, entity, first_component, false);
   }
 
   return true;

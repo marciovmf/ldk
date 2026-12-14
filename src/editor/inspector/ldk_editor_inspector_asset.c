@@ -226,13 +226,13 @@ bool ldki_editor_inspector_prefab_asset_field(LDKEditorContext *editor,
 
   LDKAssetPath asset_path;
   if (!ldki_editor_asset_path_validate(editor, &path, "Prefab",
-          "Choose a prefab inside the project's runtree folder.",
+          "Choose a prefab inside the project's runtree or a mounted box.",
           &asset_path))
   {
     return false;
   }
   const char *extension = strrchr(asset_path.buf, '.');
-  if (!extension || strcmp(extension, ".prefab") != 0)
+  if (!extension || !x_slice_eq_ci(x_slice(extension), x_slice(".prefab")))
   {
     ldki_editor_log_error(editor, "Choose a .prefab asset.");
     return false;
@@ -246,7 +246,10 @@ bool ldki_editor_inspector_prefab_asset_field(LDKEditorContext *editor,
       assets, asset_path.buf);
   if (x_handle_is_null(asset.h))
   {
-    ldki_editor_log_error(editor, "Failed to load prefab asset.");
+    char error[LDK_ASSET_PATH_MAX_LENGTH + 96u];
+    snprintf(error, sizeof(error), "Failed to load prefab asset '%s' "
+        "(see [Prefab] error above).", asset_path.buf);
+    ldki_editor_log_error(editor, error);
     return false;
   }
   if (asset.h.index == value->h.index &&

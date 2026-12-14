@@ -825,6 +825,19 @@ static bool s_editor_material_desc_editor(LDKEditorContext *editor,
     }
     ldk_ui_end_horizontal(ui);
 
+    s_editor_material_row_begin(editor, "Emission Fog Resistance");
+    ldk_ui_begin_disabled(ui, readonly);
+    float emission_fog_resistance = ldk_ui_slider_input(ui,
+        desc->surface.emission_fog_resistance, 0.0f, 1.0f);
+    ldk_ui_end_disabled(ui);
+    if (!readonly &&
+        emission_fog_resistance != desc->surface.emission_fog_resistance)
+    {
+      desc->surface.emission_fog_resistance = emission_fog_resistance;
+      changed = true;
+    }
+    ldk_ui_end_horizontal(ui);
+
     s_editor_material_row_begin(editor, "Custom Emission Color");
     bool custom_emission = desc->surface.emission_color != 0u;
     ldk_ui_begin_disabled(ui, readonly);

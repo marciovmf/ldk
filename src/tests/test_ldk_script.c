@@ -1517,6 +1517,31 @@ static int test_script_debug_queue_scope(void)
   return 0;
 }
 
+static int test_script_input_action_catalog(void)
+{
+  const char *names[] = {
+      "ldk_script_input_action_define_digital", "ldk_script_input_action_define_axis",
+      "ldk_script_input_action_define_axis2d", "ldk_script_input_action_bind_key",
+      "ldk_script_input_action_bind_mouse", "ldk_script_input_action_bind_joystick_button",
+      "ldk_script_input_action_bind_joystick_axis", "ldk_script_input_action_bind_joystick_stick",
+      "ldk_script_input_action_bind_mouse_delta", "ldk_script_input_action_bind_mouse_wheel",
+      "ldk_input_action_digital_get", "ldk_input_action_down", "ldk_input_action_up",
+      "ldk_input_action_axis_get", "ldk_input_action_axis2d_get",
+  };
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+  {
+    const LDKFunctionMeta *meta = ldk_script_callable_find(names[i]);
+    ASSERT_TRUE(meta && meta->invoke && !meta->pure && !meta->event);
+    ASSERT_EQ(meta->parameters[0].type, LDK_FIELD_STRING);
+  }
+  ASSERT_EQ(ldk_script_callable_find(names[14])->return_type, LDK_FIELD_VEC2);
+  ASSERT_TRUE(ldk_script_callable_input_enum(ldk_script_callable_find(names[3]), 1u));
+  ASSERT_TRUE(ldk_script_callable_input_enum(ldk_script_callable_find(names[4]), 1u));
+  ASSERT_TRUE(ldk_script_callable_input_enum(ldk_script_callable_find(names[5]), 2u));
+  ASSERT_TRUE(ldk_script_callable_input_enum(ldk_script_callable_find(names[6]), 2u));
+  return 0;
+}
+
 static int test_script_image_gamepad_catalog(void)
 {
   const char *names[] = {
@@ -3422,6 +3447,7 @@ int main(void)
       X_TEST(test_script_string_random_noise_catalog),
       X_TEST(test_script_multiple_string_literals),
       X_TEST(test_script_random_generator_scope),
+      X_TEST(test_script_input_action_catalog),
       X_TEST(test_script_image_gamepad_catalog),
       X_TEST(test_script_audio_terrain_debug_catalog),
       X_TEST(test_script_debug_queue_scope),
