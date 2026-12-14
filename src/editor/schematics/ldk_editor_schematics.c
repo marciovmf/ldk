@@ -98,6 +98,11 @@ typedef struct LDKEditorSchematics
   u32 group_count, group_capacity;
   LDKUIGraphPin (*function_pins)[S_SCHEMATICS_FUNCTION_PIN_CAPACITY];
   char (*function_labels)[S_SCHEMATICS_FUNCTION_PIN_CAPACITY][160];
+  LDKUIGraphPin *expanded_pins;
+  char (*expanded_labels)[160];
+  u32 expanded_capacity;
+  LDKUIGraphPinRef pin_menu;
+  bool pin_menu_output;
   LDKUIGraphLink *links;
   char (*values)[LDK_FUNCTION_STRING_CAPACITY];
   LDKScriptVariable *variables;
@@ -123,6 +128,7 @@ static float s_graph_sidebar_width;
 static float s_graph_variable_type_width = 100.0f;
 
 #define S_SCHEMATICS_CONNECTION_POPUP_ID 0x4752434Eu
+#define S_SCHEMATICS_PIN_POPUP_ID 0x47525049u
 #define S_SCHEMATICS_VARIABLE_POPUP_ID 0x47525641u
 #define S_SCHEMATICS_VARIABLE_CREATE_POPUP_ID 0x47525642u
 
@@ -167,7 +173,11 @@ void ldki_editor_schematics_terminate(void)
 void ldki_editor_schematics_window_closed(void)
 {
   s_editor_schematics_release_capture(&s_schematics);
-  if (s_schematics.editor) ldk_ui_close_popup(&s_schematics.editor->ui, S_SCHEMATICS_CONNECTION_POPUP_ID);
+  if (s_schematics.editor)
+  {
+    ldk_ui_close_popup(&s_schematics.editor->ui, S_SCHEMATICS_CONNECTION_POPUP_ID);
+    ldk_ui_close_popup(&s_schematics.editor->ui, S_SCHEMATICS_PIN_POPUP_ID);
+  }
   s_schematics_window_ready = false;
 }
 
@@ -586,6 +596,14 @@ static bool s_editor_schematics_configuration_compatible(const LDKEditorSchemati
 {
   u32 id = graph->nodes[index].id;
   const LDKScriptNode *current = &graph->definitions[index];
+  for (u32 p = 0; p < LDK_SCRIPT_SPLIT_PIN_CAPACITY; ++p)
+  {
+    if (!current->split_pins[p]) continue;
+    LDKTypeRef a, b;
+    bool output = !ldk_script_node_pin_type(current, p, false, &a);
+    if (!ldk_script_node_pin_type(current, p, output, &a) ||
+        !ldk_script_node_pin_type(candidate, p, output, &b) || a != b) return false;
+  }
   for (u32 j = 0; j < graph->link_count; ++j)
   {
     const LDKUIGraphLink *link = &graph->links[j];
@@ -712,18 +730,37 @@ static void s_editor_schematics_function_pin(LDKEditorSchematics *graph, u32 ind
     u32 id, const char *name, LDKTypeRef type, bool output)
 {
   LDKUIGraphNode *node = &graph->nodes[index];
-  u32 p = node->pin_count++;
-  char *label = graph->function_labels[index][p];
+  u32 p = node->pin_count;
+  if (p >= graph->expanded_capacity) return;
+  ++node->pin_count;
+  char *label = graph->expanded_labels[p];
+  LDKScriptNode *definition = &graph->definitions[index];
+  bool expanded = ldk_script_node_pin_expanded(definition, id);
   if (type == LDK_FIELD_VOID)
-    snprintf(label, sizeof(graph->function_labels[index][p]), "%s", name);
+    snprintf(label, sizeof(graph->expanded_labels[p]), "%s", name);
   else
-    snprintf(label, sizeof(graph->function_labels[index][p]), "%s (%s)", name,
+    snprintf(label, sizeof(graph->expanded_labels[p]), "%s%s (%s)", expanded ? "- " : "", name,
         s_editor_schematics_type_name(type));
-  graph->function_pins[index][p] = (LDKUIGraphPin){.id = id, .label = label,
+  graph->expanded_pins[p] = (LDKUIGraphPin){.id = id, .label = label,
       .color = s_editor_schematics_type_color(type), .output = output,
-      .execution = type == LDK_FIELD_VOID};
-  if (!output && !s_editor_schematics_pin_connected(graph, node->id, id))
-    graph->function_pins[index][p].widget_width = s_editor_schematics_widget_width(type);
+      .execution = type == LDK_FIELD_VOID, .group = expanded,
+      .depth = id >> 12u ? 2u : id >> 8u ? 1u : 0u};
+  if (!expanded && !output && !s_editor_schematics_pin_connected(graph, node->id, id))
+  {
+    float width = s_editor_schematics_widget_width(type);
+    graph->expanded_pins[p].widget_width = width;
+    if (id >> 8u && width > 0.0f && node->width < 300.0f + width)
+      node->width = 300.0f + width;
+  }
+  if (expanded)
+    for (u32 c = 0; c < ldk_script_type_member_count(type); ++c)
+    {
+      u32 child = ldk_script_pin_child(id, c);
+      LDKTypeRef member;
+      if (child && ldk_script_node_pin_type(definition, child, output, &member))
+        s_editor_schematics_function_pin(graph, index, child,
+            ldk_script_type_member_name(type, c), member, output);
+    }
 }
 
 /* Resolve on each draw; the editor never retains a pointer into game DLL
@@ -734,6 +771,27 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
   {
     LDKScriptNode *definition = &graph->definitions[i];
     LDKUIGraphNode *node = &graph->nodes[i];
+    u32 capacity = S_SCHEMATICS_FUNCTION_PIN_CAPACITY;
+    for (u32 p = 0; p < LDK_SCRIPT_SPLIT_PIN_CAPACITY; ++p)
+      for (u32 bit = 0; bit < 5u; ++bit)
+        if (definition->split_pins[p] & (1u << bit)) capacity += 4u;
+    graph->expanded_capacity = capacity;
+    graph->expanded_pins = graph->function_pins[i];
+    graph->expanded_labels = graph->function_labels[i];
+    if (capacity > S_SCHEMATICS_FUNCTION_PIN_CAPACITY)
+    {
+      graph->expanded_pins = x_arena_alloc(graph->editor->ui.frame_arena,
+          (size_t)capacity * sizeof(*graph->expanded_pins));
+      graph->expanded_labels = x_arena_alloc(graph->editor->ui.frame_arena,
+          (size_t)capacity * sizeof(*graph->expanded_labels));
+      if (!graph->expanded_pins || !graph->expanded_labels)
+      {
+        node->pins = NULL;
+        node->pin_count = 0;
+        node->title = "Cannot allocate pin presentation";
+        continue;
+      }
+    }
     node->body_height = 0.0f;
     node->body_before_pins = true;
     if (definition->kind == LDK_SCRIPT_NODE_FLOAT || definition->kind == LDK_SCRIPT_NODE_STRING)
@@ -747,7 +805,7 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
       node->title = definition->kind == LDK_SCRIPT_NODE_ADD ? "Add (+)" : "Print";
       node->width = 320.0f;
       node->pin_count = 0;
-      node->pins = graph->function_pins[i];
+      node->pins = graph->expanded_pins;
       for (u32 p = 0; p < 3u; ++p)
         s_editor_schematics_function_pin(graph, i, pins[p].id, pins[p].label,
             pins[p].id <= LDK_SCRIPT_PIN_EXEC_OUT ? LDK_FIELD_VOID : LDK_FIELD_FLOAT, pins[p].output);
@@ -782,7 +840,7 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
       node->width = 320.0f;
       node->title = trigger ? "Trigger Event" : "OnEvent";
       node->body_height = 30.0f;
-      node->pins = graph->function_pins[i];
+      node->pins = graph->expanded_pins;
       node->pin_count = 0;
       if (meta)
       {
@@ -796,7 +854,8 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
           s_editor_schematics_function_pin(graph, i,
               (trigger ? LDK_SCRIPT_PIN_FUNCTION_ARGUMENT : LDK_SCRIPT_PIN_EVENT_ARGUMENT) + p,
               meta->parameters[p].name, type, !trigger);
-          float width = trigger ? s_editor_schematics_widget_width(type) : 0.0f;
+          float width = trigger && !ldk_script_node_pin_expanded(definition, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + p) ?
+              s_editor_schematics_widget_width(type) : 0.0f;
           if (width > 0.0f && node->width < 280.0f + width)
             node->width = 280.0f + width;
         }
@@ -811,7 +870,7 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
       node->title = "Sequence";
       node->width = s_editor_schematics_sequence_width(definition, node->vertical_execution);
       node->body_height = 30.0f;
-      node->pins = graph->function_pins[i];
+      node->pins = graph->expanded_pins;
       node->pin_count = 0;
       s_editor_schematics_function_pin(graph, i, LDK_SCRIPT_PIN_EXEC_IN, "Exec", LDK_FIELD_VOID, false);
       u32 count = definition->sequence_count ? definition->sequence_count : 2u;
@@ -843,7 +902,7 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
       }
       node->width = 320.0f;
       node->pin_count = 0;
-      node->pins = graph->function_pins[i];
+      node->pins = graph->expanded_pins;
       for (u32 direction = 0; direction < 2u; ++direction)
         for (u32 p = LDK_SCRIPT_PIN_EXEC_IN; p <= LDK_SCRIPT_PIN_ARRAY_AUX; ++p)
         {
@@ -852,7 +911,7 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
           const char *name = ldk_script_builtin_pin_name(definition->kind, p, output);
           if (!name || !ldk_script_node_pin_type(definition, p, output, &type)) continue;
           s_editor_schematics_function_pin(graph, i, p, name, type, output);
-          float width = s_editor_schematics_widget_width(type);
+          float width = ldk_script_node_pin_expanded(definition, p) ? 0.0f : s_editor_schematics_widget_width(type);
           if (!output && width > 0.0f && node->width < 280.0f + width)
             node->width = 280.0f + width;
         }
@@ -878,7 +937,7 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
     if (definition->kind != LDK_SCRIPT_NODE_FUNCTION) continue;
     node->width = 320.0f;
     node->title = definition->function;
-    node->pins = graph->function_pins[i];
+    node->pins = graph->expanded_pins;
     node->pin_count = 0;
     const LDKFunctionMeta *meta = ldk_script_node_function(definition);
     if (!meta)
@@ -919,7 +978,8 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
     {
       s_editor_schematics_function_pin(graph, i, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + p,
           meta->parameters[p].name, meta->parameters[p].type, false);
-      float width = s_editor_schematics_widget_width(meta->parameters[p].type);
+      float width = ldk_script_node_pin_expanded(definition, LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + p) ?
+          0.0f : s_editor_schematics_widget_width(meta->parameters[p].type);
       if (width > 0.0f && node->width < 280.0f + width)
         node->width = 280.0f + width;
     }
@@ -940,6 +1000,11 @@ static bool s_editor_schematics_can_connect(
       !s_editor_schematics_pin_type(graph, from, true, &from_type) ||
       !s_editor_schematics_pin_type(graph, to, false, &to_type) || from_type != to_type)
     return false;
+  const LDKScriptNode *source = &graph->definitions[s_editor_schematics_index(graph, from.node)];
+  const LDKScriptNode *target = &graph->definitions[s_editor_schematics_index(graph, to.node)];
+  if (!ldk_script_node_pin_visible(source, from.pin, true) ||
+      !ldk_script_node_pin_visible(target, to.pin, false) ||
+      ldk_script_node_pin_expanded(source, from.pin) || ldk_script_node_pin_expanded(target, to.pin)) return false;
   for (u32 i = 0; i < graph->link_count; ++i)
   {
     const LDKUIGraphLink *link = &graph->links[i];
@@ -1576,6 +1641,17 @@ static bool s_editor_schematics_scene_pin(LDKUIContext *ui, LDKUIId id,
   return true;
 }
 
+static u32 s_editor_schematics_input_index(const LDKScriptNode *node, u32 pin)
+{
+  u32 root = ldk_script_pin_root(pin);
+  if (node->kind == LDK_SCRIPT_NODE_FUNCTION || node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
+    return root - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT;
+  if (root >= LDK_SCRIPT_PIN_EXTRA_ARGUMENT) return root - LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 2u;
+  if (root == LDK_SCRIPT_PIN_FLOAT_A) return 0u;
+  if (root == LDK_SCRIPT_PIN_FLOAT_B) return 1u;
+  return UINT32_MAX;
+}
+
 static void s_editor_schematics_pin_widget(LDKUIContext *ui, LDKUIId id,
     LDKUIGraphPinRef ref, LDKUIRect rect, void *user)
 {
@@ -1584,11 +1660,27 @@ static void s_editor_schematics_pin_widget(LDKUIContext *ui, LDKUIId id,
   LDKTypeRef type;
   if (i >= graph->node_count || !s_editor_schematics_pin_type(graph, ref, false, &type)) return;
   LDKScriptNode *node = &graph->definitions[i];
-  u32 p = (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
-      node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) ? ref.pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT :
-      ref.pin >= LDK_SCRIPT_PIN_EXTRA_ARGUMENT ? ref.pin - LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 2u :
-      ref.pin == LDK_SCRIPT_PIN_FLOAT_B ? 1u : 0u;
+  u32 root = ldk_script_pin_root(ref.pin);
+  u32 p = s_editor_schematics_input_index(node, root);
   if (p >= LDK_FUNCTION_PARAMETER_CAPACITY) return;
+  if (ref.pin != root)
+  {
+    LDKTypeRef root_type;
+    LDKFunctionValue value, member;
+    char literal[LDK_SCRIPT_LITERAL_CAPACITY];
+    if (!ldk_script_node_pin_type(node, root, false, &root_type) ||
+        !ldk_script_literal_parse(root_type, node->literals[p], &value) ||
+        !ldk_script_pin_value_get(&value, ref.pin, &member) ||
+        !ldk_script_literal_format(&member, literal, sizeof(literal))) return;
+    LDKEditorSchematicsValueControl control = {.graph = graph, .ui = ui,
+        .owner = ref.node, .pin = ref.pin, .type = type, .id = id, .rect = rect};
+    if (s_editor_schematics_value_edit(&control, literal, sizeof(literal)) &&
+        ldk_script_literal_parse(type, literal, &member) &&
+        ldk_script_pin_value_set(&value, ref.pin, &member) &&
+        ldk_script_literal_format(&value, node->literals[p], sizeof(node->literals[p])))
+      graph->dirty = true;
+    return;
+  }
   const char *fallback = ldk_script_literal_default(type);
   if (!fallback && type != LDK_FIELD_ENTITY && !ldk_script_type_is_asset(type)) return;
   bool primary_string = type == LDK_FIELD_STRING &&
@@ -1642,6 +1734,64 @@ static void s_editor_schematics_pin_widget(LDKUIContext *ui, LDKUIId id,
   LDKEditorSchematicsValueControl control = {.graph = graph, .ui = ui,
       .owner = ref.node, .pin = ref.pin, .type = type, .id = id, .rect = rect};
   if (s_editor_schematics_value_edit(&control, buffer, capacity)) graph->dirty = true;
+}
+
+static bool s_editor_schematics_pin_has_links(const LDKEditorSchematics *graph,
+    LDKUIGraphPinRef ref, bool output)
+{
+  /* Match the pin or any descendant, never a sibling. */
+  u32 mask = ref.pin >> 8u ? 0xFFFu : 0xFFu;
+  if (ref.pin >> 12u) mask = 0xFFFFu;
+  for (u32 i = 0; i < graph->link_count; ++i)
+  {
+    LDKUIGraphPinRef endpoint = output ? graph->links[i].from : graph->links[i].to;
+    if (endpoint.node == ref.node && (endpoint.pin & mask) == ref.pin) return true;
+  }
+  return false;
+}
+
+static void s_editor_schematics_pin_popup(LDKEditorSchematics *graph, LDKUIContext *ui,
+    LDKUIGraphResult result, bool readonly)
+{
+  if (readonly) ldk_ui_close_popup(ui, S_SCHEMATICS_PIN_POPUP_ID);
+  if (!readonly && result.context_pin.node)
+  {
+    LDKTypeRef type;
+    if (s_editor_schematics_pin_type(graph, result.context_pin, result.context_output, &type) &&
+        ldk_script_type_member_count(type))
+    {
+      graph->pin_menu = result.context_pin;
+      graph->pin_menu_output = result.context_output;
+      LDKPoint cursor = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
+      ldk_ui_open_popup_at(ui, S_SCHEMATICS_PIN_POPUP_ID,
+          (LDKUIPoint){(float)cursor.x, (float)cursor.y});
+    }
+  }
+  if (!ldk_ui_begin_popup(ui, S_SCHEMATICS_PIN_POPUP_ID)) return;
+  LDKUIGraphPinRef ref = graph->pin_menu;
+  u32 i = s_editor_schematics_index(graph, ref.node);
+  LDKTypeRef type;
+  if (i < graph->node_count && !readonly &&
+      s_editor_schematics_pin_type(graph, ref, graph->pin_menu_output, &type) &&
+      ldk_script_node_pin_visible(&graph->definitions[i], ref.pin, graph->pin_menu_output) &&
+      ldk_script_type_member_count(type))
+  {
+    LDKScriptNode *node = &graph->definitions[i];
+    bool expanded = ldk_script_node_pin_expanded(node, ref.pin);
+    bool connected = s_editor_schematics_pin_has_links(graph, ref, graph->pin_menu_output);
+    ldk_ui_begin_disabled(ui, connected);
+    if (ldk_ui_button(ui, expanded ? "Recombine Pin" : "Split Pin") && !connected &&
+        ldk_script_node_pin_expand(node, ref.pin, graph->pin_menu_output, !expanded))
+    {
+      graph->dirty = true;
+      graph->value_input.id = 0;
+      ldk_ui_close_current_popup(ui);
+    }
+    ldk_ui_end_disabled(ui);
+    if (connected) ldk_ui_label(ui, "Disconnect pins first.");
+  }
+  else ldk_ui_close_current_popup(ui);
+  ldk_ui_end_popup(ui);
 }
 
 static void s_editor_schematics_link_remove(LDKEditorSchematics *graph, u32 i)
@@ -3198,6 +3348,7 @@ void ldki_editor_schematics_window_show(LDKEditor *opaque_editor, void *data)
     }
     ldk_ui_end_disabled(ui);
     s_editor_schematics_connection_popup(graph, ui, readonly);
+    s_editor_schematics_pin_popup(graph, ui, result, readonly);
     /* A hierarchy drop not consumed by an inline field creates a data-only
      * entity reference at the cursor. Store the authored name, not the handle. */
     if (!readonly && graph->view.last_frame == ui->frame_index &&

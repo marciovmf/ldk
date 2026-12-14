@@ -611,6 +611,300 @@ static bool s_run_loop(const LDKScript *graph, LDKScriptResult *result, ScriptLo
   return ok;
 }
 
+static int test_script_compound_members(void)
+{
+  const struct { LDKTypeRef type; const char *literal; u32 count, width; } cases[] = {
+      {LDK_FIELD_VEC2, "1,2", 2u, 1u}, {LDK_FIELD_VEC3, "1,2,3", 3u, 1u},
+      {LDK_FIELD_VEC4, "1,2,3,4", 4u, 1u}, {LDK_FIELD_QUAT, "1,2,3,4", 4u, 1u},
+      {LDK_FIELD_MAT2, "1,2,3,4", 2u, 2u},
+      {LDK_FIELD_MAT3, "1,2,3,4,5,6,7,8,9", 3u, 3u},
+      {LDK_FIELD_MAT4, "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16", 4u, 4u},
+      {LDK_FIELD_QUATDUAL, "1,2,3,4,5,6,7,8", 2u, 4u},
+  };
+  u32 root = LDK_SCRIPT_PIN_FLOAT_OUT;
+  for (u32 i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+  {
+    LDKScriptNode node = {.kind = LDK_SCRIPT_NODE_VARIABLE_GET, .variable_type = cases[i].type};
+    LDKFunctionValue value;
+    ASSERT_TRUE(ldk_script_literal_parse(cases[i].type, cases[i].literal, &value));
+    ASSERT_EQ(ldk_script_type_member_count(value.type), cases[i].count);
+    ASSERT_TRUE(ldk_script_node_pin_expand(&node, root, true, true));
+    for (u32 j = 0; j < cases[i].count; ++j)
+    {
+      u32 child = ldk_script_pin_child(root, j);
+      LDKTypeRef type;
+      ASSERT_TRUE(ldk_script_type_member_name(value.type, j) != NULL);
+      ASSERT_TRUE(ldk_script_node_pin_visible(&node, child, true));
+      ASSERT_TRUE(ldk_script_node_pin_type(&node, child, true, &type));
+      LDKFunctionValue member;
+      ASSERT_TRUE(ldk_script_pin_value_get(&value, child, &member));
+      ASSERT_EQ(member.type, type);
+      if (cases[i].width > 1u)
+        ASSERT_TRUE(ldk_script_node_pin_expand(&node, child, true, true));
+      else ASSERT_FALSE(ldk_script_node_pin_expand(&node, child, true, true));
+      for (u32 k = 0; k < cases[i].width; ++k)
+      {
+        u32 pin = cases[i].width == 1u ? child : ldk_script_pin_child(child, k);
+        LDKFunctionValue scalar;
+        ASSERT_EQ(ldk_script_pin_root(pin), root);
+        ASSERT_TRUE(ldk_script_node_pin_visible(&node, pin, true));
+        ASSERT_TRUE(ldk_script_pin_value_get(&value, pin, &scalar));
+        ASSERT_EQ(scalar.type, LDK_FIELD_FLOAT);
+        ASSERT_TRUE(scalar.f32 == (float)(j * cases[i].width + k + 1u));
+        scalar.f32 = -scalar.f32;
+        ASSERT_TRUE(ldk_script_pin_value_set(&value, pin, &scalar));
+      }
+    }
+    char text[LDK_SCRIPT_LITERAL_CAPACITY];
+    ASSERT_TRUE(ldk_script_literal_format(&value, text, sizeof(text)));
+    ASSERT_TRUE(ldk_script_literal_parse(value.type, text, &value));
+    for (u32 j = 0; j < cases[i].count; ++j)
+      for (u32 k = 0; k < cases[i].width; ++k)
+      {
+        u32 child = ldk_script_pin_child(root, j);
+        u32 pin = cases[i].width == 1u ? child : ldk_script_pin_child(child, k);
+        LDKFunctionValue scalar;
+        ASSERT_TRUE(ldk_script_pin_value_get(&value, pin, &scalar));
+        ASSERT_TRUE(scalar.f32 == -(float)(j * cases[i].width + k + 1u));
+      }
+    ASSERT_FALSE(ldk_script_node_pin_visible(&node, ldk_script_pin_child(root, cases[i].count), true));
+    ASSERT_TRUE(ldk_script_node_pin_expand(&node, root, true, false));
+    ASSERT_FALSE(ldk_script_node_pin_visible(&node, ldk_script_pin_child(root, 0), true));
+    ASSERT_EQ(node.split_pins[root], 0u);
+  }
+  LDKFunctionValue value = {.type = LDK_FIELD_MAT4};
+  for (u32 i = 0; i < 16u; ++i) value.mat4.m[i] = -FLT_MAX;
+  char text[LDK_SCRIPT_LITERAL_CAPACITY];
+  ASSERT_TRUE(ldk_script_literal_format(&value, text, sizeof(text)));
+  LDKFunctionValue parsed;
+  ASSERT_TRUE(ldk_script_literal_parse(value.type, text, &parsed));
+  ASSERT_TRUE(!memcmp(value.mat4.m, parsed.mat4.m, sizeof(value.mat4.m)));
+  ASSERT_FALSE(ldk_script_pin_value_get(&value, 0x10000u | root, &parsed));
+  return 0;
+}
+
+static int test_script_compound_graph(void)
+{
+  LDKScript *graph = s_fixture_create(), *loaded = s_fixture_create();
+  ASSERT_TRUE(graph && loaded);
+  graph->variable_count = 2;
+  graph->variables[0] = (LDKScriptVariable){.id = 50u, .type = LDK_FIELD_MAT4,
+      .name = "Source", .initial = "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16"};
+  graph->variables[1] = (LDKScriptVariable){.id = 51u, .type = LDK_FIELD_MAT4, .name = "Target"};
+  graph->nodes[0] = (LDKScriptNode){.id = 1u, .kind = LDK_SCRIPT_NODE_SCENE_START};
+  graph->nodes[1] = (LDKScriptNode){.id = 2u, .kind = LDK_SCRIPT_NODE_VARIABLE_GET,
+      .variable_id = 50u, .variable_type = LDK_FIELD_MAT4};
+  graph->nodes[2] = (LDKScriptNode){.id = 3u, .kind = LDK_SCRIPT_NODE_VARIABLE_SET,
+      .variable_id = 51u, .variable_type = LDK_FIELD_MAT4};
+  graph->nodes[3] = (LDKScriptNode){.id = 4u, .kind = LDK_SCRIPT_NODE_VARIABLE_GET,
+      .variable_id = 51u, .variable_type = LDK_FIELD_MAT4};
+  graph->nodes[4] = (LDKScriptNode){.id = 5u, .kind = LDK_SCRIPT_NODE_FLOAT, .value = 42.0f};
+  for (u32 i = 5; i < 10u; ++i)
+    graph->nodes[i] = (LDKScriptNode){.id = i + 1u, .kind = LDK_SCRIPT_NODE_PRINT};
+  ASSERT_TRUE(s_native_node(&graph->nodes[10], 11u, "vec3_dot"));
+  strcpy(graph->nodes[10].literals[0], "0,2,3");
+  strcpy(graph->nodes[10].literals[1], "1,1,1");
+  graph->node_count = 11u;
+  u32 out = LDK_SCRIPT_PIN_FLOAT_OUT, in = LDK_SCRIPT_PIN_FLOAT_A;
+  u32 src1 = ldk_script_pin_child(out, 1u), src2 = ldk_script_pin_child(out, 2u);
+  u32 dst0 = ldk_script_pin_child(in, 0u), dst2 = ldk_script_pin_child(in, 2u);
+  u32 read0 = ldk_script_pin_child(out, 0u), read2 = ldk_script_pin_child(out, 2u);
+  ASSERT_TRUE(ldk_script_node_pin_expand(&graph->nodes[1], out, true, true));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&graph->nodes[1], src2, true, true));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&graph->nodes[2], in, false, true));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&graph->nodes[2], dst2, false, true));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&graph->nodes[3], out, true, true));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&graph->nodes[3], read0, true, true));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&graph->nodes[3], read2, true, true));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&graph->nodes[10], LDK_SCRIPT_PIN_FUNCTION_ARGUMENT, false, true));
+  strcpy(graph->nodes[2].literals[0], "1,0,0,0,0,1,0,0,0,23,1,0,0,0,0,1");
+  const LDKScriptLink links[] = {
+      {20, 1, LDK_SCRIPT_PIN_EXEC_OUT, 3, LDK_SCRIPT_PIN_EXEC_IN},
+      {21, 2, src1, 3, dst0},
+      {22, 2, ldk_script_pin_child(src2, 1u), 3, ldk_script_pin_child(dst2, 0u)},
+      {23, 5, out, 3, ldk_script_pin_child(dst2, 3u)},
+      {24, 3, LDK_SCRIPT_PIN_EXEC_OUT, 6, LDK_SCRIPT_PIN_EXEC_IN},
+      {25, 4, ldk_script_pin_child(read0, 2u), 6, in},
+      {26, 6, LDK_SCRIPT_PIN_EXEC_OUT, 7, LDK_SCRIPT_PIN_EXEC_IN},
+      {27, 4, ldk_script_pin_child(read2, 0u), 7, in},
+      {28, 7, LDK_SCRIPT_PIN_EXEC_OUT, 8, LDK_SCRIPT_PIN_EXEC_IN},
+      {29, 4, ldk_script_pin_child(read2, 1u), 8, in},
+      {30, 8, LDK_SCRIPT_PIN_EXEC_OUT, 9, LDK_SCRIPT_PIN_EXEC_IN},
+      {31, 4, ldk_script_pin_child(read2, 3u), 9, in},
+      {32, 9, LDK_SCRIPT_PIN_EXEC_OUT, 10, LDK_SCRIPT_PIN_EXEC_IN},
+      {33, 2, ldk_script_pin_child(src2, 1u), 11, ldk_script_pin_child(LDK_SCRIPT_PIN_FUNCTION_ARGUMENT, 0u)},
+      {34, 11, LDK_SCRIPT_PIN_FUNCTION_RESULT, 10, in},
+  };
+  memcpy(graph->links, links, sizeof(links));
+  graph->link_count = sizeof(links) / sizeof(links[0]);
+  LDKScriptResult result;
+  ASSERT_TRUE(ldk_script_validate(graph, &result));
+  ScriptLoopPrints prints = {0};
+  ASSERT_TRUE(s_run_loop(graph, &result, &prints));
+  ASSERT_EQ(prints.count, 5u);
+  ASSERT_TRUE(prints.values[0] == 7.0f && prints.values[1] == 10.0f && prints.values[2] == 23.0f &&
+      prints.values[3] == 42.0f && prints.values[4] == 15.0f);
+  const char *path = "ldk_script_compound_graph_test.script";
+  ASSERT_TRUE(ldk_script_save_file(path, graph, &result));
+  FILE *file = fopen(path, "rb");
+  ASSERT_TRUE(file != NULL);
+  char text[8192];
+  size_t size = fread(text, 1, sizeof(text) - 1u, file);
+  fclose(file);
+  text[size] = 0;
+  ASSERT_TRUE(ldk_script_from_tml(text, loaded, &result));
+  remove(path);
+  ASSERT_EQ(loaded->link_count, graph->link_count);
+  ASSERT_TRUE(!memcmp(loaded->links, graph->links, sizeof(links)));
+  ASSERT_TRUE(!memcmp(loaded->nodes[2].split_pins, graph->nodes[2].split_pins, sizeof(graph->nodes[2].split_pins)));
+  prints = (ScriptLoopPrints){0};
+  ASSERT_TRUE(s_run_loop(loaded, &result, &prints));
+  ASSERT_EQ(prints.count, 5u);
+  ASSERT_TRUE(prints.values[0] == 7.0f && prints.values[1] == 10.0f && prints.values[2] == 23.0f &&
+      prints.values[3] == 42.0f && prints.values[4] == 15.0f);
+  /* Hidden children, expanded parents, malformed masks and overlapping
+   * sources must not become executable graphs. */
+  ASSERT_TRUE(ldk_script_node_pin_expand(&loaded->nodes[1], src2, true, false));
+  ASSERT_FALSE(ldk_script_validate(loaded, &result));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&loaded->nodes[1], src2, true, true));
+  ASSERT_TRUE(ldk_script_validate(loaded, &result));
+  loaded->links[1].from_pin = out;
+  loaded->links[1].to_pin = in;
+  ASSERT_FALSE(ldk_script_validate(loaded, &result));
+  loaded->links[1] = links[1];
+  loaded->nodes[1].split_pins[out] = 4u;
+  ASSERT_FALSE(ldk_script_validate(loaded, &result));
+  loaded->nodes[1].split_pins[out] = graph->nodes[1].split_pins[out];
+  ASSERT_TRUE(ldk_script_reserve(loaded, loaded->node_count,
+      loaded->link_count + 1u, loaded->variable_count));
+  loaded->links[loaded->link_count++] = (LDKScriptLink){35, 5, out, 3, ldk_script_pin_child(dst2, 0u)};
+  ASSERT_FALSE(ldk_script_validate(loaded, &result));
+  s_fixture_destroy(loaded);
+  s_fixture_destroy(graph);
+  return 0;
+}
+
+static int test_script_compound_native_outputs(void)
+{
+  static LDKScript graph, loaded;
+  ASSERT_TRUE(s_fixture_reset(&graph));
+  graph.nodes[0] = (LDKScriptNode){1, LDK_SCRIPT_NODE_SCENE_START};
+  graph.nodes[1] = (LDKScriptNode){2, LDK_SCRIPT_NODE_PRINT};
+  ASSERT_TRUE(s_native_node(&graph.nodes[2], 3, "vec2_make"));
+  strcpy(graph.nodes[2].literals[0], "17");
+  strcpy(graph.nodes[2].literals[1], "25");
+  graph.nodes[3] = (LDKScriptNode){4, LDK_SCRIPT_NODE_ADD};
+  graph.node_count = 4;
+  u32 parent = LDK_SCRIPT_PIN_FUNCTION_RESULT;
+  u32 x = ldk_script_pin_child(parent, 0u);
+  u32 y = ldk_script_pin_child(parent, 1u);
+  LDKTypeRef type;
+  ASSERT_FALSE(ldk_script_node_pin_visible(&graph.nodes[2], x, true));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&graph.nodes[2], parent, true, true));
+  ASSERT_TRUE(ldk_script_node_pin_type(&graph.nodes[2], parent, true, &type));
+  ASSERT_EQ(type, LDK_FIELD_VEC2);
+  ASSERT_TRUE(ldk_script_node_pin_type(&graph.nodes[2], x, true, &type));
+  ASSERT_EQ(type, LDK_FIELD_FLOAT);
+  ASSERT_FALSE(ldk_script_node_pin_type(&graph.nodes[2], x, false, &type));
+  ASSERT_FALSE(ldk_script_node_pin_type(&graph.nodes[2],
+      ldk_script_pin_child(parent, 2u), true, &type));
+  ASSERT_FALSE(ldk_script_node_pin_expand(&graph.nodes[2],
+      LDK_SCRIPT_PIN_FUNCTION_ARGUMENT, true, true));
+  graph.links[0] = (LDKScriptLink){5, 1, LDK_SCRIPT_PIN_EXEC_OUT, 2, LDK_SCRIPT_PIN_EXEC_IN};
+  graph.links[1] = (LDKScriptLink){6, 3, x, 4, LDK_SCRIPT_PIN_FLOAT_A};
+  graph.links[2] = (LDKScriptLink){7, 3, y, 4, LDK_SCRIPT_PIN_FLOAT_B};
+  graph.links[3] = (LDKScriptLink){8, 4, LDK_SCRIPT_PIN_FLOAT_OUT, 2, LDK_SCRIPT_PIN_FLOAT_A};
+  graph.link_count = 4;
+  LDKScriptResult result = {0};
+  ASSERT_TRUE(ldk_script_validate(&graph, &result));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&graph.nodes[2], parent, true, false));
+  ASSERT_FALSE(ldk_script_validate(&graph, &result));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&graph.nodes[2], parent, true, true));
+  const char *path = "ldk_script_split_test.script";
+  ASSERT_TRUE(ldk_script_save_file(path, &graph, &result));
+  FILE *file = fopen(path, "rb");
+  ASSERT_TRUE(file != NULL);
+  char text[8192];
+  size_t size = fread(text, 1, sizeof(text) - 1u, file);
+  fclose(file);
+  remove(path);
+  text[size] = 0;
+  ASSERT_TRUE(ldk_script_from_tml(text, &loaded, &result));
+  ASSERT_TRUE(ldk_script_node_pin_expanded(&loaded.nodes[2], parent));
+  ASSERT_EQ(loaded.links[1].from_pin, x);
+  ASSERT_EQ(loaded.links[2].from_pin, y);
+  XLogger *logger = ldk_module_get(LDK_MODULE_LOG);
+  XLogger saved = *logger;
+  TestPrints prints = {0};
+  logger->outputs = XLOG_OUTPUT_NONE;
+  logger->level = XLOG_LEVEL_INFO;
+  logger->listener = s_observe;
+  logger->listener_user = &prints;
+  bool ok = ldk_script_scene_start(&loaded, &result);
+  *logger = saved;
+  ASSERT_TRUE(ok);
+  ASSERT_EQ(prints.expected, 1u);
+  /* Out parameters are separate original slots, not the C return slot. */
+  LDKScriptNode decompose;
+  ASSERT_TRUE(s_native_node(&decompose, 1, "mat4_decompose"));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&decompose, parent + 3u, true, true));
+  ASSERT_TRUE(ldk_script_node_pin_type(&decompose,
+      ldk_script_pin_child(parent + 3u, 2u), true, &type));
+  ASSERT_EQ(type, LDK_FIELD_FLOAT);
+  LDKScriptNode input;
+  ASSERT_TRUE(s_native_node(&input, 1, "ldk_input_action_axis2d_get"));
+  ASSERT_TRUE(ldk_script_node_pin_expand(&input, parent, true, true));
+  ASSERT_TRUE(ldk_script_node_pin_type(&input, x, true, &type));
+  ASSERT_EQ(type, LDK_FIELD_FLOAT);
+  ASSERT_TRUE(ldk_script_node_pin_type(&input, y, true, &type));
+  ASSERT_EQ(type, LDK_FIELD_FLOAT);
+  ldk_script_clear(&graph);
+  ldk_script_clear(&loaded);
+  /* Existing scripts remain readable without conversion by the user. */
+  ASSERT_TRUE(ldk_script_from_tml("script:\n  version: 9\n  variables:\n  nodes:\n  links:\n",
+      &loaded, &result));
+  ldk_script_clear(&loaded);
+  return 0;
+}
+
+static int test_script_output_only_migration(void)
+{
+  LDKScript graph = {0};
+  LDKScriptResult result = {0};
+  const char *legacy =
+      "script:\n  version: 10\n  variables:\n"
+      "    - id: 20\n      name: \"Source\"\n      type: 4\n      initial: 1.0, 2.0\n"
+      "  nodes:\n"
+      "    - id: 1\n      kind: \"GetVariable\"\n      x: 0.0\n      y: 0.0\n"
+      "      variable: 20\n      variable_type: 4\n      split_outputs_0: 32\n"
+      "    - id: 2\n      kind: \"Print\"\n      x: 0.0\n      y: 0.0\n"
+      "    - id: 3\n      kind: \"SetVariable\"\n      x: 0.0\n      y: 0.0\n"
+      "      variable: 20\n      variable_type: 4\n"
+      "  links:\n";
+  const char *member =
+      "    - id: 4\n      from_node: 1\n      from_pin: 276\n      to_node: 2\n      to_pin: 3\n";
+  const char *parent =
+      "    - id: 5\n      from_node: 1\n      from_pin: 5\n      to_node: 3\n      to_pin: 3\n";
+  char text[2048];
+  snprintf(text, sizeof(text), "%s%s", legacy, member);
+  ASSERT_TRUE(ldk_script_from_tml(text, &graph, &result));
+  ASSERT_TRUE(ldk_script_node_pin_expanded(&graph.nodes[0], LDK_SCRIPT_PIN_FLOAT_OUT));
+  ASSERT_EQ(graph.links[0].from_pin, ldk_script_pin_child(LDK_SCRIPT_PIN_FLOAT_OUT, 0u));
+  snprintf(text, sizeof(text), "%s%s%s", legacy, member, parent);
+  ASSERT_FALSE(ldk_script_from_tml(text, &graph, &result));
+  ASSERT_TRUE(strstr(result.error, "Incompatible output-only split pins") != NULL);
+  /* A failed import must leave the previously loaded graph unchanged. */
+  ASSERT_EQ(graph.link_count, 1u);
+  ASSERT_TRUE(ldk_script_node_pin_expanded(&graph.nodes[0], LDK_SCRIPT_PIN_FLOAT_OUT));
+  ASSERT_EQ(graph.links[0].from_pin, ldk_script_pin_child(LDK_SCRIPT_PIN_FLOAT_OUT, 0u));
+  snprintf(text, sizeof(text), "%s%s", legacy, parent);
+  ASSERT_TRUE(ldk_script_from_tml(text, &graph, &result));
+  ASSERT_FALSE(ldk_script_node_pin_expanded(&graph.nodes[0], LDK_SCRIPT_PIN_FLOAT_OUT));
+  ASSERT_EQ(graph.links[0].from_pin, LDK_SCRIPT_PIN_FLOAT_OUT);
+  ldk_script_clear(&graph);
+  return 0;
+}
+
 static int test_script_sequence(void)
 {
   LDKScript *graph = s_fixture_create(), *loaded = s_fixture_create();
@@ -1055,7 +1349,7 @@ static int test_script_type_migration(void)
     fclose(file);
     remove(path);
     text[size] = 0;
-    ASSERT_TRUE(strstr(text, "version: 9") != NULL);
+    ASSERT_TRUE(strstr(text, "version: 10") != NULL);
     if (legacy[i].type == LDK_FIELD_BOOL)
     {
       ASSERT_TRUE(strstr(text, "type: 0\n") != NULL);
@@ -2755,7 +3049,7 @@ static int test_script_dynamic_arrays(void)
   fclose(file);
   remove("ldk_collections_test.script");
   text[size] = 0;
-  ASSERT_TRUE(strstr(text, "version: 9") != NULL);
+  ASSERT_TRUE(strstr(text, "version: 10") != NULL);
   ASSERT_TRUE(ldk_script_from_tml(text, loaded, &result));
   ASSERT_EQ(loaded->variables[0].type, type);
   ScriptLoopPrints prints = {0};
@@ -3038,7 +3332,7 @@ static int test_script_ui_scopes(void)
   fclose(file);
   remove("ldk_ui_scope_test.script");
   text[size] = 0;
-  ASSERT_TRUE(strstr(text, "version: 9") != NULL);
+  ASSERT_TRUE(strstr(text, "version: 10") != NULL);
   ASSERT_TRUE(ldk_script_from_tml(text, loaded, &result));
   ASSERT_TRUE(!strcmp(loaded->nodes[1].string, "HUD"));
   LDKScriptInstance *instance = ldk_script_instance_create(loaded, &result);
@@ -3438,6 +3732,10 @@ int main(void)
       X_TEST(test_script_reflected_effect_order),
       X_TEST(test_script_inline_literals),
       X_TEST(test_script_multiple_outputs),
+      X_TEST(test_script_compound_members),
+      X_TEST(test_script_compound_graph),
+      X_TEST(test_script_compound_native_outputs),
+      X_TEST(test_script_output_only_migration),
       X_TEST(test_script_array_inputs),
       X_TEST(test_script_ecs_catalog),
       X_TEST(test_script_gameplay_catalog),

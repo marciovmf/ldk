@@ -444,7 +444,7 @@ const char *ldk_script_builtin_pin_name(LDKScriptNodeKind kind, u32 pin, bool ou
   return NULL;
 }
 
-bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
+static bool s_root_pin_type(const LDKScriptNode *node, u32 pin,
     bool output, LDKTypeRef *type)
 {
   if (!node || !type) return false;
@@ -571,6 +571,205 @@ bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
   }
 }
 
+/* A single member schema shared by the graph editor and native interpreter.
+ * Offsets are relative to the native value, not to the graph or its pins. */
+typedef struct LDKScriptMember
+{
+  const char *name;
+  LDKTypeRef type;
+  size_t offset, size;
+} LDKScriptMember;
+
+#define S_MEMBER(T, field, kind) {#field, kind, offsetof(T, field), sizeof(((T *)0)->field)}
+#define S_COLUMN(T, n, V, kind) {"Column " #n, kind, offsetof(T, m) + (n) * sizeof(V), sizeof(V)}
+LDK_STATIC_ASSERT(sizeof(Vec2) == 2u * sizeof(float), script_vec2_layout);
+LDK_STATIC_ASSERT(sizeof(Vec3) == 3u * sizeof(float), script_vec3_layout);
+LDK_STATIC_ASSERT(sizeof(Vec4) == 4u * sizeof(float), script_vec4_layout);
+static const LDKScriptMember s_vec2_members[] = {
+    S_MEMBER(Vec2, x, LDK_FIELD_FLOAT), S_MEMBER(Vec2, y, LDK_FIELD_FLOAT)};
+static const LDKScriptMember s_vec3_members[] = {
+    S_MEMBER(Vec3, x, LDK_FIELD_FLOAT), S_MEMBER(Vec3, y, LDK_FIELD_FLOAT), S_MEMBER(Vec3, z, LDK_FIELD_FLOAT)};
+static const LDKScriptMember s_vec4_members[] = {
+    S_MEMBER(Vec4, x, LDK_FIELD_FLOAT), S_MEMBER(Vec4, y, LDK_FIELD_FLOAT),
+    S_MEMBER(Vec4, z, LDK_FIELD_FLOAT), S_MEMBER(Vec4, w, LDK_FIELD_FLOAT)};
+static const LDKScriptMember s_quat_members[] = {
+    S_MEMBER(Quat, x, LDK_FIELD_FLOAT), S_MEMBER(Quat, y, LDK_FIELD_FLOAT),
+    S_MEMBER(Quat, z, LDK_FIELD_FLOAT), S_MEMBER(Quat, w, LDK_FIELD_FLOAT)};
+static const LDKScriptMember s_quatdual_members[] = {
+    S_MEMBER(QuatDual, real, LDK_FIELD_QUAT), S_MEMBER(QuatDual, dual, LDK_FIELD_QUAT)};
+static const LDKScriptMember s_mat2_members[] = {
+    S_COLUMN(Mat2, 0, Vec2, LDK_FIELD_VEC2), S_COLUMN(Mat2, 1, Vec2, LDK_FIELD_VEC2)};
+static const LDKScriptMember s_mat3_members[] = {
+    S_COLUMN(Mat3, 0, Vec3, LDK_FIELD_VEC3), S_COLUMN(Mat3, 1, Vec3, LDK_FIELD_VEC3), S_COLUMN(Mat3, 2, Vec3, LDK_FIELD_VEC3)};
+static const LDKScriptMember s_mat4_members[] = {
+    S_COLUMN(Mat4, 0, Vec4, LDK_FIELD_VEC4), S_COLUMN(Mat4, 1, Vec4, LDK_FIELD_VEC4),
+    S_COLUMN(Mat4, 2, Vec4, LDK_FIELD_VEC4), S_COLUMN(Mat4, 3, Vec4, LDK_FIELD_VEC4)};
+#undef S_MEMBER
+#undef S_COLUMN
+
+static const LDKScriptMember *s_members(LDKTypeRef type, u32 *count)
+{
+  *count = 0;
+#define S_MEMBERS(kind, name) case kind: *count = sizeof(name) / sizeof(name[0]); return name
+  switch (type)
+  {
+  S_MEMBERS(LDK_FIELD_VEC2, s_vec2_members);
+  S_MEMBERS(LDK_FIELD_VEC3, s_vec3_members);
+  S_MEMBERS(LDK_FIELD_VEC4, s_vec4_members);
+  S_MEMBERS(LDK_FIELD_QUAT, s_quat_members);
+  S_MEMBERS(LDK_FIELD_QUATDUAL, s_quatdual_members);
+  S_MEMBERS(LDK_FIELD_MAT2, s_mat2_members);
+  S_MEMBERS(LDK_FIELD_MAT3, s_mat3_members);
+  S_MEMBERS(LDK_FIELD_MAT4, s_mat4_members);
+  default: return NULL;
+  }
+#undef S_MEMBERS
+}
+
+u32 ldk_script_type_member_count(LDKTypeRef type)
+{
+  u32 count;
+  s_members(type, &count);
+  return count;
+}
+
+const char *ldk_script_type_member_name(LDKTypeRef type, u32 index)
+{
+  u32 count;
+  const LDKScriptMember *members = s_members(type, &count);
+  return index < count ? members[index].name : NULL;
+}
+
+/* Root IDs occupy the low byte. Each following nibble stores a one-based
+ * member index; zero terminates the path. Current native schemas have depth 2. */
+u32 ldk_script_pin_root(u32 pin) { return pin & 0xFFu; }
+
+u32 ldk_script_pin_child(u32 pin, u32 index)
+{
+  if (!pin || ldk_script_pin_root(pin) >= LDK_SCRIPT_SPLIT_PIN_CAPACITY ||
+      index >= 4u || pin >> 12u) return 0;
+  return pin | ((index + 1u) << (pin >> 8u ? 12u : 8u));
+}
+
+static bool s_member_path(LDKTypeRef root, u32 pin, LDKTypeRef *type, size_t *offset, size_t *size)
+{
+  if (!ldk_script_pin_root(pin) || pin >> 16u || ((pin >> 12u) && !(pin & 0xF00u))) return false;
+  *type = root;
+  *offset = *size = 0;
+  for (u32 path = pin >> 8u; path; path >>= 4u)
+  {
+    u32 count, index = path & 15u;
+    const LDKScriptMember *members = s_members(*type, &count);
+    if (!index || index > count) return false;
+    const LDKScriptMember *member = &members[index - 1u];
+    *type = member->type;
+    *offset += member->offset;
+    *size = member->size;
+  }
+  return true;
+}
+
+bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin, bool output, LDKTypeRef *type)
+{
+  LDKTypeRef root;
+  size_t offset, size;
+  return type && s_root_pin_type(node, ldk_script_pin_root(pin), output, &root) &&
+      s_member_path(root, pin, type, &offset, &size);
+}
+
+bool ldk_script_node_pin_expanded(const LDKScriptNode *node, u32 pin)
+{
+  u32 root = ldk_script_pin_root(pin), child = pin >> 8u;
+  return node && root < LDK_SCRIPT_SPLIT_PIN_CAPACITY && child <= 4u &&
+      (node->split_pins[root] & (1u << child)) != 0;
+}
+
+bool ldk_script_node_pin_visible(const LDKScriptNode *node, u32 pin, bool output)
+{
+  LDKTypeRef type;
+  if (!ldk_script_node_pin_type(node, pin, output, &type)) return false;
+  if (pin >> 8u && !ldk_script_node_pin_expanded(node, ldk_script_pin_root(pin))) return false;
+  return !(pin >> 12u) || ldk_script_node_pin_expanded(node, pin & 0xFFFu);
+}
+
+static u32 s_input_index(const LDKScriptNode *node, u32 pin)
+{
+  if (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
+      node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
+    return pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT;
+  if (pin >= LDK_SCRIPT_PIN_EXTRA_ARGUMENT)
+    return pin - LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 2u;
+  if (pin == LDK_SCRIPT_PIN_FLOAT_A) return 0u;
+  if (pin == LDK_SCRIPT_PIN_FLOAT_B) return 1u;
+  return UINT32_MAX;
+}
+
+
+bool ldk_script_node_pin_expand(LDKScriptNode *node, u32 pin, bool output, bool expand)
+{
+  LDKTypeRef type;
+  u32 root = ldk_script_pin_root(pin), child = pin >> 8u;
+  if (!node || root >= LDK_SCRIPT_SPLIT_PIN_CAPACITY || child > 4u ||
+      !ldk_script_node_pin_visible(node, pin, output) || !ldk_script_node_pin_type(node, pin, output, &type) ||
+      !ldk_script_type_member_count(type)) return false;
+  if (!output)
+  {
+    LDKTypeRef root_type;
+    u32 index = s_input_index(node, root);
+    if (index >= LDK_FUNCTION_PARAMETER_CAPACITY || !s_root_pin_type(node, root, false, &root_type)) return false;
+    /* Previously link-only types need a root literal so Recombine retains the
+     * value assembled from defaults, even if the user made no inline edits. */
+    if (!node->literals[index][0] && (root_type == LDK_FIELD_MAT2 || root_type == LDK_FIELD_MAT3 ||
+        root_type == LDK_FIELD_MAT4 || root_type == LDK_FIELD_QUATDUAL))
+      snprintf(node->literals[index], sizeof(node->literals[index]), "%s", ldk_script_literal_default(root_type));
+  }
+  if (expand) node->split_pins[root] |= (u8)(1u << child);
+  else if (!child) node->split_pins[root] = 0;
+  else node->split_pins[root] &= (u8)~(1u << child);
+  return true;
+}
+
+bool ldk_script_pin_value_get(const LDKFunctionValue *root, u32 pin, LDKFunctionValue *out)
+{
+  LDKTypeRef type;
+  size_t offset, size;
+  if (!root || !out || !s_member_path(root->type, pin, &type, &offset, &size)) return false;
+  if (!size) { *out = *root; return true; }
+  LDKFunctionValue value = {.type = type};
+  memcpy((char *)&value + offsetof(LDKFunctionValue, f32),
+      (const char *)root + offsetof(LDKFunctionValue, f32) + offset, size);
+  *out = value;
+  return true;
+}
+
+bool ldk_script_pin_value_set(LDKFunctionValue *root, u32 pin, const LDKFunctionValue *value)
+{
+  LDKTypeRef type;
+  size_t offset, size;
+  if (!root || !value || !s_member_path(root->type, pin, &type, &offset, &size) || type != value->type) return false;
+  if (!size) { *root = *value; return true; }
+  memmove((char *)root + offsetof(LDKFunctionValue, f32) + offset,
+      (const char *)value + offsetof(LDKFunctionValue, f32), size);
+  return true;
+}
+
+static bool s_split_pins_valid(const LDKScriptNode *node)
+{
+  for (u32 root = 0; root < LDK_SCRIPT_SPLIT_PIN_CAPACITY; ++root)
+  {
+    u32 mask = node->split_pins[root];
+    if (!mask) continue;
+    if (!(mask & 1u) || (mask & ~31u)) return false;
+    LDKTypeRef type;
+    bool output = !s_root_pin_type(node, root, false, &type);
+    if (!ldk_script_node_pin_type(node, root, output, &type) || !ldk_script_type_member_count(type)) return false;
+    for (u32 i = 0; i < 4u; ++i)
+      if ((mask & (2u << i)) && (!ldk_script_node_pin_type(node, ldk_script_pin_child(root, i), output, &type) ||
+          !ldk_script_type_member_count(type))) return false;
+  }
+  return true;
+}
+
 /* Native temporary storage supports a subset of reflected types. This is
  * a capability list, not a separate type identity or an enum. */
 static const LDKTypeRef s_variable_types[] = {
@@ -652,6 +851,10 @@ const char *ldk_script_literal_default(LDKTypeRef type)
   case LDK_FIELD_VEC3: return "0, 0, 0";
   case LDK_FIELD_VEC4: return "0, 0, 0, 0";
   case LDK_FIELD_QUAT: return "0, 0, 0, 1";
+  case LDK_FIELD_QUATDUAL: return "0, 0, 0, 1, 0, 0, 0, 0";
+  case LDK_FIELD_MAT2: return "1, 0, 0, 1";
+  case LDK_FIELD_MAT3: return "1, 0, 0, 0, 1, 0, 0, 0, 1";
+  case LDK_FIELD_MAT4: return "1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1";
   case LDK_FIELD_STRING: return "";
   case LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT): return "1";
   case LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT): return "0, 0, 0, 1";
@@ -737,8 +940,10 @@ bool ldk_script_literal_parse(LDKTypeRef type, const char *text,
   }
   else
   {
-    float v[4] = {0};
-    u32 count = type == LDK_FIELD_FLOAT ? 1u : type == LDK_FIELD_VEC2 ? 2u :
+    float v[16] = {0};
+    u32 count = type == LDK_FIELD_MAT2 ? 4u : type == LDK_FIELD_MAT3 ? 9u :
+        type == LDK_FIELD_MAT4 ? 16u : type == LDK_FIELD_QUATDUAL ? 8u :
+        type == LDK_FIELD_FLOAT ? 1u : type == LDK_FIELD_VEC2 ? 2u :
         type == LDK_FIELD_VEC3 ? 3u : 4u;
     for (u32 i = 0; i < count; ++i)
     {
@@ -759,6 +964,10 @@ bool ldk_script_literal_parse(LDKTypeRef type, const char *text,
     case LDK_FIELD_VEC3: value.vec3 = (Vec3){v[0], v[1], v[2]}; break;
     case LDK_FIELD_VEC4: value.vec4 = (Vec4){v[0], v[1], v[2], v[3]}; break;
     case LDK_FIELD_QUAT: value.quat = (Quat){v[0], v[1], v[2], v[3]}; break;
+    case LDK_FIELD_QUATDUAL: value.quatdual = (QuatDual){{v[0], v[1], v[2], v[3]}, {v[4], v[5], v[6], v[7]}}; break;
+    case LDK_FIELD_MAT2: memcpy(value.mat2.m, v, sizeof(value.mat2.m)); break;
+    case LDK_FIELD_MAT3: memcpy(value.mat3.m, v, sizeof(value.mat3.m)); break;
+    case LDK_FIELD_MAT4: memcpy(value.mat4.m, v, sizeof(value.mat4.m)); break;
     default: return false;
     }
   }
@@ -1228,6 +1437,7 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
       snprintf(error, sizeof(error), "Unknown event or changed signature: %.127s", n->function);
       return s_error(result, error);
     }
+    if (!s_split_pins_valid(n)) return s_error(result, "Invalid split pin state.");
     const LDKFunctionMeta *meta = n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT ?
         ldk_script_node_event(n) : ldk_script_node_function(n);
     LDKFunctionValue array_value;
@@ -1272,7 +1482,10 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
         b == script->node_count || a == b ||
         !ldk_script_node_pin_type(&script->nodes[a], l->from_pin, true, &from_type) ||
         !ldk_script_node_pin_type(&script->nodes[b], l->to_pin, false, &to_type) ||
-        from_type != to_type)
+        !ldk_script_node_pin_visible(&script->nodes[a], l->from_pin, true) ||
+        !ldk_script_node_pin_visible(&script->nodes[b], l->to_pin, false) ||
+        ldk_script_node_pin_expanded(&script->nodes[a], l->from_pin) ||
+        ldk_script_node_pin_expanded(&script->nodes[b], l->to_pin) || from_type != to_type)
       return s_error(result, "Invalid or incompatible script link.");
     for (u32 j = 0; j < i; ++j)
     {
@@ -1381,6 +1594,30 @@ bool ldk_script_literal_format(const LDKFunctionValue *value, char *out, size_t 
     memcpy(out, value->string, (size_t)(end - value->string) + 1u);
     return true;
   }
+  if (value->type == LDK_FIELD_MAT2 || value->type == LDK_FIELD_MAT3 ||
+      value->type == LDK_FIELD_MAT4 || value->type == LDK_FIELD_QUATDUAL)
+  {
+    char text[LDK_SCRIPT_LITERAL_CAPACITY];
+    size_t used = 0;
+    u32 count = ldk_script_type_member_count(value->type);
+    for (u32 i = 0; i < count; ++i)
+    {
+      LDKFunctionValue member;
+      if (!ldk_script_pin_value_get(value, ldk_script_pin_child(1u, i), &member)) return false;
+      for (u32 j = 0; j < ldk_script_type_member_count(member.type); ++j)
+      {
+        LDKFunctionValue component;
+        if (!ldk_script_pin_value_get(&member, ldk_script_pin_child(1u, j), &component) ||
+            !isfinite(component.f32)) return false;
+        int n = snprintf(text + used, sizeof(text) - used, "%s%.9g", used ? ", " : "", (double)component.f32);
+        if (n < 0 || (size_t)n >= sizeof(text) - used) return false;
+        used += (size_t)n;
+      }
+    }
+    if (used >= capacity) return false;
+    memcpy(out, text, used + 1u);
+    return true;
+  }
   LDKFunctionValue native = *value;
   const void *storage = s_literal_storage(&native);
   if (!storage) return false;
@@ -1422,6 +1659,66 @@ static bool s_read_literal(const TMLDocument *doc, const TMLEntry *entry,
   return true;
 }
 
+/* A short-lived output-only v10 writer used split_outputs_N bitsets and
+ * flat member IDs starting at 256 + root * 4. Import those graphs without
+ * rewriting the original compound-pin format. */
+static bool s_read_output_only_splits(const TMLDocument *doc, const TMLNode *child,
+    i64 version, LDKScriptNode *node, bool *found)
+{
+  for (u32 word = 0; word < LDK_SCRIPT_SPLIT_PIN_CAPACITY / 32u; ++word)
+  {
+    char key[24];
+    snprintf(key, sizeof(key), "split_outputs_%u", word);
+    if (!tml_node_find_entry(doc, child, key)) continue;
+    *found = true;
+    i64 mask;
+    if (version != 10 || !tml_node_get_i64(doc, child, key, &mask) ||
+        mask < 0 || mask > UINT32_MAX) return false;
+    for (u32 bit = 0; bit < 32u; ++bit)
+      if (((u32)mask & (1u << bit)) &&
+          !ldk_script_node_pin_expand(node, word * 32u + bit, true, true)) return false;
+  }
+  return true;
+}
+
+static bool s_migrate_output_only_links(LDKScript *script)
+{
+  for (u32 i = 0; i < script->link_count; ++i)
+  {
+    LDKScriptLink *link = &script->links[i];
+    if (link->from_pin < 256u) continue;
+    u32 offset = link->from_pin - 256u;
+    u32 root = offset / 4u;
+    u32 member = offset % 4u;
+    u32 index = s_index(script, link->from_node);
+    if (!root || root >= LDK_SCRIPT_SPLIT_PIN_CAPACITY ||
+        index >= script->node_count ||
+        !ldk_script_node_pin_expanded(&script->nodes[index], root)) return false;
+    LDKTypeRef type;
+    u32 pin = ldk_script_pin_child(root, member);
+    if (!pin || !ldk_script_node_pin_type(&script->nodes[index], pin, true, &type)) return false;
+    link->from_pin = pin;
+  }
+  /* The original design has no connectable expanded parent. When only
+   * the parent is wired, collapse it; when both parent and members are
+   * wired, refuse the migration rather than lose a connection. */
+  for (u32 i = 0; i < script->link_count; ++i)
+  {
+    const LDKScriptLink *link = &script->links[i];
+    if (link->from_pin >= 256u) continue;
+    u32 index = s_index(script, link->from_node);
+    if (index >= script->node_count) return false;
+    LDKScriptNode *node = &script->nodes[index];
+    if (!ldk_script_node_pin_expanded(node, link->from_pin)) continue;
+    for (u32 j = 0; j < script->link_count; ++j)
+      if (script->links[j].from_node == link->from_node &&
+          script->links[j].from_pin >= 256u &&
+          ldk_script_pin_root(script->links[j].from_pin) == link->from_pin) return false;
+    if (!ldk_script_node_pin_expand(node, link->from_pin, true, false)) return false;
+  }
+  return true;
+}
+
 bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *result)
 {
   if (!text || !out) return s_error(result, "Invalid script arguments.");
@@ -1442,10 +1739,11 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
     return s_error(result, "Cannot allocate script graph.");
   }
   i64 version;
+  bool output_only_splits = false, compound_splits = false;
   bool ok = root && doc->root_node_count == 1 &&
       strcmp(root->name.data, "script") == 0 &&
       tml_node_get_i64(doc, root, "version", &version) &&
-      (version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == LDK_SCRIPT_TML_VERSION);
+      (version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == LDK_SCRIPT_TML_VERSION);
   XStrBuilder *builder = ok && version >= 4 ? x_strbuilder_create() : NULL;
   if (ok && version >= 4 && !builder) ok = false;
   const TMLNode *nodes = ok ? tml_node_find_child(doc, root, "nodes") : NULL;
@@ -1552,6 +1850,19 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
       ok = version >= 5 && s_read_id(doc, child, "input_count", &n->input_count) &&
           n->input_count >= 2u && n->input_count <= LDK_FUNCTION_PARAMETER_CAPACITY &&
           ldk_script_node_variadic_count(n) != 0u;
+    for (u32 p = 0; ok && p < LDK_SCRIPT_SPLIT_PIN_CAPACITY; ++p)
+    {
+      char key[24];
+      snprintf(key, sizeof(key), "split_%u", p);
+      if (tml_node_find_entry(doc, child, key))
+      {
+        u32 mask;
+        ok = version >= 10 && s_read_id(doc, child, key, &mask) && mask <= 31u;
+        if (ok) n->split_pins[p] = (u8)mask;
+        compound_splits = true;
+      }
+    }
+    if (ok) ok = s_read_output_only_splits(doc, child, version, n, &output_only_splits);
     for (u32 p = 0; ok && p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
     {
       char key[24];
@@ -1601,6 +1912,8 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
   if (builder) x_strbuilder_destroy(builder);
   tml_document_free(parsed.document);
   if (!ok) s_error(result, "Invalid script TML structure or version.");
+  else if (output_only_splits && (compound_splits || !s_migrate_output_only_links(script)))
+    ok = s_error(result, "Incompatible output-only split pins. Disconnect parent/member conflicts in the previous editor before importing.");
   else ok = ldk_script_validate(script, result);
   if (ok)
   {
@@ -1721,6 +2034,9 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
       ok = fprintf(file, "      sequence_count: %u\n", n->sequence_count) >= 0;
     if (ok && n->input_count)
       ok = fprintf(file, "      input_count: %u\n", n->input_count) >= 0;
+    for (u32 p = 0; ok && p < LDK_SCRIPT_SPLIT_PIN_CAPACITY; ++p)
+      if (n->split_pins[p])
+        ok = fprintf(file, "      split_%u: %u\n", p, (u32)n->split_pins[p]) >= 0;
     for (u32 p = 0; ok && p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
       if (n->literals[p][0])
       {
@@ -1764,12 +2080,14 @@ typedef struct LDKPreparedScriptNode
   size_t value_offset, argument_offset;
   /* One-based indices into links or literals. Zero means no value. */
   u32 inputs[LDK_FUNCTION_PARAMETER_CAPACITY];
+  u32 sub_inputs[LDK_FUNCTION_PARAMETER_CAPACITY]; /* One-based first member link. */
   u32 literal_mask;
 } LDKPreparedScriptNode;
 
 typedef struct LDKPreparedScriptLink
 {
-  u32 from, to, from_pin;
+  u32 from, to, from_pin, to_pin;
+  u32 next_sub_input;
   bool execution;
 } LDKPreparedScriptLink;
 
@@ -1793,17 +2111,6 @@ static void s_prepared_clear(LDKPreparedScript *prepared)
   *prepared = (LDKPreparedScript){0};
 }
 
-static u32 s_input_index(const LDKScriptNode *node, u32 pin)
-{
-  if (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
-      node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
-    return pin - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT;
-  if (pin >= LDK_SCRIPT_PIN_EXTRA_ARGUMENT)
-    return pin - LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 2u;
-  if (pin == LDK_SCRIPT_PIN_FLOAT_A) return 0u;
-  if (pin == LDK_SCRIPT_PIN_FLOAT_B) return 1u;
-  return UINT32_MAX;
-}
 
 static bool s_prepare_literals(const LDKScript *script,
     LDKPreparedScript *prepared)
@@ -1823,6 +2130,12 @@ static bool s_prepare_literals(const LDKScript *script,
       LDKTypeRef type;
       if (callable) type = resolved->meta->parameters[p].type;
       else if (!s_literal_pin(node, p, &type)) continue;
+      /* Matrices and dual quaternions were link-only in older scripts. Keep
+       * missing, unsplit arguments invalid unless a literal was authored. */
+      u32 pin = callable ? LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + p : ldk_script_variadic_pin(p);
+      if ((type == LDK_FIELD_MAT2 || type == LDK_FIELD_MAT3 || type == LDK_FIELD_MAT4 ||
+          type == LDK_FIELD_QUATDUAL) && !node->literals[p][0] &&
+          !ldk_script_node_pin_expanded(node, pin)) continue;
       /* Preserve the error for an unconnected reference without a selection. */
       if (!ldk_script_literal_default(type) &&
           !(s_reference_type(type) && node->literals[p][0])) continue;
@@ -1925,6 +2238,7 @@ static bool s_prepare(const LDKScript *script, LDKPreparedScript *prepared)
     resolved->from = s_index(script, link->from_node);
     resolved->to = s_index(script, link->to_node);
     resolved->from_pin = link->from_pin;
+    resolved->to_pin = link->to_pin;
     LDKTypeRef type;
     if (!ldk_script_node_pin_type(&script->nodes[resolved->from], link->from_pin, true, &type))
       return false;
@@ -1933,10 +2247,21 @@ static bool s_prepare(const LDKScript *script, LDKPreparedScript *prepared)
       ++prepared->nodes[resolved->from].output_count;
     else
     {
-      u32 index = s_input_index(&script->nodes[resolved->to], link->to_pin);
+      u32 index = s_input_index(&script->nodes[resolved->to], ldk_script_pin_root(link->to_pin));
       if (index >= LDK_FUNCTION_PARAMETER_CAPACITY) return false;
-      prepared->nodes[resolved->to].inputs[index] = j + 1u;
+      if (!(link->to_pin >> 8u)) prepared->nodes[resolved->to].inputs[index] = j + 1u;
     }
+  }
+  /* Member inputs are sparse; retain saved link order without a full table
+   * of every possible member for every argument of every node. */
+  for (u32 j = script->link_count; j > 0; --j)
+  {
+    LDKPreparedScriptLink *link = &prepared->links[j - 1u];
+    if (link->execution || !(link->to_pin >> 8u)) continue;
+    u32 index = s_input_index(&script->nodes[link->to], ldk_script_pin_root(link->to_pin));
+    u32 *head = &prepared->nodes[link->to].sub_inputs[index];
+    link->next_sub_input = *head;
+    *head = j;
   }
   u32 output_start = 0;
   for (u32 i = 0; i < script->node_count; ++i)
@@ -2166,6 +2491,17 @@ static bool s_input(LDKScriptExecution *execution, const LDKScriptNode *node,
   {
     if (!input) return s_node_error(execution, node, "invalid input literal or unresolved reference");
     *out = prepared->literals[input - 1u];
+    if (ldk_script_node_pin_expanded(node, pin))
+    {
+      for (u32 sub = resolved->sub_inputs[index]; sub; )
+      {
+        const LDKPreparedScriptLink *link = &prepared->links[sub - 1u];
+        LDKFunctionValue value;
+        if (!s_value(execution, link->from, link->from_pin, &value) ||
+            !ldk_script_pin_value_set(out, link->to_pin, &value)) return false;
+        sub = link->next_sub_input;
+      }
+    }
     return true;
   }
   if (!input) return s_node_error(execution, node, "unconnected function argument");
@@ -2394,7 +2730,8 @@ static bool s_value(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunctionVa
     return s_node_error(execution, &execution->script->nodes[i], "evaluation nesting limit exceeded");
   if (!s_step(execution, &execution->script->nodes[i])) return false;
   ++execution->depth;
-  bool ok = s_value_inner(execution, i, pin, out);
+  bool ok = s_value_inner(execution, i, ldk_script_pin_root(pin), out);
+  if (ok && pin >> 8u) ok = ldk_script_pin_value_get(out, pin, out);
   --execution->depth;
   return ok;
 }

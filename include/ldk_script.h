@@ -14,9 +14,10 @@
 extern "C" {
 #endif
 
-#define LDK_SCRIPT_TML_VERSION 9u
+#define LDK_SCRIPT_TML_VERSION 10u
 #define LDK_SCRIPT_VARIABLE_NAME_CAPACITY 64u
-#define LDK_SCRIPT_LITERAL_CAPACITY 96u
+#define LDK_SCRIPT_LITERAL_CAPACITY 288u
+#define LDK_SCRIPT_SPLIT_PIN_CAPACITY 128u
 
 typedef enum LDKScriptNodeKind
 {
@@ -147,6 +148,7 @@ typedef struct LDKScriptNode
   u32 input_count; /* zero means the original binary signature */
   u32 sequence_count; /* Zero means two ordered execution outputs. */
   u32 editor_group; /* Optional presentation-only group ID. */
+  u8 split_pins[LDK_SCRIPT_SPLIT_PIN_CAPACITY]; /* Root bit 0, child bits 1..4. */
 } LDKScriptNode;
 
 typedef struct LDKScriptLink
@@ -224,6 +226,21 @@ LDK_API const LDKFunctionMeta *ldk_script_node_event(const LDKScriptNode *node);
 /** Execution pins have type LDK_FIELD_VOID; false means unknown pin. */
 LDK_API bool ldk_script_node_pin_type(const LDKScriptNode *node, u32 pin,
     bool output, LDKTypeRef *type);
+/** Compound pin paths are stable IDs derived from the native root pin.
+ * Expanded parents are presentation rows, not connectable endpoints.
+ * Pin type queries also work for hidden children; use pin_visible to test
+ * whether a row is exposed. Callers must disconnect a pin and its descendants
+ * before changing its expansion state; graph validation enforces this. */
+LDK_API u32 ldk_script_pin_root(u32 pin);
+LDK_API u32 ldk_script_pin_child(u32 pin, u32 index);
+LDK_API u32 ldk_script_type_member_count(LDKTypeRef type);
+LDK_API const char *ldk_script_type_member_name(LDKTypeRef type, u32 index);
+LDK_API bool ldk_script_node_pin_expanded(const LDKScriptNode *node, u32 pin);
+LDK_API bool ldk_script_node_pin_visible(const LDKScriptNode *node, u32 pin, bool output);
+LDK_API bool ldk_script_node_pin_expand(LDKScriptNode *node, u32 pin, bool output, bool expand);
+/** Read or replace a member within an existing root value. */
+LDK_API bool ldk_script_pin_value_get(const LDKFunctionValue *root, u32 pin, LDKFunctionValue *out);
+LDK_API bool ldk_script_pin_value_set(LDKFunctionValue *root, u32 pin, const LDKFunctionValue *value);
 /** True for the first string input, which uses node->string. Additional
  * string inputs use node->literals[index]; linked strings always have full
  * LDK_FUNCTION_STRING_CAPACITY. The index is the input parameter index. */
@@ -246,11 +263,11 @@ LDK_API LDKTypeRef ldk_script_collection_element_type_get(u32 index);
 /** Types supported by the current script value storage, excluding execution. */
 LDK_API u32 ldk_script_variable_type_count(void);
 LDK_API LDKTypeRef ldk_script_variable_type_get(u32 index);
-/** Default text for inline-editable scalar/vector types; NULL for link-only types. */
+/** Default text for editable value types; NULL for types without a literal codec. */
 LDK_API const char *ldk_script_literal_default(LDKTypeRef type);
-/** Parse a scalar/vector literal, or a string, without exposing pointers. */
+/** Parse a value literal, or a string, without exposing pointers. */
 LDK_API bool ldk_script_literal_parse(LDKTypeRef type, const char *text, LDKFunctionValue *out);
-/** Format an editable scalar/vector/string using the shared value codec. */
+/** Format an editable value using the shared value codec. */
 LDK_API bool ldk_script_literal_format(const LDKFunctionValue *value, char *out, size_t capacity);
 /* Value-based adapters for native asset operations requiring pointer contexts
  * or returning borrowed data. Assets remain manager-owned. */

@@ -190,24 +190,46 @@ metadata and the game module after editing an annotation.
 
 ### Visual script values and reflected properties
 
-Script graphs use TML version 7. Versions 1 through 6 are read; saving writes
+Script graphs use TML version 10. Versions 1 through 9 are read; saving writes
 the current version. Version 4 introduced the shared scene value codec and
 unified type identities, version 5 configurable nodes, version 6 `OnEvent`,
-and version 7 `Trigger Event`. A saved node references its reflected name and
+version 7 `Trigger Event`, version 8 collections, version 9 UI scope nodes,
+and version 10 compound pins. A saved node references its reflected name and
 signature, not an address or catalog index. The editor generates pins from
 metadata and validates links against `LDKTypeRef`.
+
+Right-click a compound input or output pin in Schematics to select `Split Pin`.
+Vectors and quaternions expose scalar components; matrices expose column
+vectors, and dual quaternions expose real and dual quaternions. Matrix columns
+and dual quaternion components may themselves be split. Expanded parents are
+non-connectable group rows. Disconnect a pin and its descendants before using
+`Split Pin` or `Recombine Pin`. The optional `split_N` field stores the root and
+child expansion bits; compound link IDs encode the member path. Member reads
+use the existing value slot and evaluation rules; member input links replace
+only the corresponding portions of the root literal. The schema covers these
+fixed-size native value types, not arbitrary C structs or collections.
+
+The temporary output-only v10 format (`split_outputs_N` bitsets) is read on a
+best-effort lossless basis: member links are translated to the compound pin
+IDs, and parents with only whole-value links are recombined. Graphs with both
+whole-value and member links on the same output cannot be represented by the
+original compound design and are rejected without modifying the loaded graph.
 
 Inline values are retained in `input_N` fields, where N is the zero-based
 reflected input index. Scalars and supported vector and quaternion values use
 the shared scene TML value codec. The first string input uses `input_string`;
 additional string inputs use `input_N` (their parameter index). Additional
 inline strings have the normal `LDK_SCRIPT_LITERAL_CAPACITY`; connect a String
-node or variable for longer text. Bounded lists retain `input_float_array` and `input_quat_array` text encoding. A link
-overrides its inline value without deleting it. Unlinked scalar and vector
-inputs use zero, quaternions use identity, strings use empty text, and lists
-default to one identity quaternion / weight 1. Matrices, dual quaternions and
-handles must be connected. Editor text for vector and quaternion literals uses
-comma-separated components; quaternion lists use semicolons between quaternions.
+node or variable for longer text. Bounded lists retain `input_float_array` and
+`input_quat_array` text encoding. A link overrides its inline value without
+deleting it. Unlinked scalar and vector inputs use zero, quaternions use
+identity, strings use empty text, and lists default to one identity quaternion /
+weight 1. Split matrix and dual quaternion inputs assemble values from identity
+defaults, explicit root literals, and linked members; existing unsplit native
+arguments of those types still require a connection or explicit literal.
+Compound literals for matrices and dual quaternions use comma-separated
+components; quaternion lists use semicolons between quaternions. Opaque handles
+require a connection or a supported reference selection.
 
 Variables retain stable IDs, names, types and initial values, using shared type
 kinds and a separate `element_type` field for bounded arrays. Get Variable and

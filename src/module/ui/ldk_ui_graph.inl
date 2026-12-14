@@ -328,8 +328,8 @@ static u32 s_ui_graph_node_at(LDKUIGraphNode *nodes, u32 count,
 }
 
 // Nodes later in the array are visually above earlier ones.
-static LDKUIGraphPinRef s_ui_graph_pin_at(LDKUIGraphNode *nodes, u32 count,
-    const LDKUIGraphState *state, LDKUIRect canvas, LDKUIPoint cursor)
+static LDKUIGraphPinRef s_ui_graph_pin_at_ex(LDKUIGraphNode *nodes, u32 count,
+    const LDKUIGraphState *state, LDKUIRect canvas, LDKUIPoint cursor, bool context)
 {
   if (state->zoom < S_GRAPH_DETAIL_ZOOM) return (LDKUIGraphPinRef){0};
   float radius = s_ui_maxf(8.0f, 9.0f * state->zoom);
@@ -339,7 +339,22 @@ static LDKUIGraphPinRef s_ui_graph_pin_at(LDKUIGraphNode *nodes, u32 count,
     if (s_ui_graph_hidden(state, node)) continue;
     for (u32 p = 0; p < node->pin_count; ++p)
     {
+      const LDKUIGraphPin *pin = &node->pins[p];
+      if (pin->group && !context) continue;
       LDKUIPoint pos = s_ui_graph_pin_position(node, p, state, canvas);
+      if (context && !s_ui_graph_vertical_pin(node, pin))
+      {
+        LDKUIRect r = s_ui_graph_node_rect(node, state, canvas);
+        float split = r.w * 0.5f;
+        for (u32 j = 0; j < node->pin_count; ++j)
+          if (!node->pins[j].output && node->pins[j].widget_width > 0.0f)
+            split = r.w * 0.70f;
+        LDKUIRect row = {pin->output ? r.x + split : r.x - radius,
+            pos.y - S_GRAPH_ROW * state->zoom * 0.5f,
+            (pin->output ? r.w - split : split) + radius, S_GRAPH_ROW * state->zoom};
+        if (s_ui_rect_contains(&row, cursor.x, cursor.y))
+          return (LDKUIGraphPinRef){node->id, pin->id};
+      }
       if (s_ui_graph_distance_squared(pos, cursor) <= radius * radius)
         return (LDKUIGraphPinRef){node->id, node->pins[p].id};
     }
@@ -348,6 +363,12 @@ static LDKUIGraphPinRef s_ui_graph_pin_at(LDKUIGraphNode *nodes, u32 count,
       break;
   }
   return (LDKUIGraphPinRef){0};
+}
+
+static LDKUIGraphPinRef s_ui_graph_pin_at(LDKUIGraphNode *nodes, u32 count,
+    const LDKUIGraphState *state, LDKUIRect canvas, LDKUIPoint cursor)
+{
+  return s_ui_graph_pin_at_ex(nodes, count, state, canvas, cursor, false);
 }
 
 static LDKUIPoint s_ui_graph_curve(LDKUIPoint a, LDKUIPoint b, float t,
@@ -504,7 +525,7 @@ static bool s_ui_graph_connection(LDKUIGraphNode *nodes, u32 count,
 {
   const LDKUIGraphPin *pa = s_ui_graph_pin_find(nodes, count, a, state, canvas, NULL, NULL);
   const LDKUIGraphPin *pb = s_ui_graph_pin_find(nodes, count, b, state, canvas, NULL, NULL);
-  if (!pa || !pb || pa->output == pb->output || pa->execution != pb->execution)
+  if (!pa || !pb || pa->group || pb->group || pa->output == pb->output || pa->execution != pb->execution)
     return false;
   LDKUIGraphPinRef from = pa->output ? a : b;
   LDKUIGraphPinRef to = pa->output ? b : a;
@@ -608,9 +629,12 @@ static void s_ui_graph_draw_node(LDKUIContext *ctx, LDKUIId id,
     rgba32 color = pin->color;
     if (hot && state->interaction == LDK_UI_GRAPH_CONNECT && !compatible && !dragging)
       color = ctx->theme.colors[LDK_UI_COLOR_ICON_ERROR];
-    s_ui_render_quad(ctx, (LDKUIRect){pos.x-r-1, pos.y-r-1, 2*r+2, 2*r+2},
-        ctx->theme.colors[LDK_UI_COLOR_BORDER], clip, 0);
-    s_ui_render_quad(ctx, (LDKUIRect){pos.x-r, pos.y-r, 2*r, 2*r}, color, clip, 0);
+    if (!pin->group)
+    {
+      s_ui_render_quad(ctx, (LDKUIRect){pos.x-r-1, pos.y-r-1, 2*r+2, 2*r+2},
+          ctx->theme.colors[LDK_UI_COLOR_BORDER], clip, 0);
+      s_ui_render_quad(ctx, (LDKUIRect){pos.x-r, pos.y-r, 2*r, 2*r}, color, clip, 0);
+    }
     if (s_ui_graph_vertical_pin(node, pin))
     {
       u32 count = s_ui_graph_exec_count(node, pin->output);
@@ -648,6 +672,9 @@ static void s_ui_graph_draw_node(LDKUIContext *ctx, LDKUIId id,
     LDKUIRect label = {pin->output ? rect.x + split : rect.x + pad,
         pos.y - S_GRAPH_ROW * z * 0.5f,
         (pin->output ? rect.w - split : split) - pad, S_GRAPH_ROW * z};
+    float indent = fminf(label.w * 0.25f, (float)pin->depth * 12.0f * z);
+    if (!pin->output) label.x += indent;
+    label.w -= indent;
     if (!pin->output && pin_widget && pin->widget_width > 0.0f && z >= 0.75f)
     {
       float width = s_ui_minf(pin->widget_width * z, label.w * 0.65f);
@@ -1005,6 +1032,14 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
         (ctx->keyboard && ldk_os_keyboard_key_down(
             (LDKKeyboardState *)ctx->keyboard, LDK_KEYCODE_ESCAPE)))
       state->branch_last_click_ticks = 0;
+    if (over && state->interaction == LDK_UI_GRAPH_IDLE && !ctx->active_id &&
+        ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_RIGHT))
+    {
+      result.context_pin = s_ui_graph_pin_at_ex(nodes, node_count, state, canvas, cursor, true);
+      const LDKUIGraphPin *pin = s_ui_graph_pin_find(nodes, node_count,
+          result.context_pin, state, canvas, NULL, NULL);
+      if (pin) result.context_output = pin->output;
+    }
     bool left_down = ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_LEFT);
     u64 now = ldk_os_time_ticks_get();
     bool escape_key = ctx->keyboard && ldk_os_keyboard_key_down(

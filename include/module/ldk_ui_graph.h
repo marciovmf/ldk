@@ -29,6 +29,8 @@ extern "C"
     bool output;
     float widget_width; /* optional inline input widget, in graph units */
     bool execution; /* Semantic execution pin, independent of color. */
+    bool group; /* Expanded parent: visible but not a connection endpoint. */
+    u8 depth; /* Visual indentation of child pins. */
   } LDKUIGraphPin;
 
   typedef struct LDKUIGraphNode
@@ -127,6 +129,8 @@ extern "C"
     LDKUIGraphPinRef to;
     bool group_changed;
     bool execution_conflict; /* Occupied execution output; no link requested. */
+    LDKUIGraphPinRef context_pin; /* Right-clicked row, including a group. */
+    bool context_output;
   } LDKUIGraphResult;
 
   /** Draw existing explicit-rectangle UI widgets inside the node body.

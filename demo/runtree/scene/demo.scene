@@ -4,7 +4,7 @@ scene:
     ambient_sky_color: 3302817791
     ambient_ground_color: 2020368639
     ambient_intensity: 0.300000012
-    environment_map: "guid:2d68ad6a816c478ebf5f37ffa9509fab"
+    environment_map: "guid:893154950fb043dfaa01290b8d6d6448"
     environment_intensity: 1.00000000
     fog_enabled: true
     fog_color: 3975207423
@@ -35,7 +35,7 @@ scene:
             enabled: true
             background_mode: 1
             background_color: 2880154623
-            skybox_asset: -1
+            skybox_asset: "guid:893154950fb043dfaa01290b8d6d6448"
         - type: 4294967286 # LDKPostProcessing
           fields:
             tonemapping_enabled: true

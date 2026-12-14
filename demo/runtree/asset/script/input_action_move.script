@@ -1,5 +1,5 @@
 script:
-  version: 9
+  version: 10
   variables:
   nodes:
     - id: 1
@@ -248,13 +248,13 @@ script:
       from_pin: 33
       to_node: 19
       to_pin: 16
-    - id: 122
-      from_node: 18
-      from_pin: 32
-      to_node: 19
-      to_pin: 17
     - id: 123
       from_node: 19
       from_pin: 32
       to_node: 13
+      to_pin: 17
+    - id: 124
+      from_node: 18
+      from_pin: 32
+      to_node: 19
       to_pin: 17
