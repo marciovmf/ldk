@@ -4,6 +4,9 @@
 #include "../ldk_editor_internal.h"
 
 bool ldki_editor_schematics_scene_attach(LDKEditorContext *editor);
+bool ldki_editor_schematics_scene_attach_drop(LDKEditorContext *editor, u32 type,
+    const XSmallstr *payload);
+bool ldki_editor_schematics_scene_inspect(LDKEditorContext *editor, const char *reference);
 bool ldki_editor_schematics_scene_detach(LDKEditorContext *editor, u32 index);
 bool ldki_editor_schematics_open(LDKEditorContext *editor, const char *reference);
 void ldki_editor_schematics_window_closed(void);

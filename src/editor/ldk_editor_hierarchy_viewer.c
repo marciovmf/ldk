@@ -1,5 +1,6 @@
 #include "ldk.h"
 #include <ldk_profiler.h>
+#include <ldk_material_asset.h>
 #include "ldk_editor_internal.h"
 #include "ldk_editor_console.h"
 #include "ldk_editor_hierarchy_viewer.h"
@@ -240,6 +241,27 @@ static void s_editor_hierarchy_expanded_set(
   }
 }
 
+bool ldki_editor_entity_select(LDKEditorContext *editor, LDKEntity entity)
+{
+  if (!editor || !ldk_ecs_entity_is_alive(entity)) return false;
+  editor->selected_entity = entity;
+  editor->selected_system_id = 0;
+  editor->selected_script = (LDKAssetPath){0};
+  editor->scene_properties_selected = false;
+  editor->selected_material_file = (XFSPath){0};
+  editor->selected_material_asset = ldk_asset_material_null();
+  if (s_editor_hierarchy_initialize(editor))
+  {
+    LDKEntity parent = ldk_scenegraph_get_parent(entity);
+    while (!x_handle_is_null(parent) && ldk_ecs_entity_is_alive(parent))
+    {
+      s_editor_hierarchy_expanded_set(editor, parent, true);
+      parent = ldk_scenegraph_get_parent(parent);
+    }
+  }
+  return true;
+}
+
 bool ldki_editor_entity_add(
     LDKEditorContext *editor, LDKECS *ecs)
 {
@@ -264,6 +286,7 @@ bool ldki_editor_entity_add(
 
   editor->selected_entity = entity;
   editor->selected_system_id = 0;
+  editor->selected_script = (LDKAssetPath){0};
   editor->scene_properties_selected = false;
   if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
   {
@@ -410,12 +433,30 @@ static void s_editor_hierarchy_entity_draw(LDKEditorContext *editor,
 
   if (s_editor_hierarchy_node_pressed(ui, node_id))
   {
+    // Arm the drag without changing the Inspector selection.
+    s_editor_hierarchy_entity_payload_set(entity);
+  }
+
+  // Tree nodes report clicks on release. A drag released over its own
+  // source row is not a click, even if the cursor returned to that row.
+  bool clicked = (result & LDK_UI_TREE_NODE_RESULT_CLICKED) != 0;
+  if (clicked && ui->mouse != NULL && ui->active_id == node_id &&
+      ldk_os_mouse_button_up(
+          (LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT) &&
+      ldk_ui_drag_n_drop_payload_get_and_remove(NULL, NULL))
+  {
+    clicked = false;
+    result = LDK_UI_TREE_NODE_RESULT_NONE;
+  }
+
+  if (clicked)
+  {
     editor->selected_entity = entity;
     editor->selected_system_id = 0;
+    editor->selected_script = (LDKAssetPath){0};
     editor->scene_properties_selected = false;
     *selected_entity = entity;
     *has_selection = true;
-    s_editor_hierarchy_entity_payload_set(entity);
   }
 
   if (ui->mouse != NULL && ui->active_id == node_id &&
@@ -494,6 +535,7 @@ static void s_editor_hierarchy_scene_properties_draw(
 
   if (s_editor_hierarchy_node_pressed(ui, node_id))
   {
+    editor->selected_script = (LDKAssetPath){0};
     editor->scene_properties_selected = true;
     editor->selected_entity = x_handle_null();
     editor->selected_system_id = 0;
@@ -521,11 +563,28 @@ static void s_editor_hierarchy_scripts_draw(
   u32 result = ldk_ui_tree_node_ex(
       ui, "Scripts", icon, scripts_expanded, 0, LDK_UI_TREE_NODE_NONE);
 
+  LDKUIRect fold_rect = ldk_ui_last_bounding_rect(ui);
   LDKUIRect add_button_rect = ldk_ui_last_rect(ui);
   add_button_rect.x +=
       add_button_rect.w - LDK_UI_DEFAULT_CONTROL_HEIGHT - LDK_UI_DEFAULT_PADDING;
   add_button_rect.w = LDK_UI_DEFAULT_CONTROL_HEIGHT;
   add_button_rect.h = LDK_UI_DEFAULT_CONTROL_HEIGHT;
+  if (can_edit && ui->mouse && ui->current_window &&
+      ui->hovered_window_id == ui->current_window->id &&
+      ldk_os_mouse_button_up((LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT))
+  {
+    LDKPoint point = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
+    u32 type;
+    XSmallstr payload;
+    if (ldk_rectf_contains(&fold_rect, (float)point.x, (float)point.y) &&
+        ldk_rectf_contains(&ui->clip_rect, (float)point.x, (float)point.y) &&
+        ldk_ui_drag_n_drop_payload_get_and_remove(&type, &payload) &&
+        ldki_editor_schematics_scene_attach_drop(editor, type, &payload))
+    {
+      scripts_expanded = true;
+      properties = ldk_scene_properties_get();
+    }
+  }
 
   if ((result & LDK_UI_TREE_NODE_RESULT_TOGGLED) != 0)
   {
@@ -563,13 +622,37 @@ static void s_editor_hierarchy_scripts_draw(
     ldk_ui_push_id_cstr(ui, reference.buf);
     s_editor_hierarchy_row_begin(ui);
     ldk_ui_begin_disabled(ui, !can_edit);
-    u32 script_result = ldk_ui_tree_node_ex(
-        ui, label, icon, false, 1, LDK_UI_TREE_NODE_LEAF);
+    u32 script_flags = LDK_UI_TREE_NODE_LEAF;
+    if (!strcmp(editor->selected_script.buf, reference.buf)) script_flags |= LDK_UI_TREE_NODE_SELECTED;
+    u32 script_result = ldk_ui_tree_node_ex(ui, label, icon, false, 1, script_flags);
     ldk_ui_end_disabled(ui);
+    LDKUIRect script_rect = ldk_ui_last_bounding_rect(ui);
+    LDKUIId popup = ui->last_id ^ 0x5343524du;
+    if (!popup) popup = 1u;
+    if (can_edit && ui->mouse && ui->current_window &&
+        ui->hovered_window_id == ui->current_window->id &&
+        ldk_os_mouse_button_down((LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_RIGHT))
+    {
+      LDKPoint point = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
+      if (ldk_rectf_contains(&script_rect, (float)point.x, (float)point.y) &&
+          ldk_rectf_contains(&ui->clip_rect, (float)point.x, (float)point.y))
+        ldk_ui_open_popup_at(ui, popup, (LDKUIPoint){(float)point.x, (float)point.y});
+    }
 
     if (can_edit && (script_result & LDK_UI_TREE_NODE_RESULT_CLICKED))
     {
-      (void)ldki_editor_schematics_open(editor, reference.buf);
+      static u64 last_click_ticks;
+      u64 now = ldk_os_time_ticks_get();
+      bool double_click = last_click_ticks && !strcmp(editor->selected_script.buf, reference.buf) &&
+          ldk_os_time_ticks_interval_get_seconds(last_click_ticks, now) <= 0.35;
+      last_click_ticks = double_click ? 0 : now;
+      editor->selected_script = reference;
+      editor->selected_entity = x_handle_null();
+      editor->selected_system_id = 0;
+      editor->scene_properties_selected = false;
+      editor->selected_material_file = (XFSPath){0};
+      editor->selected_material_asset = ldk_asset_material_null();
+      if (double_click) (void)ldki_editor_schematics_open(editor, reference.buf);
     }
 
     ldk_ui_set_next_disabled(ui, !can_edit);
@@ -578,6 +661,16 @@ static void s_editor_hierarchy_scripts_draw(
     bool removed = ldk_ui_icon_button(ui, delete_icon, NULL) && can_edit &&
         ldki_editor_schematics_scene_detach(editor, i);
     ldk_ui_end_horizontal(ui);
+    if (!can_edit || removed) ldk_ui_close_popup(ui, popup);
+    if (!removed && ldk_ui_begin_popup(ui, popup))
+    {
+      if (can_edit && ldk_ui_button_flat(ui, "Remove from scene"))
+      {
+        removed = ldki_editor_schematics_scene_detach(editor, i);
+        ldk_ui_close_current_popup(ui);
+      }
+      ldk_ui_end_popup(ui);
+    }
     ldk_ui_pop_id(ui);
     if (removed) break;
   }
@@ -688,6 +781,7 @@ static void s_editor_hierarchy_systems_draw(
 
       if (s_editor_hierarchy_node_pressed(ui, node_id))
       {
+        editor->selected_script = (LDKAssetPath){0};
         editor->selected_system_id = id;
         editor->selected_entity = x_handle_null();
         editor->scene_properties_selected = false;
@@ -748,6 +842,7 @@ static void s_editor_hierarchy_systems_draw(
         }
         else
         {
+          editor->selected_script = (LDKAssetPath){0};
           editor->selected_system_id = meta->id;
           editor->selected_entity = x_handle_null();
           editor->scene_properties_selected = false;
@@ -796,6 +891,7 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
   has_selection = ldki_editor_selected_entity_get(editor, ecs, &selected_entity);
   if (has_selection)
   {
+    editor->selected_script = (LDKAssetPath){0};
     editor->scene_properties_selected = false;
   }
 
@@ -827,6 +923,7 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
   s_editor_hierarchy_scene_properties_draw(editor, icon);
   s_editor_hierarchy_scripts_draw(editor, icon);
   s_editor_hierarchy_systems_draw(editor, icon);
+  has_selection = ldki_editor_selected_entity_get(editor, ecs, &selected_entity);
 
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_HIERARCHY];
   ldk_ui_push_id_cstr(ui, "entity");

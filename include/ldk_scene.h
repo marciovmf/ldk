@@ -31,6 +31,7 @@ struct LDKSceneSystems;
 /** @group ldk.scene */
 #define LDK_SCENE_TML_VERSION 1
 #define LDK_SCENE_SCRIPT_CAPACITY 32u
+#define LDK_SCENE_SCRIPT_VALUE_CAPACITY 128u
 /** @group ldk.scene */
 #define LDK_SCENE_NULL_ENTITY_ID (-1)
 
@@ -50,6 +51,18 @@ typedef struct LDKScene
 } LDKScene;
 
 /** @group ldk.scene */
+/* Scene-owned override keyed by script list entry and stable variable ID.
+ * Entity is a live handle in memory, remapped to a scene ID on disk.
+ * All other values use the script literal/reference codec. */
+typedef struct LDKSceneScriptValue
+{
+  u32 script_index;
+  u32 variable_id;
+  LDKTypeRef type;
+  LDKEntity entity;
+  char value[LDK_ASSET_PATH_MAX_LENGTH + 1u];
+} LDKSceneScriptValue;
+
 typedef struct LDKSceneProperties
 {
   rgba32 ambient_sky_color;
@@ -63,6 +76,8 @@ typedef struct LDKSceneProperties
   LDKAssetPath scripts[LDK_SCENE_SCRIPT_CAPACITY]; // Ordered script asset references.
   LDKAssetPath environment_map;
   float environment_intensity;
+  u32 script_value_count;
+  LDKSceneScriptValue script_values[LDK_SCENE_SCRIPT_VALUE_CAPACITY];
 } LDKSceneProperties;
 
 /** @group ldk.scene */
@@ -96,6 +111,12 @@ LDK_API bool ldk_scene_properties_set(const LDKSceneProperties *properties);
  * @group ldk.scene
  */
 LDK_API void ldk_scene_properties_reset(void);
+/* Returned pointer is valid until the next properties mutation. */
+LDK_API const LDKSceneScriptValue *ldk_scene_script_value_get(
+    u32 script_index, u32 variable_id);
+LDK_API bool ldk_scene_script_value_set(const LDKSceneScriptValue *value);
+LDK_API bool ldk_scene_script_value_remove(u32 script_index, u32 variable_id);
+LDK_API bool ldk_scene_script_remove(u32 script_index);
 
 /**
  * @brief Clear the state of the scene result.

@@ -1480,6 +1480,8 @@ bool ldki_editor_scene_play_apply_restore(LDKEditorContext *editor)
     LDKSceneProperties properties = s_editor_play_scene.applied_scene_properties;
     properties.script_count = ldk_scene_properties_get()->script_count;
     memcpy(properties.scripts, ldk_scene_properties_get()->scripts, sizeof(properties.scripts));
+    properties.script_value_count = ldk_scene_properties_get()->script_value_count;
+    memcpy(properties.script_values, ldk_scene_properties_get()->script_values, sizeof(properties.script_values));
     if (!ldk_scene_properties_set(&properties))
     {
       ldki_editor_log_error(editor,

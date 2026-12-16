@@ -163,7 +163,7 @@ typedef struct LDKScriptVariable
   u32 id;
   LDKTypeRef type;
   char name[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
-  char initial[LDK_FUNCTION_STRING_CAPACITY];
+  char initial[LDK_FUNCTION_STRING_CAPACITY]; /* Empty for Entity; bound by the scene. */
 } LDKScriptVariable;
 
 typedef struct LDKScriptGroup
@@ -185,6 +185,7 @@ typedef struct LDKScript
   u32 node_capacity, link_capacity, variable_capacity;
   LDKScriptGroup *groups;
   u32 group_count, group_capacity;
+  u32 editor_next_id; /* High-water mark; optional in existing script files. */
 } LDKScript;
 
 typedef struct LDKScriptResult

@@ -3722,9 +3722,128 @@ static int test_script_scene_associations(void)
   return 0;
 }
 
+static int test_script_scene_variable_overrides(void)
+{
+  LDKSceneProperties saved = *ldk_scene_properties_get();
+  LDKSceneProperties properties;
+  ldk_scene_properties_defaults(&properties);
+  properties.script_count = 2;
+  ASSERT_TRUE(ldk_asset_path_set(&properties.scripts[0], "asset/script/a.script"));
+  ASSERT_TRUE(ldk_asset_path_set(&properties.scripts[1], "asset/script/b.script"));
+  ASSERT_TRUE(ldk_scene_properties_set(&properties));
+  LDKSceneScriptValue a = {.script_index = 0, .variable_id = 7, .type = LDK_FIELD_FLOAT,
+      .value = "4.5"};
+  LDKSceneScriptValue b = {.script_index = 1, .variable_id = 7, .type = LDK_FIELD_FLOAT,
+      .value = "9.0"};
+  LDKSceneScriptValue entity = {.script_index = 1, .variable_id = 8, .type = LDK_FIELD_ENTITY,
+      .entity = {.index = X_HPOOL_NULL_INDEX}};
+  ASSERT_TRUE(ldk_scene_script_value_set(&a));
+  ASSERT_TRUE(ldk_scene_script_value_set(&b));
+  ASSERT_TRUE(ldk_scene_script_value_set(&entity));
+  ASSERT_TRUE(!strcmp(ldk_scene_script_value_get(0, 7)->value, "4.5"));
+  ASSERT_TRUE(!strcmp(ldk_scene_script_value_get(1, 7)->value, "9.0"));
+  ASSERT_TRUE(ldk_scene_script_value_get(1, 8)->entity.index == X_HPOOL_NULL_INDEX);
+  a.script_index = 2;
+  ASSERT_FALSE(ldk_scene_script_value_set(&a));
+  a.script_index = 0;
+  snprintf(a.value, sizeof(a.value), "invalid");
+  ASSERT_FALSE(ldk_scene_script_value_set(&a));
+  ASSERT_TRUE(!strcmp(ldk_scene_script_value_get(0, 7)->value, "4.5"));
+  ASSERT_TRUE(ldk_scene_script_remove(0));
+  ASSERT_EQ(ldk_scene_properties_get()->script_count, 1u);
+  ASSERT_EQ(ldk_scene_properties_get()->script_value_count, 2u);
+  ASSERT_TRUE(!strcmp(ldk_scene_properties_get()->scripts[0].buf, "asset/script/b.script"));
+  ASSERT_TRUE(!strcmp(ldk_scene_script_value_get(0, 7)->value, "9.0"));
+  ASSERT_TRUE(ldk_scene_script_value_get(0, 8)->entity.index == X_HPOOL_NULL_INDEX);
+  ASSERT_TRUE(ldk_scene_script_value_remove(0, 7));
+  ASSERT_TRUE(ldk_scene_script_value_get(0, 7) == NULL);
+  ldk_scene_properties_reset();
+  ASSERT_EQ(ldk_scene_properties_get()->script_value_count, 0u);
+  ASSERT_TRUE(ldk_scene_properties_set(&saved));
+  return 0;
+}
+
+static int test_script_entity_variable_declaration(void)
+{
+  LDKScript graph = {0};
+  LDKScript loaded = {0};
+  LDKScriptResult result = {0};
+  const char *path = "ldk_script_entity_declaration_test.script";
+  char text[2048];
+  /* Import both the original and current type numbering. */
+  const u32 versions[] = {3u, LDK_SCRIPT_TML_VERSION};
+  const u32 types[] = {4u, LDK_FIELD_ENTITY};
+  for (u32 i = 0; i < 2u; ++i)
+  {
+    snprintf(text, sizeof(text),
+        "script:\n  version: %u\n  variables:\n"
+        "    - id: 7\n      type: %u\n      name: \"Player\"\n"
+        "      initial: \"ObsoleteEntityName\"\n  nodes:\n  links:\n",
+        versions[i], types[i]);
+    ASSERT_TRUE(ldk_script_from_tml(text, &graph, &result));
+    ASSERT_EQ(graph.variable_count, 1u);
+    ASSERT_EQ(graph.variables[0].id, 7u);
+    ASSERT_EQ(graph.variables[0].type, LDK_FIELD_ENTITY);
+    ASSERT_TRUE(!strcmp(graph.variables[0].name, "Player"));
+    ASSERT_EQ(graph.variables[0].initial[0], 0);
+    LDKScriptInstance *instance = ldk_script_instance_create(&graph, &result);
+    ASSERT_TRUE(instance != NULL);
+    ldk_script_instance_destroy(instance);
+    ASSERT_TRUE(ldk_script_save_file(path, &graph, &result));
+    FILE *file = fopen(path, "rb");
+    ASSERT_TRUE(file != NULL);
+    size_t size = fread(text, 1, sizeof(text) - 1u, file);
+    fclose(file);
+    remove(path);
+    text[size] = 0;
+    ASSERT_TRUE(strstr(text, "ObsoleteEntityName") == NULL);
+    ASSERT_TRUE(ldk_script_from_tml(text, &loaded, &result));
+    ASSERT_EQ(loaded.variables[0].initial[0], 0);
+  }
+  /* A declaration without an initial field is also valid. */
+  snprintf(text, sizeof(text),
+      "script:\n  version: %u\n  variables:\n"
+      "    - id: 7\n      type: %u\n      name: \"Player\"\n"
+      "  nodes:\n  links:\n", LDK_SCRIPT_TML_VERSION, (u32)LDK_FIELD_ENTITY);
+  ASSERT_TRUE(ldk_script_from_tml(text, &graph, &result));
+  ASSERT_EQ(graph.variables[0].initial[0], 0);
+  snprintf(graph.variables[0].initial, sizeof(graph.variables[0].initial),
+      "ObsoleteEntityName");
+  ASSERT_FALSE(ldk_script_validate(&graph, &result));
+  ldk_script_clear(&loaded);
+  ldk_script_clear(&graph);
+  return 0;
+}
+
+static int test_script_variable_id_highwater(void)
+{
+  LDKScript graph = {0}, loaded = {0}, copied = {0};
+  LDKScriptResult result = {0};
+  graph.editor_next_id = 1234;
+  ASSERT_TRUE(ldk_script_copy(&copied, &graph));
+  ASSERT_EQ(copied.editor_next_id, 1234u);
+  const char *path = "ldk_script_highwater_test.script";
+  ASSERT_TRUE(ldk_script_save_file(path, &graph, &result));
+  FILE *file = fopen(path, "rb");
+  ASSERT_TRUE(file != NULL);
+  char text[1024];
+  size_t size = fread(text, 1, sizeof(text) - 1u, file);
+  fclose(file);
+  remove(path);
+  text[size] = 0;
+  ASSERT_TRUE(ldk_script_from_tml(text, &loaded, &result));
+  ASSERT_EQ(loaded.editor_next_id, 1234u);
+  ldk_script_clear(&copied);
+  ldk_script_clear(&loaded);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
+      X_TEST(test_script_scene_variable_overrides),
+      X_TEST(test_script_entity_variable_declaration),
+      X_TEST(test_script_variable_id_highwater),
       X_TEST(test_scene_environment_properties),
       X_TEST(test_script_scene_associations),
       X_TEST(test_script_ui_catalog),

@@ -11,17 +11,24 @@ scene:
     fog_density: 0.00999999978
     fog_start: 10.0000000
     scripts:
-      - path: "guid:9f1a996ea56f4781a845f73c49d65062"
+      - path: "guid:eedaa249fcc94033901c2848d35e3bef"
+        variables:
+          - id: 1082
+            type: 10
+            entity: 0
+          - id: 1086
+            type: 10
+            entity: 48
   entities:
     - entity: 0
-      parent: 48
+      parent: -1
       flags: 0
-      name: "camera"
-      name_hash: "0x6fcfdf926f11594e"
+      name: "Camera"
+      name_hash: "0x54d1b2a64667e32e"
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: 0.00000000, 0.821190357, 3.66921806
+            local_position: -11.1808853, 1.76629817, 13.9023371
             local_scale: 1.00000000, 0.999999940, 1.00000000
             local_rotation: -0.0256075710, 0.000824747491, -2.11267143e-05, 0.999671757
         - type: 4294967293 # LDKCamera
@@ -102,6 +109,15 @@ scene:
             ssao_intensity: 1.99246693
             ssao_bias: 0.0364735387
             ssao_half_resolution: false
+        - type: 2190886186 # LDKSpringArmComponent
+          fields:
+            target: 48
+            pivot_offset: 0.00000000, 0.00000000, 0.00000000
+            length: 5.00000000
+            rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+            inherit_target_rotation: false
+            position_damping: 0.00000000
+            rotation_damping: 0.00000000
     - entity: 1
       parent: 45
       flags: 0
@@ -967,3 +983,5 @@ scene:
             material_specular: 0
             material_shininess: 32
             material_emission: 0
+  systems:
+    - id: "0xa9fcee9329a569ce"

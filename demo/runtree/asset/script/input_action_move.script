@@ -5,13 +5,13 @@ script:
     - id: 1
       kind: "OnEvent"
       x: 0.00000000
-      y: 0.00000000
+      y: -2.16994429
       function: "Scene.Start"
       signature: 3785029463
     - id: 2
       kind: "Function"
       x: 0.00000000
-      y: 137.000000
+      y: 134.830063
       function: "ldk_script_input_action_define_axis2d"
       signature: 2446406243
       input_1: false
@@ -19,7 +19,7 @@ script:
     - id: 3
       kind: "Function"
       x: 0.00000000
-      y: 294.000000
+      y: 291.830048
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
       input_1: "LDK_KEYCODE_W"
@@ -28,7 +28,7 @@ script:
     - id: 4
       kind: "Function"
       x: 0.00000000
-      y: 476.000000
+      y: 473.830048
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
       input_1: "LDK_KEYCODE_S"
@@ -37,7 +37,7 @@ script:
     - id: 5
       kind: "Function"
       x: 0.00000000
-      y: 658.000000
+      y: 655.830078
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
       input_1: "LDK_KEYCODE_A"
@@ -46,7 +46,7 @@ script:
     - id: 6
       kind: "Function"
       x: 0.00000000
-      y: 840.000000
+      y: 837.830078
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
       input_1: "LDK_KEYCODE_D"
@@ -55,7 +55,7 @@ script:
     - id: 7
       kind: "Function"
       x: 0.00000000
-      y: 1022.00000
+      y: 1019.83008
       function: "ldk_script_input_action_bind_joystick_stick"
       signature: 207300345
       input_1: 0
@@ -66,75 +66,75 @@ script:
     - id: 8
       kind: "OnEvent"
       x: 809.000000
-      y: 0.00000000
+      y: -2.16994429
       function: "Scene.Update"
       signature: 249121864
     - id: 9
       kind: "Function"
       x: 809.000000
-      y: 162.000000
+      y: 159.830063
       function: "ldk_input_action_axis2d_get"
       signature: 2733411976
       input_string: "Move"
     - id: 10
       kind: "Function"
       x: 809.000000
-      y: 294.000000
+      y: 291.830048
       function: "ldk_script_entity_reference_resolve"
       signature: 232606551
       input_string: "Player"
     - id: 11
       kind: "Function"
       x: 809.000000
-      y: 426.000000
+      y: 423.830048
       function: "ldk_script_world_position_get"
       signature: 1807072895
     - id: 12
       kind: "Branch"
       x: 809.000000
-      y: 583.000000
+      y: 580.830078
     - id: 13
       kind: "Function"
-      x: 790.880127
-      y: 1062.14612
+      x: 809.000000
+      y: 1270.83008
       function: "ldk_script_world_position_set"
       signature: 1558343813
     - id: 14
       kind: "Function"
-      x: 1583.56445
-      y: 168.021790
+      x: 612.000000
+      y: 712.830078
       function: "vec2_dot"
       signature: 2992929989
       input_1: 1.00000000, 0.00000000
     - id: 15
       kind: "Function"
-      x: 1586.65564
-      y: 318.576233
+      x: 1096.00000
+      y: 712.830078
       function: "vec2_dot"
       signature: 2992929989
       input_1: 0.00000000, -1.00000000
     - id: 16
       kind: "Function"
-      x: 1587.08032
-      y: 434.329407
+      x: 700.000000
+      y: 844.830078
       function: "vec3_make"
       signature: 3464433196
       input_1: 0.00000000
     - id: 17
       kind: "Multiply"
-      x: 1592.07153
-      y: -2.16994429
+      x: 1096.00000
+      y: 844.830078
       input_1: 4.00000000
     - id: 18
       kind: "Function"
-      x: 2206.22876
-      y: 231.316330
+      x: 809.000000
+      y: 1006.83008
       function: "vec3_mul"
       signature: 3899542388
     - id: 19
       kind: "Function"
-      x: 1619.40698
-      y: 750.617737
+      x: 809.000000
+      y: 1138.83008
       function: "vec3_add"
       signature: 988223741
   links:

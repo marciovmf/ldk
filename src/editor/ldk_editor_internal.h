@@ -412,6 +412,7 @@ typedef struct LDKEditorContext
   LDKEntity selected_instance_entity;
   u32 selected_instance;
   u64 selected_system_id;
+  LDKAssetPath selected_script; /* Scene association, not an asset editor selection. */
   bool scene_properties_selected;
   /* Material selected in File Explorer, independent of scene entity fields. */
   LDKAssetMaterial selected_material_asset;

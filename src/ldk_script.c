@@ -1049,6 +1049,13 @@ static bool s_reference_initial(LDKTypeRef type, const char *reference,
 static bool s_variable_initial(const LDKScriptVariable *variable, LDKFunctionValue *out)
 {
   if (!memchr(variable->initial, 0, sizeof(variable->initial))) return false;
+  /* Entity variables are declarations; only a scene can supply a reference. */
+  if (variable->type == LDK_FIELD_ENTITY)
+  {
+    if (variable->initial[0]) return false;
+    *out = (LDKFunctionValue){.type = LDK_FIELD_ENTITY, .entity = x_handle_null()};
+    return true;
+  }
   if (ldk_script_literal_default(variable->type))
     return ldk_script_literal_parse(variable->type, variable->initial, out);
   if (s_reference_type(variable->type))
@@ -1235,7 +1242,7 @@ static bool s_reference_runtime_initial(LDKTypeRef type, const char *reference,
 static bool s_variable_runtime_initial(const LDKScriptVariable *variable,
     LDKFunctionValue *out)
 {
-  if (s_reference_type(variable->type))
+  if (ldk_script_type_is_asset(variable->type))
     return s_reference_runtime_initial(variable->type, variable->initial, out);
   return s_variable_initial(variable, out);
 }
@@ -1327,6 +1334,7 @@ bool ldk_script_copy(LDKScript *out, const LDKScript *script)
   copy.link_count = script->link_count;
   copy.variable_count = script->variable_count;
   copy.group_count = script->group_count;
+  copy.editor_next_id = script->editor_next_id;
   if (copy.group_count) memcpy(copy.groups, script->groups, (size_t)copy.group_count * sizeof(*copy.groups));
   if (copy.node_count) memcpy(copy.nodes, script->nodes, (size_t)copy.node_count * sizeof(*copy.nodes));
   if (copy.link_count) memcpy(copy.links, script->links, (size_t)copy.link_count * sizeof(*copy.links));
@@ -1744,6 +1752,13 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
       strcmp(root->name.data, "script") == 0 &&
       tml_node_get_i64(doc, root, "version", &version) &&
       (version == 1 || version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == LDK_SCRIPT_TML_VERSION);
+  if (ok && tml_node_find_entry(doc, root, "editor_next_id"))
+  {
+    i64 highwater;
+    ok = tml_node_get_i64(doc, root, "editor_next_id", &highwater) &&
+        highwater >= 0 && highwater < UINT32_MAX;
+    if (ok) script->editor_next_id = (u32)highwater;
+  }
   XStrBuilder *builder = ok && version >= 4 ? x_strbuilder_create() : NULL;
   if (ok && version >= 4 && !builder) ok = false;
   const TMLNode *nodes = ok ? tml_node_find_child(doc, root, "nodes") : NULL;
@@ -1787,10 +1802,18 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
       TMLString name;
       ok = s_read_id(doc, child, "id", &v->id) &&
           s_read_type(doc, child, "type", "element_type", version, &v->type) &&
-          ldki_tml_read_string(tml_node_find_entry(doc, child, "name"), sizeof(v->name) - 1u, &name) &&
-          s_read_literal(doc, tml_node_find_entry(doc, child, "initial"),
+          ldki_tml_read_string(tml_node_find_entry(doc, child, "name"), sizeof(v->name) - 1u, &name);
+      if (ok)
+      {
+        snprintf(v->name, sizeof(v->name), "%s", name.data);
+        /* Discard old entity names rather than resolving or migrating them
+         * into whichever scene happened to load the script. */
+        if (v->type == LDK_FIELD_ENTITY)
+          v->initial[0] = 0;
+        else
+          ok = s_read_literal(doc, tml_node_find_entry(doc, child, "initial"),
               v->type, version, builder, v->initial, sizeof(v->initial));
-      if (ok) snprintf(v->name, sizeof(v->name), "%s", name.data);
+      }
     }
   }
   for (u32 i = 0; ok && i < nodes->child_count; ++i)
@@ -1982,7 +2005,10 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
     x_strbuilder_destroy(builder);
     return s_error(result, "Cannot open script for writing.");
   }
-  bool ok = fprintf(file, "script:\n  version: %u\n  variables:\n", LDK_SCRIPT_TML_VERSION) >= 0;
+  bool ok = fprintf(file, "script:\n  version: %u\n", LDK_SCRIPT_TML_VERSION) >= 0;
+  if (ok && script->editor_next_id)
+    ok = fprintf(file, "  editor_next_id: %u\n", script->editor_next_id) >= 0;
+  if (ok) ok = fputs("  variables:\n", file) != EOF;
   for (u32 i = 0; ok && i < script->variable_count; ++i)
   {
     const LDKScriptVariable *v = &script->variables[i];
@@ -3399,8 +3425,8 @@ static bool s_execute_inner(LDKScriptExecution *execution, u32 i, u32 *next_pin)
   return true;
 }
 
-LDKScriptInstance *ldk_script_instance_create(const LDKScript *script,
-    LDKScriptResult *result)
+static LDKScriptInstance *s_instance_create(const LDKScript *script,
+    LDKScriptResult *result, u32 scene_script_index)
 {
   if (!ldk_script_validate(script, result)) return NULL;
   LDKScriptInstance *instance = calloc(1, sizeof(*instance));
@@ -3447,7 +3473,24 @@ LDKScriptInstance *ldk_script_instance_create(const LDKScript *script,
   execution->script = &instance->script;
   execution->variables = instance->variables;
   for (u32 i = 0; i < script->variable_count; ++i)
-    if (!s_variable_runtime_initial(&script->variables[i], &instance->variables[i]))
+  {
+    const LDKScriptVariable *variable = &script->variables[i];
+    const LDKSceneScriptValue *override = scene_script_index != UINT32_MAX ?
+        ldk_scene_script_value_get(scene_script_index, variable->id) : NULL;
+    LDKScriptVariable initial = *variable;
+    if (variable->type == LDK_FIELD_ENTITY)
+    {
+      /* Without an explicit scene binding, an entity variable is null. */
+      LDKEntity entity = override && override->type == LDK_FIELD_ENTITY ?
+          override->entity : x_handle_null();
+      instance->variables[i] = (LDKFunctionValue){.type = LDK_FIELD_ENTITY,
+          .entity = !x_handle_is_null(entity) && ldk_ecs_entity_is_alive(entity) ?
+              entity : x_handle_null()};
+      continue;
+    }
+    if (override && override->type == variable->type)
+      snprintf(initial.initial, sizeof(initial.initial), "%s", override->value);
+    if (!s_variable_runtime_initial(&initial, &instance->variables[i]))
     {
       if (result) snprintf(result->error, sizeof(result->error),
           "Cannot initialize variable '%s'. Check its entity/asset reference or initial value.",
@@ -3455,12 +3498,18 @@ LDKScriptInstance *ldk_script_instance_create(const LDKScript *script,
       ldk_script_instance_destroy(instance);
       return NULL;
     }
+  }
   return instance;
 
 allocation_failed:
   ldk_script_instance_destroy(instance);
   s_error(result, "Cannot allocate script instance storage.");
   return NULL;
+}
+
+LDKScriptInstance *ldk_script_instance_create(const LDKScript *script, LDKScriptResult *result)
+{
+  return s_instance_create(script, result, UINT32_MAX);
 }
 
 void ldk_script_instance_destroy(LDKScriptInstance *instance)
@@ -4022,13 +4071,13 @@ bool ldk_script_current_scene_start(void)
       }
     const LDKScript *snapshot = s_play_override_find(reference);
     LDKScriptInstance *instance = NULL;
-    if (snapshot) instance = ldk_script_instance_create(snapshot, &result);
+    if (snapshot) instance = s_instance_create(snapshot, &result, i);
     else
     {
       LDKScript *script = calloc(1, sizeof(*script));
       if (!script) { s_error(&result, "Cannot allocate scene script."); goto failed; }
       if (ldk_script_load(reference, script, &result))
-        instance = ldk_script_instance_create(script, &result);
+        instance = s_instance_create(script, &result, i);
       ldk_script_clear(script);
       free(script);
     }

@@ -5,6 +5,7 @@
 #include "../ldk_editor_entity_ops.h"
 #include "../file_explorer/ldk_editor_file_explorer.h"
 #include "../ldk_editor_hierarchy_viewer.h"
+#include "../schematics/ldk_editor_schematics.h"
 #include "../scene/ldk_editor_scene_catalog.h"
 #include "../ldk_editor_settings.h"
 #include "../ldk_editor_terrain.h"
@@ -258,6 +259,7 @@ typedef enum LDKEditorInspectorSelectionKind
   LDK_EDITOR_INSPECTOR_SELECTION_SYSTEM,
   LDK_EDITOR_INSPECTOR_SELECTION_SCENE,
   LDK_EDITOR_INSPECTOR_SELECTION_MATERIAL,
+  LDK_EDITOR_INSPECTOR_SELECTION_SCRIPT,
 } LDKEditorInspectorSelectionKind;
 
 typedef struct LDKEditorInspectorSelection
@@ -557,6 +559,11 @@ static void s_editor_inspector_selection_sync(LDKEditorContext *editor)
     selection.owner = ((u64)editor->selected_material_asset.h.version << 32) |
         editor->selected_material_asset.h.index;
   }
+
+  if (selection.kind != LDK_EDITOR_INSPECTOR_SELECTION_NONE)
+    editor->selected_script = (LDKAssetPath){0};
+  else if (editor->selected_script.length)
+    selection.kind = LDK_EDITOR_INSPECTOR_SELECTION_SCRIPT;
 
   /* A new hierarchy selection supersedes File Explorer's material Inspector. */
   if (selection.kind != LDK_EDITOR_INSPECTOR_SELECTION_MATERIAL &&
@@ -1397,6 +1404,16 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
   s_editor_inspector_folds_toolbar_draw(editor);
   ecs = ldk_module_get(LDK_MODULE_ECS);
   game = ldk_game_get();
+
+  if (editor->selected_script.length)
+  {
+    scroll = s_editor_inspector_scroll_begin(ui, scroll);
+    bool found = ldki_editor_schematics_scene_inspect(editor, editor->selected_script.buf);
+    ldk_ui_end_scrollview(ui);
+    s_editor_inspector_column_update(editor);
+    if (found) return;
+    editor->selected_script = (LDKAssetPath){0};
+  }
 
   if (editor->scene_properties_selected)
   {

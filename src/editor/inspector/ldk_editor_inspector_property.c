@@ -5,6 +5,7 @@
 #include "../ldk_editor_console.h"
 #include "../ldk_editor_entity_ops.h"
 #include "../ldk_editor_hierarchy_viewer.h"
+#include "../scene/ldk_editor_scene_ops.h"
 #include "../ldk_editor_terrain.h"
 #include <ldk_property.h>
 #include <component/ldk_post_processing.h>
@@ -989,6 +990,27 @@ void ldki_editor_inspector_field_draw(
       field->type == LDK_FIELD_U32 &&
       field->offset == offsetof(LDKMeshSource, mesh_index))
   {
+    ldk_ui_pop_id(ui);
+    return;
+  }
+
+  if (field->type == LDK_FIELD_ENTITY)
+  {
+    LDKEntity next = *(LDKEntity *)field_value;
+    ldki_editor_inspector_row_begin(editor, display_name);
+    if (ldki_editor_entity_reference_field(editor, &next, readonly, true))
+    {
+      bool changed = true;
+      if (component_type)
+      {
+        LDKPropertyValue value = {.type = LDK_FIELD_ENTITY, .handle = next};
+        changed = ldk_property_set(entity, component_type, field->name, &value);
+      }
+      else memcpy(field_value, &next, sizeof(next));
+      if (changed && editor->editor_state == LDK_EDITOR_STATE_STOPED)
+        ldki_editor_scene_dirty_set(editor, true);
+    }
+    ldk_ui_end_horizontal(ui);
     ldk_ui_pop_id(ui);
     return;
   }

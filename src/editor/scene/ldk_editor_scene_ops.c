@@ -34,6 +34,7 @@ static void s_editor_scene_selection_clear(LDKEditorContext *editor)
 
   editor->selected_entity = x_handle_null();
   editor->selected_system_id = 0;
+  editor->selected_script = (LDKAssetPath){0};
   if (editor->hierarchy_expanded_entities != NULL)
   {
     x_array_clear(editor->hierarchy_expanded_entities);

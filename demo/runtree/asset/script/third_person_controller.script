@@ -1,0 +1,917 @@
+script:
+  version: 10
+  editor_next_id: 1091
+  variables:
+    - id: 300
+      type: 4
+      name: "Orbit (Yaw, Pitch)"
+      initial: 0.00000000, -0.261799395
+    - id: 301
+      type: 4
+      name: "Look Delta"
+      initial: 0.00000000, 0.00000000
+    - id: 302
+      type: 3
+      name: "Move Speed"
+      initial: 4.00000000
+    - id: 303
+      type: 3
+      name: "Turn Response"
+      initial: 12.0000000
+    - id: 1082
+      type: 10
+      name: "Camera Entity"
+      initial: ""
+    - id: 1086
+      type: 10
+      name: "Player"
+      initial: ""
+  editor_groups:
+    - id: 200
+      folded: 0
+      title: "01 - Input mappings"
+      description: "Configure actions once at Scene.Start. Mouse uses radians/pixel; stick uses radians/second."
+    - id: 201
+      folded: 0
+      title: "02 - Update and look input"
+      description: "Read the stick each frame. Add mouse delta only while the game owns capture. Capture changes at the end of Update."
+    - id: 202
+      folded: 0
+      title: "03 - Camera orbit"
+      description: "Yaw wraps at 2 pi; pitch is limited to -70 to +50 degrees. Spring Arm applies the orbit in POST_UPDATE."
+    - id: 203
+      folded: 0
+      title: "04 - Camera relative movement"
+      description: "Rotate XZ input by orbit yaw. Move Speed is in world units/second; preserve the Y coordinate. Skip idle movement."
+    - id: 204
+      folded: 0
+      title: "05 - Character facing"
+      description: "Turn toward movement. Slerp response is clamped rate * dt. No rotation when idle. Assumes player model faces -Z."
+    - id: 205
+      folded: 0
+      title: "06 - Mouse capture"
+      description: "Click inside Game View to capture. Escape releases; focus loss, pause and Stop also release in engine."
+  nodes:
+    - id: 1
+      kind: "OnEvent"
+      x: 159.705978
+      y: -360.845215
+      editor_group: 200
+      function: "Scene.Start"
+      signature: 3785029463
+    - id: 2
+      kind: "Sequence"
+      x: 164.015060
+      y: -204.988342
+      editor_group: 200
+      sequence_count: 3
+    - id: 3
+      kind: "Function"
+      x: 679.705872
+      y: -360.845215
+      editor_group: 200
+      function: "ldk_script_input_action_define_axis2d"
+      signature: 2446406243
+      input_1: false
+      input_string: "TPC.Move"
+    - id: 4
+      kind: "Function"
+      x: 679.705872
+      y: -190.845169
+      editor_group: 200
+      function: "ldk_script_input_action_bind_key"
+      signature: 1548891487
+      input_1: "LDK_KEYCODE_W"
+      input_2: 0.00000000, 1.00000000
+      input_string: "TPC.Move"
+    - id: 5
+      kind: "Function"
+      x: 679.705872
+      y: -0.845129251
+      editor_group: 200
+      function: "ldk_script_input_action_bind_key"
+      signature: 1548891487
+      input_1: "LDK_KEYCODE_S"
+      input_2: 0.00000000, -1.00000000
+      input_string: "TPC.Move"
+    - id: 6
+      kind: "Function"
+      x: 679.705872
+      y: 189.154770
+      editor_group: 200
+      function: "ldk_script_input_action_bind_key"
+      signature: 1548891487
+      input_1: "LDK_KEYCODE_A"
+      input_2: -1.00000000, 0.00000000
+      input_string: "TPC.Move"
+    - id: 7
+      kind: "Function"
+      x: 679.705872
+      y: 379.154877
+      editor_group: 200
+      function: "ldk_script_input_action_bind_key"
+      signature: 1548891487
+      input_1: "LDK_KEYCODE_D"
+      input_2: 1.00000000, 0.00000000
+      input_string: "TPC.Move"
+    - id: 8
+      kind: "Function"
+      x: 679.705872
+      y: 589.155151
+      editor_group: 200
+      function: "ldk_script_input_action_bind_joystick_stick"
+      signature: 207300345
+      input_1: 0
+      input_2: false
+      input_3: 1.00000000, 1.00000000
+      input_4: 0.200000003
+      input_string: "TPC.Move"
+    - id: 9
+      kind: "Function"
+      x: 1219.33008
+      y: -359.762909
+      editor_group: 200
+      function: "ldk_script_input_action_define_axis2d"
+      signature: 2446406243
+      input_1: true
+      input_string: "TPC.LookMouse"
+    - id: 10
+      kind: "Function"
+      x: 1219.32764
+      y: -184.915573
+      editor_group: 200
+      function: "ldk_script_input_action_bind_mouse_delta"
+      signature: 3439268734
+      input_1: -0.00200000009, -0.00200000009
+      input_string: "TPC.LookMouse"
+    - id: 11
+      kind: "Function"
+      x: 1742.71582
+      y: -359.762909
+      editor_group: 200
+      function: "ldk_script_input_action_define_axis2d"
+      signature: 2446406243
+      input_1: true
+      input_string: "TPC.LookStick"
+    - id: 12
+      kind: "Function"
+      x: 1750.29077
+      y: -185.997925
+      editor_group: 200
+      function: "ldk_script_input_action_bind_joystick_stick"
+      signature: 207300345
+      input_1: 0
+      input_2: true
+      input_3: -2.00000000, 2.00000000
+      input_4: 0.200000003
+      input_string: "TPC.LookStick"
+    - id: 13
+      kind: "OnEvent"
+      x: 4074.20337
+      y: -350.135620
+      editor_group: 201
+      function: "Scene.Update"
+      signature: 249121864
+    - id: 14
+      kind: "Sequence"
+      x: 4065.68457
+      y: -157.131302
+      editor_group: 201
+      sequence_count: 4
+    - id: 15
+      kind: "Function"
+      x: 3575.03662
+      y: 31.4787464
+      editor_group: 201
+      function: "ldk_input_action_axis2d_get"
+      signature: 2733411976
+      input_string: "TPC.LookStick"
+    - id: 16
+      kind: "SetVariable"
+      x: 3580.07837
+      y: 167.477112
+      editor_group: 201
+      variable: 301
+      variable_type: 4
+    - id: 17
+      kind: "Function"
+      x: 3577.60571
+      y: 325.560944
+      editor_group: 201
+      function: "ldk_input_mouse_capture_is_active"
+      signature: 3283729410
+    - id: 18
+      kind: "Branch"
+      x: 3567.95874
+      y: 463.611450
+      editor_group: 201
+    - id: 19
+      kind: "Function"
+      x: 3542.49878
+      y: 651.514526
+      editor_group: 201
+      function: "ldk_input_action_axis2d_get"
+      signature: 2733411976
+      input_string: "TPC.LookMouse"
+    - id: 20
+      kind: "GetVariable"
+      x: 5026.89014
+      y: 545.227417
+      editor_group: 201
+      variable: 301
+      variable_type: 4
+    - id: 21
+      kind: "Function"
+      x: 5041.87305
+      y: 680.033691
+      editor_group: 201
+      function: "vec2_add"
+      signature: 2757883149
+    - id: 22
+      kind: "SetVariable"
+      x: 3551.03516
+      y: 858.831055
+      editor_group: 201
+      variable: 301
+      variable_type: 4
+    - id: 23
+      kind: "GetVariable"
+      x: 576.008728
+      y: 2290.23267
+      editor_group: 202
+      variable: 300
+      variable_type: 4
+    - id: 24
+      kind: "GetVariable"
+      x: 576.008728
+      y: 2415.23267
+      editor_group: 202
+      variable: 301
+      variable_type: 4
+    - id: 25
+      kind: "Function"
+      x: 932.008362
+      y: 2342.73267
+      editor_group: 202
+      function: "vec2_add"
+      signature: 2757883149
+      split_32: 1
+    - id: 26
+      kind: "Modulo"
+      x: 1416.55762
+      y: 2241.96753
+      editor_group: 202
+      input_1: 6.28318548
+    - id: 27
+      kind: "Function"
+      x: 1428.00879
+      y: 2417.73267
+      editor_group: 202
+      function: "float_clamp"
+      signature: 1238704497
+      input_1: -1.22173047
+      input_2: 0.872664630
+    - id: 28
+      kind: "SetVariable"
+      x: 1821.07324
+      y: 1976.67358
+      editor_group: 202
+      variable: 300
+      variable_type: 4
+      split_3: 1
+      input_0: 0.00000000, 0.00000000
+    - id: 30
+      kind: "Function"
+      x: 2844.96631
+      y: 2001.01111
+      editor_group: 202
+      function: "ldk_spring_arm_set_orbit"
+      signature: 705990975
+    - id: 31
+      kind: "GetVariable"
+      x: 2264.23755
+      y: 2187.45581
+      editor_group: 202
+      variable: 300
+      variable_type: 4
+      split_5: 1
+    - id: 32
+      kind: "Function"
+      x: 5431.59863
+      y: 1756.57056
+      editor_group: 203
+      function: "ldk_input_action_axis2d_get"
+      signature: 2733411976
+      split_32: 1
+      input_string: "TPC.Move"
+    - id: 33
+      kind: "Negate"
+      x: 6537.55664
+      y: 2113.36011
+      editor_group: 203
+    - id: 34
+      kind: "GetVariable"
+      x: 6548.92139
+      y: 1543.83020
+      editor_group: 203
+      variable: 300
+      variable_type: 4
+      split_5: 1
+    - id: 35
+      kind: "Function"
+      x: 6317.47070
+      y: 1709.53235
+      editor_group: 203
+      function: "quat_axis_angle"
+      signature: 665036573
+      input_0: 0.00000000, 1.00000000, 0.00000000
+    - id: 36
+      kind: "Function"
+      x: 6910.54883
+      y: 1900.95361
+      editor_group: 203
+      function: "quat_mul_vec3"
+      signature: 4098947776
+      split_17: 1
+      input_1: 0.00000000, 0.00000000, 0.00000000
+    - id: 37
+      kind: "Function"
+      x: 4286.39307
+      y: 1966.29016
+      editor_group: 203
+      function: "vec3_len2"
+      signature: 3286628851
+    - id: 38
+      kind: "FloatGreater"
+      x: 4947.08057
+      y: 1946.42542
+      editor_group: 203
+      input_1: 9.99999997e-07
+    - id: 39
+      kind: "Branch"
+      x: 5452.58447
+      y: 1955.75720
+      editor_group: 203
+    - id: 40
+      kind: "Function"
+      x: 5439.94775
+      y: 2142.99512
+      editor_group: 203
+      function: "ldk_script_entity_reference_resolve"
+      signature: 232606551
+      input_string: "Player"
+    - id: 41
+      kind: "Function"
+      x: 5427.43506
+      y: 2310.04517
+      editor_group: 203
+      function: "ldk_script_world_position_get"
+      signature: 1807072895
+    - id: 42
+      kind: "Branch"
+      x: 5424.92432
+      y: 2745.36865
+      editor_group: 203
+    - id: 43
+      kind: "GetVariable"
+      x: 7951.64941
+      y: 2090.50537
+      editor_group: 203
+      variable: 302
+      variable_type: 3
+    - id: 44
+      kind: "Multiply"
+      x: 7898.91650
+      y: 2214.44067
+      editor_group: 203
+    - id: 45
+      kind: "Function"
+      x: 7704.32129
+      y: 2375.72168
+      editor_group: 203
+      function: "vec3_mul"
+      signature: 3899542388
+    - id: 46
+      kind: "Function"
+      x: 7769.63525
+      y: 2553.43652
+      editor_group: 203
+      function: "vec3_add"
+      signature: 988223741
+    - id: 47
+      kind: "Function"
+      x: 5415.89307
+      y: 3071.74414
+      editor_group: 203
+      function: "ldk_script_world_position_set"
+      signature: 1558343813
+    - id: 48
+      kind: "Function"
+      x: 5534.84766
+      y: 3507.76880
+      editor_group: 204
+      function: "ldk_script_world_rotation_get"
+      signature: 3044037
+    - id: 49
+      kind: "Branch"
+      x: 5539.40332
+      y: 3661.62939
+      editor_group: 204
+    - id: 50
+      kind: "Function"
+      x: 5547.24268
+      y: 3986.32935
+      editor_group: 204
+      function: "quat_from_to"
+      signature: 2003336858
+      input_0: 0.00000000, 0.00000000, -1.00000000
+    - id: 51
+      kind: "GetVariable"
+      x: 6060.64111
+      y: 4406.11816
+      editor_group: 204
+      variable: 303
+      variable_type: 3
+    - id: 52
+      kind: "Multiply"
+      x: 6063.69678
+      y: 4257.64111
+      editor_group: 204
+    - id: 53
+      kind: "Function"
+      x: 6056.91455
+      y: 4112.42090
+      editor_group: 204
+      function: "float_clamp"
+      signature: 1238704497
+      input_1: 0.00000000
+      input_2: 1.00000000
+    - id: 54
+      kind: "Function"
+      x: 6385.83887
+      y: 3578.33325
+      editor_group: 204
+      function: "quat_slerp"
+      signature: 463442568
+    - id: 55
+      kind: "Function"
+      x: 5546.62842
+      y: 3831.65161
+      editor_group: 204
+      function: "ldk_script_world_rotation_set"
+      signature: 2520658543
+    - id: 56
+      kind: "Function"
+      x: 6087.63721
+      y: 580.187500
+      editor_group: 205
+      function: "ldk_script_key_down"
+      signature: 2969272597
+      input_string: "LDK_KEYCODE_ESCAPE"
+    - id: 57
+      kind: "Branch"
+      x: 6092.26074
+      y: 711.843628
+      editor_group: 205
+    - id: 58
+      kind: "Function"
+      x: 6091.87207
+      y: 845.635010
+      editor_group: 205
+      function: "ldk_input_mouse_capture_set"
+      signature: 1229321907
+      input_0: false
+    - id: 59
+      kind: "Function"
+      x: 6540.21387
+      y: 851.390625
+      editor_group: 205
+      function: "ldk_script_mouse_down"
+      signature: 203883110
+      input_string: "LDK_MOUSE_BUTTON_LEFT"
+    - id: 60
+      kind: "Branch"
+      x: 6541.05176
+      y: 990.655457
+      editor_group: 205
+    - id: 61
+      kind: "Function"
+      x: 6541.17334
+      y: 1127.12463
+      editor_group: 205
+      function: "ldk_input_mouse_capture_set"
+      signature: 1229321907
+      input_0: true
+    - id: 1083
+      kind: "GetVariable"
+      x: 2253.16284
+      y: 2064.09302
+      variable: 1082
+      variable_type: 10
+    - id: 1087
+      kind: "GetVariable"
+      x: 3495.88818
+      y: 3178.36353
+      variable: 1086
+      variable_type: 10
+  links:
+    - id: 1000
+      from_node: 1
+      from_pin: 2
+      to_node: 2
+      to_pin: 1
+    - id: 1001
+      from_node: 2
+      from_pin: 128
+      to_node: 3
+      to_pin: 1
+    - id: 1002
+      from_node: 3
+      from_pin: 2
+      to_node: 4
+      to_pin: 1
+    - id: 1003
+      from_node: 4
+      from_pin: 2
+      to_node: 5
+      to_pin: 1
+    - id: 1004
+      from_node: 5
+      from_pin: 2
+      to_node: 6
+      to_pin: 1
+    - id: 1005
+      from_node: 6
+      from_pin: 2
+      to_node: 7
+      to_pin: 1
+    - id: 1006
+      from_node: 7
+      from_pin: 2
+      to_node: 8
+      to_pin: 1
+    - id: 1007
+      from_node: 2
+      from_pin: 129
+      to_node: 9
+      to_pin: 1
+    - id: 1008
+      from_node: 9
+      from_pin: 2
+      to_node: 10
+      to_pin: 1
+    - id: 1009
+      from_node: 2
+      from_pin: 130
+      to_node: 11
+      to_pin: 1
+    - id: 1010
+      from_node: 11
+      from_pin: 2
+      to_node: 12
+      to_pin: 1
+    - id: 1011
+      from_node: 13
+      from_pin: 2
+      to_node: 14
+      to_pin: 1
+    - id: 1012
+      from_node: 14
+      from_pin: 128
+      to_node: 15
+      to_pin: 1
+    - id: 1013
+      from_node: 15
+      from_pin: 2
+      to_node: 16
+      to_pin: 1
+    - id: 1014
+      from_node: 15
+      from_pin: 32
+      to_node: 16
+      to_pin: 3
+    - id: 1015
+      from_node: 16
+      from_pin: 2
+      to_node: 17
+      to_pin: 1
+    - id: 1016
+      from_node: 17
+      from_pin: 2
+      to_node: 18
+      to_pin: 1
+    - id: 1017
+      from_node: 17
+      from_pin: 32
+      to_node: 18
+      to_pin: 3
+    - id: 1018
+      from_node: 18
+      from_pin: 2
+      to_node: 19
+      to_pin: 1
+    - id: 1019
+      from_node: 20
+      from_pin: 5
+      to_node: 21
+      to_pin: 16
+    - id: 1020
+      from_node: 19
+      from_pin: 32
+      to_node: 21
+      to_pin: 17
+    - id: 1021
+      from_node: 19
+      from_pin: 2
+      to_node: 22
+      to_pin: 1
+    - id: 1022
+      from_node: 21
+      from_pin: 32
+      to_node: 22
+      to_pin: 3
+    - id: 1023
+      from_node: 23
+      from_pin: 5
+      to_node: 25
+      to_pin: 16
+    - id: 1024
+      from_node: 24
+      from_pin: 5
+      to_node: 25
+      to_pin: 17
+    - id: 1025
+      from_node: 25
+      from_pin: 288
+      to_node: 26
+      to_pin: 3
+    - id: 1026
+      from_node: 25
+      from_pin: 544
+      to_node: 27
+      to_pin: 16
+    - id: 1027
+      from_node: 14
+      from_pin: 129
+      to_node: 28
+      to_pin: 1
+    - id: 1028
+      from_node: 26
+      from_pin: 5
+      to_node: 28
+      to_pin: 259
+    - id: 1029
+      from_node: 27
+      from_pin: 32
+      to_node: 28
+      to_pin: 515
+    - id: 1033
+      from_node: 31
+      from_pin: 261
+      to_node: 30
+      to_pin: 17
+    - id: 1034
+      from_node: 31
+      from_pin: 517
+      to_node: 30
+      to_pin: 18
+    - id: 1035
+      from_node: 14
+      from_pin: 130
+      to_node: 32
+      to_pin: 1
+    - id: 1036
+      from_node: 32
+      from_pin: 544
+      to_node: 33
+      to_pin: 3
+    - id: 1037
+      from_node: 34
+      from_pin: 261
+      to_node: 35
+      to_pin: 17
+    - id: 1038
+      from_node: 35
+      from_pin: 32
+      to_node: 36
+      to_pin: 16
+    - id: 1039
+      from_node: 32
+      from_pin: 288
+      to_node: 36
+      to_pin: 273
+    - id: 1040
+      from_node: 33
+      from_pin: 5
+      to_node: 36
+      to_pin: 785
+    - id: 1041
+      from_node: 36
+      from_pin: 32
+      to_node: 37
+      to_pin: 16
+    - id: 1042
+      from_node: 37
+      from_pin: 32
+      to_node: 38
+      to_pin: 3
+    - id: 1043
+      from_node: 32
+      from_pin: 2
+      to_node: 39
+      to_pin: 1
+    - id: 1044
+      from_node: 38
+      from_pin: 5
+      to_node: 39
+      to_pin: 3
+    - id: 1045
+      from_node: 39
+      from_pin: 2
+      to_node: 40
+      to_pin: 1
+    - id: 1046
+      from_node: 40
+      from_pin: 2
+      to_node: 41
+      to_pin: 1
+    - id: 1048
+      from_node: 41
+      from_pin: 2
+      to_node: 42
+      to_pin: 1
+    - id: 1049
+      from_node: 41
+      from_pin: 32
+      to_node: 42
+      to_pin: 3
+    - id: 1050
+      from_node: 43
+      from_pin: 5
+      to_node: 44
+      to_pin: 3
+    - id: 1051
+      from_node: 13
+      from_pin: 96
+      to_node: 44
+      to_pin: 4
+    - id: 1052
+      from_node: 36
+      from_pin: 32
+      to_node: 45
+      to_pin: 16
+    - id: 1053
+      from_node: 44
+      from_pin: 5
+      to_node: 45
+      to_pin: 17
+    - id: 1054
+      from_node: 41
+      from_pin: 33
+      to_node: 46
+      to_pin: 16
+    - id: 1055
+      from_node: 45
+      from_pin: 32
+      to_node: 46
+      to_pin: 17
+    - id: 1056
+      from_node: 42
+      from_pin: 2
+      to_node: 47
+      to_pin: 1
+    - id: 1059
+      from_node: 47
+      from_pin: 2
+      to_node: 48
+      to_pin: 1
+    - id: 1061
+      from_node: 48
+      from_pin: 2
+      to_node: 49
+      to_pin: 1
+    - id: 1062
+      from_node: 48
+      from_pin: 32
+      to_node: 49
+      to_pin: 3
+    - id: 1063
+      from_node: 36
+      from_pin: 32
+      to_node: 50
+      to_pin: 17
+    - id: 1064
+      from_node: 51
+      from_pin: 5
+      to_node: 52
+      to_pin: 3
+    - id: 1065
+      from_node: 13
+      from_pin: 96
+      to_node: 52
+      to_pin: 4
+    - id: 1066
+      from_node: 52
+      from_pin: 5
+      to_node: 53
+      to_pin: 16
+    - id: 1067
+      from_node: 48
+      from_pin: 33
+      to_node: 54
+      to_pin: 16
+    - id: 1068
+      from_node: 50
+      from_pin: 32
+      to_node: 54
+      to_pin: 17
+    - id: 1069
+      from_node: 53
+      from_pin: 32
+      to_node: 54
+      to_pin: 18
+    - id: 1070
+      from_node: 49
+      from_pin: 2
+      to_node: 55
+      to_pin: 1
+    - id: 1072
+      from_node: 54
+      from_pin: 32
+      to_node: 55
+      to_pin: 17
+    - id: 1073
+      from_node: 14
+      from_pin: 131
+      to_node: 56
+      to_pin: 1
+    - id: 1074
+      from_node: 56
+      from_pin: 2
+      to_node: 57
+      to_pin: 1
+    - id: 1075
+      from_node: 56
+      from_pin: 32
+      to_node: 57
+      to_pin: 3
+    - id: 1076
+      from_node: 57
+      from_pin: 2
+      to_node: 58
+      to_pin: 1
+    - id: 1077
+      from_node: 57
+      from_pin: 8
+      to_node: 59
+      to_pin: 1
+    - id: 1078
+      from_node: 59
+      from_pin: 2
+      to_node: 60
+      to_pin: 1
+    - id: 1079
+      from_node: 59
+      from_pin: 32
+      to_node: 60
+      to_pin: 3
+    - id: 1080
+      from_node: 60
+      from_pin: 2
+      to_node: 61
+      to_pin: 1
+    - id: 1081
+      from_node: 46
+      from_pin: 32
+      to_node: 47
+      to_pin: 17
+    - id: 1084
+      from_node: 28
+      from_pin: 2
+      to_node: 30
+      to_pin: 1
+    - id: 1085
+      from_node: 1083
+      from_pin: 5
+      to_node: 30
+      to_pin: 16
+    - id: 1088
+      from_node: 1087
+      from_pin: 5
+      to_node: 41
+      to_pin: 16
+    - id: 1089
+      from_node: 1087
+      from_pin: 5
+      to_node: 47
+      to_pin: 16
+    - id: 1090
+      from_node: 1087
+      from_pin: 5
+      to_node: 48
+      to_pin: 16
+    - id: 1091
+      from_node: 1087
+      from_pin: 5
+      to_node: 55
+      to_pin: 16

@@ -195,6 +195,7 @@ e9a49bdec7df454f9761473ebe4c74e9=scene/island_test.scene
 ea497dd6b4bb4de3ad7fa0be94677664=assets/skybox/sky_04/pz.png
 ebdef13e91a94ca7bf7c6e4ef0b8bf95=asset/material/tftf_projectile.material
 ed220ecc762e43d296e6a506413b2c8e=assets/skybox/sky_08/nx.png
+eedaa249fcc94033901c2848d35e3bef=asset/script/third_person_controller.script
 f5c91afbf4f847768f8d183e3133e948=assets/skybox/sky_05/py.png
 f5d2f0c7dc3045d396fc5031693b3d6a=assets/skybox/sky_04/nx.png
 f94a90ad3bae4946b415b60418a6334f=assets/skybox/sky_02/nx.png

@@ -1,4 +1,5 @@
 #include <ldk_scene.h>
+#include <ldk_script.h>
 #include <stdx/stdx_array.h>
 #include "ldk_scene_internal.h"
 #include "ldk_value_serialization.h"
@@ -91,7 +92,9 @@ static bool s_scene_entity_is_editor_only(LDKEntity entity)
 static LDKSceneDiagnosticFn s_scene_diagnostic_handler;
 static void *s_scene_diagnostic_user;
 static LDKSceneProperties s_scene_properties = {
-    0xc4dcffffu, 0x786c60ffu, 0.3f, false, 0xb0c4d8ffu, 0.01f, 10.0f, 0, {{0}}, {0}, 1.0f};
+    .ambient_sky_color = 0xc4dcffffu, .ambient_ground_color = 0x786c60ffu,
+    .ambient_intensity = 0.3f, .fog_color = 0xb0c4d8ffu, .fog_density = 0.01f,
+    .fog_start = 10.0f, .environment_intensity = 1.0f};
 
 void ldk_scene_diagnostic_handler_set(
     LDKSceneDiagnosticFn handler, void *user)
@@ -118,11 +121,28 @@ void ldk_scene_properties_defaults(LDKSceneProperties *properties)
   properties->fog_start = 10.0f;
   properties->script_count = 0;
   memset(properties->scripts, 0, sizeof(properties->scripts));
+  properties->script_value_count = 0;
+  memset(properties->script_values, 0, sizeof(properties->script_values));
 }
 
 const LDKSceneProperties *ldk_scene_properties_get(void)
 {
   return &s_scene_properties;
+}
+
+static bool s_scene_script_value_valid(const LDKSceneScriptValue *value, u32 count)
+{
+  if (!value || value->script_index >= count || !value->variable_id ||
+      !memchr(value->value, 0, sizeof(value->value))) return false;
+  if (value->type == LDK_FIELD_ENTITY) return !value->value[0];
+  LDKFunctionValue parsed;
+  if (ldk_script_type_is_asset(value->type))
+  {
+    LDKAssetPath path;
+    return !value->value[0] || ldk_asset_path_set(&path, value->value);
+  }
+  return ldk_script_literal_default(value->type) &&
+      ldk_script_literal_parse(value->type, value->value, &parsed);
 }
 
 bool ldk_scene_properties_set(const LDKSceneProperties *properties)
@@ -160,7 +180,75 @@ bool ldk_scene_properties_set(const LDKSceneProperties *properties)
     for (u32 j = 0; j < i; ++j)
       if (!strcmp(normalized.scripts[j].buf, normalized.scripts[i].buf)) return false;
   }
+  if (properties->script_value_count > LDK_SCENE_SCRIPT_VALUE_CAPACITY) return false;
+  for (u32 i = 0; i < properties->script_value_count; ++i)
+  {
+    const LDKSceneScriptValue *v = &properties->script_values[i];
+    if (!s_scene_script_value_valid(v, properties->script_count)) return false;
+    for (u32 j = 0; j < i; ++j)
+      if (properties->script_values[j].script_index == v->script_index &&
+          properties->script_values[j].variable_id == v->variable_id) return false;
+  }
   s_scene_properties = normalized;
+  return true;
+}
+
+const LDKSceneScriptValue *ldk_scene_script_value_get(u32 script_index, u32 variable_id)
+{
+  for (u32 i = 0; i < s_scene_properties.script_value_count; ++i)
+  {
+    const LDKSceneScriptValue *v = &s_scene_properties.script_values[i];
+    if (v->script_index == script_index && v->variable_id == variable_id) return v;
+  }
+  return NULL;
+}
+
+bool ldk_scene_script_value_set(const LDKSceneScriptValue *value)
+{
+  if (!s_scene_script_value_valid(value, s_scene_properties.script_count)) return false;
+  if (value->type == LDK_FIELD_ENTITY && !x_handle_is_null(value->entity) &&
+      !ldk_ecs_entity_is_alive(value->entity)) return false;
+  LDKSceneScriptValue copy = *value;
+  const LDKSceneScriptValue *old = ldk_scene_script_value_get(copy.script_index, copy.variable_id);
+  if (old)
+  {
+    s_scene_properties.script_values[old - s_scene_properties.script_values] = copy;
+    return true;
+  }
+  if (s_scene_properties.script_value_count >= LDK_SCENE_SCRIPT_VALUE_CAPACITY) return false;
+  s_scene_properties.script_values[s_scene_properties.script_value_count++] = copy;
+  return true;
+}
+
+bool ldk_scene_script_value_remove(u32 script_index, u32 variable_id)
+{
+  const LDKSceneScriptValue *v = ldk_scene_script_value_get(script_index, variable_id);
+  if (!v) return false;
+  u32 i = (u32)(v - s_scene_properties.script_values);
+  --s_scene_properties.script_value_count;
+  memmove(&s_scene_properties.script_values[i], &s_scene_properties.script_values[i + 1u],
+      (s_scene_properties.script_value_count - i) * sizeof(*v));
+  return true;
+}
+
+bool ldk_scene_script_remove(u32 script_index)
+{
+  if (script_index >= s_scene_properties.script_count) return false;
+  for (u32 i = 0; i < s_scene_properties.script_value_count;)
+  {
+    LDKSceneScriptValue *v = &s_scene_properties.script_values[i];
+    if (v->script_index == script_index)
+    {
+      ldk_scene_script_value_remove(script_index, v->variable_id);
+      continue;
+    }
+    if (v->script_index > script_index) --v->script_index;
+    ++i;
+  }
+  --s_scene_properties.script_count;
+  memmove(&s_scene_properties.scripts[script_index], &s_scene_properties.scripts[script_index + 1u],
+      (s_scene_properties.script_count - script_index) * sizeof(LDKAssetPath));
+  s_scene_properties.scripts[s_scene_properties.script_count] = (LDKAssetPath){0};
   return true;
 }
 
@@ -888,6 +976,49 @@ static bool s_read_scene_entity_reference(
   }
 
   return s_map_find_entity_by_id(map, scene_id, out_entity);
+}
+
+static bool s_read_scene_script_values(const TMLDocument *doc, const TMLNode *scene,
+    const LDKSceneEntityMap *map, LDKSceneProperties *properties, LDKSceneResult *result)
+{
+  const TMLNode *node = s_node_find_child(doc, scene, "properties");
+  const TMLNode *scripts = node ? s_node_find_child(doc, node, "scripts") : NULL;
+  if (!scripts) return true;
+  for (u32 i = 0; i < scripts->child_count; ++i)
+  {
+    const TMLNode *item = tml_node_child_at(doc, scripts, i);
+    const TMLNode *values = item ? s_node_find_child(doc, item, "variables") : NULL;
+    if (!values) continue;
+    for (u32 j = 0; j < values->child_count; ++j)
+    {
+      const TMLNode *entry = tml_node_child_at(doc, values, j);
+      LDKSceneScriptValue v = {.script_index = i, .entity = x_handle_null()};
+      if (!entry || properties->script_value_count >= LDK_SCENE_SCRIPT_VALUE_CAPACITY ||
+          !s_node_get_u32(doc, entry, "id", &v.variable_id) ||
+          !s_node_get_u32(doc, entry, "type", &v.type)) goto invalid;
+      if (v.type == LDK_FIELD_ENTITY)
+      {
+        const TMLEntry *ref = s_node_find_entry(doc, entry, "entity");
+        if (!s_read_scene_entity_reference(map, ref, &v.entity)) goto invalid;
+      }
+      else
+      {
+        TMLString text;
+        if (!tml_node_get_string(doc, entry, "value", &text) ||
+            text.size >= sizeof(v.value) || memchr(text.data, 0, text.size)) goto invalid;
+        memcpy(v.value, text.data, text.size);
+      }
+      if (!s_scene_script_value_valid(&v, properties->script_count)) goto invalid;
+      for (u32 k = 0; k < properties->script_value_count; ++k)
+        if (properties->script_values[k].script_index == i &&
+            properties->script_values[k].variable_id == v.variable_id) goto invalid;
+      properties->script_values[properties->script_value_count++] = v;
+    }
+  }
+  return true;
+invalid:
+  s_result_error(result, "invalid scene script variable override");
+  return false;
 }
 
 static void s_result_error_format(LDKSceneResult *result,
@@ -2893,7 +3024,8 @@ static bool s_scene_from_tml(const char *source,
     goto cleanup;
   }
 
-  if (!s_resolve_parent_links(&map, &parents, result))
+  if (!s_resolve_parent_links(&map, &parents, result) ||
+      !s_read_scene_script_values(doc, scene_node, &map, &loaded_properties, result))
   {
     goto cleanup;
   }
@@ -4131,6 +4263,45 @@ static bool s_write_systems(LDKSceneSaveContext *context,
   return true;
 }
 
+static void s_write_scene_scripts(XStrBuilder *out,
+    const LDKSceneProperties *properties, const LDKSceneEntityMap *map)
+{
+  if (properties->script_count)
+  {
+    x_strbuilder_append(out, "    scripts:\n");
+    for (u32 i = 0; i < properties->script_count; ++i)
+    {
+      x_strbuilder_append(out, "      - path: ");
+      s_append_asset_reference(out, properties->scripts[i].buf);
+      x_strbuilder_append(out, "\n");
+      bool header = false;
+      for (u32 j = 0; j < properties->script_value_count; ++j)
+      {
+        const LDKSceneScriptValue *v = &properties->script_values[j];
+        if (v->script_index != i) continue;
+        if (!header) { x_strbuilder_append(out, "        variables:\n"); header = true; }
+        x_strbuilder_append_format(out, "          - id: %u\n            type: %u\n",
+            v->variable_id, v->type);
+        if (v->type == LDK_FIELD_ENTITY)
+        {
+          x_strbuilder_append(out, "            entity: ");
+          /* Deleted or excluded entities become explicit null, never a name lookup. */
+          if (!s_write_scene_entity_reference(out, map, v->entity))
+            x_strbuilder_append_format(out, "%d", LDK_SCENE_NULL_ENTITY_ID);
+        }
+        else
+        {
+          x_strbuilder_append(out, "            value: ");
+          if (ldk_script_type_is_asset(v->type) && v->value[0])
+            s_append_asset_reference(out, v->value);
+          else ldki_tml_write_string(out, v->value);
+        }
+        x_strbuilder_append(out, "\n");
+      }
+    }
+  }
+}
+
 static bool s_scene_to_tml(XStrBuilder *out,
     const LDKSceneSystems *systems, LDKSceneResult *result)
 {
@@ -4203,16 +4374,7 @@ static bool s_scene_to_tml(XStrBuilder *out,
       (double)properties->fog_density);
   x_strbuilder_append_format(out, "    fog_start: %#.9g\n",
       (double)properties->fog_start);
-  if (properties->script_count)
-  {
-    x_strbuilder_append(out, "    scripts:\n");
-    for (u32 i = 0; i < properties->script_count; ++i)
-    {
-      x_strbuilder_append(out, "      - path: ");
-      s_append_asset_reference(out, properties->scripts[i].buf);
-      x_strbuilder_append(out, "\n");
-    }
-  }
+  s_write_scene_scripts(out, properties, &context.map);
   x_strbuilder_append(out, "  entities:\n");
 
   if (!ldk_ecs_entity_foreach(s_write_entity_callback, &context))

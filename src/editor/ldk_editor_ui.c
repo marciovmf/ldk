@@ -3,6 +3,8 @@
 #include "ldk_editor_internal.h"
 #include "file_explorer/ldk_editor_file_explorer.h"
 #include "ldk_editor_ui.h"
+#include "ldk_editor_hierarchy_viewer.h"
+#include <inttypes.h>
 #include "ldk_ui_drag_n_drop.h"
 #include "ldk_os.h"
 #include <module/ldk_ui.h>
@@ -11,6 +13,55 @@
 #include <stdio.h>
 #include <string.h>
 #include <module/ldk_rhi.h>
+
+bool ldki_editor_entity_reference_field(LDKEditorContext *editor, LDKEntity *entity,
+    bool readonly, bool allow_clear)
+{
+  LDKUIContext *ui = &editor->ui;
+  bool alive = ldk_ecs_entity_is_alive(*entity);
+  const char *name = alive ? ldk_ecs_entity_name_get(*entity) : NULL;
+  const char *label = alive ? (name && *name ? name : "Unnamed entity") :
+      x_handle_is_null(*entity) ? "Drop entity here" : "Invalid entity";
+  bool clicked = ldk_ui_button(ui, label);
+  LDKUIRect rect = ldk_ui_last_bounding_rect(ui);
+  LDKUIId popup = ui->last_id ^ 0x454e5459u;
+  if (!popup) popup = 1u;
+  LDKMouseState *mouse = (LDKMouseState *)ui->mouse;
+  LDKPoint point = mouse ? ldk_os_mouse_cursor(mouse) : (LDKPoint){0};
+  bool hovered = mouse && ui->current_window && ui->hovered_window_id == ui->current_window->id &&
+      ldk_rectf_contains(&rect, (float)point.x, (float)point.y) &&
+      ldk_rectf_contains(&ui->clip_rect, (float)point.x, (float)point.y);
+  if (!readonly && hovered && ldk_os_mouse_button_up(mouse, LDK_MOUSE_BUTTON_LEFT))
+  {
+    u32 type;
+    XSmallstr payload;
+    LDKEntity dropped = x_handle_null();
+    if (ldk_ui_drag_n_drop_payload_get_and_remove(&type, &payload) &&
+        type == LDK_EDITOR_DRAG_N_DROP_PAYLOAD_ENTITY &&
+        sscanf(payload.buf, "%" SCNu32 ":%" SCNu32, &dropped.index, &dropped.version) == 2 &&
+        ldk_ecs_entity_is_alive(dropped))
+    {
+      LDKEntityRegistry *registry = ldk_ecs_entity_registry_get();
+      if (registry && ldk_entity_internal_flags_has(registry, dropped, LDK_ENTITY_INTERNAL_EDITOR))
+        return false;
+      if (ldki_editor_entity_equal(*entity, dropped)) return false;
+      *entity = dropped;
+      return true;
+    }
+  }
+  if (clicked && alive) ldki_editor_entity_select(editor, *entity);
+  if (!readonly && allow_clear && hovered && ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_RIGHT))
+    ldk_ui_open_popup_at(ui, popup, (LDKUIPoint){(float)point.x, (float)point.y});
+  if (readonly) ldk_ui_close_popup(ui, popup);
+  if (ldk_ui_begin_popup(ui, popup))
+  {
+    bool clear = ldk_ui_button_flat(ui, "Clear reference") && !readonly;
+    if (clear) ldk_ui_close_current_popup(ui);
+    ldk_ui_end_popup(ui);
+    if (clear) { *entity = x_handle_null(); return true; }
+  }
+  return false;
+}
 
 u32 ldki_editor_input_window(LDKEditorContext *editor, const char *title)
 {
