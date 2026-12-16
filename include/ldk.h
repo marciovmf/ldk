@@ -219,6 +219,16 @@ extern "C"
    */
   LDK_API LDKPoint ldk_input_mouse_cursor_relative(LDKMouseState *state);
 
+  /* Relative gameplay mouse capture. Acquire only while playing, with the
+   * game view focused in the editor. Call on an input edge, not every frame.
+   * Capture is released on pause, stop, focus loss or viewport invalidation.
+   * The cursor is hidden and restored on release while the window has focus.
+   * Relative deltas are sampled once per frame in physical client pixels.
+   * A failed acquire returns false and does not steal another owner's capture.
+   * Releasing an already released capture succeeds. */
+  LDK_API bool ldk_input_mouse_capture_set(bool captured);
+  LDK_API bool ldk_input_mouse_capture_is_active(void);
+
   /**
    * @brief Get the input keyboard state.
    * @param out_state Receives the requested input state snapshot.

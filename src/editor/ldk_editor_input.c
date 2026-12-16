@@ -11,6 +11,7 @@
 #include <ldk_os.h>
 #include <module/ldk_ecs.h>
 #include <math.h>
+#include <string.h>
 
 float ldki_editor_ui_scale_validated(float scale)
 {
@@ -28,6 +29,14 @@ void ldki_editor_mouse_state_get(
   }
 
   ldk_os_mouse_state_get(out_state);
+  if (ldk_input_mouse_capture_is_active())
+  {
+    out_state->cursor = (LDKPoint){-1, -1};
+    out_state->cursor_relative = (LDKPoint){0, 0};
+    out_state->wheel_delta = 0;
+    memset(out_state->button, 0, sizeof(out_state->button));
+    return;
+  }
   scale = editor != NULL
               ? ldki_editor_ui_scale_validated(editor->ui_frame_scale)
               : 1.0f;
@@ -48,8 +57,9 @@ void ldki_editor_mouse_state_get(
 bool ldki_editor_event_keyboard(const LDKEvent *event, void *state)
 {
   LDKEditorContext *editor = (LDKEditorContext *)state;
-  if (editor->exclusive_mode &&
-      editor->editor_state == LDK_EDITOR_STATE_PLAYING)
+  if (ldk_input_mouse_capture_is_active() ||
+      (editor->exclusive_mode &&
+       editor->editor_state == LDK_EDITOR_STATE_PLAYING))
   {
     if (event->keyboard_event.type == LDK_KEYBOARD_EVENT_KEY_DOWN &&
         event->keyboard_event.ctrl_is_down &&
@@ -282,8 +292,9 @@ bool ldki_editor_event_keyboard(const LDKEvent *event, void *state)
 bool ldki_editor_event_text(const LDKEvent *event, void *state)
 {
   LDKEditorContext *editor = (LDKEditorContext *)state;
-  if (editor->exclusive_mode &&
-      editor->editor_state == LDK_EDITOR_STATE_PLAYING)
+  if (ldk_input_mouse_capture_is_active() ||
+      (editor->exclusive_mode &&
+       editor->editor_state == LDK_EDITOR_STATE_PLAYING))
   {
     return false;
   }

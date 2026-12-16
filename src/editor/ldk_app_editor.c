@@ -293,6 +293,11 @@ static void s_editor_update(LDKEditorContext *editor, i32 window_width,
       .h = (float)window_height / editor->ui_frame_scale};
   ldki_editor_mouse_state_get(editor, &mouse_state);
   ldk_os_keyboard_state_get(&kbd_state);
+  if (ldk_input_mouse_capture_is_active())
+  {
+    memset(&kbd_state, 0, sizeof(kbd_state));
+    editor->text_input_state.codepoint_count = 0;
+  }
   if (editor->camera_navigation_captured)
   {
     memset(mouse_state.button, 0, sizeof(mouse_state.button));

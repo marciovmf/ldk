@@ -84,6 +84,12 @@ struct LDKRoot
   bool game_ui_attempted;
   bool game_ui_input_focused;
   bool input_window_focused;
+  bool game_mouse_capture_engaged;
+  bool game_mouse_capture_stopping;
+  u32 game_mouse_capture_discard_frames;
+  bool game_mouse_capture_suppressed_delta;
+  LDKPoint game_mouse_capture_center;
+  LDKPoint game_mouse_capture_delta;
   LDKUITextInputState game_ui_text_input;
   LDKWindow window;
   LDKGCtx graphics;
@@ -551,10 +557,148 @@ static void s_stub_game_stop(LDKGame *game)
   (void)game;
 }
 
+/* Stable owner token, private to the engine's gameplay input layer. */
+static char s_game_mouse_capture_owner;
+
+bool ldk_input_mouse_capture_is_active(void)
+{
+  return g_engine_initialized && g_engine.game_mouse_capture_engaged &&
+      ldk_os_mouse_capture_is_active_owned(&s_game_mouse_capture_owner);
+}
+
+static void s_game_mouse_capture_release(LDKRoot *e)
+{
+  if (e->game_mouse_capture_engaged)
+  {
+    ldk_os_mouse_capture_end_owned(&s_game_mouse_capture_owner);
+    /* Release may warp the cursor after this frame's event pump. */
+    e->game_mouse_capture_discard_frames = 2u;
+  }
+  e->game_mouse_capture_engaged = false;
+  e->game_mouse_capture_delta = (LDKPoint){0, 0};
+}
+
+static bool s_game_mouse_capture_center(LDKRoot *e, LDKPoint *out)
+{
+  if (!e->window)
+  {
+    return false;
+  }
+  LDKSize size = ldk_os_window_client_area_size_get(e->window);
+  if (size.w <= 0 || size.h <= 0)
+  {
+    return false;
+  }
+#ifdef LDK_EDITOR
+  const LDKInputGameView *view = &g_input_game_view;
+  if (!e->game_ui_input_focused || !view->valid ||
+      !view->game_width || !view->game_height ||
+      !isfinite(view->x) || !isfinite(view->y) ||
+      !isfinite(view->width) || !isfinite(view->height) ||
+      view->width <= 0.0f || view->height <= 0.0f)
+  {
+    return false;
+  }
+  /* The visible part of the view must intersect the physical client area. */
+  float left = fmaxf(0.0f, view->x);
+  float top = fmaxf(0.0f, view->y);
+  float right = fminf((float)size.w, view->x + view->width);
+  float bottom = fminf((float)size.h, view->y + view->height);
+  if (right - left < 1.0f || bottom - top < 1.0f)
+  {
+    return false;
+  }
+  *out = (LDKPoint){(i32)(left + (right - left) * 0.5f),
+      (i32)(top + (bottom - top) * 0.5f)};
+#else
+  *out = (LDKPoint){size.w / 2, size.h / 2};
+#endif
+  return true;
+}
+
+bool ldk_input_mouse_capture_set(bool captured)
+{
+  LDKRoot *e = &g_engine;
+  if (!captured)
+  {
+    s_game_mouse_capture_release(e);
+    return true;
+  }
+  LDKPoint center;
+  if (!g_engine_initialized || !e->game_started || e->game_paused ||
+      e->game_stop_requested || e->game_mouse_capture_stopping || !e->running ||
+      !s_game_mouse_capture_center(e, &center))
+  {
+    return false;
+  }
+  if (ldk_input_mouse_capture_is_active())
+  {
+    return true;
+  }
+  s_game_mouse_capture_release(e);
+  if (!ldk_os_mouse_capture_begin_owned(e->window, center,
+          &s_game_mouse_capture_owner))
+  {
+    return false;
+  }
+  e->game_mouse_capture_engaged = true;
+  e->input_window_focused = true;
+  e->game_mouse_capture_center = center;
+  e->game_mouse_capture_discard_frames = 2u;
+  e->game_mouse_capture_delta = (LDKPoint){0, 0};
+  return true;
+}
+
+/* Replace event deltas with the one relative sample for this frame. Warps
+ * on acquire/release must never become gameplay look input. */
+static void s_game_mouse_capture_update(LDKRoot *e, Vec2 *mouse_delta)
+{
+  e->game_mouse_capture_delta = (LDKPoint){0, 0};
+  e->game_mouse_capture_suppressed_delta = false;
+  if (e->game_mouse_capture_engaged)
+  {
+    LDKPoint center;
+    if (!e->game_started || e->game_paused || e->game_stop_requested ||
+        !e->input_window_focused || !s_game_mouse_capture_center(e, &center) ||
+        center.x != e->game_mouse_capture_center.x ||
+        center.y != e->game_mouse_capture_center.y ||
+        !ldk_os_mouse_capture_delta_owned(&e->game_mouse_capture_delta,
+            &s_game_mouse_capture_owner))
+    {
+      s_game_mouse_capture_release(e);
+    }
+    else
+    {
+      *mouse_delta = (Vec2){(float)e->game_mouse_capture_delta.x,
+          (float)e->game_mouse_capture_delta.y};
+      e->game_mouse_capture_discard_frames = 0u;
+      return;
+    }
+  }
+  if (e->game_mouse_capture_discard_frames)
+  {
+    *mouse_delta = (Vec2){0};
+    e->game_mouse_capture_suppressed_delta = true;
+    --e->game_mouse_capture_discard_frames;
+  }
+}
+
 void ldk_input_mouse_state_get(LDKMouseState *out_state)
 {
   X_ASSERT(out_state != NULL);
   ldk_os_mouse_state_get(out_state);
+  LDKRoot *e = &g_engine;
+  if (ldk_input_mouse_capture_is_active())
+  {
+    /* Absolute pointer events may still refer to the pre-warp position. */
+    out_state->cursor = e->game_mouse_capture_center;
+    out_state->cursor_relative = e->game_mouse_capture_delta;
+  }
+  else if (e->game_mouse_capture_engaged || e->game_mouse_capture_discard_frames ||
+      e->game_mouse_capture_suppressed_delta)
+  {
+    out_state->cursor_relative = (LDKPoint){0, 0};
+  }
 
 #ifdef LDK_EDITOR
   LDKInputGameView *view = &g_input_game_view;
@@ -1523,6 +1667,7 @@ bool ldk_game_instance_stop(void)
     return false;
   }
 
+  s_game_mouse_capture_release(e);
   if (ldk_game_instance_is_updating())
   {
     e->game_stop_requested = true;
@@ -1530,6 +1675,7 @@ bool ldk_game_instance_stop(void)
   }
 
   e->game_stop_requested = false;
+  e->game_mouse_capture_stopping = true;
   e->game_step_requested = false;
   ldk_scene_manager_pending_clear(&e->scene_manager);
   ldk_script_current_scene_stop();
@@ -1560,6 +1706,7 @@ bool ldk_game_instance_stop(void)
   ldk_event_queue_broadcast_typed(&e->event_queue, false);
   e->game_paused = false;
   e->game_stop_requested = false;
+  e->game_mouse_capture_stopping = false;
   return ok;
 }
 
@@ -1580,6 +1727,7 @@ bool ldk_game_instance_pause(void)
 
   e->game_paused = true;
   e->game_step_requested = false;
+  s_game_mouse_capture_release(e);
   return true;
 }
 
@@ -1995,6 +2143,7 @@ void ldk_engine_stop(i32 exit_code)
   LDKRoot *e = &g_engine;
   e->exit_code = exit_code;
   e->running = false;
+  s_game_mouse_capture_release(e);
 }
 
 static bool s_engine_render_resolution_apply(LDKRoot *e)
@@ -2069,10 +2218,29 @@ void ldk_engine_frame(void)
         else if (event.window_event.type == LDK_WINDOW_EVENT_DEACTIVATE)
         {
           e->input_window_focused = false;
+          s_game_mouse_capture_release(e);
           action_mouse_delta = (Vec2){0};
           action_mouse_wheel = 0.0f;
         }
+        else if (event.window_event.type == LDK_WINDOW_EVENT_MINIMIZED ||
+            event.window_event.type == LDK_WINDOW_EVENT_RESIZED ||
+            event.window_event.type == LDK_WINDOW_EVENT_MAXIMIZED)
+        {
+          s_game_mouse_capture_release(e);
+        }
       }
+#ifdef LDK_EDITOR
+      else if (e->game_mouse_capture_engaged &&
+          event.type == LDK_EVENT_TYPE_KEYBOARD &&
+          event.keyboard_event.type == LDK_KEYBOARD_EVENT_KEY_DOWN &&
+          event.keyboard_event.keyCode == LDK_KEYCODE_ESCAPE)
+      {
+        /* Editor escape hatch. A new click in the Game View is required
+         * before the game may acquire capture again. */
+        s_game_mouse_capture_release(e);
+        e->game_ui_input_focused = false;
+      }
+#endif
       else if (e->input_window_focused && (event.type == LDK_EVENT_TYPE_MOUSE_MOVE ||
           event.type == LDK_EVENT_TYPE_MOUSE_BUTTON || event.type == LDK_EVENT_TYPE_MOUSE_WHEEL))
       {
@@ -2108,6 +2276,7 @@ void ldk_engine_frame(void)
   e->previous_ticks = current_ticks;
   LDKSize window_size = ldk_os_window_client_area_size_get(e->window);
 
+  s_game_mouse_capture_update(e, &action_mouse_delta);
   ldki_input_actions_update(delta_time, e->game_started && e->input_window_focused &&
       e->game_ui_input_focused && !e->game_stop_requested,
       !e->game_paused || e->game_step_requested, action_mouse_delta, action_mouse_wheel);

@@ -345,6 +345,10 @@ LDK_API i32 ldk_script_mouse_wheel_delta(void);
 LDK_API Vec2 ldk_script_mouse_position(void);
 //@function category=Input
 LDK_API Vec2 ldk_script_mouse_delta(void);
+//@function category=Input
+LDK_API bool ldk_input_mouse_capture_set(bool captured);
+//@function category=Input
+LDK_API bool ldk_input_mouse_capture_is_active(void);
 
 /* Input action definitions and bindings are session-wide. Axis delta actions
  * combine incremental mouse values and continuous inputs scaled by dt. */

@@ -121,6 +121,8 @@ static const char *s_editor_schematics_presentation_name(const char *name)
       {"ldk_script_mouse_wheel_delta", "Get Mouse Wheel Delta"},
       {"ldk_script_mouse_position", "Get Mouse Position"},
       {"ldk_script_mouse_delta", "Get Mouse Delta"},
+      {"ldk_input_mouse_capture_set", "Set Mouse Capture"},
+      {"ldk_input_mouse_capture_is_active", "Is Mouse Captured"},
       {"ldk_script_input_action_define_digital", "Define Digital Action"},
       {"ldk_script_input_action_define_axis", "Define Axis Action"},
       {"ldk_script_input_action_define_axis2d", "Define Axis2D Action"},

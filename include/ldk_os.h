@@ -595,6 +595,16 @@ extern "C"
   LDK_API bool ldk_os_mouse_capture_delta(LDKPoint *out_delta);
   LDK_API void ldk_os_mouse_capture_end(void);
 
+  /* Ownership-aware relative capture. owner is a non-NULL identity token,
+   * compared by address, never dereferenced. A different owner cannot acquire,
+   * sample or release an active capture. OS focus loss releases any owner. */
+  LDK_API bool ldk_os_mouse_capture_begin_owned(LDKWindow window,
+      LDKPoint center, const void *owner);
+  LDK_API bool ldk_os_mouse_capture_is_active_owned(const void *owner);
+  LDK_API bool ldk_os_mouse_capture_delta_owned(LDKPoint *out_delta,
+      const void *owner);
+  LDK_API void ldk_os_mouse_capture_end_owned(const void *owner);
+
   // LDKMouseState
   /** @group ldk.os */
   typedef struct

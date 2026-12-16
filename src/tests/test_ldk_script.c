@@ -1811,6 +1811,22 @@ static int test_script_debug_queue_scope(void)
   return 0;
 }
 
+static int test_script_mouse_capture_catalog(void)
+{
+  const LDKFunctionMeta *set =
+      ldk_script_callable_find("ldk_input_mouse_capture_set");
+  const LDKFunctionMeta *active =
+      ldk_script_callable_find("ldk_input_mouse_capture_is_active");
+  ASSERT_TRUE(set && set->invoke && !set->pure && !set->event);
+  ASSERT_EQ(set->parameter_count, 1u);
+  ASSERT_EQ(set->parameters[0].type, LDK_FIELD_BOOL);
+  ASSERT_EQ(set->return_type, LDK_FIELD_BOOL);
+  ASSERT_TRUE(active && active->invoke && !active->pure && !active->event);
+  ASSERT_EQ(active->parameter_count, 0u);
+  ASSERT_EQ(active->return_type, LDK_FIELD_BOOL);
+  return 0;
+}
+
 static int test_script_input_action_catalog(void)
 {
   const char *names[] = {
@@ -3745,6 +3761,7 @@ int main(void)
       X_TEST(test_script_string_random_noise_catalog),
       X_TEST(test_script_multiple_string_literals),
       X_TEST(test_script_random_generator_scope),
+      X_TEST(test_script_mouse_capture_catalog),
       X_TEST(test_script_input_action_catalog),
       X_TEST(test_script_image_gamepad_catalog),
       X_TEST(test_script_audio_terrain_debug_catalog),

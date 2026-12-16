@@ -144,6 +144,8 @@ static struct
   LARGE_INTEGER frequency;
   LDKCursorType cursor_type;
   HWND mouse_capture_window;
+  const void *mouse_capture_owner;
+  LDKPoint mouse_capture_client_center;
   POINT mouse_capture_center;
   POINT mouse_capture_previous;
 
@@ -166,6 +168,9 @@ static struct
   XInputGetStateFunc xinput_get_state;
   XInputSetStateFunc xinput_set_state;
 } s_oswin32 = {0};
+
+static char s_legacy_mouse_capture_owner;
+static void s_mouse_capture_end(void);
 
 static LRESULT s_window_proc(
     HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -607,7 +612,7 @@ bool ldk_os_initialize()
 
 void ldk_os_terminate(void)
 {
-  ldk_os_mouse_capture_end();
+  s_mouse_capture_end();
 }
 
 void ldk_os_stack_trace_print(void)
@@ -751,7 +756,7 @@ void ldk_os_window_destroy(LDKWindow window)
   if (window && ((LDKWin32Window *)window)->handle ==
                     s_oswin32.mouse_capture_window)
   {
-    ldk_os_mouse_capture_end();
+    s_mouse_capture_end();
   }
   u32 lastWindowIndex = s_oswin32.windowCount - 1;
   for (u32 i = 0; i < s_oswin32.windowCount; i++)
@@ -1485,7 +1490,7 @@ static LRESULT s_window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       // not remain stuck when the window becomes active again.
       if (hwnd == s_oswin32.mouse_capture_window)
       {
-        ldk_os_mouse_capture_end();
+        s_mouse_capture_end();
       }
       s_win32_input_state_clear();
     }
@@ -2577,6 +2582,13 @@ LDKCursorType ldk_os_cursor_type_get()
 
 bool ldk_os_mouse_capture_begin(LDKWindow window, LDKPoint center)
 {
+  return ldk_os_mouse_capture_begin_owned(window, center,
+      &s_legacy_mouse_capture_owner);
+}
+
+bool ldk_os_mouse_capture_begin_owned(LDKWindow window, LDKPoint center,
+    const void *owner)
+{
   RECT rect;
   POINT top_left;
   POINT bottom_right;
@@ -2584,13 +2596,17 @@ bool ldk_os_mouse_capture_begin(LDKWindow window, LDKPoint center)
   POINT previous;
   HWND hwnd = window ? ((LDKWin32Window *)window)->handle : NULL;
 
-  if (!hwnd || GetForegroundWindow() != hwnd)
+  if (!owner || !hwnd || GetForegroundWindow() != hwnd || IsIconic(hwnd))
   {
     return false;
   }
   if (s_oswin32.mouse_capture_window)
   {
-    ldk_os_mouse_capture_end();
+    if (s_oswin32.mouse_capture_owner != owner)
+    {
+      return false;
+    }
+    s_mouse_capture_end();
   }
   if (!GetClientRect(hwnd, &rect) || rect.right <= 0 || rect.bottom <= 0 ||
       center.x < 0 || center.y < 0 || center.x >= rect.right ||
@@ -2617,24 +2633,45 @@ bool ldk_os_mouse_capture_begin(LDKWindow window, LDKPoint center)
     return false;
   }
   s_oswin32.mouse_capture_window = hwnd;
+  s_oswin32.mouse_capture_owner = owner;
+  s_oswin32.mouse_capture_client_center = center;
   s_oswin32.mouse_capture_center = position;
   s_oswin32.mouse_capture_previous = previous;
   SetCursor(NULL);
   return true;
 }
 
+bool ldk_os_mouse_capture_is_active_owned(const void *owner)
+{
+  return owner && s_oswin32.mouse_capture_window &&
+      s_oswin32.mouse_capture_owner == owner;
+}
+
 bool ldk_os_mouse_capture_delta(LDKPoint *out_delta)
+{
+  return ldk_os_mouse_capture_delta_owned(out_delta,
+      &s_legacy_mouse_capture_owner);
+}
+
+bool ldk_os_mouse_capture_delta_owned(LDKPoint *out_delta, const void *owner)
 {
   POINT position;
   POINT center = s_oswin32.mouse_capture_center;
-  if (!out_delta || !s_oswin32.mouse_capture_window)
+  if (!out_delta || !ldk_os_mouse_capture_is_active_owned(owner))
   {
     return false;
   }
-  if (GetForegroundWindow() != s_oswin32.mouse_capture_window ||
+  *out_delta = (LDKPoint){0, 0};
+  HWND hwnd = s_oswin32.mouse_capture_window;
+  POINT current_center = {s_oswin32.mouse_capture_client_center.x,
+      s_oswin32.mouse_capture_client_center.y};
+  /* A moved window invalidates the screen-space clip and warp positions. */
+  if (GetForegroundWindow() != hwnd || IsIconic(hwnd) ||
+      !ClientToScreen(hwnd, &current_center) ||
+      current_center.x != center.x || current_center.y != center.y ||
       !GetCursorPos(&position) || !SetCursorPos(center.x, center.y))
   {
-    ldk_os_mouse_capture_end();
+    s_mouse_capture_end();
     return false;
   }
   out_delta->x = position.x - center.x;
@@ -2644,12 +2681,26 @@ bool ldk_os_mouse_capture_delta(LDKPoint *out_delta)
 
 void ldk_os_mouse_capture_end(void)
 {
+  ldk_os_mouse_capture_end_owned(&s_legacy_mouse_capture_owner);
+}
+
+void ldk_os_mouse_capture_end_owned(const void *owner)
+{
+  if (ldk_os_mouse_capture_is_active_owned(owner))
+  {
+    s_mouse_capture_end();
+  }
+}
+
+static void s_mouse_capture_end(void)
+{
   HWND hwnd = s_oswin32.mouse_capture_window;
   if (!hwnd)
   {
     return;
   }
   s_oswin32.mouse_capture_window = NULL;
+  s_oswin32.mouse_capture_owner = NULL;
   ClipCursor(NULL);
   if (GetForegroundWindow() == hwnd)
   {
