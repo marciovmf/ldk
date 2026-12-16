@@ -474,4 +474,46 @@ X_MATH_API Vec3 vec3_move_toward(Vec3 a, Vec3 b, float max_delta);
 //@function pure
 X_MATH_API Vec3 vec3_project_on_plane(Vec3 v, Vec3 normal);
 
+//@function pure
+X_MATH_API float float_inverse_lerp(float a, float b, float value);
+
+//@function pure
+X_MATH_API float float_remap(float value, float in_min, float in_max, float out_min, float out_max);
+
+//@function pure
+X_MATH_API float float_wrap(float value, float min, float max);
+
+//@function pure
+X_MATH_API bool float_in_range(float value, float min, float max);
+
+//@function pure
+X_MATH_API float vec2_signed_angle(Vec2 a, Vec2 b);
+
+//@function pure
+X_MATH_API float vec2_angle(Vec2 a, Vec2 b);
+
+//@function pure
+X_MATH_API float vec3_angle(Vec3 a, Vec3 b);
+
+//@function pure
+X_MATH_API float vec3_signed_angle(Vec3 a, Vec3 b, Vec3 axis);
+
+//@function pure
+X_MATH_API float quat_angle(Quat a, Quat b);
+
+//@function pure
+X_MATH_API float float_damp(float a, float b, float rate, float delta_time);
+
+//@function pure
+X_MATH_API Vec2 vec2_damp(Vec2 a, Vec2 b, float rate, float delta_time);
+
+//@function pure
+X_MATH_API Vec3 vec3_damp(Vec3 a, Vec3 b, float rate, float delta_time);
+
+//@function pure
+X_MATH_API Vec4 vec4_damp(Vec4 a, Vec4 b, float rate, float delta_time);
+
+//@function pure
+X_MATH_API Quat quat_damp(Quat a, Quat b, float rate, float delta_time);
+
 #endif

@@ -286,11 +286,132 @@ X_MATH_API Vec3 vec3_clamp_magnitude(Vec3 v, float max_length);
 X_MATH_API Vec3 vec3_move_toward(Vec3 a, Vec3 b, float max_delta);
 X_MATH_API Vec3 vec3_project_on_plane(Vec3 v, Vec3 normal);
 
+/* Gameplay interpolation and angles. */
+X_MATH_API float float_inverse_lerp(float a, float b, float value); /* Unclamped; returns zero for a degenerate interval. */
+X_MATH_API float float_remap(float value, float in_min, float in_max, float out_min, float out_max); /* Unclamped; degenerate input maps to out_min. */
+X_MATH_API float float_wrap(float value, float min, float max); /* Wrap into [min,max); invalid interval returns min. */
+X_MATH_API bool float_in_range(float value, float min, float max); /* Inclusive ordered bounds. */
+X_MATH_API float vec2_signed_angle(Vec2 a, Vec2 b); /* Signed radians, counterclockwise positive; zero for degenerate vectors. */
+X_MATH_API float vec2_angle(Vec2 a, Vec2 b); /* Unsigned radians in [0,pi]. */
+X_MATH_API float vec3_angle(Vec3 a, Vec3 b); /* Unsigned radians in [0,pi]; zero for degenerate vectors. */
+X_MATH_API float vec3_signed_angle(Vec3 a, Vec3 b, Vec3 axis); /* Signed angle between projections onto the plane normal to axis; radians. */
+X_MATH_API float quat_angle(Quat a, Quat b); /* Shortest angular distance in radians. */
+X_MATH_API float float_damp(float a, float b, float rate, float delta_time); /* Exponential damping; rate in inverse seconds. Nonpositive rate or time leaves a unchanged. */
+X_MATH_API Vec2 vec2_damp(Vec2 a, Vec2 b, float rate, float delta_time); /* Exponential damping; rate in inverse seconds. Nonpositive rate or time leaves a unchanged. */
+X_MATH_API Vec3 vec3_damp(Vec3 a, Vec3 b, float rate, float delta_time); /* Exponential damping; rate in inverse seconds. Nonpositive rate or time leaves a unchanged. */
+X_MATH_API Vec4 vec4_damp(Vec4 a, Vec4 b, float rate, float delta_time); /* Exponential damping; rate in inverse seconds. Nonpositive rate or time leaves a unchanged. */
+X_MATH_API Quat quat_damp(Quat a, Quat b, float rate, float delta_time); /* Exponential damping; rate in inverse seconds. Nonpositive rate or time leaves a unchanged. */
+
 #ifdef __cplusplus
 }
 #endif
 
 #ifdef X_IMPL_MATH
+
+X_MATH_API float float_inverse_lerp(float a, float b, float value)
+{
+  return a == b ? 0.0f : (value - a) / (b - a);
+}
+
+X_MATH_API float float_remap(float value, float in_min, float in_max, float out_min, float out_max)
+{
+  return float_lerp(out_min, out_max, float_inverse_lerp(in_min, in_max, value));
+}
+
+X_MATH_API float float_wrap(float value, float min, float max)
+{
+  if (!(max > min))
+    return min;
+  double width = (double)max - min;
+  double offset = fmod((double)value - min, width);
+  if (offset < 0.0)
+    offset += width;
+  float result = (float)(min + offset);
+  return result >= max ? min : result;
+}
+
+X_MATH_API bool float_in_range(float value, float min, float max)
+{
+  return value >= min && value <= max;
+}
+
+X_MATH_API float vec2_signed_angle(Vec2 a, Vec2 b)
+{
+  a = vec2_norm(a);
+  b = vec2_norm(b);
+  if (vec2_len2(a) == 0.0f || vec2_len2(b) == 0.0f)
+    return 0.0f;
+  return atan2f(a.x * b.y - a.y * b.x, vec2_dot(a, b));
+}
+
+X_MATH_API float vec2_angle(Vec2 a, Vec2 b)
+{
+  return fabsf(vec2_signed_angle(a, b));
+}
+
+X_MATH_API float vec3_angle(Vec3 a, Vec3 b)
+{
+  a = vec3_norm(a);
+  b = vec3_norm(b);
+  if (vec3_len2(a) == 0.0f || vec3_len2(b) == 0.0f)
+    return 0.0f;
+  return atan2f(vec3_len(vec3_cross(a, b)), vec3_dot(a, b));
+}
+
+X_MATH_API float vec3_signed_angle(Vec3 a, Vec3 b, Vec3 axis)
+{
+  axis = vec3_norm(axis);
+  if (vec3_len2(axis) == 0.0f)
+    return 0.0f;
+  a = vec3_norm(vec3_project_on_plane(a, axis));
+  b = vec3_norm(vec3_project_on_plane(b, axis));
+  if (vec3_len2(a) == 0.0f || vec3_len2(b) == 0.0f)
+    return 0.0f;
+  return atan2f(vec3_dot(axis, vec3_cross(a, b)), vec3_dot(a, b));
+}
+
+X_MATH_API float quat_angle(Quat a, Quat b)
+{
+  a = quat_norm(a);
+  b = quat_norm(b);
+  Quat delta = quat_mul(quat_unit_inverse(a), b);
+  return 2.0f * atan2f(sqrtf(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z), fabsf(delta.w));
+}
+
+X_MATH_API float float_damp(float a, float b, float rate, float delta_time)
+{
+  if (!(rate > 0.0f) || !(delta_time > 0.0f))
+    return a;
+  return float_lerp(a, b, -expm1f(-rate * delta_time));
+}
+
+X_MATH_API Vec2 vec2_damp(Vec2 a, Vec2 b, float rate, float delta_time)
+{
+  if (!(rate > 0.0f) || !(delta_time > 0.0f))
+    return a;
+  return vec2_lerp(a, b, -expm1f(-rate * delta_time));
+}
+
+X_MATH_API Vec3 vec3_damp(Vec3 a, Vec3 b, float rate, float delta_time)
+{
+  if (!(rate > 0.0f) || !(delta_time > 0.0f))
+    return a;
+  return vec3_lerp(a, b, -expm1f(-rate * delta_time));
+}
+
+X_MATH_API Vec4 vec4_damp(Vec4 a, Vec4 b, float rate, float delta_time)
+{
+  if (!(rate > 0.0f) || !(delta_time > 0.0f))
+    return a;
+  return vec4_lerp(a, b, -expm1f(-rate * delta_time));
+}
+
+X_MATH_API Quat quat_damp(Quat a, Quat b, float rate, float delta_time)
+{
+  if (!(rate > 0.0f) || !(delta_time > 0.0f))
+    return a;
+  return quat_slerp(a, b, -expm1f(-rate * delta_time));
+}
 
 X_MATH_API float float_move_toward(float a, float b, float max_delta)
 {
