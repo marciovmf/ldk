@@ -120,6 +120,35 @@ LDK_API bool ldk_camera_get_view_matrix(LDKEntity entity, Mat4* out_view);
 //@function out
 LDK_API bool ldk_camera_get_projection_matrix(LDKEntity entity, float aspect, Mat4* out_projection);
 
+/** @brief Project a world point to viewport-local pixels (top-left origin).
+ * Returns false for points behind the camera; off-screen pixels are allowed.
+ * @group ldk.component.camera
+ */
+//@function out
+LDK_API bool ldk_camera_world_to_screen(LDKEntity entity, Vec3 world_position, Vec2 viewport_size, Vec2* out_position);
+/** @brief Unproject viewport-local pixels at normalized depth (0 near, 1 far).
+ * @group ldk.component.camera
+ */
+//@function out
+LDK_API bool ldk_camera_screen_to_world(LDKEntity entity, Vec2 screen_position, Vec2 viewport_size, float depth, Vec3* out_position);
+/** @brief Intersect a viewport-local screen ray with a world-space plane.
+ * @group ldk.component.camera
+ */
+//@function out
+LDK_API bool ldk_camera_screen_to_world_on_plane(LDKEntity entity, Vec2 screen_position, Vec2 viewport_size, Vec3 plane_point, Vec3 plane_normal, Vec3* out_position);
+/** @brief Unproject the mouse at normalized depth; viewport origin is in mouse coordinates.
+ * @group ldk.component.camera
+ */
+//@function out
+LDK_API bool ldk_camera_mouse_to_world(LDKEntity entity, Vec2 viewport_origin, Vec2 viewport_size, float depth, Vec3* out_position);
+/** @brief Intersect the mouse ray with a world-space plane.
+ * @group ldk.component.camera
+ */
+//@function out
+LDK_API bool ldk_camera_mouse_to_world_on_plane(LDKEntity entity, Vec2 viewport_origin, Vec2 viewport_size, Vec3 plane_point, Vec3 plane_normal, Vec3* out_position);
+/* Native implementation of the existing Screen To Ray node. */
+LDK_API bool ldk_camera_screen_to_ray(LDKEntity entity, Vec2 screen_position, Vec2 viewport_size, Vec3* origin, Vec3* direction);
+
 #ifdef __cplusplus
 }
 #endif

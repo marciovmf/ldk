@@ -6296,28 +6296,7 @@ LDKEntity ldk_script_raycast_scene_meshes(Vec3 origin, Vec3 direction, float max
 bool ldk_script_screen_ray(LDKEntity camera, Vec2 screen_position, Vec2 viewport_size,
     Vec3 *origin, Vec3 *direction)
 {
-  if (origin) *origin = (Vec3){0};
-  if (direction) *direction = (Vec3){0};
-  if (!isfinite(screen_position.x) || !isfinite(screen_position.y) ||
-      !isfinite(viewport_size.x) || !isfinite(viewport_size.y) ||
-      viewport_size.x <= 0.0f || viewport_size.y <= 0.0f) return false;
-  Mat4 view, projection;
-  float aspect = viewport_size.x / viewport_size.y;
-  if (!isfinite(aspect) || aspect <= 0.0f || !ldk_scenegraph_update_entity(camera) ||
-      !ldk_camera_get_view_matrix(camera, &view) ||
-      !ldk_camera_get_projection_matrix(camera, aspect, &projection)) return false;
-  bool ok = false;
-  Mat4 inverse = mat4_inverse_full(mat4_mul(projection, view), &ok);
-  if (!ok) return false;
-  float x = 2.0f * screen_position.x / viewport_size.x - 1.0f;
-  float y = 1.0f - 2.0f * screen_position.y / viewport_size.y;
-  Vec3 near_point = mat4_mul_point(inverse, vec3_make(x, y, -1.0f));
-  Vec3 far_point = mat4_mul_point(inverse, vec3_make(x, y, 1.0f));
-  LDKRay ray;
-  if (!s_script_ray_make(near_point, vec3_sub(far_point, near_point), &ray)) return false;
-  if (origin) *origin = ray.origin;
-  if (direction) *direction = ray.direction;
-  return true;
+  return ldk_camera_screen_to_ray(camera, screen_position, viewport_size, origin, direction);
 }
 
 static const LDKRenderer *s_script_rhi_renderer(void)

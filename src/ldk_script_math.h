@@ -438,4 +438,34 @@ X_MATH_API Vec3 quatdual_mul_vec3_rot(QuatDual qd, Vec3 v);
 //@function pure
 X_MATH_API Vec3 quatdual_mul_vec3(QuatDual qd, Vec3 v);
 
+//@function pure
+X_MATH_API float float_move_toward(float a, float b, float max_delta);
+
+//@function pure
+X_MATH_API float vec2_distance(Vec2 a, Vec2 b);
+
+//@function pure
+X_MATH_API Vec2 vec2_direction_to(Vec2 a, Vec2 b);
+
+//@function pure
+X_MATH_API Vec2 vec2_clamp_magnitude(Vec2 v, float max_length);
+
+//@function pure
+X_MATH_API Vec2 vec2_move_toward(Vec2 a, Vec2 b, float max_delta);
+
+//@function pure
+X_MATH_API float vec3_distance(Vec3 a, Vec3 b);
+
+//@function pure
+X_MATH_API Vec3 vec3_direction_to(Vec3 a, Vec3 b);
+
+//@function pure
+X_MATH_API Vec3 vec3_clamp_magnitude(Vec3 v, float max_length);
+
+//@function pure
+X_MATH_API Vec3 vec3_move_toward(Vec3 a, Vec3 b, float max_delta);
+
+//@function pure
+X_MATH_API Vec3 vec3_project_on_plane(Vec3 v, Vec3 normal);
+
 #endif

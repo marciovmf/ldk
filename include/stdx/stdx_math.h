@@ -270,11 +270,101 @@ X_MATH_API Vec3 quatdual_mul_vec3_rot(QuatDual qd, Vec3 v); /* Rotate vector onl
 X_MATH_API Vec3 quatdual_mul_vec3(
     QuatDual qd, Vec3 v); /* Full transform (rotate + translate) */
 
+/* Gameplay math. Negative limits are treated as zero. */
+X_MATH_API float float_move_toward(float a, float b, float max_delta);
+X_MATH_API float vec2_distance(Vec2 a, Vec2 b);
+X_MATH_API Vec2 vec2_direction_to(Vec2 a, Vec2 b);
+X_MATH_API Vec2 vec2_clamp_magnitude(Vec2 v, float max_length);
+X_MATH_API Vec2 vec2_move_toward(Vec2 a, Vec2 b, float max_delta);
+X_MATH_API float vec3_distance(Vec3 a, Vec3 b);
+X_MATH_API Vec3 vec3_direction_to(Vec3 a, Vec3 b);
+X_MATH_API Vec3 vec3_clamp_magnitude(Vec3 v, float max_length);
+X_MATH_API Vec3 vec3_move_toward(Vec3 a, Vec3 b, float max_delta);
+X_MATH_API Vec3 vec3_project_on_plane(Vec3 v, Vec3 normal);
+
 #ifdef __cplusplus
 }
 #endif
 
 #ifdef X_IMPL_MATH
+
+X_MATH_API float float_move_toward(float a, float b, float max_delta)
+{
+  if (max_delta <= 0.0f)
+    return a;
+  float delta = b - a;
+  if (fabsf(delta) <= max_delta)
+    return b;
+  return a + copysignf(max_delta, delta);
+}
+
+X_MATH_API float vec2_distance(Vec2 a, Vec2 b)
+{
+  return vec2_len(vec2_sub(b, a));
+}
+
+X_MATH_API Vec2 vec2_direction_to(Vec2 a, Vec2 b)
+{
+  return vec2_norm(vec2_sub(b, a));
+}
+
+X_MATH_API Vec2 vec2_clamp_magnitude(Vec2 v, float max_length)
+{
+  if (max_length <= 0.0f)
+    return vec2_mul(v, 0.0f);
+  float length = vec2_len(v);
+  if (length <= max_length)
+    return v;
+  return vec2_mul(v, max_length / length);
+}
+
+X_MATH_API Vec2 vec2_move_toward(Vec2 a, Vec2 b, float max_delta)
+{
+  if (max_delta <= 0.0f)
+    return a;
+  Vec2 delta = vec2_sub(b, a);
+  float length = vec2_len(delta);
+  if (length <= max_delta)
+    return b;
+  return vec2_add(a, vec2_mul(delta, max_delta / length));
+}
+
+X_MATH_API float vec3_distance(Vec3 a, Vec3 b)
+{
+  return vec3_len(vec3_sub(b, a));
+}
+
+X_MATH_API Vec3 vec3_direction_to(Vec3 a, Vec3 b)
+{
+  return vec3_norm(vec3_sub(b, a));
+}
+
+X_MATH_API Vec3 vec3_clamp_magnitude(Vec3 v, float max_length)
+{
+  if (max_length <= 0.0f)
+    return vec3_mul(v, 0.0f);
+  float length = vec3_len(v);
+  if (length <= max_length)
+    return v;
+  return vec3_mul(v, max_length / length);
+}
+
+X_MATH_API Vec3 vec3_move_toward(Vec3 a, Vec3 b, float max_delta)
+{
+  if (max_delta <= 0.0f)
+    return a;
+  Vec3 delta = vec3_sub(b, a);
+  float length = vec3_len(delta);
+  if (length <= max_delta)
+    return b;
+  return vec3_add(a, vec3_mul(delta, max_delta / length));
+}
+
+X_MATH_API Vec3 vec3_project_on_plane(Vec3 v, Vec3 normal)
+{
+  return vec3_sub(v, vec3_project(v, vec3_norm(normal)));
+}
+
 
 float float_clamp(float x, float a, float b) { return x < a ? a : (x > b ? b : x); }
 
