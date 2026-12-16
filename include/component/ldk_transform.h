@@ -197,6 +197,72 @@ extern "C"
   //@function
   LDK_API bool ldk_transform_rotate_around(LDKEntity entity, Vec3 pivot, Quat rotation);
 
+  /**
+   * @brief Convert a local-space point to world space. Includes translation and scale.
+   * @param entity Entity defining the coordinate space.
+   * @param point Input point in local space.
+   * @param out_point Receives the result on success.
+   * @return True on success; false otherwise.
+   * @group ldk.component.transform
+   */
+  //@function out
+  LDK_API bool ldk_transform_transform_point(LDKEntity entity, Vec3 point, Vec3 *out_point);
+
+  /**
+   * @brief Convert a world-space point to local space. Includes translation and scale.
+   * @param entity Entity defining the coordinate space.
+   * @param point Input point in world space.
+   * @param out_point Receives the result on success.
+   * @return True on success; false otherwise.
+   * @group ldk.component.transform
+   */
+  //@function out
+  LDK_API bool ldk_transform_inverse_transform_point(LDKEntity entity, Vec3 point, Vec3 *out_point);
+
+  /**
+   * @brief Convert a local-space vector to world space. Includes scale, but not translation.
+   * @param entity Entity defining the coordinate space.
+   * @param vector Input vector in local space.
+   * @param out_vector Receives the result on success.
+   * @return True on success; false otherwise.
+   * @group ldk.component.transform
+   */
+  //@function out
+  LDK_API bool ldk_transform_transform_vector(LDKEntity entity, Vec3 vector, Vec3 *out_vector);
+
+  /**
+   * @brief Convert a world-space vector to local space. Includes scale, but not translation.
+   * @param entity Entity defining the coordinate space.
+   * @param vector Input vector in world space.
+   * @param out_vector Receives the result on success.
+   * @return True on success; false otherwise.
+   * @group ldk.component.transform
+   */
+  //@function out
+  LDK_API bool ldk_transform_inverse_transform_vector(LDKEntity entity, Vec3 vector, Vec3 *out_vector);
+
+  /**
+   * @brief Convert a local-space direction to world space. Ignores translation and scale.
+   * @param entity Entity defining the coordinate space.
+   * @param direction Input direction in local space.
+   * @param out_direction Receives the result on success.
+   * @return True on success; false otherwise.
+   * @group ldk.component.transform
+   */
+  //@function out
+  LDK_API bool ldk_transform_transform_direction(LDKEntity entity, Vec3 direction, Vec3 *out_direction);
+
+  /**
+   * @brief Convert a world-space direction to local space. Ignores translation and scale.
+   * @param entity Entity defining the coordinate space.
+   * @param direction Input direction in world space.
+   * @param out_direction Receives the result on success.
+   * @return True on success; false otherwise.
+   * @group ldk.component.transform
+   */
+  //@function out
+  LDK_API bool ldk_transform_inverse_transform_direction(LDKEntity entity, Vec3 direction, Vec3 *out_direction);
+
 #ifdef LDK_ENGINE
   /**
    * @brief Build the ECS registration descriptor for the transform component.

@@ -438,6 +438,89 @@ bool ldk_transform_rotate_around(LDKEntity entity, Vec3 pivot, Quat rotation)
   return s_transform_mark_subtree_dirty(entity);
 }
 
+bool ldk_transform_transform_point(LDKEntity entity, Vec3 point, Vec3 *out_point)
+{
+  Mat4 world;
+  if (!out_point || !ldk_scenegraph_update_entity(entity) ||
+      !ldk_transform_get_world_matrix(entity, &world))
+  {
+    return false;
+  }
+  *out_point = mat4_mul_point(world, point);
+  return true;
+}
+
+bool ldk_transform_inverse_transform_point(LDKEntity entity, Vec3 point, Vec3 *out_point)
+{
+  Mat4 world;
+  if (!out_point || !ldk_scenegraph_update_entity(entity) ||
+      !ldk_transform_get_world_matrix(entity, &world))
+  {
+    return false;
+  }
+  bool ok = false;
+  world = mat4_inverse_full(world, &ok);
+  if (!ok)
+  {
+    return false;
+  }
+  *out_point = mat4_mul_point(world, point);
+  return true;
+}
+
+bool ldk_transform_transform_vector(LDKEntity entity, Vec3 vector, Vec3 *out_vector)
+{
+  Mat4 world;
+  if (!out_vector || !ldk_scenegraph_update_entity(entity) ||
+      !ldk_transform_get_world_matrix(entity, &world))
+  {
+    return false;
+  }
+  *out_vector = mat4_mul_dir(world, vector);
+  return true;
+}
+
+bool ldk_transform_inverse_transform_vector(LDKEntity entity, Vec3 vector, Vec3 *out_vector)
+{
+  Mat4 world;
+  if (!out_vector || !ldk_scenegraph_update_entity(entity) ||
+      !ldk_transform_get_world_matrix(entity, &world))
+  {
+    return false;
+  }
+  bool ok = false;
+  world = mat4_inverse_full(world, &ok);
+  if (!ok)
+  {
+    return false;
+  }
+  *out_vector = mat4_mul_dir(world, vector);
+  return true;
+}
+
+bool ldk_transform_transform_direction(LDKEntity entity, Vec3 direction, Vec3 *out_direction)
+{
+  Quat rotation;
+  if (!out_direction || !ldk_transform_get_world_rotation(entity, &rotation))
+  {
+    return false;
+  }
+  *out_direction = quat_mul_vec3(rotation, direction);
+  return true;
+}
+
+bool ldk_transform_inverse_transform_direction(LDKEntity entity, Vec3 direction, Vec3 *out_direction)
+{
+  Quat rotation;
+  if (!out_direction || !ldk_transform_get_world_rotation(entity, &rotation))
+  {
+    return false;
+  }
+  rotation = quat_unit_inverse(rotation);
+  *out_direction = quat_mul_vec3(rotation, direction);
+  return true;
+}
+
 LDKEntity ldk_transform_get_parent(LDKEntity entity)
 {
   const LDKTransform* transform = s_transform_get_ptr_const(entity);
