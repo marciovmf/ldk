@@ -243,6 +243,10 @@ X_MATH_API Quat quat_axis_angle(Vec3 axis, float angle);
 X_MATH_API Quat quat_from_to(Vec3 from, Vec3 to);
 X_MATH_API Quat quat_from_mat3(Mat3 R);
 X_MATH_API Quat quat_slerp(Quat a, Quat b, float t);
+/* Orient local +Z toward forward; identity for degenerate inputs. */
+X_MATH_API Quat quat_look_rotation(Vec3 forward, Vec3 up);
+/* Shortest arc, max_angle in radians. */
+X_MATH_API Quat quat_rotate_toward(Quat a, Quat b, float max_angle);
 X_MATH_API Quat quat_exp(Quat w);
 X_MATH_API Quat quat_log(Quat q);
 X_MATH_API Quat quat_constrain(Quat q, Vec3 axis);
@@ -1211,6 +1215,28 @@ X_MATH_API Quat quat_slerp(Quat a, Quat b, float t)
   float s0 = sinf((1.0f - t) * w) / s, s1 = sinf(t * w) / s;
   return quat_norm(quat_make(a.x * s0 + b.x * s1, a.y * s0 + b.y * s1,
       a.z * s0 + b.z * s1, a.w * s0 + b.w * s1));
+}
+
+X_MATH_API Quat quat_look_rotation(Vec3 forward, Vec3 up)
+{
+  Vec3 z = vec3_norm(forward);
+  Vec3 x = vec3_norm(vec3_cross(vec3_norm(up), z));
+  if (vec3_len2(z) < STDXM_EPS || vec3_len2(x) < STDXM_EPS)
+    return quat_id();
+  Vec3 y = vec3_cross(z, x);
+  Mat3 basis = {{x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z}};
+  return quat_from_mat3(basis);
+}
+
+X_MATH_API Quat quat_rotate_toward(Quat a, Quat b, float max_angle)
+{
+  a = quat_norm(a);
+  b = quat_norm(b);
+  if (!(max_angle > 0.0f)) return a;
+  Quat delta = quat_mul(quat_unit_inverse(a), b);
+  float angle = 2.0f * atan2f(sqrtf(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z), fabsf(delta.w));
+  if (angle <= max_angle) return b;
+  return quat_slerp(a, b, max_angle / angle);
 }
 
 /* column-major Mat3 -> scalar entries (m[col*3 + row]) */

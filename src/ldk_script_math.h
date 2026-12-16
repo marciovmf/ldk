@@ -379,6 +379,12 @@ X_MATH_API Quat quat_from_mat3(Mat3 R);
 X_MATH_API Quat quat_slerp(Quat a, Quat b, float t);
 
 //@function pure
+X_MATH_API Quat quat_look_rotation(Vec3 forward, Vec3 up);
+
+//@function pure
+X_MATH_API Quat quat_rotate_toward(Quat a, Quat b, float max_angle);
+
+//@function pure
 X_MATH_API Quat quat_exp(Quat w);
 
 //@function pure

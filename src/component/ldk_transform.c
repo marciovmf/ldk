@@ -373,6 +373,22 @@ bool ldk_transform_set_world_position(LDKEntity entity, Vec3 position)
   return ldk_transform_set_local_position(entity, position);
 }
 
+bool ldk_transform_look_to(LDKEntity entity, Vec3 direction, Vec3 up)
+{
+  Vec3 forward = vec3_norm(direction);
+  Vec3 right = vec3_norm(vec3_cross(vec3_norm(up), forward));
+  if (vec3_len2(forward) < STDXM_EPS || vec3_len2(right) < STDXM_EPS)
+    return false;
+  return ldk_transform_set_world_rotation(entity, quat_look_rotation(forward, up));
+}
+
+bool ldk_transform_look_at(LDKEntity entity, Vec3 target, Vec3 up)
+{
+  Vec3 position;
+  if (!ldk_transform_get_world_position(entity, &position)) return false;
+  return ldk_transform_look_to(entity, vec3_sub(target, position), up);
+}
+
 bool ldk_transform_translate_by(LDKEntity entity, Vec3 displacement, bool local_space)
 {
   Vec3 position;

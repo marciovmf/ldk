@@ -132,31 +132,10 @@ LDKComponentDesc ldk_camera_component_desc(u32 initial_capacity)
 
 bool ldk_camera_look_at(LDKEntity entity, Vec3 target)
 {
-  Vec3 position = vec3_make(0.0f, 0.0f, 0.0f);
-
-  if (!ldk_transform_get_local_position(entity, &position))
-  {
-    return false;
-  }
-
-  Mat4 view = mat4_look_at_rh(
-      position,
-      target,
-      vec3_make(0.0f, 1.0f, 0.0f));
-
-  Mat4 world = mat4_inverse_affine(view);
-
-  Vec3 decomposed_position = vec3_make(0.0f, 0.0f, 0.0f);
-  Quat rotation = quat_id();
-  Vec3 scale = vec3_make(1.0f, 1.0f, 1.0f);
-
-  mat4_decompose(
-      world,
-      &decomposed_position,
-      &rotation,
-      &scale);
-
-  return ldk_transform_set_local_rotation(entity, rotation);
+  Vec3 position;
+  if (!ldk_transform_get_world_position(entity, &position)) return false;
+  // The right-handed camera views along local -Z, unlike Transform Look At.
+  return ldk_transform_look_to(entity, vec3_sub(position, target), vec3_make(0.0f, 1.0f, 0.0f));
 }
 
 bool ldk_camera_get_world_matrix(LDKEntity entity, Mat4* out_world)

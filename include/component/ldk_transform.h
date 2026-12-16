@@ -263,6 +263,20 @@ extern "C"
   //@function out
   LDK_API bool ldk_transform_inverse_transform_direction(LDKEntity entity, Vec3 direction, Vec3 *out_direction);
 
+  /**
+   * @brief Orient local +Z toward a world-space direction. Rejects degenerate directions or up vectors.
+   * @group ldk.component.transform
+   */
+  //@function
+  LDK_API bool ldk_transform_look_to(LDKEntity entity, Vec3 direction, Vec3 up);
+
+  /**
+   * @brief Orient local +Z toward a world-space target.
+   * @group ldk.component.transform
+   */
+  //@function
+  LDK_API bool ldk_transform_look_at(LDKEntity entity, Vec3 target, Vec3 up);
+
 #ifdef LDK_ENGINE
   /**
    * @brief Build the ECS registration descriptor for the transform component.
