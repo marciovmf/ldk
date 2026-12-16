@@ -152,6 +152,8 @@ static const char *s_editor_schematics_presentation_name(const char *name)
       {"ldk_script_world_rotation_get", "Get World Rotation"},
       {"ldk_script_world_rotation_set", "Set World Rotation"},
       {"ldk_script_world_position_set", "Set World Position"},
+      {"ldk_spring_arm_set_orbit", "Set Spring Arm Orbit"},
+      {"ldk_spring_arm_reset", "Reset Spring Arm"},
       {"ldk_scenegraph_set_parent", "Set Parent (Keep World Transform)"},
       {"ldk_scenegraph_detach", "Detach (Keep World Transform)"},
       {"ldk_script_scene_ambient_set", "Set Ambient Lighting"},

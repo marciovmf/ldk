@@ -650,12 +650,14 @@ list(APPEND LDK_SOURCE
   src/component/ldk_grass_interact.c
   ${INCLUDE_DIR}/component/ldk_terrain_follower.h
   src/component/ldk_terrain_follower.c
+  ${INCLUDE_DIR}/component/ldk_spring_arm.h src/component/ldk_spring_arm.c
   ${INCLUDE_DIR}/component/ldk_terrain_component.h
   src/component/ldk_terrain_component.c
 
   # Systems
   ${INCLUDE_DIR}/system/ldk_terrain_follower_system.h
   src/system/ldk_terrain_follower_system.c
+  ${INCLUDE_DIR}/system/ldk_spring_arm_system.h src/system/ldk_spring_arm_system.c
   ${INCLUDE_DIR}/system/ldk_grass_system.h
   src/system/ldk_grass_system.c
   ${INCLUDE_DIR}/system/ldk_terrain_system.h
@@ -1175,6 +1177,18 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
     COMMAND $<TARGET_FILE:test_ldk_input_action>
     COMMENT "Testing $<TARGET_FILE:test_ldk_input_action>"
     DEPENDS test_ldk_input_action)
+  # Standalone spring arm test: real component/system with synthetic transforms.
+  add_executable(test_ldk_spring_arm
+    src/tests/test_ldk_spring_arm.c
+    src/component/ldk_spring_arm.c src/system/ldk_spring_arm_system.c)
+  ldk_target_defaults(test_ldk_spring_arm)
+  target_compile_definitions(test_ldk_spring_arm PRIVATE LDK_ENGINE)
+  target_include_directories(test_ldk_spring_arm PRIVATE ${INCLUDE_DIR})
+  ldk_target_output_dirs(test_ldk_spring_arm RUNTIME "${LDK_OUTPUT_DIR}")
+  add_custom_target(test_test_ldk_spring_arm ALL
+    COMMAND $<TARGET_FILE:test_ldk_spring_arm>
+    COMMENT "Testing $<TARGET_FILE:test_ldk_spring_arm>"
+    DEPENDS test_ldk_spring_arm)
   ldk_test_build(TARGET test_ldk_script SOURCES src/tests/test_ldk_script.c)
   target_compile_definitions(test_ldk_script PRIVATE LDK_EDITOR)
   ldk_test_build(TARGET test_ldk_comet SOURCES src/tests/test_ldk_comet.c ${LDK_COMET_SOURCES})
