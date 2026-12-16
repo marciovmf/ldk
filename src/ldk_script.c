@@ -4416,58 +4416,22 @@ LDKEntity ldk_script_child_find(LDKEntity entity, const char *name)
 
 bool ldk_script_world_position_get(LDKEntity entity, Vec3 *position)
 {
-  Mat4 world;
-  if (!position || !ldk_scenegraph_update_entity(entity) ||
-      !ldk_transform_get_world_matrix(entity, &world)) return false;
-  *position = mat4_mul_point(world, (Vec3){0});
-  return true;
+  return ldk_transform_get_world_position(entity, position);
 }
 
 bool ldk_script_world_rotation_get(LDKEntity entity, Quat *rotation)
 {
-  if (!rotation || x_handle_is_null(entity)) return false;
-  Quat world = quat_id();
-  /* Compose the hierarchy's orientations, not a decomposition of a
-   * potentially sheared world matrix. This matches the setter. */
-  while (!x_handle_is_null(entity))
-  {
-    const LDKTransform *transform = s_script_transform(entity);
-    if (!transform) return false;
-    world = quat_mul(transform->local_rotation, world);
-    entity = transform->parent;
-  }
-  *rotation = quat_norm(world);
-  return true;
+  return ldk_transform_get_world_rotation(entity, rotation);
 }
 
 bool ldk_script_world_rotation_set(LDKEntity entity, Quat rotation)
 {
-  const LDKTransform *transform = s_script_transform(entity);
-  if (!transform) return false;
-  if (!x_handle_is_null(transform->parent))
-  {
-    Quat parent_rotation;
-    if (!ldk_script_world_rotation_get(transform->parent, &parent_rotation)) return false;
-    rotation = quat_mul(quat_unit_inverse(parent_rotation), rotation);
-  }
-  return ldk_transform_set_local_rotation(entity, quat_norm(rotation));
+  return ldk_transform_set_world_rotation(entity, rotation);
 }
 
 bool ldk_script_world_position_set(LDKEntity entity, Vec3 position)
 {
-  const LDKTransform *transform = s_script_transform(entity);
-  if (!transform) return false;
-  if (!x_handle_is_null(transform->parent))
-  {
-    Mat4 world;
-    bool ok = false;
-    if (!ldk_scenegraph_update_entity(transform->parent) ||
-        !ldk_transform_get_world_matrix(transform->parent, &world)) return false;
-    Mat4 inverse = mat4_inverse_full(world, &ok);
-    if (!ok) return false;
-    position = mat4_mul_point(inverse, position);
-  }
-  return ldk_transform_set_local_position(entity, position);
+  return ldk_transform_set_world_position(entity, position);
 }
 
 bool ldk_script_scene_ambient_set(u32 sky_color, u32 ground_color, float intensity)

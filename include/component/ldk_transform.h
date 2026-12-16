@@ -153,6 +153,50 @@ extern "C"
   //@function
   LDK_API bool ldk_transform_mark_dirty(LDKEntity entity);
 
+  /** @brief Get world position. @group ldk.component.transform */
+  LDK_API bool ldk_transform_get_world_position(LDKEntity entity, Vec3 *out_position);
+
+  /** @brief Get world rotation. @group ldk.component.transform */
+  LDK_API bool ldk_transform_get_world_rotation(LDKEntity entity, Quat *out_rotation);
+
+  /** @brief Set world rotation. @group ldk.component.transform */
+  LDK_API bool ldk_transform_set_world_rotation(LDKEntity entity, Quat rotation);
+
+  /** @brief Set world position. @group ldk.component.transform */
+  LDK_API bool ldk_transform_set_world_position(LDKEntity entity, Vec3 position);
+
+  /**
+   * @brief Translate along world or entity axes, ignoring scale.
+   * @return True on success; false otherwise.
+   * @group ldk.component.transform
+   */
+  //@function
+  LDK_API bool ldk_transform_translate_by(LDKEntity entity, Vec3 displacement, bool local_space);
+
+  /**
+   * @brief Compose rotation in world or entity space.
+   * @return True on success; false otherwise.
+   * @group ldk.component.transform
+   */
+  //@function
+  LDK_API bool ldk_transform_rotate_by(LDKEntity entity, Quat rotation, bool local_space);
+
+  /**
+   * @brief Multiply local scale component by component.
+   * @return True on success; false otherwise.
+   * @group ldk.component.transform
+   */
+  //@function
+  LDK_API bool ldk_transform_scale_by(LDKEntity entity, Vec3 scale);
+
+  /**
+   * @brief Rotate world position and orientation around a world-space pivot.
+   * @return True on success; false otherwise.
+   * @group ldk.component.transform
+   */
+  //@function
+  LDK_API bool ldk_transform_rotate_around(LDKEntity entity, Vec3 pivot, Quat rotation);
+
 #ifdef LDK_ENGINE
   /**
    * @brief Build the ECS registration descriptor for the transform component.
