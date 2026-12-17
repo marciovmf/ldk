@@ -72,6 +72,38 @@ LDK_API Vec3 ldk_ray_at(LDKRay ray, float distance);
 LDK_API bool ldk_ray_transform(
     LDKRay ray, Mat4 transform, LDKRay *out_ray);
 
+/* Primitive rays are normalized on entry. Return the nearest nonnegative
+ * surface intersection, including the exit surface for origins inside a
+ * solid. Normals point outwards; triangle_index is UINT32_MAX.
+ * On a miss, out_hit is left unchanged (and may be NULL). */
+
+/** Intersect a sphere in the ray's coordinate space. */
+LDK_API bool ldk_raycast_sphere(LDKRay ray, Vec3 center, float radius,
+    LDKRaycastHit *out_hit);
+
+/** Intersect an axis-aligned box given by its minimum and maximum corners. */
+LDK_API bool ldk_raycast_aabb(LDKRay ray, Vec3 min, Vec3 max,
+    LDKRaycastHit *out_hit);
+
+/** Intersect a local box centered at zero with the given affine transform.
+ * Supports rotation, nonuniform/negative scale and well-conditioned shear.
+ * Singular or numerically ill-conditioned transforms are rejected. */
+LDK_API bool ldk_raycast_obb(LDKRay ray, Vec3 half_extents, Mat4 box_world,
+    LDKRaycastHit *out_hit);
+
+/** Intersect a capsule defined by the centers of its two hemispheres.
+ * Coincident endpoints are equivalent to a sphere. */
+LDK_API bool ldk_raycast_capsule(LDKRay ray, Vec3 a, Vec3 b, float radius,
+    LDKRaycastHit *out_hit);
+
+/** Intersect a sphere centered at the origin under an affine transform. */
+LDK_API bool ldk_raycast_sphere_transformed(LDKRay ray, float radius,
+    Mat4 sphere_world, LDKRaycastHit *out_hit);
+
+/** Intersect a capsule with local endpoints under an affine transform. */
+LDK_API bool ldk_raycast_capsule_transformed(LDKRay ray, Vec3 a, Vec3 b,
+    float radius, Mat4 capsule_world, LDKRaycastHit *out_hit);
+
 /* Double-sided ray/plane intersection. */
 /**
  * @brief Test the intersection of a ray with a plane.

@@ -6,22 +6,18 @@
 
 bool ldk_ray_make(Vec3 origin, Vec3 direction, LDKRay *out_ray)
 {
-  float direction_length_squared;
-
-  if (out_ray == NULL)
-  {
-    return false;
-  }
-
-  direction_length_squared = vec3_len2(direction);
-  if (direction_length_squared <=
-      LDK_RAYCAST_EPSILON * LDK_RAYCAST_EPSILON)
+  double length = sqrt((double)direction.x * direction.x +
+      (double)direction.y * direction.y + (double)direction.z * direction.z);
+  if (!out_ray || !isfinite(origin.x) || !isfinite(origin.y) ||
+      !isfinite(origin.z) || !isfinite(length) ||
+      length <= LDK_RAYCAST_EPSILON)
   {
     return false;
   }
 
   out_ray->origin = origin;
-  out_ray->direction = vec3_norm(direction);
+  out_ray->direction = (Vec3){(float)(direction.x / length),
+      (float)(direction.y / length), (float)(direction.z / length)};
   return true;
 }
 
@@ -244,4 +240,346 @@ bool ldk_raycast_mesh_transformed(LDKRay ray,
   }
 
   return has_hit;
+}
+
+static bool s_vec3_finite(Vec3 v)
+{
+  return isfinite(v.x) && isfinite(v.y) && isfinite(v.z);
+}
+
+static double s_dot(Vec3 a, Vec3 b)
+{
+  return (double)a.x * b.x + (double)a.y * b.y + (double)a.z * b.z;
+}
+
+static bool s_primitive_hit(LDKRay ray, double distance, Vec3 normal,
+    LDKRaycastHit *out_hit)
+{
+  if (!isfinite(distance) || distance < 0.0 || distance > FLT_MAX)
+  {
+    return false;
+  }
+
+  double length = sqrt(s_dot(normal, normal));
+  if (!isfinite(length) || length <= 0.0)
+  {
+    return false;
+  }
+
+  LDKRaycastHit hit = {
+      .position = ldk_ray_at(ray, (float)distance),
+      .normal = {(float)(normal.x / length), (float)(normal.y / length),
+          (float)(normal.z / length)},
+      .distance = (float)distance,
+      .triangle_index = UINT32_MAX};
+  if (!s_vec3_finite(hit.position) || !s_vec3_finite(hit.normal))
+  {
+    return false;
+  }
+  if (out_hit)
+  {
+    *out_hit = hit;
+  }
+  return true;
+}
+
+/* Solve a*t*t + 2*b*t + c = 0. Roots are sorted. */
+static bool s_quadratic_roots(double a, double b, double c, double roots[2])
+{
+  if (!(a > 0.0))
+  {
+    return false;
+  }
+  double discriminant = b * b - a * c;
+  if (!isfinite(discriminant) || discriminant < 0.0)
+  {
+    return false;
+  }
+  double q = -b - copysign(sqrt(discriminant), b);
+  double t0 = q / a;
+  double t1 = q != 0.0 ? c / q : t0;
+  roots[0] = fmin(t0, t1);
+  roots[1] = fmax(t0, t1);
+  return true;
+}
+
+static bool s_sphere_roots(LDKRay ray, Vec3 center, float radius,
+    double roots[2])
+{
+  Vec3 offset = vec3_sub(ray.origin, center);
+  return s_quadratic_roots(s_dot(ray.direction, ray.direction),
+      s_dot(offset, ray.direction),
+      s_dot(offset, offset) - (double)radius * radius, roots);
+}
+
+bool ldk_raycast_sphere(LDKRay ray, Vec3 center, float radius,
+    LDKRaycastHit *out_hit)
+{
+  double roots[2];
+  if (!s_vec3_finite(center) || !isfinite(radius) || radius <= 0.0f ||
+      !ldk_ray_make(ray.origin, ray.direction, &ray) || !s_sphere_roots(ray, center, radius, roots))
+  {
+    return false;
+  }
+
+  double distance = roots[0] >= 0.0 ? roots[0] : roots[1];
+  if (distance < 0.0 || distance > FLT_MAX)
+  {
+    return false;
+  }
+  Vec3 normal = {
+      (float)((double)ray.origin.x - center.x + ray.direction.x * distance),
+      (float)((double)ray.origin.y - center.y + ray.direction.y * distance),
+      (float)((double)ray.origin.z - center.z + ray.direction.z * distance)};
+  return s_primitive_hit(ray, distance, normal, out_hit);
+}
+
+bool ldk_raycast_aabb(LDKRay ray, Vec3 min, Vec3 max,
+    LDKRaycastHit *out_hit)
+{
+  if (!s_vec3_finite(min) || !s_vec3_finite(max) ||
+      min.x > max.x || min.y > max.y || min.z > max.z ||
+      !ldk_ray_make(ray.origin, ray.direction, &ray))
+  {
+    return false;
+  }
+
+  const float lo[] = {min.x, min.y, min.z};
+  const float hi[] = {max.x, max.y, max.z};
+  const float o[] = {ray.origin.x, ray.origin.y, ray.origin.z};
+  const float d[] = {ray.direction.x, ray.direction.y, ray.direction.z};
+  const Vec3 axes[] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+  double entry = -DBL_MAX;
+  double exit = DBL_MAX;
+  Vec3 entry_normal = {0}, exit_normal = {0};
+
+  for (u32 i = 0; i < 3; ++i)
+  {
+    if (d[i] == 0.0f)
+    {
+      if (o[i] < lo[i] || o[i] > hi[i])
+      {
+        return false;
+      }
+      continue;
+    }
+    double t0 = ((double)lo[i] - o[i]) / d[i];
+    double t1 = ((double)hi[i] - o[i]) / d[i];
+    Vec3 n0 = vec3_mul(axes[i], -1.0f), n1 = axes[i];
+    if (t0 > t1)
+    {
+      double tmp = t0;
+      t0 = t1;
+      t1 = tmp;
+      n0 = axes[i];
+      n1 = vec3_mul(axes[i], -1.0f);
+    }
+    if (t0 > entry)
+    {
+      entry = t0;
+      entry_normal = n0;
+    }
+    if (t1 < exit)
+    {
+      exit = t1;
+      exit_normal = n1;
+    }
+    if (entry > exit)
+    {
+      return false;
+    }
+  }
+
+  return entry >= 0.0
+      ? s_primitive_hit(ray, entry, entry_normal, out_hit)
+      : s_primitive_hit(ray, exit, exit_normal, out_hit);
+}
+
+bool ldk_raycast_capsule(LDKRay ray, Vec3 a, Vec3 b, float radius,
+    LDKRaycastHit *out_hit)
+{
+  if (!s_vec3_finite(a) || !s_vec3_finite(b) ||
+      !isfinite(radius) || radius <= 0.0f || !ldk_ray_make(ray.origin, ray.direction, &ray))
+  {
+    return false;
+  }
+
+  Vec3 ab = vec3_sub(b, a);
+  double length = sqrt(s_dot(ab, ab));
+  if (!isfinite(length))
+  {
+    return false;
+  }
+  if (length == 0.0)
+  {
+    return ldk_raycast_sphere(ray, a, radius, out_hit);
+  }
+  Vec3 axis = {(float)(ab.x / length), (float)(ab.y / length),
+      (float)(ab.z / length)};
+  Vec3 offset = vec3_sub(ray.origin, a);
+  double along_origin = s_dot(offset, axis);
+  double along_dir = s_dot(ray.direction, axis);
+  Vec3 radial_origin = vec3_sub(offset, vec3_mul(axis, (float)along_origin));
+  Vec3 radial_dir =
+      vec3_sub(ray.direction, vec3_mul(axis, (float)along_dir));
+  double nearest = DBL_MAX;
+  Vec3 normal = {0};
+  double roots[2];
+
+  /* Cylindrical portion, excluding the infinite cylinder beyond either cap. */
+  if (s_quadratic_roots(s_dot(radial_dir, radial_dir),
+          s_dot(radial_origin, radial_dir),
+          s_dot(radial_origin, radial_origin) - (double)radius * radius,
+          roots))
+  {
+    for (u32 i = 0; i < 2; ++i)
+    {
+      double t = roots[i];
+      double axial = along_origin + t * along_dir;
+      if (t >= 0.0 && t <= FLT_MAX && t < nearest &&
+          axial >= 0.0 && axial <= length)
+      {
+        nearest = t;
+        normal = vec3_add(radial_origin, vec3_mul(radial_dir, (float)t));
+      }
+    }
+  }
+
+  /* Only the external hemispheres are surfaces of the capsule. */
+  for (u32 cap = 0; cap < 2; ++cap)
+  {
+    Vec3 center = cap == 0 ? a : b;
+    if (!s_sphere_roots(ray, center, radius, roots))
+    {
+      continue;
+    }
+    for (u32 i = 0; i < 2; ++i)
+    {
+      double t = roots[i];
+      double axial = along_origin + t * along_dir;
+      if (t >= 0.0 && t <= FLT_MAX && t < nearest &&
+          (cap == 0 ? axial <= 0.0 : axial >= length))
+      {
+        nearest = t;
+        normal = vec3_sub(ldk_ray_at(ray, (float)t), center);
+      }
+    }
+  }
+
+  return s_primitive_hit(ray, nearest, normal, out_hit);
+}
+
+/* Invert the linear part without the absolute determinant cutoff rejecting
+ * otherwise well-conditioned uniformly small colliders. Normalize columns
+ * before using STDX's full inverse; unlike inverse_affine this handles shear. */
+static bool s_local_ray(LDKRay ray, Mat4 world, LDKRay *local,
+    Mat4 *inverse, double *distance_scale)
+{
+  for (u32 i = 0; i < 16; ++i)
+  {
+    if (!isfinite(world.m[i]))
+    {
+      return false;
+    }
+  }
+  if (world.m[3] != 0.0f || world.m[7] != 0.0f ||
+      world.m[11] != 0.0f || world.m[15] != 1.0f)
+  {
+    return false;
+  }
+
+  Mat4 linear = world;
+  linear.m[12] = linear.m[13] = linear.m[14] = 0.0f;
+  float scales[3];
+  for (u32 col = 0; col < 3; ++col)
+  {
+    float *v = &linear.m[col * 4];
+    scales[col] = fmaxf(fabsf(v[0]), fmaxf(fabsf(v[1]), fabsf(v[2])));
+    if (scales[col] == 0.0f)
+    {
+      return false;
+    }
+    for (u32 row = 0; row < 3; ++row)
+    {
+      v[row] /= scales[col];
+    }
+  }
+  bool ok;
+  *inverse = mat4_inverse_full(linear, &ok);
+  if (!ok)
+  {
+    return false;
+  }
+  for (u32 row = 0; row < 3; ++row)
+  {
+    for (u32 col = 0; col < 3; ++col)
+    {
+      inverse->m[col * 4 + row] /= scales[row];
+      if (!isfinite(inverse->m[col * 4 + row]))
+      {
+        return false;
+      }
+    }
+  }
+
+  Vec3 translation = {world.m[12], world.m[13], world.m[14]};
+  local->origin = mat4_mul_dir(*inverse, vec3_sub(ray.origin, translation));
+  Vec3 direction = mat4_mul_dir(*inverse, ray.direction);
+  *distance_scale = sqrt(s_dot(direction, direction));
+  if (!s_vec3_finite(local->origin) ||
+      !isfinite(*distance_scale) || *distance_scale <= 0.0)
+  {
+    return false;
+  }
+  local->direction = (Vec3){(float)(direction.x / *distance_scale),
+      (float)(direction.y / *distance_scale),
+      (float)(direction.z / *distance_scale)};
+  return true;
+}
+
+static bool s_world_hit(LDKRay ray, LDKRaycastHit local, Mat4 inverse,
+    double distance_scale, LDKRaycastHit *out_hit)
+{
+  Vec3 normal = mat4_mul_dir(mat4_transpose(inverse), local.normal);
+  return s_primitive_hit(ray, local.distance / distance_scale, normal, out_hit);
+}
+
+bool ldk_raycast_obb(LDKRay ray, Vec3 half_extents, Mat4 box_world,
+    LDKRaycastHit *out_hit)
+{
+  LDKRay local;
+  Mat4 inverse;
+  double scale;
+  LDKRaycastHit hit;
+  return ldk_ray_make(ray.origin, ray.direction, &ray) &&
+      s_local_ray(ray, box_world, &local, &inverse, &scale) &&
+      ldk_raycast_aabb(local, vec3_mul(half_extents, -1.0f), half_extents,
+          &hit) &&
+      s_world_hit(ray, hit, inverse, scale, out_hit);
+}
+
+bool ldk_raycast_sphere_transformed(LDKRay ray, float radius,
+    Mat4 sphere_world, LDKRaycastHit *out_hit)
+{
+  LDKRay local;
+  Mat4 inverse;
+  double scale;
+  LDKRaycastHit hit;
+  return ldk_ray_make(ray.origin, ray.direction, &ray) &&
+      s_local_ray(ray, sphere_world, &local, &inverse, &scale) &&
+      ldk_raycast_sphere(local, (Vec3){0}, radius, &hit) &&
+      s_world_hit(ray, hit, inverse, scale, out_hit);
+}
+
+bool ldk_raycast_capsule_transformed(LDKRay ray, Vec3 a, Vec3 b,
+    float radius, Mat4 capsule_world, LDKRaycastHit *out_hit)
+{
+  LDKRay local;
+  Mat4 inverse;
+  double scale;
+  LDKRaycastHit hit;
+  return ldk_ray_make(ray.origin, ray.direction, &ray) &&
+      s_local_ray(ray, capsule_world, &local, &inverse, &scale) &&
+      ldk_raycast_capsule(local, a, b, radius, &hit) &&
+      s_world_hit(ray, hit, inverse, scale, out_hit);
 }

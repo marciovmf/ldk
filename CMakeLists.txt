@@ -602,6 +602,7 @@ list(APPEND LDK_SOURCE
   src/ldk_script_math.h
   ${INCLUDE_DIR}/ldk_scene_systems.h src/ldk_scene_systems.c
   ${INCLUDE_DIR}/ldk_raycast.h      src/ldk_raycast.c
+  ${INCLUDE_DIR}/ldk_spatial_query.h src/ldk_spatial_query.c
   ${INCLUDE_DIR}/ldk_debug_draw.h   src/ldk_debug_draw.c
   # Modules
   ${INCLUDE_DIR}/module/ldk_audio.h           src/module/ldk_audio.c
@@ -1209,6 +1210,19 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
     COMMAND $<TARGET_FILE:test_ldk_collider>
     COMMENT "Testing $<TARGET_FILE:test_ldk_collider>"
     DEPENDS test_ldk_collider)
+  # Standalone CPU spatial queries with synthetic ECS and actual geometry.
+  add_executable(test_ldk_spatial_query
+    src/tests/test_ldk_spatial_query.c src/ldk_raycast.c
+    src/ldk_spatial_query.c src/component/ldk_collider.c)
+  ldk_target_defaults(test_ldk_spatial_query)
+  target_compile_definitions(test_ldk_spatial_query PRIVATE LDK_ENGINE LDK_MONOLITHIC)
+  target_include_directories(test_ldk_spatial_query PRIVATE ${INCLUDE_DIR})
+  ldk_target_output_dirs(test_ldk_spatial_query RUNTIME "${LDK_OUTPUT_DIR}")
+  add_custom_target(test_test_ldk_spatial_query ALL
+    COMMAND $<TARGET_FILE:test_ldk_spatial_query>
+    COMMENT "Testing $<TARGET_FILE:test_ldk_spatial_query>"
+    DEPENDS test_ldk_spatial_query)
+
   # Standalone Collider gizmo test: synthetic ECS and renderer submissions.
   add_executable(test_ldk_editor_collider_gizmo
     src/tests/test_ldk_editor_collider_gizmo.c
