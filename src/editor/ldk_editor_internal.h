@@ -140,6 +140,9 @@ typedef struct LDKEditorGizmoState
   LDKResourceMesh cube_highlight_mesh;
   LDKResourceMesh cone_highlight_mesh;
   LDKResourceMesh center_cube_mesh;
+  LDKResourceMesh collider_preview_mesh;
+  LDKAssetMesh collider_preview_asset;
+  u32 collider_preview_mesh_index;
   LDKUIRect scene_view_rect;
   Mat4 drag_orientation;
   LDKEntity drag_entity;

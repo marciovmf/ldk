@@ -1,5 +1,6 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_gizmo.h"
+#include "ldk_editor_collider_gizmo.h"
 #include "ldk_editor_hierarchy_viewer.h"
 #include "ldk_editor_input.h"
 #include "undo/ldk_editor_undo_property.h"
@@ -397,6 +398,7 @@ void ldki_editor_gizmo_terminate(LDKEditorContext *editor)
     return;
   }
 
+  ldki_editor_collider_gizmo_release(editor);
   s_editor_gizmo_resources_destroy(editor);
   memset(&editor->gizmo, 0, sizeof(editor->gizmo));
 }
@@ -2415,7 +2417,11 @@ static void s_editor_selected_component_draw(LDKEditorContext *editor,
 
 void ldki_editor_gizmo_submit(LDKEditorContext *editor)
 {
-  if (editor && editor->terrain_editor.enabled) return;
+  if (editor && editor->terrain_editor.enabled)
+  {
+    ldki_editor_collider_gizmo_release(editor);
+    return;
+  }
 
   LDKECS *ecs;
   LDKEditorGizmoTarget target;
@@ -2434,6 +2440,7 @@ void ldki_editor_gizmo_submit(LDKEditorContext *editor)
       editor->scene_view == LDK_RENDERER_VIEW_INVALID ||
       editor->scene_view == LDK_RENDERER_VIEW_ALL)
   {
+    ldki_editor_collider_gizmo_release(editor);
     return;
   }
 
@@ -2441,6 +2448,7 @@ void ldki_editor_gizmo_submit(LDKEditorContext *editor)
   if (ecs == NULL || !s_editor_gizmo_target_get(editor, ecs, &target) ||
       !s_editor_gizmo_target_world_get(&target, &target_world))
   {
+    ldki_editor_collider_gizmo_release(editor);
     return;
   }
 
@@ -2449,6 +2457,19 @@ void ldki_editor_gizmo_submit(LDKEditorContext *editor)
   if (target.instances == NULL)
   {
     s_editor_selected_component_draw(editor, target.entity, target_world);
+  }
+
+  /* Colliders belong to the entity, not to an individual mesh instance. */
+  Mat4 collider_world = target_world;
+  if (editor->gizmo.scene_view_visible &&
+      (target.instances == NULL ||
+          ldk_transform_get_world_matrix(target.entity, &collider_world)))
+  {
+    ldki_editor_collider_gizmo_submit(editor, target.entity, collider_world);
+  }
+  else
+  {
+    ldki_editor_collider_gizmo_release(editor);
   }
 
   if (editor->gizmo.mode == LDK_EDITOR_GIZMO_MODE_PAN ||

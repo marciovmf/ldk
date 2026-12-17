@@ -742,6 +742,43 @@ static int test_renderer_shared_mesh_update(void)
   return 0;
 }
 
+static int test_renderer_wireframe_overlay_submit(void)
+{
+  static LDKRenderer renderer;
+  memset(&renderer, 0, sizeof(renderer));
+  LDKRendererMeshResource cache = {.alive = true};
+  LDKRendererWireframeSubmit submits[3] = {0};
+  renderer.is_initialized = true;
+  renderer.meshes = &cache;
+  renderer.mesh_count = 1u;
+  renderer.submitted_wireframes = submits;
+  renderer.submitted_wireframe_capacity = 3u;
+  LDKResourceMesh mesh = {1u};
+  LDKRendererViewId view = 1u;
+  Mat4 world = {{1, 0, 0, 0, 0, 1, 0, 0,
+      0, 0, 1, 0, 0, 0, 0, 1}};
+
+  ASSERT_TRUE(ldk_renderer_submit_wireframe_mesh_to_view(
+      &renderer, view, mesh, world, 0xffffffffu, 1.0f,
+      LDK_RENDERER_MESH_SUBMIT_FLAG_NONE));
+  ASSERT_TRUE(ldk_renderer_submit_wireframe_mesh_to_view(
+      &renderer, view, mesh, world, 0xffffffffu, 1.0f,
+      LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY));
+  ASSERT_TRUE(ldk_renderer_submit_wireframe_mesh_to_view(
+      &renderer, view, mesh, world, 0xffffffffu, 1.0f,
+      LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY |
+          LDK_RENDERER_MESH_SUBMIT_FLAG_BILLBOARD));
+  ASSERT_FALSE(ldk_renderer_submit_wireframe_mesh_to_view(
+      &renderer, view, mesh, world, 0xffffffffu, 1.0f,
+      LDK_RENDERER_MESH_SUBMIT_FLAG_SCREEN_SPACE));
+  ASSERT_EQ(renderer.submitted_wireframe_count, 3u);
+  ASSERT_EQ(submits[0].flags, LDK_RENDERER_MESH_SUBMIT_FLAG_NONE);
+  ASSERT_EQ(submits[1].flags, LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY);
+  ASSERT_EQ(submits[2].flags, LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY |
+      LDK_RENDERER_MESH_SUBMIT_FLAG_BILLBOARD);
+  return 0;
+}
+
 static int test_renderer_shared_image_refresh(void)
 {
   TestRHIBackend backend = {0};
@@ -807,6 +844,7 @@ int main(void)
   STDXTestCase tests[] =
   {
     X_TEST(test_renderer_shared_mesh_update),
+    X_TEST(test_renderer_wireframe_overlay_submit),
     X_TEST(test_renderer_shared_image_refresh),
     X_TEST(test_rhi_sampler_mip_filter_none_is_valid),
     X_TEST(test_rhi_pipeline_defaults_are_sane),

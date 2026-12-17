@@ -1,6 +1,7 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_camera.h"
 #include "ldk_editor_game_viewer.h"
+#include "ldk_editor_collider_gizmo.h"
 #include "ldk_editor_input.h"
 #include "ldk_editor_ui.h"
 #include <ldk_os.h>
@@ -24,6 +25,7 @@ void ldki_editor_game_only_update(LDKEditorContext *editor)
 
   if (active && !editor->game_only_active)
   {
+    ldki_editor_collider_gizmo_release(editor);
     ldki_editor_camera_navigation_stop(editor);
     editor->game_only_previous_present_game = editor->renderer->present_game;
     editor->game_only_previous_camera_enabled = camera && camera->enabled;

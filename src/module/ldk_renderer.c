@@ -1578,7 +1578,7 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
   s_renderer_mesh_pass_draw_translucent(
       renderer, &renderer->mesh_pass, view);
   s_renderer_text_pass_draw(renderer, &renderer->text_pass, view);
-  s_renderer_wireframes_draw(renderer, &renderer->mesh_pass, view);
+  s_renderer_wireframes_draw(renderer, &renderer->mesh_pass, view, false);
   // The remaining mesh submissions are editor/game overlays, not atmosphere.
   if (lighting.params.fog_params[1] > 0.0f)
   {
@@ -1597,6 +1597,7 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
     pass_desc.depth_attachment.depth_load_op = LDK_RHI_LOAD_OP_CLEAR;
     ldk_rhi_pass_begin(renderer->rhi, &pass_desc);
   }
+  s_renderer_wireframes_draw(renderer, &renderer->mesh_pass, view, true);
   s_renderer_mesh_pass_draw(renderer, &renderer->mesh_pass, view,
       LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY);
   s_renderer_mesh_pass_draw(renderer, &renderer->mesh_pass, view,

@@ -379,6 +379,19 @@ static bool s_renderer_mesh_pass_create_pipeline(LDKRendererMeshPass* pass)
     return false;
   }
 
+  desc.depth_state.test_enabled = false;
+  desc.raster_state.cull_mode = LDK_RHI_CULL_MODE_NONE;
+  desc.raster_state.depth_bias_enabled = false;
+  desc.raster_state.depth_bias_slope_factor = 0.0f;
+  desc.raster_state.depth_bias_constant_factor = 0.0f;
+  pass->wireframe_overlay_pipeline =
+      ldk_rhi_pipeline_create(pass->rhi, &desc);
+  if (pass->wireframe_overlay_pipeline == LDK_RHI_INVALID_RESOURCE)
+  {
+    return false;
+  }
+
+  desc.raster_state.cull_mode = LDK_RHI_CULL_MODE_BACK;
   desc.blend_state.enabled = false;
   desc.depth_state.test_enabled = true;
   desc.depth_state.write_enabled = true;
@@ -1082,6 +1095,7 @@ static void s_renderer_mesh_pass_terminate(LDKRendererMeshPass* pass)
     ldk_rhi_pipeline_destroy(pass->rhi, pass->textured_overlay_pipeline);
     ldk_rhi_pipeline_destroy(pass->rhi, pass->textured_unlit_pipeline);
     ldk_rhi_pipeline_destroy(pass->rhi, pass->textured_pipeline);
+    ldk_rhi_pipeline_destroy(pass->rhi, pass->wireframe_overlay_pipeline);
     ldk_rhi_pipeline_destroy(pass->rhi, pass->wireframe_pipeline);
     ldk_rhi_pipeline_destroy(pass->rhi, pass->overlay_pipeline);
     ldk_rhi_pipeline_destroy(
@@ -2397,11 +2411,15 @@ static void s_renderer_lines_draw(LDKRenderer *renderer,
 }
 
 static void s_renderer_wireframes_draw(LDKRenderer *renderer,
-    LDKRendererMeshPass *pass, const LDKRendererView *view)
+    LDKRendererMeshPass *pass, const LDKRendererView *view, bool overlay)
 {
-  if (!renderer || !pass || !view ||
-      pass->wireframe_pipeline == LDK_RHI_INVALID_RESOURCE ||
-      renderer->submitted_wireframe_count == 0)
+  if (!renderer || !pass || !view || renderer->submitted_wireframe_count == 0)
+  {
+    return;
+  }
+  LDKRHIPipeline pipeline = overlay
+      ? pass->wireframe_overlay_pipeline : pass->wireframe_pipeline;
+  if (pipeline == LDK_RHI_INVALID_RESOURCE)
   {
     return;
   }
@@ -2414,7 +2432,9 @@ static void s_renderer_wireframes_draw(LDKRenderer *renderer,
   {
     const LDKRendererWireframeSubmit *submit =
         &renderer->submitted_wireframes[i];
-    if (submit->view_id != view->id)
+    bool submit_overlay =
+        (submit->flags & LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY) != 0;
+    if (submit->view_id != view->id || submit_overlay != overlay)
     {
       continue;
     }
@@ -2428,7 +2448,7 @@ static void s_renderer_wireframes_draw(LDKRenderer *renderer,
 
     if (!bound)
     {
-      ldk_rhi_pipeline_bind(pass->rhi, pass->wireframe_pipeline);
+      ldk_rhi_pipeline_bind(pass->rhi, pipeline);
       ldk_rhi_bindings_bind(pass->rhi, pass->bindings);
       bound = true;
     }

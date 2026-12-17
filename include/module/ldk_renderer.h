@@ -551,6 +551,7 @@ extern "C" {
     LDKRHIPipeline vertex_color_unlit_blend_pipeline;
     LDKRHIPipeline overlay_pipeline;
     LDKRHIPipeline wireframe_pipeline;
+    LDKRHIPipeline wireframe_overlay_pipeline;
     LDKRHIPipeline textured_pipeline;
     LDKRHIPipeline textured_unlit_pipeline;
     LDKRHIPipeline textured_overlay_pipeline;
@@ -2497,13 +2498,16 @@ extern "C" {
       Mat4 pixel_transform);
 
   /**
-   * @brief Submit a depth-tested wireframe mesh to one render view.
+   * @brief Submit a wireframe mesh to one render view.
    *
-   * The mesh is drawn after scene meshes and before editor overlays. It uses
-   * the scene depth buffer without writing depth, so hidden geometry remains
-   * occluded by the rendered scene. Color uses 0xRRGGBBAA and supports alpha
+   * By default the mesh is drawn after scene meshes and before editor
+   * overlays. It uses the scene depth buffer without writing depth, so
+   * hidden geometry remains occluded by the rendered scene. Color uses
+   * 0xRRGGBBAA and supports alpha
    * blending. line_width is requested in pixels and may be clamped by the RHI
-   * backend. flags accepts LDK_RENDERER_MESH_SUBMIT_FLAG_BILLBOARD only.
+   * backend. flags accepts LDK_RENDERER_MESH_SUBMIT_FLAG_BILLBOARD and
+   * LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY. The latter draws in the overlay
+   * pass without depth testing or back-face culling.
    * @param renderer Renderer receiving this request.
    * @param view_id Renderer view receiving this operation.
    * @param mesh Mesh resource used by the operation.

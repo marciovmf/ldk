@@ -1110,7 +1110,8 @@ bool ldk_renderer_submit_wireframe_mesh_to_view(LDKRenderer *renderer,
       view_id == LDK_RENDERER_VIEW_INVALID ||
       view_id == LDK_RENDERER_VIEW_ALL || !isfinite(line_width) ||
       line_width <= 0.0f ||
-      (flags & ~LDK_RENDERER_MESH_SUBMIT_FLAG_BILLBOARD) != 0 ||
+      (flags & ~(LDK_RENDERER_MESH_SUBMIT_FLAG_BILLBOARD |
+                  LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY)) != 0 ||
       !ldk_renderer_mesh_is_valid(renderer, mesh))
   {
     return false;

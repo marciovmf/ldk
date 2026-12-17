@@ -1005,6 +1005,8 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_editor_grid.c
     src/editor/ldk_editor_gizmo.h
     src/editor/ldk_editor_gizmo.c
+    src/editor/ldk_editor_collider_gizmo.h
+    src/editor/ldk_editor_collider_gizmo.c
     src/editor/ldk_editor_console.h
     src/editor/ldk_editor_console.c
     src/editor/ldk_editor_color_picker.h
@@ -1207,6 +1209,21 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
     COMMAND $<TARGET_FILE:test_ldk_collider>
     COMMENT "Testing $<TARGET_FILE:test_ldk_collider>"
     DEPENDS test_ldk_collider)
+  # Standalone Collider gizmo test: synthetic ECS and renderer submissions.
+  add_executable(test_ldk_editor_collider_gizmo
+    src/tests/test_ldk_editor_collider_gizmo.c
+    src/editor/ldk_editor_collider_gizmo.c
+    src/component/ldk_collider.c src/ldk_debug_draw.c)
+  ldk_target_defaults(test_ldk_editor_collider_gizmo)
+  target_compile_definitions(test_ldk_editor_collider_gizmo PRIVATE
+    LDK_ENGINE LDK_EDITOR LDK_MONOLITHIC)
+  target_include_directories(test_ldk_editor_collider_gizmo PRIVATE
+    ${INCLUDE_DIR} "${LDK_ROOT_DIR}/src")
+  ldk_target_output_dirs(test_ldk_editor_collider_gizmo RUNTIME "${LDK_OUTPUT_DIR}")
+  add_custom_target(test_test_ldk_editor_collider_gizmo ALL
+    COMMAND $<TARGET_FILE:test_ldk_editor_collider_gizmo>
+    COMMENT "Testing $<TARGET_FILE:test_ldk_editor_collider_gizmo>"
+    DEPENDS test_ldk_editor_collider_gizmo)
   ldk_test_build(TARGET test_ldk_script SOURCES src/tests/test_ldk_script.c)
   target_compile_definitions(test_ldk_script PRIVATE LDK_EDITOR)
   ldk_test_build(TARGET test_ldk_comet SOURCES src/tests/test_ldk_comet.c ${LDK_COMET_SOURCES})

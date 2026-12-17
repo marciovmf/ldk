@@ -899,6 +899,15 @@ scene:
             casts_shadows: true
             billboard: false
             material_asset: "guid:a145aa9c5cfe4b97a685f413a27bac49"
+        - type: 708199962 # LDKCollider
+          fields:
+            shape: 0
+            center: 0.00000000, 0.00000000, 0.00000000
+            half_extents: 0.500000000, 0.500000000, 0.500000000
+            radius: 0.500000000
+            height: 2.00000000
+            mesh_asset: -1
+            mesh_index: 0
     - entity: 42
       parent: 45
       flags: 0
