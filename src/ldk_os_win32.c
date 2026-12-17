@@ -1218,9 +1218,10 @@ void ldk_os_window_client_area_size_set(LDKWindow window, i32 width, i32 height)
   if (!AdjustWindowRect(&clientArea, style, FALSE))
     return;
 
-  // Match the native resize borders retained by WM_NCCALCSIZE.
+  // Match WM_NCCALCSIZE: only the side and bottom borders remain
+  // outside the client area of a custom titlebar window.
   if (custom_frame)
-    clientArea.top = height - clientArea.bottom;
+    clientArea.top = 0;
 
   u32 windowWidth = clientArea.right - clientArea.left;
   u32 windowHeight = clientArea.bottom - clientArea.top;
@@ -1524,14 +1525,12 @@ static LRESULT s_window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     }
     else
     {
-      // Preserve the actual resize frame outside the client area. The UI
-      // must not lose clicks along its edges to an invisible resize strip.
+      // Retain the native side and bottom resize borders, but extend the
+      // client area all the way to the top of the window. Leaving any
+      // non-client area above it exposes a strip of the native titlebar.
       RECT proposed = *client;
       DefWindowProc(hwnd, uMsg, wParam, lParam);
-      LONG border_y = proposed.bottom - client->bottom;
-      if (border_y < 0)
-        border_y = 0;
-      client->top = proposed.top + border_y;
+      client->top = proposed.top;
       if (client->top > client->bottom)
         client->top = client->bottom;
     }
@@ -1576,13 +1575,15 @@ static LRESULT s_window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     if (!IsZoomed(hwnd) &&
         !(window->activation_flags & LDK_WINDOW_FLAG_NORESIZE))
     {
-      // Runtime custom frames keep the resize border outside the client.
-      // Preserve the existing inner border for legacy WS_POPUP windows.
+      // The runtime custom frame retains the native side/bottom borders.
+      // Reserve only a narrow client strip at the top for native resizing.
+      // Legacy WS_POPUP windows retain their original inner resize borders.
       const int border_x = window->custom_titlebar ? 0 : 8;
       const int border_y = window->custom_titlebar ? 0 : 8;
+      const int top_border = window->custom_titlebar ? 3 : border_y;
       bool left = p.x < r.left + border_x;
       bool right = p.x >= r.right - border_x;
-      bool top = p.y < r.top + border_y;
+      bool top = p.y < r.top + top_border;
       bool bottom = p.y >= r.bottom - border_y;
 
       if (top && left)
