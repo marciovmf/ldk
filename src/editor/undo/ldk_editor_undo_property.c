@@ -382,10 +382,87 @@ bool ldki_editor_array_undo_record(LDKEditorContext *editor,
   return ok;
 }
 
+/* Reserved non-array property offset for one Collider shape snapshot. */
+#define LDK_EDITOR_UNDO_COLLIDER_FIT 0x7fffffffu
+
+static bool s_editor_undo_collider_fit_key_matches(
+    LDKEditorUndoKey key, LDKFieldType type, size_t size)
+{
+  return (u32)(key.property >> 32) == LDK_COMPONENT_TYPE_COLLIDER &&
+      (u32)key.property == LDK_EDITOR_UNDO_COLLIDER_FIT &&
+      type == LDK_FIELD_VOID && size == sizeof(LDKCollider);
+}
+
+static LDKCollider *s_editor_undo_collider_fit_resolve(
+    LDKEditorContext *editor, LDKEditorUndoKey key)
+{
+  LDKEntity entity = {(u32)key.owner, (u32)(key.owner >> 32)};
+  if (!editor || editor->editor_state != LDK_EDITOR_STATE_STOPED ||
+      !ldk_ecs_entity_is_alive(entity))
+  {
+    return NULL;
+  }
+  return ldk_ecs_component_get(entity, LDK_COMPONENT_TYPE_COLLIDER);
+}
+
+static void s_editor_collider_fit_restore(
+    LDKCollider *collider, const LDKCollider *snapshot)
+{
+  collider->center = snapshot->center;
+  collider->half_extents = snapshot->half_extents;
+  collider->radius = snapshot->radius;
+  collider->height = snapshot->height;
+}
+
+bool ldki_editor_collider_fit_apply(LDKEditorContext *editor,
+    LDKEntity entity, const LDKCollider *fitted)
+{
+  LDKEditorUndoKey key = {
+      ((u64)entity.version << 32) | entity.index,
+      ((u64)LDK_COMPONENT_TYPE_COLLIDER << 32) | LDK_EDITOR_UNDO_COLLIDER_FIT};
+  LDKCollider *collider = s_editor_undo_collider_fit_resolve(editor, key);
+  if (!collider || !fitted || collider->shape != fitted->shape ||
+      !ldk_collider_is_valid(fitted))
+  {
+    return false;
+  }
+
+  if (memcmp(&collider->center, &fitted->center, sizeof(Vec3)) == 0 &&
+      memcmp(&collider->half_extents, &fitted->half_extents, sizeof(Vec3)) == 0 &&
+      collider->radius == fitted->radius && collider->height == fitted->height)
+  {
+    return true;
+  }
+
+  if (ldk_editor_undo_has_active_change(&editor->undo) &&
+      !ldk_editor_undo_end_change_resolved(&editor->undo))
+  {
+    ldk_editor_undo_clear(&editor->undo);
+  }
+  editor->undo_widget_id = 0;
+  editor->undo_end_requested = false;
+  if (!ldk_editor_undo_begin_change(
+          &editor->undo, key, LDK_FIELD_VOID, collider, sizeof(*collider)))
+  {
+    return false;
+  }
+  if (!ldk_editor_undo_end_change(&editor->undo, fitted))
+  {
+    ldk_editor_undo_clear(&editor->undo);
+    return false;
+  }
+
+  s_editor_collider_fit_restore(collider, fitted);
+  ldki_editor_scene_dirty_set(editor, true);
+  return true;
+}
+
 void *ldki_editor_undo_property_resolve(
     void *user, LDKEditorUndoKey key, LDKFieldType type, size_t size)
 {
   void *value = NULL;
+  if (s_editor_undo_collider_fit_key_matches(key, type, size))
+    return s_editor_undo_collider_fit_resolve((LDKEditorContext *)user, key);
   if (ldki_editor_terrain_undo_is_key(key))
     return ldki_editor_terrain_undo_resolve(
         (LDKEditorContext *)user, key, type, size);
@@ -426,6 +503,16 @@ bool ldki_editor_undo_property_apply(void *user, LDKEditorUndoKey key,
   if (!value)
   {
     return false;
+  }
+  if (s_editor_undo_collider_fit_key_matches(key, type, size))
+  {
+    LDKEditorContext *editor = user;
+    LDKCollider *collider = s_editor_undo_collider_fit_resolve(editor, key);
+    if (!collider)
+      return false;
+    s_editor_collider_fit_restore(collider, (const LDKCollider *)value);
+    ldki_editor_scene_dirty_set(editor, true);
+    return true;
   }
   if (ldki_editor_terrain_undo_is_key(key))
     return ldki_editor_terrain_undo_apply(

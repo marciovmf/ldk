@@ -36,6 +36,7 @@ typedef struct LDKCollider
 {
   LDKColliderShape shape;
   /* Local-space offset from the entity pivot, including for mesh shapes. */
+  //@inspect label="Center (Local)"
   Vec3 center;
   /* Local box half extents. AABB is the world-aligned enclosure of the
    * transformed box; OBB retains the orientation of the entity. */
@@ -59,6 +60,17 @@ LDK_API LDKCollider ldk_collider_make_default(void);
 /** Validate the active shape's authored parameters.
  * Does not resolve asset handles or check the presence of MeshSource. */
 LDK_API bool ldk_collider_is_valid(const LDKCollider *collider);
+
+/** Fit the selected primitive shape around the mesh's local-space vertices.
+ * The center and dimensions remain local to the entity. The entity world
+ * transform is applied to both the mesh and the resulting Collider, not
+ * baked into the fit. AABB encloses the transformed local box in world axes.
+ * Sphere uses the local bounds midpoint and the farthest vertex; Capsule
+ * fits a local Y-axis segment and radius. No mesh/asset ownership changes.
+ * Returns false without modifying the Collider on invalid geometry or when
+ * the selected shape is Mesh File or FromMeshSource. */
+LDK_API bool ldk_collider_fit_mesh(
+    LDKCollider *collider, const LDKMeshData *mesh);
 
 /** Resolve indexed CPU geometry for the two mesh shapes. Returns NULL for
  * primitives, missing assets/components and invalid mesh indices.

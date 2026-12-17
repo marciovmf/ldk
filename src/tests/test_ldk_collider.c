@@ -1,15 +1,19 @@
 /* Exercise the Collider without initializing the renderer or loading a game. */
 #include <stddef.h>
+#define X_IMPL_MATH
 #define X_IMPL_HPOOL
 #define X_IMPL_TEST
 #include <stdx/stdx_hpool.h>
+#include <stdx/stdx_math.h>
 #include <stdx/stdx_test.h>
 #include <component/ldk_collider.h>
 #include <component/ldk_mesh_source.h>
 #include <ldk_mesh_asset.h>
 #include <module/ldk_ecs.h>
 
+#include <float.h>
 #include <math.h>
+#include <string.h>
 
 static LDKAssetManager s_assets;
 static LDKMeshSource s_source;
@@ -168,6 +172,118 @@ static int test_from_mesh_source(void)
   return 0;
 }
 
+static int test_fit_box_and_sphere(void)
+{
+  LDKMeshVertex vertices[] = {
+      {.position = {2.0f, -3.0f, 5.0f}},
+      {.position = {6.0f, 1.0f, 7.0f}},
+      {.position = {4.0f, -1.0f, 6.0f}},
+      {.position = {4.0f, -1.0f, 6.0f}},
+  };
+  LDKMeshData mesh = {vertices, 4u, NULL, 0u, false};
+  LDKCollider collider = ldk_collider_make_default();
+  collider.mesh_asset = s_mesh_asset;
+  collider.mesh_index = 7u;
+  collider.shape = LDK_COLLIDER_SHAPE_AABB;
+  ASSERT_TRUE(ldk_collider_fit_mesh(&collider, &mesh));
+  ASSERT_TRUE(collider.center.x == 4.0f && collider.center.y == -1.0f &&
+      collider.center.z == 6.0f);
+  ASSERT_TRUE(collider.half_extents.x == 2.0f &&
+      collider.half_extents.y == 2.0f && collider.half_extents.z == 1.0f);
+  collider.shape = LDK_COLLIDER_SHAPE_OBB;
+  collider.half_extents = (Vec3){0};
+  ASSERT_TRUE(ldk_collider_fit_mesh(&collider, &mesh));
+  ASSERT_EQ(collider.shape, LDK_COLLIDER_SHAPE_OBB);
+  ASSERT_TRUE(collider.half_extents.x == 2.0f &&
+      collider.half_extents.y == 2.0f && collider.half_extents.z == 1.0f);
+
+  collider.shape = LDK_COLLIDER_SHAPE_SPHERE;
+  ASSERT_TRUE(ldk_collider_fit_mesh(&collider, &mesh));
+  ASSERT_TRUE(collider.radius == 3.0f);
+  ASSERT_EQ(collider.mesh_asset.h.index, s_mesh_asset.h.index);
+  ASSERT_EQ(collider.mesh_asset.h.version, s_mesh_asset.h.version);
+  ASSERT_EQ(collider.mesh_index, 7u);
+  /* The farthest vertex, not the diagonal of an empty bounding-box corner. */
+  vertices[0].position = (Vec3){0.0f, 0.0f, 3.0f};
+  vertices[1].position = (Vec3){2.0f, 0.0f, 3.0f};
+  vertices[2].position = (Vec3){1.0f, 1.0f, 3.0f};
+  vertices[3].position = (Vec3){1.0f, -1.0f, 3.0f};
+  ASSERT_TRUE(ldk_collider_fit_mesh(&collider, &mesh));
+  ASSERT_TRUE(collider.center.x == 1.0f && collider.center.y == 0.0f &&
+      collider.center.z == 3.0f);
+  ASSERT_TRUE(collider.radius == 1.0f);
+  return 0;
+}
+
+static int test_fit_capsule(void)
+{
+  LDKMeshVertex vertices[] = {
+      {.position = {5.0f, 6.0f, -2.0f}},
+      {.position = {3.0f, 4.0f, -2.0f}},
+      {.position = {4.0f, 5.0f, -1.0f}},
+      {.position = {4.0f, 5.0f, -3.0f}},
+      {.position = {4.0f, 7.0f, -2.0f}},
+      {.position = {4.0f, 3.0f, -2.0f}},
+  };
+  LDKMeshData mesh = {vertices, 6u, NULL, 0u, false};
+  LDKCollider collider = ldk_collider_make_default();
+  collider.shape = LDK_COLLIDER_SHAPE_CAPSULE;
+  ASSERT_TRUE(ldk_collider_fit_mesh(&collider, &mesh));
+  ASSERT_TRUE(collider.center.x == 4.0f && collider.center.y == 5.0f &&
+      collider.center.z == -2.0f);
+  ASSERT_TRUE(collider.radius == 1.0f && collider.height == 4.0f);
+  /* Wider, asymmetric geometry must still be contained by the Y capsule. */
+  vertices[0].position = (Vec3){6.0f, 7.0f, -1.0f};
+  ASSERT_TRUE(ldk_collider_fit_mesh(&collider, &mesh));
+  double half_segment = (double)collider.height * 0.5 - collider.radius;
+  for (u32 i = 0u; i < mesh.vertex_count; ++i)
+  {
+    Vec3 point = mesh.vertices[i].position;
+    double x = (double)point.x - collider.center.x;
+    double y = fmax(0.0, fabs((double)point.y - collider.center.y) - half_segment);
+    double z = (double)point.z - collider.center.z;
+    ASSERT_TRUE(x * x + y * y + z * z <=
+        (double)collider.radius * collider.radius + 1e-10);
+  }
+  return 0;
+}
+
+static int test_fit_invalid_and_degenerate(void)
+{
+  LDKMeshVertex vertices[] = {{.position = {2.0f, 4.0f, 6.0f}},
+      {.position = {2.0f, 4.0f, 6.0f}}};
+  LDKMeshData mesh = {vertices, 2u, NULL, 0u, false};
+  LDKCollider collider = ldk_collider_make_default();
+  for (u32 shape = LDK_COLLIDER_SHAPE_SPHERE;
+      shape <= LDK_COLLIDER_SHAPE_CAPSULE; ++shape)
+  {
+    collider.shape = (LDKColliderShape)shape;
+    ASSERT_TRUE(ldk_collider_fit_mesh(&collider, &mesh));
+    ASSERT_TRUE(ldk_collider_is_valid(&collider));
+    ASSERT_TRUE(collider.center.x == 2.0f && collider.center.y == 4.0f &&
+        collider.center.z == 6.0f);
+  }
+
+  collider.shape = LDK_COLLIDER_SHAPE_SPHERE;
+  LDKCollider before = collider;
+  ASSERT_FALSE(ldk_collider_fit_mesh(NULL, &mesh));
+  ASSERT_FALSE(ldk_collider_fit_mesh(&collider, NULL));
+  mesh.vertex_count = 0u;
+  ASSERT_FALSE(ldk_collider_fit_mesh(&collider, &mesh));
+  mesh.vertex_count = 2u;
+  vertices[1].position.x = NAN;
+  ASSERT_FALSE(ldk_collider_fit_mesh(&collider, &mesh));
+  vertices[0].position = (Vec3){-FLT_MAX, -FLT_MAX, -FLT_MAX};
+  vertices[1].position = (Vec3){FLT_MAX, FLT_MAX, FLT_MAX};
+  ASSERT_FALSE(ldk_collider_fit_mesh(&collider, &mesh));
+  ASSERT_TRUE(memcmp(&collider, &before, sizeof(collider)) == 0);
+  collider.shape = LDK_COLLIDER_SHAPE_FROM_MESH_SOURCE;
+  before = collider;
+  ASSERT_FALSE(ldk_collider_fit_mesh(&collider, &mesh));
+  ASSERT_TRUE(memcmp(&collider, &before, sizeof(collider)) == 0);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
@@ -175,6 +291,9 @@ int main(void)
       X_TEST(test_shape_validation),
       X_TEST(test_mesh_file),
       X_TEST(test_from_mesh_source),
+      X_TEST(test_fit_box_and_sphere),
+      X_TEST(test_fit_capsule),
+      X_TEST(test_fit_invalid_and_degenerate),
   };
   return x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
 }

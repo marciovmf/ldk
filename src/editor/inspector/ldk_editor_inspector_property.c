@@ -1569,6 +1569,47 @@ void ldki_editor_inspector_header_toggle_write(LDKEditorContext *editor,
     ldk_editor_undo_clear(&editor->undo);
 }
 
+static void s_editor_collider_fit_draw(LDKEditorContext *editor,
+    LDKEntity entity, LDKCollider *collider)
+{
+  if (collider->shape != LDK_COLLIDER_SHAPE_AABB &&
+      collider->shape != LDK_COLLIDER_SHAPE_OBB &&
+      collider->shape != LDK_COLLIDER_SHAPE_SPHERE &&
+      collider->shape != LDK_COLLIDER_SHAPE_CAPSULE)
+  {
+    return;
+  }
+
+  const LDKMeshSource *source =
+      ldk_ecs_component_get_const(entity, LDK_COMPONENT_TYPE_MESH_SOURCE);
+  LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+  const LDKMeshData *mesh = assets && source &&
+      !x_handle_is_null(source->source_asset.h)
+      ? ldk_asset_manager_mesh_data_at(
+          assets, source->source_asset, source->mesh_index)
+      : NULL;
+  bool enabled = editor->editor_state == LDK_EDITOR_STATE_STOPED &&
+      mesh && mesh->vertices && mesh->vertex_count != 0u;
+  LDKUIContext *ui = &editor->ui;
+  ldk_ui_push_id_cstr(ui, "collider_fit");
+  ldki_editor_inspector_row_begin(editor, "MeshSource");
+  ldk_ui_begin_disabled(ui, !enabled);
+  bool clicked = ldk_ui_button(ui, "Auto Fit");
+  ldk_ui_end_disabled(ui);
+  ldk_ui_end_horizontal(ui);
+  ldk_ui_pop_id(ui);
+
+  if (clicked && enabled)
+  {
+    LDKCollider fitted = *collider;
+    if (!ldk_collider_fit_mesh(&fitted, mesh) ||
+        !ldki_editor_collider_fit_apply(editor, entity, &fitted))
+    {
+      ldki_editor_log_error(editor, "Failed to fit Collider to MeshSource.");
+    }
+  }
+}
+
 static void s_editor_collider_status_draw(LDKEditorContext *editor,
     LDKEntity entity, const LDKCollider *collider)
 {
@@ -1633,7 +1674,10 @@ void ldki_editor_inspector_fields_draw(
           meta, &meta->fields[field_i], component);
     }
     if (component_type == LDK_COMPONENT_TYPE_COLLIDER)
+    {
+      s_editor_collider_fit_draw(editor, entity, component);
       s_editor_collider_status_draw(editor, entity, component);
+    }
     return;
   }
 

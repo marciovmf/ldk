@@ -2,6 +2,7 @@
 #define LDK_EDITOR_UNDO_PROPERTY_H
 
 #include "../ldk_editor_internal.h"
+#include <component/ldk_collider.h>
 
 /* Generic array undo keys: 0x8..0xE = element field, 0xFF = list
  * structure. The remaining bits encode reflected list field, element index
@@ -40,6 +41,10 @@ bool ldki_editor_array_undo_record(LDKEditorContext *editor,
 bool ldki_editor_array_undo_clear_record(LDKEditorContext *editor,
     LDKEntity entity, u32 component_type, u32 array_field_index,
     const LDKComponentMeta *element_meta, XArray *array);
+/* Apply the fitted geometry as one undoable edit, preserving shape and
+ * the mesh reference. */
+bool ldki_editor_collider_fit_apply(LDKEditorContext *editor,
+    LDKEntity entity, const LDKCollider *fitted);
 void *ldki_editor_undo_property_resolve(
     void *user, LDKEditorUndoKey key, LDKFieldType type, size_t size);
 bool ldki_editor_undo_property_apply(void *user, LDKEditorUndoKey key,
