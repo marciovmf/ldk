@@ -8,12 +8,15 @@
 #define LDK_MESH_SOURCE_H
 
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <ldk_material.h>
 #include <ldk_mesh.h>
 #include <ldk_resource.h>
 #include <module/ldk_asset_manager.h>
 #include <module/ldk_entity.h>
 #include <module/ldk_component.h>
+
+#define LDK_COMPONENT_TYPE_MESH_SOURCE LDK_BUILTIN_COMPONENT_TYPE_MESH_SOURCE
 
 #ifdef __cplusplus
 extern "C" {

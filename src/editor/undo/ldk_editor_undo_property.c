@@ -5,6 +5,7 @@
 #include <ldk_property.h>
 #include <component/ldk_mesh_source.h>
 #include <component/ldk_instanced_mesh_source.h>
+#include <component/ldk_collider.h>
 #include <module/ldk_ecs.h>
 #include <stdx/stdx_array.h>
 #include <stdlib.h>

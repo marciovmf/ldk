@@ -4,6 +4,9 @@
  */
 
 #include <component/ldk_text3d.h>
+#include <component/ldk_instanced_mesh_source.h>
+#include <component/ldk_line.h>
+#include <component/ldk_mesh_source.h>
 #include <module/ldk_entity.h>
 #include <module/ldk_asset_manager.h>
 

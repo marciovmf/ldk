@@ -18,6 +18,9 @@
 //#define LDK_EDITOR_COLOR_FOLDER 0xFAD460FF
 #define LDK_EDITOR_COLOR_FOLDER 0xFFFFFFFF
 #define LDK_EDITOR_DEBUG_COLOR_DEFAULT 0xFFD060FFu
+#define LDK_EDITOR_COLLIDER_COLOR_DEFAULT 0x308048FFu
+#define LDK_EDITOR_COLLIDER_SELECTED_COLOR_DEFAULT 0x40FF60FFu
+#define LDK_EDITOR_COLLIDER_DISABLED_COLOR_DEFAULT 0x808080FFu
 #define LDK_EDITOR_SELECTION_COLOR_1_DEFAULT 0xFF00FFFFu
 #define LDK_EDITOR_SELECTION_COLOR_2_DEFAULT 0xFFFFFFFFu
 #define LDK_EDITOR_DEBUG_LINE_WIDTH_DEFAULT 1.0f
@@ -140,9 +143,7 @@ typedef struct LDKEditorGizmoState
   LDKResourceMesh cube_highlight_mesh;
   LDKResourceMesh cone_highlight_mesh;
   LDKResourceMesh center_cube_mesh;
-  LDKResourceMesh collider_preview_mesh;
-  LDKAssetMesh collider_preview_asset;
-  u32 collider_preview_mesh_index;
+  XArray *collider_previews;
   LDKUIRect scene_view_rect;
   Mat4 drag_orientation;
   LDKEntity drag_entity;
@@ -483,6 +484,10 @@ typedef struct LDKEditorContext
   i32 editor_font_size;
   float editor_ui_scale;
   rgba32 debug_color;
+  rgba32 collider_color;
+  rgba32 collider_selected_color;
+  rgba32 collider_disabled_color;
+  bool show_all_colliders;
   rgba32 selection_color_1;
   rgba32 selection_color_2;
   float debug_line_width;

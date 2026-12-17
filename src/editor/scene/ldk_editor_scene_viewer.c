@@ -1,6 +1,9 @@
 #include "../ldk_editor_internal.h"
+#include <component/ldk_camera.h>
 #include "../ldk_editor_camera.h"
 #include "../ldk_editor_gizmo.h"
+#include "../ldk_editor_settings.h"
+#include "../ldk_editor_console.h"
 #include "../ldk_editor_hierarchy_viewer.h"
 #include "ldk_editor_scene_viewer.h"
 #include "../ldk_editor_terrain.h"
@@ -131,6 +134,36 @@ static void s_editor_gizmo_mode_buttons(LDKEditorContext *editor)
   ldk_ui_pop_id(ui);
 }
 
+static void s_editor_collider_visibility_button(LDKEditorContext *editor)
+{
+  LDKUIContext *ui = &editor->ui;
+  LDKUIIcon icon = {0};
+  icon.color_role = LDK_UI_ICON_COLOR_DEFAULT;
+  icon.texture =
+      ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
+  icon.size.w = icon.size.h = 24;
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_COLLIDER];
+
+  ldk_ui_push_id_cstr(ui, "show-all-colliders");
+  ldk_ui_begin_disabled(ui, editor->terrain_editor.enabled);
+  ldk_ui_set_next_width(ui, ldk_ui_px(24.0f + 2 * LDK_UI_DEFAULT_PADDING));
+  bool next = ldk_ui_toggle_icon_button(
+      ui, icon, NULL, editor->show_all_colliders);
+  ldk_ui_end_disabled(ui);
+  ldk_ui_pop_id(ui);
+
+  if (next != editor->show_all_colliders)
+  {
+    editor->show_all_colliders = next;
+    if (!ldki_editor_ini_bool_write(
+            &editor->editor_config_path, "show_all_colliders", next))
+    {
+      ldki_editor_log_warning(
+          editor, "Could not save the Collider visibility preference.");
+    }
+  }
+}
+
 static void s_editor_scene_view_camera_buttons(LDKEditorContext *editor)
 {
   LDKUIContext *ui;
@@ -226,6 +259,7 @@ static void s_editor_scene_view_toolbar_show(LDKEditorContext *editor)
   ldk_ui_set_next_width(ui, ldk_ui_px(LDK_UI_DEFAULT_SPACING * 2.0f));
   ldk_ui_spacer(ui);
   s_editor_gizmo_space_buttons(editor);
+  s_editor_collider_visibility_button(editor);
   ldk_ui_set_next_width(ui, ldk_ui_px(LDK_UI_DEFAULT_SPACING * 2.0f));
   ldk_ui_spacer(ui);
   s_editor_scene_view_camera_buttons(editor);

@@ -11,6 +11,8 @@
 #include <ldk_keyframe_animation.h>
 #include <module/ldk_component.h>
 
+#define LDK_COMPONENT_TYPE_KEYFRAME_ANIMATION_SOURCE LDK_BUILTIN_COMPONENT_TYPE_KEYFRAME_ANIMATION_SOURCE
+
 #ifdef __cplusplus
 extern "C" {
 #endif

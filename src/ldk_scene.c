@@ -23,6 +23,14 @@
 #include <component/ldk_grass_interact.h>
 #include <component/ldk_terrain_component.h>
 #include <component/ldk_keyframe_animation_source.h>
+#include <component/ldk_audio_source.h>
+#include <component/ldk_collider.h>
+#include <component/ldk_light.h>
+#include <component/ldk_material_instance.h>
+#include <component/ldk_post_processing.h>
+#include <component/ldk_spring_arm.h>
+#include <component/ldk_terrain_follower.h>
+#include <component/ldk_text3d.h>
 
 #include <module/ldk_asset_manager.h>
 #include <module/ldk_asset_source.h>
@@ -385,6 +393,16 @@ u32 ldk_scene_component_meta_runtime_type(const LDKComponentMeta *meta)
     if (strcmp(meta->name, "LDKTerrainFollowerComponent") == 0)
     {
       return LDK_COMPONENT_TYPE_TERRAIN_FOLLOWER;
+    }
+
+    if (strcmp(meta->name, "LDKSpringArmComponent") == 0)
+    {
+      return LDK_COMPONENT_TYPE_SPRING_ARM;
+    }
+
+    if (strcmp(meta->name, "LDKCollider") == 0)
+    {
+      return LDK_COMPONENT_TYPE_COLLIDER;
     }
 
     if (strcmp(meta->name, "LDKKeyFrameAnimationSource") == 0)
@@ -2365,6 +2383,7 @@ static bool s_apply_entity_components(const TMLDocument *doc,
         continue;
       }
 
+      component_type = ldki_builtin_component_type_from_serialized(component_type);
       if (!ldk_component_is_registered(
               ldk_ecs_component_registry_get(), component_type))
       {

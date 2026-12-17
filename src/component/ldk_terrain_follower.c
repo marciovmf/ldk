@@ -1,4 +1,5 @@
 #include <component/ldk_terrain_follower.h>
+#include <component/ldk_transform.h>
 
 #include <module/ldk_entity.h>
 

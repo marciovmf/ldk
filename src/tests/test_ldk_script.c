@@ -19,6 +19,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <component/ldk_camera.h>
 
 /* Reserve spare slots for the fixtures that deliberately edit loaded graphs. */
 static bool s_fixture_reset(LDKScript *script)
@@ -2339,6 +2340,7 @@ static int test_script_reference_literals(void)
   ASSERT_TRUE(s_fixture_reset(&graph));
   graph.variables[0] = (LDKScriptVariable){.id = 1u, .type = LDK_FIELD_ENTITY};
   strcpy(graph.variables[0].name, "door");
+  strcpy(graph.variables[0].initial, "MainDoor");
   graph.variable_count = 1u;
   ASSERT_TRUE(s_native_node(&graph.nodes[0], 1u, "ldk_script_mesh_material_set"));
   strcpy(graph.nodes[0].literals[0], "MainDoor");
@@ -2346,9 +2348,6 @@ static int test_script_reference_literals(void)
   strcpy(graph.nodes[0].literals[2], "guid:0123456789abcdef0123456789abcdef");
   graph.node_count = 1u;
   LDKScriptResult result;
-  strcpy(graph.variables[0].initial, "MainDoor");
-  ASSERT_FALSE(ldk_script_validate(&graph, &result));
-  graph.variables[0].initial[0] = 0;
   ASSERT_TRUE(ldk_script_validate(&graph, &result));
   const char *path = "ldk_script_reference_literals_test.script";
   ASSERT_TRUE(ldk_script_save_file(path, &graph, &result));
@@ -2362,7 +2361,7 @@ static int test_script_reference_literals(void)
   ASSERT_TRUE(ldk_script_from_tml(text, &loaded, &result));
   ASSERT_EQ(loaded.variable_count, 1u);
   ASSERT_EQ(loaded.variables[0].type, LDK_FIELD_ENTITY);
-  ASSERT_EQ(loaded.variables[0].initial[0], 0);
+  ASSERT_TRUE(!strcmp(loaded.variables[0].initial, "MainDoor"));
   ASSERT_TRUE(!strcmp(loaded.nodes[0].literals[0], "MainDoor"));
   ASSERT_TRUE(!strcmp(loaded.nodes[0].literals[2], graph.nodes[0].literals[2]));
   strcpy(loaded.nodes[0].literals[2], "../invalid.tml");

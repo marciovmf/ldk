@@ -8,6 +8,7 @@
 #define LDK_CAMERA_H
 
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <ldk_resource.h>
 #include <ldk_skybox_asset.h>
 #include <module/ldk_entity.h>
@@ -15,6 +16,8 @@
 #include <stdx/stdx_math.h>
 
 #include <stdbool.h>
+
+#define LDK_COMPONENT_TYPE_CAMERA LDK_BUILTIN_COMPONENT_TYPE_CAMERA
 
 #ifdef __cplusplus
 extern "C" {

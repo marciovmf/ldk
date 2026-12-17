@@ -10,6 +10,7 @@
 #define LDK_ENTITY_H
 
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <stdx/stdx_common.h>
 #include <stdx/stdx_hpool.h>
 
@@ -53,42 +54,13 @@ typedef enum LDKEntityInternalFlags
   LDK_ENTITY_INTERNAL_EDITOR         = 1 << 5
 } LDKEntityInternalFlags;
 
-/**
- * Serialized IDs of engine-owned components. These values are persistent:
- * once assigned, a retired ID must not be reused for another component.
- * User component IDs must stay below the engine-reserved high-ID range.
- * @group ldk.module.entity
- */
+/** @group ldk.module.entity */
 typedef enum LDKComponentInstanceFlags
 {
   LDK_COMPONENT_INSTANCE_FLAG_NONE = 0,
   LDK_COMPONENT_INSTANCE_FLAG_HIDE_IN_EDITOR = 1 << 0,
   LDK_COMPONENT_INSTANCE_FLAG_DISABLED = 1 << 1
 } LDKComponentInstanceFlags;
-
-/** @group ldk.module.entity */
-typedef enum LDKBuiltinComponentType
-{
-  LDK_COMPONENT_TYPE_TRANSFORM    = UINT32_MAX - 1,
-  LDK_COMPONENT_TYPE_CAMERA       = UINT32_MAX - 2,
-  LDK_COMPONENT_TYPE_MESH_SOURCE  = UINT32_MAX - 3,
-  LDK_COMPONENT_TYPE_POINT_LIGHT = UINT32_MAX - 4,
-  LDK_COMPONENT_TYPE_SPOT_LIGHT = UINT32_MAX - 5,
-  LDK_COMPONENT_TYPE_DIRECTIONAL_LIGHT = UINT32_MAX - 6,
-  LDK_COMPONENT_TYPE_INSTANCED_MESH_SOURCE = UINT32_MAX - 7,
-  LDK_COMPONENT_TYPE_PARTICLE_EMITTER = UINT32_MAX - 8,
-  LDK_COMPONENT_TYPE_POST_PROCESSING = UINT32_MAX - 9,
-  LDK_COMPONENT_TYPE_TEXT3D = UINT32_MAX - 10,
-  LDK_COMPONENT_TYPE_AUDIO_SOURCE = UINT32_MAX - 11,
-  LDK_COMPONENT_TYPE_GRASS_INTERACT = UINT32_MAX - 12,
-  /* UINT32_MAX - 13 was the retired CharacterController. Do not reuse it. */
-  LDK_COMPONENT_TYPE_TERRAIN_FOLLOWER = UINT32_MAX - 14,
-  LDK_COMPONENT_TYPE_KEYFRAME_ANIMATION_SOURCE = UINT32_MAX - 15,
-  LDK_COMPONENT_TYPE_MATERIAL_INSTANCE = UINT32_MAX - 16,
-  LDK_COMPONENT_TYPE_LINE = UINT32_MAX - 17,
-  LDK_COMPONENT_TYPE_TRAIL = UINT32_MAX - 18,
-  LDK_COMPONENT_TYPE_TERRAIN = UINT32_MAX - 19,
-} LDKBuiltinComponentType;
 
 /**
  * A list of all components and component types in an entity.

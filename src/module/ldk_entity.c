@@ -1,4 +1,5 @@
 #include <module/ldk_entity.h>
+#include <component/ldk_transform.h>
 #include <ldk.h>
 #include <module/ldk_component.h>
 #include <stdx/stdx_hpool.h>

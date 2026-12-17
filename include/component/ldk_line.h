@@ -12,6 +12,8 @@
 #include <component/ldk_mesh_source.h>
 #include <stdx/stdx_array.h>
 
+#define LDK_COMPONENT_TYPE_LINE LDK_BUILTIN_COMPONENT_TYPE_LINE
+
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -1,4 +1,7 @@
 #include "ldk_editor_inspector.h"
+#define LDK_BUILTIN_COMPONENT_INFO_EDITOR
+#include <ldk_builtin_component_info.h>
+#undef LDK_BUILTIN_COMPONENT_INFO_EDITOR
 #include "ldk_editor_inspector_private.h"
 #include "../ldk_editor_callbacks_internal.h"
 #include "../ldk_editor_console.h"
@@ -22,6 +25,10 @@
 #include <module/ldk_scene_manager.h>
 #include <component/ldk_transform.h>
 #include <component/ldk_material_instance.h>
+#include <component/ldk_instanced_mesh_source.h>
+#include <component/ldk_keyframe_animation_source.h>
+#include <component/ldk_mesh_source.h>
+#include <component/ldk_terrain_component.h>
 #include <ctype.h>
 #include <inttypes.h>
 #include <math.h>
@@ -1747,80 +1754,16 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       continue;
     }
 
-    // custom icons for native components
-    if (component_type == LDK_COMPONENT_TYPE_TRANSFORM)
+    u32 builtin_index = UINT32_MAX - component_type;
+    LDKEditorIcon component_icon = LDK_EDITOR_ICON_OBJECT;
+    if (builtin_index < LDK_BUILTIN_COMPONENT_TYPE_COUNT &&
+        ldk_editor_component_infos[builtin_index].type == component_type)
     {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_TRANSFORM];
-      icon.color = flat_color;
-      has_delete_button = false;
+      component_icon = ldk_editor_component_infos[builtin_index].icon;
     }
-    else if (component_type == LDK_COMPONENT_TYPE_CAMERA)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_GIZMO_CAMERA];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_PARTICLE_EMITTER)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PARTICLE];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_KEYFRAME_ANIMATION_SOURCE)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_FILE_TYPE_ANIMATION];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_DIRECTIONAL_LIGHT)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_DIRECTIONAL];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_SPOT_LIGHT)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_SPOT];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_POINT_LIGHT)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_LIGHT_POINT];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_MATERIAL_INSTANCE)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_FILE_TYPE_MATERIAL];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_POST_PROCESSING)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_POSTFX];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_MESH_SOURCE)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_MESH];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_AUDIO_SOURCE)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_AUDIO];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_TEXT3D)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_TEXT];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_TERRAIN)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_TERRAIN];
-      icon.color = flat_color;
-    }
-    else if (component_type == LDK_COMPONENT_TYPE_MESH_SOURCE || component_type == LDK_COMPONENT_TYPE_INSTANCED_MESH_SOURCE)
-    {
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_MESH];
-      icon.color = flat_color;
-    }
-    else
-      icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_OBJECT];
+    icon.uv = ldk_editor_icon_rects[component_icon];
+    icon.color = flat_color;
+    has_delete_button = component_type != LDK_COMPONENT_TYPE_TRANSFORM;
 
     const LDKComponentMeta *meta =
         ldk_scene_component_meta_find_by_type(game, component_type);

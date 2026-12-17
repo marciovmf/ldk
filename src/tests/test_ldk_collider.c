@@ -8,6 +8,7 @@
 #include <stdx/stdx_test.h>
 #include <component/ldk_collider.h>
 #include <component/ldk_mesh_source.h>
+#include <component/ldk_transform.h>
 #include <ldk_mesh_asset.h>
 #include <module/ldk_ecs.h>
 

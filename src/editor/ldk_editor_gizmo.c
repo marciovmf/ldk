@@ -13,6 +13,9 @@
 #include <component/ldk_camera.h>
 #include <component/ldk_instanced_mesh_source.h>
 #include <component/ldk_transform.h>
+#include <component/ldk_audio_source.h>
+#include <component/ldk_mesh_source.h>
+#include <component/ldk_particle_emitter.h>
 #include <module/ldk_ecs.h>
 #include <module/ldk_scenegraph.h>
 
@@ -2445,10 +2448,12 @@ void ldki_editor_gizmo_submit(LDKEditorContext *editor)
   }
 
   ecs = ldk_module_get(LDK_MODULE_ECS);
-  if (ecs == NULL || !s_editor_gizmo_target_get(editor, ecs, &target) ||
-      !s_editor_gizmo_target_world_get(&target, &target_world))
+  bool has_target = ecs != NULL &&
+      s_editor_gizmo_target_get(editor, ecs, &target);
+  ldki_editor_collider_gizmo_submit(
+      editor, ecs, has_target ? target.entity : x_handle_null());
+  if (!has_target || !s_editor_gizmo_target_world_get(&target, &target_world))
   {
-    ldki_editor_collider_gizmo_release(editor);
     return;
   }
 
@@ -2457,19 +2462,6 @@ void ldki_editor_gizmo_submit(LDKEditorContext *editor)
   if (target.instances == NULL)
   {
     s_editor_selected_component_draw(editor, target.entity, target_world);
-  }
-
-  /* Colliders belong to the entity, not to an individual mesh instance. */
-  Mat4 collider_world = target_world;
-  if (editor->gizmo.scene_view_visible &&
-      (target.instances == NULL ||
-          ldk_transform_get_world_matrix(target.entity, &collider_world)))
-  {
-    ldki_editor_collider_gizmo_submit(editor, target.entity, collider_world);
-  }
-  else
-  {
-    ldki_editor_collider_gizmo_release(editor);
   }
 
   if (editor->gizmo.mode == LDK_EDITOR_GIZMO_MODE_PAN ||

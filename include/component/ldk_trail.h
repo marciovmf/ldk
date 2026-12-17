@@ -10,6 +10,8 @@
 
 #include <component/ldk_line.h>
 
+#define LDK_COMPONENT_TYPE_TRAIL LDK_BUILTIN_COMPONENT_TYPE_TRAIL
+
 #ifdef __cplusplus
 extern "C" {
 #endif

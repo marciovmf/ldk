@@ -1499,17 +1499,18 @@ static bool s_grouping_types_sort(const u32 *types, u32 count, u32 *sorted)
   }
   for (u32 i = 0; i < count; ++i)
   {
-    if (!types[i])
+    u32 type = ldki_builtin_component_type_from_serialized(types[i]);
+    if (!type)
     {
       return false;
     }
     u32 j = i;
-    while (j && sorted[j - 1] > types[i])
+    while (j && sorted[j - 1] > type)
     {
       sorted[j] = sorted[j - 1];
       --j;
     }
-    sorted[j] = types[i];
+    sorted[j] = type;
   }
   for (u32 i = 1; i < count; ++i)
   {

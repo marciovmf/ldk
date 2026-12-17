@@ -9,6 +9,8 @@
 
 #include <component/ldk_mesh_source.h>
 
+#define LDK_COMPONENT_TYPE_INSTANCED_MESH_SOURCE LDK_BUILTIN_COMPONENT_TYPE_INSTANCED_MESH_SOURCE
+
 #ifdef __cplusplus
 extern "C"
 {

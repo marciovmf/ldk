@@ -1,8 +1,13 @@
 #include "ldk_editor_asset_registry.h"
+#include <component/ldk_instanced_mesh_source.h>
+#include <component/ldk_keyframe_animation_source.h>
+#include <component/ldk_mesh_source.h>
+#include <component/ldk_terrain_component.h>
 #include "ldk_editor_internal.h"
 #include "ldk_editor_console.h"
 
 #include <ldk_package.h>
+#include <ldk_scene.h>
 #include <module/ldk_asset_source.h>
 #include <module/ldk_jobs.h>
 #include <module/ldk_entity.h>
@@ -182,7 +187,8 @@ static bool s_registry_scan_fields_prepare(LDKEditorAssetRegistryScan *scan)
   for (u32 i = 0; i < ldk_engine_component_metadata_count(); ++i)
   {
     const LDKComponentMeta *meta = ldk_engine_component_metadata_get(i);
-    if (meta && !s_registry_scan_meta_add(scan, meta, meta->type))
+    if (meta && !s_registry_scan_meta_add(
+            scan, meta, ldk_scene_component_meta_runtime_type(meta)))
       return false;
   }
   for (u32 i = 0; i < ldk_engine_system_metadata_count(); ++i)
@@ -194,7 +200,8 @@ static bool s_registry_scan_fields_prepare(LDKEditorAssetRegistryScan *scan)
     for (u32 i = 0; i < game->metadata_count(); ++i)
     {
       const LDKComponentMeta *meta = game->metadata_get(i);
-      if (meta && !s_registry_scan_meta_add(scan, meta, meta->type))
+      if (meta && !s_registry_scan_meta_add(
+            scan, meta, ldk_scene_component_meta_runtime_type(meta)))
         return false;
     }
   }
@@ -360,7 +367,8 @@ static bool s_registry_scan_legacy_tml(LDKEditorAssetRegistryScan *scan,
       unsigned long number = strtoul(text + cursor, &after, 10);
       has_component = after != text + cursor && number <= UINT32_MAX &&
           after <= text + end;
-      if (has_component) component_type = (u32)number;
+      if (has_component)
+        component_type = ldki_builtin_component_type_from_serialized((u32)number);
     }
     if (scene && list_item && under_systems && !under_data &&
         !strcmp(key, "id") && cursor + 3u < end && text[cursor] == '"')

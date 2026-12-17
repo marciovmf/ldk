@@ -1,4 +1,6 @@
 #include "ldk_editor_inspector_private.h"
+#include <component/ldk_instanced_mesh_source.h>
+#include <component/ldk_mesh_source.h>
 #include "../undo/ldk_editor_undo_property.h"
 #include "../ldk_editor_asset_field.h"
 #include "../ldk_editor_console.h"

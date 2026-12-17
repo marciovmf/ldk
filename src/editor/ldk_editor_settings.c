@@ -30,6 +30,9 @@ typedef struct LDKEditorSettingsDraft
   char source_viewer_path[X_FS_PATH_MAX_LENGTH];
   char source_viewer_args[LDK_EDITOR_FILE_ASSOCIATION_ARGUMENTS_CAPACITY];
   rgba32 debug_color;
+  rgba32 collider_color;
+  rgba32 collider_selected_color;
+  rgba32 collider_disabled_color;
   rgba32 selection_color_1;
   rgba32 selection_color_2;
   float debug_line_width;
@@ -95,6 +98,9 @@ static void s_editor_settings_draft_reset(
   snprintf(draft->camera_far_clip, sizeof(draft->camera_far_clip), "%.9g",
       editor->editor_camera_far_clip);
   draft->debug_color = editor->debug_color;
+  draft->collider_color = editor->collider_color;
+  draft->collider_selected_color = editor->collider_selected_color;
+  draft->collider_disabled_color = editor->collider_disabled_color;
   draft->selection_color_1 = editor->selection_color_1;
   draft->selection_color_2 = editor->selection_color_2;
   draft->debug_line_width = editor->debug_line_width;
@@ -272,6 +278,12 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
        x_ini_set_u32_hex(
            &ini, ".editor", "debug_color", draft->debug_color) &&
        x_ini_set_u32_hex(
+           &ini, ".editor", "collider_color", draft->collider_color) &&
+       x_ini_set_u32_hex(&ini, ".editor", "collider_selected_color",
+           draft->collider_selected_color) &&
+       x_ini_set_u32_hex(&ini, ".editor", "collider_disabled_color",
+           draft->collider_disabled_color) &&
+       x_ini_set_u32_hex(
            &ini, ".editor", "selection_color_1", draft->selection_color_1) &&
        x_ini_set_u32_hex(
            &ini, ".editor", "selection_color_2", draft->selection_color_2) &&
@@ -327,6 +339,9 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
   editor->editor_camera_near_clip = camera_near_clip;
   editor->editor_camera_far_clip = camera_far_clip;
   editor->debug_color = draft->debug_color;
+  editor->collider_color = draft->collider_color;
+  editor->collider_selected_color = draft->collider_selected_color;
+  editor->collider_disabled_color = draft->collider_disabled_color;
   editor->selection_color_1 = draft->selection_color_1;
   editor->selection_color_2 = draft->selection_color_2;
   editor->debug_line_width = draft->debug_line_width;
@@ -749,6 +764,18 @@ void ldki_editor_settings_show(LDKEditor *opaque_editor, void *data)
     color_changed = s_editor_settings_color_row(
         editor, "Debug color", &draft.debug_color);
     color_changed = s_editor_settings_color_row(
+                        editor, "Collider color",
+                        &draft.collider_color) ||
+                    color_changed;
+    color_changed = s_editor_settings_color_row(
+                        editor, "Collider selected color",
+                        &draft.collider_selected_color) ||
+                    color_changed;
+    color_changed = s_editor_settings_color_row(
+                        editor, "Collider disabled color",
+                        &draft.collider_disabled_color) ||
+                    color_changed;
+    color_changed = s_editor_settings_color_row(
                         editor, "Selection color 1",
                         &draft.selection_color_1) ||
                     color_changed;
@@ -995,6 +1022,12 @@ bool ldki_editor_config_load_from_ini(
 
   editor->debug_color = x_ini_get_u32(
       ini, EDITOR, "debug_color", LDK_EDITOR_DEBUG_COLOR_DEFAULT);
+  editor->collider_color = x_ini_get_u32(
+      ini, EDITOR, "collider_color", LDK_EDITOR_COLLIDER_COLOR_DEFAULT);
+  editor->collider_selected_color = x_ini_get_u32(ini, EDITOR,
+      "collider_selected_color", LDK_EDITOR_COLLIDER_SELECTED_COLOR_DEFAULT);
+  editor->collider_disabled_color = x_ini_get_u32(ini, EDITOR,
+      "collider_disabled_color", LDK_EDITOR_COLLIDER_DISABLED_COLOR_DEFAULT);
 
   legacy_selection_color = x_ini_get_u32(
       ini, EDITOR, "selection_color", LDK_EDITOR_SELECTION_COLOR_1_DEFAULT);
@@ -1086,6 +1119,8 @@ bool ldki_editor_config_load_from_ini(
       x_ini_get_bool(ini, EDITOR, "expand_on_play", false);
   editor->show_statistics =
       x_ini_get_bool(ini, EDITOR, "show_statistics", false);
+  editor->show_all_colliders =
+      x_ini_get_bool(ini, EDITOR, "show_all_colliders", false);
   editor->file_explorer_open_folders_single_click = x_ini_get_bool(
       ini, EDITOR, "file_explorer_open_folders_single_click", false);
 

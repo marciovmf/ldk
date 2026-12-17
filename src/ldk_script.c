@@ -4306,12 +4306,14 @@ Vec2 ldk_script_mouse_delta(void)
 
 bool ldk_script_component_add(LDKEntity entity, u32 component_type)
 {
+  component_type = ldki_builtin_component_type_from_serialized(component_type);
   return ldk_ecs_component_add(entity, component_type, NULL) != NULL;
 }
 
 bool ldk_script_component_has(LDKEntity entity, u32 component_type)
 {
   LDKEntityRegistry *registry = ldk_ecs_entity_registry_get();
+  component_type = ldki_builtin_component_type_from_serialized(component_type);
   return registry && ldk_entity_component_has(registry, entity, component_type);
 }
 

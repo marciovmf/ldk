@@ -901,7 +901,7 @@ scene:
             material_asset: "guid:a145aa9c5cfe4b97a685f413a27bac49"
         - type: 708199962 # LDKCollider
           fields:
-            shape: 0
+            shape: 5
             center: 0.00000000, 0.00000000, 0.00000000
             half_extents: 0.500000000, 0.500000000, 0.500000000
             radius: 0.500000000

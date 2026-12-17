@@ -8,7 +8,10 @@
 #define LDK_TERRAIN_FOLLOWER_H
 
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <module/ldk_component.h>
+
+#define LDK_COMPONENT_TYPE_TERRAIN_FOLLOWER LDK_BUILTIN_COMPONENT_TYPE_TERRAIN_FOLLOWER
 
 #ifdef __cplusplus
 extern "C" {

@@ -11,6 +11,12 @@
 #include <component/ldk_post_processing.h>
 #include <component/ldk_material_instance.h>
 #include <component/ldk_collider.h>
+#include <component/ldk_camera.h>
+#include <component/ldk_instanced_mesh_source.h>
+#include <component/ldk_keyframe_animation_source.h>
+#include <component/ldk_mesh_source.h>
+#include <component/ldk_terrain_component.h>
+#include <component/ldk_transform.h>
 #include <ldk_mesh_asset.h>
 #include <module/ldk_ecs.h>
 #include <stdx/stdx_array.h>

@@ -8,17 +8,16 @@
 #define LDK_SPRING_ARM_H
 
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <module/ldk_component.h>
 #include <module/ldk_entity.h>
 #include <stdx/stdx_math.h>
 
+#define LDK_COMPONENT_TYPE_SPRING_ARM LDK_BUILTIN_COMPONENT_TYPE_SPRING_ARM
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/* COMET's stable FNV-1a ID for LDKSpringArmComponent. Using the reflected
- * identity directly avoids a second ID and special scene serialization. */
-#define LDK_COMPONENT_TYPE_SPRING_ARM 0x8296452Au
 
 /** @group ldk.component.spring_arm */
 //@component systems=LDKSpringArmSystem

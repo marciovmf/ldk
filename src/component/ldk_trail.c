@@ -6,6 +6,7 @@
 #include <component/ldk_trail.h>
 
 #include <component/ldk_transform.h>
+#include <component/ldk_line.h>
 #include <ldk.h>
 #include <module/ldk_ecs.h>
 #include <module/ldk_scenegraph.h>

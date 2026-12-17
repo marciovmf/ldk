@@ -1,6 +1,7 @@
 /* Property callables use the same pin and execution model as native functions,
  * but are bound to existing Comet fields, not generated C entry points. */
 #include <ldk_script.h>
+#include <component/ldk_transform.h>
 #include <ldk.h>
 #include "ldk_engine_internal.h"
 #include <string.h>

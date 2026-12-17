@@ -14,9 +14,12 @@
 #define LDK_TRANSFORM_H
 
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <module/ldk_entity.h>
 #include <module/ldk_component.h>
 #include <stdx/stdx_math.h>
+
+#define LDK_COMPONENT_TYPE_TRANSFORM LDK_BUILTIN_COMPONENT_TYPE_TRANSFORM
 
 #ifdef __cplusplus
 extern "C"

@@ -4,6 +4,7 @@
  */
 
 #include <component/ldk_post_processing.h>
+#include <component/ldk_camera.h>
 
 #ifdef LDK_ENGINE
 

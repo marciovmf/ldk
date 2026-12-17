@@ -9,8 +9,11 @@
 
 #include <ldk_asset.h>
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <module/ldk_component.h>
 #include <stdx/stdx_string.h>
+
+#define LDK_COMPONENT_TYPE_TEXT3D LDK_BUILTIN_COMPONENT_TYPE_TEXT3D
 
 #ifdef __cplusplus
 extern "C" {

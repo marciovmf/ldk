@@ -9,7 +9,12 @@
 #define LDK_LIGHT_H
 
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <module/ldk_component.h>
+
+#define LDK_COMPONENT_TYPE_POINT_LIGHT LDK_BUILTIN_COMPONENT_TYPE_POINT_LIGHT
+#define LDK_COMPONENT_TYPE_SPOT_LIGHT LDK_BUILTIN_COMPONENT_TYPE_SPOT_LIGHT
+#define LDK_COMPONENT_TYPE_DIRECTIONAL_LIGHT LDK_BUILTIN_COMPONENT_TYPE_DIRECTIONAL_LIGHT
 
 #ifdef __cplusplus
 extern "C"

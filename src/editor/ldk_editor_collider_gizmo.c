@@ -2,6 +2,7 @@
 
 #include <component/ldk_collider.h>
 #include <component/ldk_mesh_source.h>
+#include <component/ldk_transform.h>
 #include <ldk_debug_draw.h>
 #include <module/ldk_ecs.h>
 
@@ -9,6 +10,14 @@
 
 #define LDK_EDITOR_COLLIDER_RING_SEGMENTS 32u
 #define LDK_EDITOR_COLLIDER_WIREFRAME_WIDTH 2.0f
+
+typedef struct LDKEditorColliderPreview
+{
+  LDKAssetMesh asset;
+  u32 mesh_index;
+  LDKResourceMesh mesh;
+  bool used;
+} LDKEditorColliderPreview;
 
 static bool s_collider_world_valid(Mat4 world)
 {
@@ -138,18 +147,98 @@ static void s_collider_capsule_draw(const LDKDebugDraw *draw, Mat4 world,
 
 void ldki_editor_collider_gizmo_release(LDKEditorContext *editor)
 {
-  if (!editor)
+  if (!editor || !editor->gizmo.collider_previews)
   {
     return;
   }
+
+  XArray *previews = editor->gizmo.collider_previews;
   if (editor->renderer)
   {
-    ldk_renderer_mesh_destroy(
-        editor->renderer, editor->gizmo.collider_preview_mesh);
+    for (u32 i = 0u; i < x_array_count(previews); ++i)
+    {
+      LDKEditorColliderPreview *preview = x_array_get(previews, i);
+      ldk_renderer_mesh_destroy(editor->renderer, preview->mesh);
+    }
   }
-  editor->gizmo.collider_preview_mesh = ldk_renderer_mesh_null();
-  editor->gizmo.collider_preview_asset = ldk_asset_mesh_null();
-  editor->gizmo.collider_preview_mesh_index = 0u;
+  x_array_destroy(previews);
+  editor->gizmo.collider_previews = NULL;
+}
+
+static void s_collider_previews_end_frame(LDKEditorContext *editor)
+{
+  XArray *previews = editor->gizmo.collider_previews;
+  if (!previews)
+  {
+    return;
+  }
+
+  for (u32 i = 0u; i < x_array_count(previews);)
+  {
+    LDKEditorColliderPreview *preview = x_array_get(previews, i);
+    if (!preview->used)
+    {
+      ldk_renderer_mesh_destroy(editor->renderer, preview->mesh);
+      x_array_delete_at(previews, i);
+      continue;
+    }
+    preview->used = false;
+    ++i;
+  }
+}
+
+static LDKResourceMesh s_collider_preview_get(LDKEditorContext *editor,
+    LDKAssetMesh asset, u32 mesh_index, const LDKMeshData *data)
+{
+  LDKEditorGizmoState *gizmo = &editor->gizmo;
+  if (!gizmo->collider_previews)
+  {
+    gizmo->collider_previews =
+        x_array_create(sizeof(LDKEditorColliderPreview), 4u);
+    if (!gizmo->collider_previews)
+    {
+      return ldk_renderer_mesh_null();
+    }
+  }
+
+  for (u32 i = 0u; i < x_array_count(gizmo->collider_previews); ++i)
+  {
+    LDKEditorColliderPreview *preview = x_array_get(gizmo->collider_previews, i);
+    if (preview->asset.h.index == asset.h.index &&
+        preview->asset.h.version == asset.h.version &&
+        preview->mesh_index == mesh_index)
+    {
+      if (ldk_renderer_mesh_is_valid(editor->renderer, preview->mesh))
+      {
+        preview->used = true;
+        return preview->mesh;
+      }
+      x_array_delete_at(gizmo->collider_previews, i);
+      break;
+    }
+  }
+
+  LDKRendererMeshDesc desc = {
+      .vertices = data->vertices,
+      .vertex_count = data->vertex_count,
+      .indices = data->indices,
+      .index_count = data->index_count,
+      .has_tangents = data->has_tangents};
+  /* One preview reference per asset/index, shared by every Collider using it. */
+  LDKResourceMesh mesh = ldk_renderer_mesh_asset_acquire(
+      editor->renderer, asset, mesh_index, &desc);
+  if (!ldk_renderer_mesh_is_valid(editor->renderer, mesh))
+  {
+    return ldk_renderer_mesh_null();
+  }
+
+  LDKEditorColliderPreview preview = {asset, mesh_index, mesh, true};
+  if (x_array_add(gizmo->collider_previews, &preview) != XARRAY_OK)
+  {
+    ldk_renderer_mesh_destroy(editor->renderer, mesh);
+    return ldk_renderer_mesh_null();
+  }
+  return mesh;
 }
 
 static void s_collider_mesh_draw(LDKEditorContext *editor, LDKEntity entity,
@@ -160,7 +249,6 @@ static void s_collider_mesh_draw(LDKEditorContext *editor, LDKEntity entity,
       ldk_collider_mesh_data_get(assets, entity, collider);
   if (!data)
   {
-    ldki_editor_collider_gizmo_release(editor);
     return;
   }
 
@@ -172,61 +260,29 @@ static void s_collider_mesh_draw(LDKEditorContext *editor, LDKEntity entity,
         ldk_ecs_component_get_const(entity, LDK_COMPONENT_TYPE_MESH_SOURCE);
     if (!source)
     {
-      ldki_editor_collider_gizmo_release(editor);
       return;
     }
     asset = source->source_asset;
     mesh_index = source->mesh_index;
   }
 
-  LDKEditorGizmoState *gizmo = &editor->gizmo;
-  if (!ldk_renderer_mesh_is_valid(editor->renderer,
-          gizmo->collider_preview_mesh) ||
-      gizmo->collider_preview_asset.h.index != asset.h.index ||
-      gizmo->collider_preview_asset.h.version != asset.h.version ||
-      gizmo->collider_preview_mesh_index != mesh_index)
-  {
-    ldki_editor_collider_gizmo_release(editor);
-    LDKRendererMeshDesc desc = {
-        .vertices = data->vertices,
-        .vertex_count = data->vertex_count,
-        .indices = data->indices,
-        .index_count = data->index_count,
-        .has_tangents = data->has_tangents};
-    /* Reuse the renderer's shared asset/index cache when possible.
-     * Hold only a preview reference while the mesh Collider is selected. */
-    gizmo->collider_preview_mesh = ldk_renderer_mesh_asset_acquire(
-        editor->renderer, asset, mesh_index, &desc);
-    gizmo->collider_preview_asset = asset;
-    gizmo->collider_preview_mesh_index = mesh_index;
-  }
-
-  if (ldk_renderer_mesh_is_valid(
-          editor->renderer, gizmo->collider_preview_mesh))
+  LDKResourceMesh mesh = s_collider_preview_get(editor, asset, mesh_index, data);
+  if (ldk_renderer_mesh_is_valid(editor->renderer, mesh))
   {
     ldk_renderer_submit_wireframe_mesh_to_view(editor->renderer,
-        editor->scene_view, gizmo->collider_preview_mesh, world, color,
+        editor->scene_view, mesh, world, color,
         LDK_EDITOR_COLLIDER_WIREFRAME_WIDTH * editor->debug_line_width,
         LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY);
   }
 }
 
-void ldki_editor_collider_gizmo_submit(
-    LDKEditorContext *editor, LDKEntity entity, Mat4 world)
+static void s_collider_gizmo_draw(
+    LDKEditorContext *editor, LDKEntity entity, Mat4 world, bool selected)
 {
-  if (!editor || !editor->renderer ||
-      editor->scene_view == LDK_RENDERER_VIEW_INVALID ||
-      editor->scene_view == LDK_RENDERER_VIEW_ALL)
-  {
-    ldki_editor_collider_gizmo_release(editor);
-    return;
-  }
-
   const LDKCollider *collider =
       ldk_ecs_component_get_const(entity, LDK_COMPONENT_TYPE_COLLIDER);
   if (!ldk_collider_is_valid(collider) || !s_collider_world_valid(world))
   {
-    ldki_editor_collider_gizmo_release(editor);
     return;
   }
 
@@ -236,12 +292,13 @@ void ldki_editor_collider_gizmo_submit(
   world.m[14] = center.z;
   if (!s_collider_world_valid(world))
   {
-    ldki_editor_collider_gizmo_release(editor);
     return;
   }
 
-  u32 color = ldk_ecs_component_is_enabled(entity, LDK_COMPONENT_TYPE_COLLIDER)
-      ? editor->debug_color : 0x808080ffu;
+  bool enabled =
+      ldk_ecs_component_is_enabled(entity, LDK_COMPONENT_TYPE_COLLIDER);
+  rgba32 color = !enabled ? editor->collider_disabled_color
+      : selected ? editor->collider_selected_color : editor->collider_color;
   if (collider->shape == LDK_COLLIDER_SHAPE_MESH_FILE ||
       collider->shape == LDK_COLLIDER_SHAPE_FROM_MESH_SOURCE)
   {
@@ -249,7 +306,6 @@ void ldki_editor_collider_gizmo_submit(
     return;
   }
 
-  ldki_editor_collider_gizmo_release(editor);
   LDKDebugDraw draw = ldk_debug_draw_make(editor->renderer, editor->scene_view);
   draw.thickness *= editor->debug_line_width;
   draw.color = color;
@@ -271,4 +327,61 @@ void ldki_editor_collider_gizmo_submit(
   default:
     break;
   }
+}
+
+static bool s_collider_entity_equal(LDKEntity a, LDKEntity b)
+{
+  return a.index == b.index && a.version == b.version;
+}
+
+static void s_collider_entity_draw(LDKEditorContext *editor, LDKECS *ecs,
+    LDKEntity entity, bool selected)
+{
+  Mat4 world;
+  if (!ldk_entity_is_alive(&ecs->entity, entity) ||
+      ldk_entity_internal_flags_has(
+          &ecs->entity, entity, LDK_ENTITY_INTERNAL_EDITOR) ||
+      !ldk_transform_get_world_matrix(entity, &world))
+  {
+    return;
+  }
+  s_collider_gizmo_draw(editor, entity, world, selected);
+}
+
+void ldki_editor_collider_gizmo_submit(
+    LDKEditorContext *editor, LDKECS *ecs, LDKEntity selected)
+{
+  if (!editor || !ecs || !editor->renderer ||
+      !editor->gizmo.scene_view_visible ||
+      editor->scene_view == LDK_RENDERER_VIEW_INVALID ||
+      editor->scene_view == LDK_RENDERER_VIEW_ALL)
+  {
+    ldki_editor_collider_gizmo_release(editor);
+    return;
+  }
+
+  if (editor->show_all_colliders)
+  {
+    XArray *owners = ldk_component_owners_get(
+        &ecs->component, LDK_COMPONENT_TYPE_COLLIDER);
+    if (owners)
+    {
+      for (u32 i = 0u; i < x_array_count(owners); ++i)
+      {
+        const LDKEntity *entity = x_array_get(owners, i);
+        if (entity && !s_collider_entity_equal(*entity, selected))
+        {
+          s_collider_entity_draw(editor, ecs, *entity, false);
+        }
+      }
+    }
+  }
+
+  /* Draw the selected entity last and exactly once, even in All mode.
+   * A Collider belongs to its entity, not an individual mesh instance. */
+  if (!x_handle_is_null(selected))
+  {
+    s_collider_entity_draw(editor, ecs, selected, true);
+  }
+  s_collider_previews_end_frame(editor);
 }

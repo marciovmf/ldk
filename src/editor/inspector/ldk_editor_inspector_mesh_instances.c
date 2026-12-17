@@ -1,4 +1,5 @@
 #include "ldk_editor_inspector_private.h"
+#include <component/ldk_instanced_mesh_source.h>
 #include "../ldk_editor_console.h"
 #include "../ldk_editor_entity_ops.h"
 #include "../ldk_editor_hierarchy_viewer.h"

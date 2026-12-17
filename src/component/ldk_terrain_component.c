@@ -1,4 +1,5 @@
 #include <component/ldk_terrain_component.h>
+#include <component/ldk_transform.h>
 
 #include <limits.h>
 #include <stdint.h>

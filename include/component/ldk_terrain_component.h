@@ -11,8 +11,11 @@
 #define LDK_TERRAIN_COMPONENT_H
 
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <ldk_terrain.h>
 #include <module/ldk_component.h>
+
+#define LDK_COMPONENT_TYPE_TERRAIN LDK_BUILTIN_COMPONENT_TYPE_TERRAIN
 
 #ifdef __cplusplus
 extern "C" {

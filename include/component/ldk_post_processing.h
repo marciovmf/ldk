@@ -8,10 +8,13 @@
 #define LDK_POST_PROCESSING_H
 
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <module/ldk_component.h>
 #include <module/ldk_entity.h>
 
 #include <stdbool.h>
+
+#define LDK_COMPONENT_TYPE_POST_PROCESSING LDK_BUILTIN_COMPONENT_TYPE_POST_PROCESSING
 
 #ifdef __cplusplus
 extern "C" {

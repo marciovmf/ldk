@@ -7,16 +7,16 @@
 #define LDK_COLLIDER_H
 
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <ldk_mesh.h>
 #include <module/ldk_component.h>
 #include <module/ldk_entity.h>
 
+#define LDK_COMPONENT_TYPE_COLLIDER LDK_BUILTIN_COMPONENT_TYPE_COLLIDER
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/* Stable COMET FNV-1a ID for LDKCollider. */
-#define LDK_COMPONENT_TYPE_COLLIDER 0x2A36461Au
 
 /** @group ldk.component.collider */
 //@enum

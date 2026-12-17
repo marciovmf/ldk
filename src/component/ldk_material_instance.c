@@ -1,4 +1,5 @@
 #include <component/ldk_material_instance.h>
+#include <component/ldk_mesh_source.h>
 #include <module/ldk_entity.h>
 #include <string.h>
 

@@ -1,4 +1,7 @@
 #include <component/ldk_instanced_mesh_source.h>
+#include <component/ldk_line.h>
+#include <component/ldk_mesh_source.h>
+#include <component/ldk_text3d.h>
 
 #include <math.h>
 #include <stdlib.h>

@@ -9,9 +9,12 @@
 
 #include <ldk_asset.h>
 #include <ldk_common.h>
+#include <ldk_builtin_component_info.h>
 #include <module/ldk_audio.h>
 #include <module/ldk_component.h>
 #include <module/ldk_entity.h>
+
+#define LDK_COMPONENT_TYPE_AUDIO_SOURCE LDK_BUILTIN_COMPONENT_TYPE_AUDIO_SOURCE
 
 #ifdef __cplusplus
 extern "C"
