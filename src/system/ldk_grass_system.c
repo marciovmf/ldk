@@ -211,10 +211,13 @@ typedef struct LDKGrassBatch
   u32 lod_instance_count;
   u32 lod_instance_capacity;
   u32 lod_required_count;
+  u16 lod_layer_mask;
+  bool lod_mixed_layers;
   u64 lod_selection_hash;
   u64 lod_frame_hash;
   u32 submit_offset;
   u32 submit_count;
+  u16 submit_layer_mask;
   bool submit_ready;
   bool lod_dirty;
   bool dirty;
@@ -5600,10 +5603,22 @@ static bool s_batch_lod_instances_sync(
   return true;
 }
 
+static u16 s_patch_layer_mask(const LDKGrassPatchEntry *entry)
+{
+  if (!x_handle_is_null(entry->desc.terrain_entity))
+  {
+    u16 mask = ldk_ecs_entity_layer_mask_get(entry->desc.terrain_entity);
+    if (mask)
+      return mask;
+  }
+  return (u16)(1u << LDK_LAYER_DEFAULT);
+}
+
 static void s_batch_submit_range(LDKGrassBatch *batch,
     LDKResourceMesh mesh, LDKResourceInstanceSet instances,
-    u32 offset, u32 count, u32 flags)
+    u32 offset, u32 count, u32 flags, u16 layer_mask)
 {
+  u32 previous = s_grass.renderer->submitted_mesh_count;
   if (batch->kind == LDK_GRASS_LAYER_VEGETATION)
   {
     (void)ldk_renderer_submit_mesh_instance_set_range(s_grass.renderer,
@@ -5611,16 +5626,20 @@ static void s_batch_submit_range(LDKGrassBatch *batch,
         (mesh.id == batch->lod_mesh.id && mesh.id != batch->mesh.id)
             ? batch->lod_index_count : batch->index_count,
         instances, offset, count, flags);
-    return;
   }
-  for (u32 i = 0u; i < batch->submesh_count; ++i)
+  else
   {
-    const LDKMeshSubmesh *sub = &batch->submeshes[i];
-    (void)ldk_renderer_submit_mesh_instance_set_range(s_grass.renderer,
-        LDK_RENDERER_VIEW_ALL, mesh,
-        batch->slot_materials[sub->material_slot], sub->first_index,
-        sub->index_count, instances, offset, count, flags);
+    for (u32 i = 0u; i < batch->submesh_count; ++i)
+    {
+      const LDKMeshSubmesh *sub = &batch->submeshes[i];
+      (void)ldk_renderer_submit_mesh_instance_set_range(s_grass.renderer,
+          LDK_RENDERER_VIEW_ALL, mesh,
+          batch->slot_materials[sub->material_slot], sub->first_index,
+          sub->index_count, instances, offset, count, flags);
+    }
   }
+  for (u32 i = previous; i < s_grass.renderer->submitted_mesh_count; ++i)
+    s_grass.renderer->submitted_meshes[i].layer_mask = layer_mask;
 }
 
 static void s_batch_submit_pending(LDKGrassBatch *batch)
@@ -5636,7 +5655,7 @@ static void s_batch_submit_pending(LDKGrassBatch *batch)
       ? LDK_RENDERER_MESH_SUBMIT_FLAG_CAST_SHADOWS
       : LDK_RENDERER_MESH_SUBMIT_FLAG_NONE;
   s_batch_submit_range(batch, batch->mesh, batch->instance_set,
-      batch->submit_offset, batch->submit_count, flags);
+      batch->submit_offset, batch->submit_count, flags, batch->submit_layer_mask);
   batch->submit_count = 0u;
 }
 
@@ -5667,6 +5686,8 @@ static void s_grass_submit(void)
     batch->submit_count = 0u;
     batch->submit_ready = false;
     batch->lod_required_count = 0u;
+    batch->lod_layer_mask = 0u;
+    batch->lod_mixed_layers = false;
     batch->lod_frame_hash = UINT64_C(14695981039346656037);
     if (batch->dirty && !s_batch_rebuild(i))
     {
@@ -5740,6 +5761,11 @@ static void s_grass_submit(void)
       if (visible_count > 0u &&
           batch->lod_required_count <= UINT32_MAX - visible_count)
       {
+        u16 mask = s_patch_layer_mask(entry);
+        if (!batch->lod_required_count)
+          batch->lod_layer_mask = mask;
+        else if (batch->lod_layer_mask != mask)
+          batch->lod_mixed_layers = true;
         entry->lod_selected_count = visible_count;
         batch->lod_required_count += visible_count;
         s_hash_bytes(&batch->lod_frame_hash, &i, sizeof(i));
@@ -5757,15 +5783,17 @@ static void s_grass_submit(void)
 
     if (!use_lod)
     {
+      u16 layer_mask = s_patch_layer_mask(entry);
       if (batch->submit_count != 0u &&
-          entry->instance_offset !=
-              batch->submit_offset + batch->submit_count)
+          (batch->submit_layer_mask != layer_mask ||
+              entry->instance_offset != batch->submit_offset + batch->submit_count))
       {
         s_batch_submit_pending(batch);
       }
       if (batch->submit_count == 0u)
       {
         batch->submit_offset = entry->instance_offset;
+        batch->submit_layer_mask = layer_mask;
       }
       batch->submit_count += entry->instance_count;
     }
@@ -5795,7 +5823,7 @@ static void s_grass_submit(void)
               entry->instance_offset, entry->instance_count,
               batch->casts_shadows
                   ? LDK_RENDERER_MESH_SUBMIT_FLAG_CAST_SHADOWS
-                  : LDK_RENDERER_MESH_SUBMIT_FLAG_NONE);
+                  : LDK_RENDERER_MESH_SUBMIT_FLAG_NONE, s_patch_layer_mask(entry));
         }
       }
       continue;
@@ -5804,8 +5832,37 @@ static void s_grass_submit(void)
     flags = batch->casts_shadows
         ? LDK_RENDERER_MESH_SUBMIT_FLAG_CAST_SHADOWS
         : LDK_RENDERER_MESH_SUBMIT_FLAG_NONE;
-    s_batch_submit_range(batch, batch->lod_mesh, batch->lod_instance_set,
-        0u, batch->lod_required_count, flags);
+    if (!batch->lod_mixed_layers)
+    {
+      s_batch_submit_range(batch, batch->lod_mesh, batch->lod_instance_set,
+          0u, batch->lod_required_count, flags, batch->lod_layer_mask);
+      continue;
+    }
+
+    /* The compact LOD buffer follows patch order. Split contiguous ranges
+     * only where the layer changes, without another upload or instance set. */
+    u32 offset = 0u, count = 0u;
+    u16 layer_mask = 0u;
+    for (u32 j = 0u; j < s_grass.patch_count; ++j)
+    {
+      const LDKGrassPatchEntry *entry = &s_grass.patches[j];
+      if (!entry->alive || entry->batch_index != i ||
+          !entry->lod_selected_count)
+        continue;
+      u16 next_mask = s_patch_layer_mask(entry);
+      if (count && next_mask != layer_mask)
+      {
+        s_batch_submit_range(batch, batch->lod_mesh, batch->lod_instance_set,
+            offset, count, flags, layer_mask);
+        offset += count;
+        count = 0u;
+      }
+      layer_mask = next_mask;
+      count += entry->lod_selected_count;
+    }
+    if (count)
+      s_batch_submit_range(batch, batch->lod_mesh, batch->lod_instance_set,
+          offset, count, flags, layer_mask);
   }
 }
 

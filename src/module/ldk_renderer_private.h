@@ -4,6 +4,14 @@
 #include <module/ldk_renderer.h>
 #include <math.h>
 
+/* Entity-free/debug submissions use zero and keep their original visibility. */
+static inline bool ldki_renderer_submission_visible(
+    const LDKRendererView *view, LDKRendererViewId view_id, u16 layer_mask)
+{
+  return (view_id == LDK_RENDERER_VIEW_ALL || view_id == view->id) &&
+      (layer_mask == 0u || (layer_mask & view->layer_mask) != 0u);
+}
+
 typedef struct LDKRendererSkyboxParams
 {
   Mat4 view;

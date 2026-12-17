@@ -30,6 +30,11 @@ extern "C" {
 /** @group ldk.module.entity */
 #define LDK_ENTITY_INVALID_COMPONENT_INDEX UINT32_MAX
 
+/** Entity layer indices are stable; bit 0 is always Default. */
+#define LDK_LAYER_COUNT 16u
+#define LDK_LAYER_DEFAULT 0u
+#define LDK_LAYER_MASK_ALL UINT16_MAX
+
 /** @group ldk.module.entity */
 typedef XHandle LDKEntity;
 /** @group ldk.module.entity */
@@ -116,6 +121,7 @@ typedef struct LDKEntityInfo
   u32 transform_index; // Transform is a special component. An entity always have a transform.
   u16 internal_flags;
   u16 flags;
+  u8 layer; /* Single layer index, not a bit mask. */
   u64 name_hash; /* Stable hash of the authoring name, zero means unnamed. */
 #ifdef LDK_EDITOR
   /* Origin of an instantiated prefab, stored only on its root entity.
@@ -217,6 +223,16 @@ LDK_API const LDKEntityInfo* ldk_entity_get_info_const(LDKEntityRegistry* system
  * @group ldk.module.entity
  */
 LDK_API u32 ldk_entity_alive_count(LDKEntityRegistry* system);
+
+/** Set a live entity's layer. Invalid indices leave the entity unchanged. */
+LDK_API bool ldk_entity_layer_set(
+    LDKEntityRegistry *system, LDKEntity entity, u32 layer);
+/** Return the layer index (Default for an invalid entity). */
+LDK_API u8 ldk_entity_layer_get(
+    LDKEntityRegistry *system, LDKEntity entity);
+/** Return the entity's one-bit layer mask, or zero for an invalid entity. */
+LDK_API u16 ldk_entity_layer_mask_get(
+    LDKEntityRegistry *system, LDKEntity entity);
 /**
  * @brief Set the entity flags.
  * @param system System used by this operation.

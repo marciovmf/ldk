@@ -1765,6 +1765,16 @@ static bool s_read_entity_headers(const TMLDocument *doc,
       }
     }
 
+    if (s_node_find_entry(doc, entity_node, "layer"))
+    {
+      u32 layer;
+      if (!s_node_get_u32(doc, entity_node, "layer", &layer) ||
+          !ldk_entity_layer_set(ldk_ecs_entity_registry_get(), entity, layer))
+      {
+        s_recoverable_error("entity layer is invalid; using Default");
+      }
+    }
+
     if (s_node_get_i32(doc, entity_node, "parent", &parent_id))
     {
       if (!s_pending_parent_push(parents, entity, parent_id))
@@ -4117,6 +4127,9 @@ static bool s_write_entity_callback(LDKEntity entity, void *user)
   s_append_indent(context->out, 3u);
   x_strbuilder_append_format(context->out, "flags: %u\n",
       (u32)ldk_entity_flags_get(ldk_ecs_entity_registry_get(), entity));
+  s_append_indent(context->out, 3u);
+  x_strbuilder_append_format(context->out, "layer: %u\n",
+      (u32)ldk_entity_layer_get(ldk_ecs_entity_registry_get(), entity));
 
   {
     const char *name = ldk_ecs_entity_name_get(entity);

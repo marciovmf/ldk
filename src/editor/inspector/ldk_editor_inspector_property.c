@@ -962,6 +962,37 @@ void ldki_editor_inspector_field_draw(
 
   ldk_ui_push_id_cstr(ui, field->name);
 
+  if (component_type == LDK_COMPONENT_TYPE_CAMERA &&
+      field->type == LDK_FIELD_U32 && strcmp(field->name, "layer_mask") == 0)
+  {
+    u32 next = *(u32 *)field_value;
+    ldk_ui_begin_disabled(ui, readonly);
+    bool changed = ldki_editor_inspector_layer_mask_draw(editor, entity,
+        next, &next);
+    ldk_ui_end_disabled(ui);
+    if (changed && !readonly)
+    {
+      bool undo_started = false;
+      if (undo_meta)
+      {
+        if (ldk_editor_undo_has_active_change(&editor->undo) &&
+            !ldk_editor_undo_end_change_resolved(&editor->undo))
+          ldk_editor_undo_clear(&editor->undo);
+        editor->undo_widget_id = 0;
+        editor->undo_end_requested = false;
+        undo_started = ldk_editor_undo_begin_change(&editor->undo,
+            undo_meta->key, undo_meta->type, field_value, undo_meta->size);
+      }
+      if (s_editor_inspector_property_write(entity, component_type, field, &next)
+          && editor->editor_state == LDK_EDITOR_STATE_STOPED)
+        ldki_editor_scene_dirty_set(editor, true);
+      if (undo_started && !ldk_editor_undo_end_change_resolved(&editor->undo))
+        ldk_editor_undo_clear(&editor->undo);
+    }
+    ldk_ui_pop_id(ui);
+    return;
+  }
+
   /* Keep the serialized water shininess, but edit perceptual roughness. */
   if (component_type == 0 && meta->name &&
       strcmp(meta->name, "LDKWaterSystem") == 0 &&

@@ -790,6 +790,7 @@ static bool s_renderer_submit_mesh(LDKRenderer* renderer,
   submit->index_count = index_count;
   submit->world = world;
   submit->view_id = view_id;
+  submit->layer_mask = 0u;
   submit->flags = flags;
   submit->instance_offset = 0;
   submit->instance_count = 0;

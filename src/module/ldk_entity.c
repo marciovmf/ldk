@@ -241,6 +241,29 @@ u32 ldk_entity_alive_count(LDKEntityRegistry* module)
   return x_hpool_alive_count(&module->pool);
 }
 
+bool ldk_entity_layer_set(
+    LDKEntityRegistry *module, LDKEntity entity, u32 layer)
+{
+  LDKEntityInfo *info = ldk_entity_info_get(module, entity);
+  if (!info || layer >= LDK_LAYER_COUNT)
+    return false;
+  info->layer = (u8)layer;
+  return true;
+}
+
+u8 ldk_entity_layer_get(LDKEntityRegistry *module, LDKEntity entity)
+{
+  const LDKEntityInfo *info = ldk_entity_info_get_const(module, entity);
+  return info && info->layer < LDK_LAYER_COUNT
+      ? info->layer : LDK_LAYER_DEFAULT;
+}
+
+u16 ldk_entity_layer_mask_get(LDKEntityRegistry *module, LDKEntity entity)
+{
+  const LDKEntityInfo *info = ldk_entity_info_get_const(module, entity);
+  return info && info->layer < LDK_LAYER_COUNT ? (u16)(1u << info->layer) : 0u;
+}
+
 void ldk_entity_flags_set(LDKEntityRegistry* module, LDKEntity entity, u16 flags)
 {
   LDKEntityInfo* info = ldk_entity_info_get(module, entity);

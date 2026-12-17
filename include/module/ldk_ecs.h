@@ -355,6 +355,12 @@ LDK_API u64 ldk_ecs_entity_name_hash_get(LDKEntity entity);
 /** Test whether the entity handle is alive in the active ECS. */
 //@function
 LDK_API bool ldk_ecs_entity_is_alive(LDKEntity entity);
+/** Set a live entity's single layer index (0-15). */
+LDK_API bool ldk_ecs_entity_layer_set(LDKEntity entity, u32 layer);
+/** Get a layer index; invalid entities return Default. */
+LDK_API u8 ldk_ecs_entity_layer_get(LDKEntity entity);
+/** Get the one-bit mask for an entity; invalid entities return zero. */
+LDK_API u16 ldk_ecs_entity_layer_mask_get(LDKEntity entity);
 
 /** Find the first non-editor, non-pending-delete entity with this name hash.
  * Returns a null handle for zero, no match or an unavailable registry.

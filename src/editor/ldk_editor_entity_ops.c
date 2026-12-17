@@ -118,6 +118,7 @@ static bool s_editor_entity_duplicate_data(LDKECS *ecs, LDKEntity source,
   char source_name[LDK_ENTITY_NAME_MAX_LEN] = {0};
   u32 component_count;
   u16 source_flags;
+  u8 source_layer;
   Vec3 local_position;
   Quat local_rotation;
   Vec3 local_scale;
@@ -149,6 +150,7 @@ static bool s_editor_entity_duplicate_data(LDKECS *ecs, LDKEntity source,
   }
 
   source_flags = ldk_entity_flags_get(&ecs->entity, source);
+  source_layer = ldk_entity_layer_get(&ecs->entity, source);
   local_position = source_transform->local_position;
   local_rotation = source_transform->local_rotation;
   local_scale = source_transform->local_scale;
@@ -170,6 +172,7 @@ static bool s_editor_entity_duplicate_data(LDKECS *ecs, LDKEntity source,
   }
 
   ldk_entity_flags_set(&ecs->entity, duplicate, source_flags);
+  ldk_entity_layer_set(&ecs->entity, duplicate, source_layer);
 
   for (u32 i = 0; i < component_count; ++i)
   {

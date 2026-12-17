@@ -235,6 +235,7 @@ extern "C" {
   {
     LDKRendererLightType type;
     LDKRendererViewId view_id;
+    u16 layer_mask; /* Zero: submission is independent of entity layers. */
     Vec3 position;
     Vec3 direction;
     u32 color; // 0xRRGGBBAA; alpha is ignored.
@@ -285,6 +286,7 @@ extern "C" {
     u32 index_count;
     Mat4 world;
     LDKRendererViewId view_id;
+    u16 layer_mask; /* Zero: submission is independent of entity layers. */
     u32 flags;
     // Zero count denotes an ordinary submit; offsets index renderer-owned data.
     u32 instance_offset;
@@ -338,6 +340,7 @@ extern "C" {
   {
     Mat4 world;
     LDKRendererViewId view_id;
+    u16 layer_mask; /* Zero: submission is independent of entity layers. */
     LDKRHITexture texture;
     u32 index_offset;
     u32 index_count;
@@ -813,6 +816,7 @@ extern "C" {
     LDKResourceSkybox skybox;
     bool submitted;
     bool frustum_valid;
+    u16 layer_mask; /* Camera visibility, including zero (no entity layers). */
     LDKRHITexture ssao_textures[2];
     LDKRHIBindings ssao_bindings[2];
     u32 ssao_width;
@@ -2032,6 +2036,11 @@ extern "C" {
       LDKRendererViewId view_id,
       Mat4 view,
       Mat4 projection);
+
+  /** Set the visibility mask after submitting a view for this frame.
+   * Directly submitted views default to all layers. */
+  LDK_API bool ldk_renderer_view_layer_mask_set(LDKRenderer *renderer,
+      LDKRendererViewId view_id, u16 layer_mask);
 
   /**
    * @brief Override the clear color used by a submitted view this frame.

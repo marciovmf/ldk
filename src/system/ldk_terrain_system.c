@@ -1517,7 +1517,10 @@ static bool s_terrain_visit(LDKEntity entity, void *user)
   for (u32 view_index = 0u; view_index < renderer->view_count; ++view_index)
   {
     const LDKRendererView *view = &renderer->views[view_index];
-    if (!view->submitted) continue;
+    if (!view->submitted ||
+        !(view->layer_mask &
+            ldk_ecs_entity_layer_mask_get(entity)))
+      continue;
     for (u32 i = 0u; i < entry->chunk_count; ++i)
     {
       const LDKTerrainChunk *chunk = &entry->chunks[i];

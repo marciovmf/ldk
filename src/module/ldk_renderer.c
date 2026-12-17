@@ -894,8 +894,8 @@ static bool s_renderer_mesh_sort_queue_build(LDKRenderer* renderer,
     LDKRendererMeshSubmit* submit = &renderer->submitted_meshes[i];
     if ((submit->flags & LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY) != 0 ||
         (submit->flags & required_flags) != required_flags ||
-        (submit->view_id != LDK_RENDERER_VIEW_ALL &&
-            submit->view_id != view->id))
+        !ldki_renderer_submission_visible(
+            view, submit->view_id, submit->layer_mask))
     {
       continue;
     }
@@ -1399,7 +1399,7 @@ bool ldk_renderer_submit_light(LDKRenderer *renderer,
 }
 
 static void s_renderer_lighting_select(LDKRenderer *renderer,
-    LDKRendererViewId view_id, LDKRendererViewLighting *lighting)
+    const LDKRendererView *view, LDKRendererViewLighting *lighting)
 {
   LDKRendererLightingParams params = {0};
   memset(lighting, 0, sizeof(*lighting));
@@ -1434,7 +1434,8 @@ static void s_renderer_lighting_select(LDKRenderer *renderer,
   for (u32 i = 0; i < renderer->submitted_light_count; i++)
   {
     const LDKRendererLightSubmit *light = &renderer->submitted_lights[i];
-    if (light->view_id != LDK_RENDERER_VIEW_ALL && light->view_id != view_id)
+    if (!ldki_renderer_submission_visible(
+            view, light->view_id, light->layer_mask))
     {
       continue;
     }
@@ -1524,7 +1525,7 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
   }
 
   LDKRendererViewLighting lighting;
-  s_renderer_lighting_select(renderer, view->id, &lighting);
+  s_renderer_lighting_select(renderer, view, &lighting);
   s_renderer_shadow_pass_draw(renderer, view, &lighting);
   ldk_rhi_buffer_update(renderer->rhi, renderer->mesh_pass.lighting_buffer, 0,
       sizeof(lighting.params), &lighting.params);
@@ -2230,7 +2231,20 @@ bool ldk_renderer_submit_view(LDKRenderer* renderer,
   view->clear_color = 0;
   view->clear_color_set = false;
   view->frustum_valid = s_renderer_view_frustum_update(view);
+  view->layer_mask = UINT16_MAX;
   view->submitted = true;
+  return true;
+}
+
+bool ldk_renderer_view_layer_mask_set(LDKRenderer *renderer,
+    LDKRendererViewId view_id, u16 layer_mask)
+{
+  if (!renderer || !renderer->is_initialized)
+    return false;
+  LDKRendererView *view = s_renderer_view_find(renderer, view_id);
+  if (!view || !view->submitted)
+    return false;
+  view->layer_mask = layer_mask;
   return true;
 }
 

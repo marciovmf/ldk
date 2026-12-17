@@ -24,6 +24,7 @@ static LDKCamera s_camera_make_default(void)
   camera.near_plane = 0.1f;
   camera.far_plane = 1000.0f;
   camera.enabled = true;
+  camera.layer_mask = LDK_LAYER_MASK_ALL;
   camera.background_mode = LDK_CAMERA_BACKGROUND_COLOR;
   camera.background_color = 0xABABABFFu;
   camera.skybox_asset = ldk_asset_skybox_null();

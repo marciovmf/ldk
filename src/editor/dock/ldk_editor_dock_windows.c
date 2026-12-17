@@ -7,6 +7,8 @@
 #include "../inspector/ldk_editor_inspector.h"
 #include "../ldk_editor_package_catalog.h"
 #include "../scene/ldk_editor_scene_catalog.h"
+#include "../ldk_editor_tag_catalog.h"
+#include "../ldk_editor_layer_catalog.h"
 #include "../scene/ldk_editor_scene_viewer.h"
 #include "../ldk_editor_terrain.h"
 #include "../ldk_editor_texture_atlas.h"
@@ -140,6 +142,17 @@ bool ldki_editor_dock_windows_register(LDKEditorContext *editor)
     return false;
   }
   ldki_editor_window_hide(LDK_EDITOR_WINDOW_TAG_CATALOG);
+
+  LDKEditorWindow layer_catalog_window = {.id = LDK_EDITOR_WINDOW_LAYER_CATALOG,
+      .title = "Layer Catalog",
+      .function = ldki_editor_layer_catalog_show,
+      .data = NULL};
+  if (!ldki_editor_window_add((LDKEditor *)editor, &layer_catalog_window))
+  {
+    ldk_log_error("Failed to register the Layer Catalog editor window.\n");
+    return false;
+  }
+  ldki_editor_window_hide(LDK_EDITOR_WINDOW_LAYER_CATALOG);
 
   LDKEditorWindow package_catalog_window = {.id = LDK_EDITOR_WINDOW_PACKAGE_CATALOG,
       .title = "Packages",
@@ -321,6 +334,7 @@ static void s_editor_dock_window_profile_begin(LDKEditorWindowId window_id)
   static LDKProfilerSource profiler_source = {0};
   static LDKProfilerSource scene_catalog_source = {0};
   static LDKProfilerSource tag_catalog_source = {0};
+  static LDKProfilerSource layer_catalog_source = {0};
   static LDKProfilerSource package_catalog_source = {0};
   static LDKProfilerSource settings_source = {0};
   static LDKProfilerSource project_source = {0};
@@ -365,6 +379,10 @@ static void s_editor_dock_window_profile_begin(LDKEditorWindowId window_id)
   case LDK_EDITOR_WINDOW_TAG_CATALOG:
     source = &tag_catalog_source;
     name = "Editor Window: Tag Catalog";
+    break;
+  case LDK_EDITOR_WINDOW_LAYER_CATALOG:
+    source = &layer_catalog_source;
+    name = "Editor Window: Layer Catalog";
     break;
   case LDK_EDITOR_WINDOW_PACKAGE_CATALOG:
     source = &package_catalog_source;

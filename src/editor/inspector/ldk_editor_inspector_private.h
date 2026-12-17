@@ -42,6 +42,8 @@ typedef struct LDKInspectorEulerRowContext
 } LDKInspectorEulerRowContext;
 
 
+bool ldki_editor_inspector_layer_mask_draw(LDKEditorContext *editor,
+    LDKEntity entity, u32 current, u32 *out_value);
 void ldki_editor_inspector_row_begin(
     LDKEditorContext *editor, const char *label);
 bool ldki_editor_inspector_group_expanded(

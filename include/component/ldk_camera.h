@@ -58,6 +58,10 @@ extern "C" {
     float near_plane;
     float far_plane;
     bool enabled;
+    /* Low 16 bits select visible entity layers. u32 is required by Comet's
+     * reflected field types; the renderer consumes only the low 16 bits. */
+    //@inspect label="Visible Layers"
+    u32 layer_mask;
     LDKCameraBackgroundMode background_mode;
     //@inspect widget=COLOR
     u32 background_color;

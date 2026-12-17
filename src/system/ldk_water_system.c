@@ -3,6 +3,7 @@
 #include <ldk.h>
 #include <module/ldk_asset_manager.h>
 #include <module/ldk_renderer.h>
+#include <module/ldk_entity.h>
 #include <system/ldk_terrain_system.h>
 #include <stdx/stdx_math.h>
 
@@ -896,7 +897,7 @@ LDK_API void ldk_water_system_update(
   for (u32 view_index = 0u; view_index < renderer->view_count; ++view_index)
   {
     const LDKRendererView *view = &renderer->views[view_index];
-    if (!view->submitted)
+    if (!view->submitted || !(view->layer_mask & (1u << LDK_LAYER_DEFAULT)))
     {
       continue;
     }

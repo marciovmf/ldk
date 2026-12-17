@@ -413,8 +413,8 @@ static void s_renderer_text_pass_draw(LDKRenderer *renderer,
   for (u32 i = 0; i < renderer->submitted_text_count; ++i)
   {
     LDKRendererTextSubmit const *submit = &renderer->submitted_texts[i];
-    if (submit->view_id != LDK_RENDERER_VIEW_ALL &&
-        submit->view_id != view->id)
+    if (!ldki_renderer_submission_visible(
+            view, submit->view_id, submit->layer_mask))
     {
       continue;
     }

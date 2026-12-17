@@ -59,6 +59,30 @@ static const LDKComponentDesc* s_component_b_desc()
 }
 
 
+static int test_entity_layers(void)
+{
+  LDKEntityRegistry registry;
+  ASSERT_TRUE(ldk_entity_module_initialize(&registry, 16, 1));
+  LDKEntity entity = ldk_entity_create(&registry);
+  ASSERT_TRUE(ldk_entity_layer_get(&registry, entity) == LDK_LAYER_DEFAULT);
+  ASSERT_TRUE(ldk_entity_layer_mask_get(&registry, entity) == 1u);
+  ldk_entity_flags_set(&registry, entity, 0x1234u);
+  ASSERT_TRUE(ldk_entity_layer_set(&registry, entity, 15u));
+  ASSERT_TRUE(ldk_entity_layer_get(&registry, entity) == 15u);
+  ASSERT_TRUE(ldk_entity_layer_mask_get(&registry, entity) == 0x8000u);
+  ASSERT_TRUE(!ldk_entity_layer_set(&registry, entity, 16u));
+  ASSERT_TRUE(!ldk_entity_layer_set(&registry, entity, UINT32_MAX));
+  ASSERT_TRUE(ldk_entity_layer_get(&registry, entity) == 15u);
+  ASSERT_TRUE(ldk_entity_flags_get(&registry, entity) == 0x1234u);
+  ldk_entity_destroy(&registry, entity);
+  ASSERT_TRUE(!ldk_entity_layer_set(&registry, entity, 2u));
+  ASSERT_TRUE(ldk_entity_layer_mask_get(&registry, entity) == 0u);
+  entity = ldk_entity_create(&registry);
+  ASSERT_TRUE(ldk_entity_layer_get(&registry, entity) == LDK_LAYER_DEFAULT);
+  ldk_entity_module_terminate(&registry);
+  return 0;
+}
+
 int test_entity_create_destroy(void)
 {
   LDKEntityRegistry registry;
@@ -391,6 +415,7 @@ int main(void)
   STDXTestCase tests[] =
   {
     X_TEST(test_entity_create_destroy),
+    X_TEST(test_entity_layers),
     X_TEST(test_entity_flags),
     X_TEST(test_entity_component_refs),
     X_TEST(test_entity_component_ref_dereference_and_invalidation),

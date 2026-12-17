@@ -426,7 +426,7 @@ static bool s_mesh_sprite_uv_rect(LDKRoot *engine, LDKEntity entity,
 
 /* UVs are per submission; neither the shared material nor the mesh changes.
  * A missing region with no valid fallback must not submit a full-atlas quad. */
-static void s_mesh_sprite_submit_uv(LDKRoot *engine, LDKEntity entity,
+static void s_mesh_entity_submit_finalize(LDKRoot *engine, LDKEntity entity,
     const LDKMaterialDesc *material, bool allow_override, u32 previous_count)
 {
   if (engine->renderer.submitted_mesh_count > previous_count)
@@ -434,8 +434,10 @@ static void s_mesh_sprite_submit_uv(LDKRoot *engine, LDKEntity entity,
     Vec4 rect;
     if (s_mesh_sprite_uv_rect(engine, entity, material, allow_override, &rect))
     {
-      engine->renderer.submitted_meshes[
-          engine->renderer.submitted_mesh_count - 1u].uv_rect = rect;
+      LDKRendererMeshSubmit *submit = &engine->renderer.submitted_meshes[
+          engine->renderer.submitted_mesh_count - 1u];
+      submit->uv_rect = rect;
+      submit->layer_mask = ldk_entity_layer_mask_get(&engine->ecs.entity, entity);
     }
     else
     {
@@ -2469,6 +2471,10 @@ void ldk_engine_frame(void)
         continue;
       }
 
+      (void)ldk_renderer_view_layer_mask_set(&e->renderer, view_id,
+          camera->role == LDK_CAMERA_ROLE_EDITOR
+              ? LDK_LAYER_MASK_ALL : (u16)camera->layer_mask);
+
       rgba32 background_color = camera->background_mode ==
           LDK_CAMERA_BACKGROUND_NONE ? 0x00000000u : camera->background_color;
       (void)ldk_renderer_view_clear_color_set(
@@ -2681,6 +2687,7 @@ void ldk_engine_frame(void)
         }
         LDKRendererLightSubmit light = {0};
         light.view_id = LDK_RENDERER_VIEW_ALL;
+        light.layer_mask = ldk_entity_layer_mask_get(entity_registry, *owner);
         light.position = mat4_mul_point(world, vec3_make(0, 0, 0));
         light.direction = mat4_mul_dir(world, vec3_make(0, 0, -1));
         if (light_types[type] == LDK_COMPONENT_TYPE_POINT_LIGHT)
@@ -2854,7 +2861,7 @@ void ldk_engine_frame(void)
             ldk_renderer_submit_mesh_with_flags(&e->renderer,
                 mesh->renderer_mesh, renderer_material, mesh_world, submit_flags);
           }
-          s_mesh_sprite_submit_uv(e, *entity, &mesh->material, true,
+          s_mesh_entity_submit_finalize(e, *entity, &mesh->material, true,
               previous_submits);
           continue;
         }
@@ -2897,7 +2904,7 @@ void ldk_engine_frame(void)
             if (binding)
               material = &binding->material;
           }
-          s_mesh_sprite_submit_uv(e, *entity, material,
+          s_mesh_entity_submit_finalize(e, *entity, material,
               submesh->material_slot == 0u, previous_submits);
         }
       }
@@ -2946,8 +2953,14 @@ void ldk_engine_frame(void)
         {
           flags |= LDK_RENDERER_TEXT_SUBMIT_FLAG_NO_DEPTH_TEST;
         }
-        (void)ldk_renderer_submit_text(&e->renderer, LDK_RENDERER_VIEW_ALL,
-            font, text->text.buf, world, text->color, flags);
+        u32 previous_submits = e->renderer.submitted_text_count;
+        if (ldk_renderer_submit_text(&e->renderer, LDK_RENDERER_VIEW_ALL,
+                font, text->text.buf, world, text->color, flags))
+        {
+          u16 layer_mask = ldk_entity_layer_mask_get(entity_registry, *entity);
+          for (u32 j = previous_submits; j < e->renderer.submitted_text_count; ++j)
+            e->renderer.submitted_texts[j].layer_mask = layer_mask;
+        }
       }
     }
 

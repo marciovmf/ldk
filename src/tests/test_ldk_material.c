@@ -1380,6 +1380,37 @@ static int test_renderer_instancing_batches_color_and_shadow(void)
   return 0;
 }
 
+static int test_renderer_camera_layers(void)
+{
+  for (u32 mask = 0u; mask < 4u; ++mask)
+  {
+    TestRendererInstancingBackend backend = {0};
+    LDKRHIContext rhi = {0};
+    LDKRenderer renderer = {0};
+    LDKRendererFrameDesc frame = {0};
+    backend.next_resource = 1000;
+    ASSERT_TRUE(s_test_renderer_instancing_setup(
+        &renderer, &rhi, &backend, true, true));
+    ASSERT_EQ(renderer.views[0].layer_mask, UINT16_MAX);
+    ASSERT_EQ(renderer.submitted_mesh_count, 1u);
+    ASSERT_EQ(renderer.submitted_meshes[0].layer_mask, 0u);
+    renderer.submitted_meshes[0].layer_mask = 2u;
+    ASSERT_TRUE(ldk_renderer_view_layer_mask_set(&renderer, 1, (u16)mask));
+    ASSERT_FALSE(ldk_renderer_view_layer_mask_set(&renderer, 999, 1u));
+    frame.framebuffer_width = 640;
+    frame.framebuffer_height = 480;
+    frame.clear_color = 0x000000ffu;
+    frame.clear_color_enabled = true;
+    ldk_renderer_render_frame(&renderer, &frame);
+    LDKRendererFrameStats stats = ldk_renderer_last_frame_stats_get(&renderer);
+    u32 expected = (mask & 2u) ? 1u : 0u;
+    ASSERT_EQ(stats.game.opaque_mesh_draw_call_count, expected);
+    ASSERT_EQ(stats.game.shadow_draw_call_count, expected);
+    s_test_renderer_instancing_cleanup(&renderer, &rhi);
+  }
+  return 0;
+}
+
 static int test_renderer_textured_alpha_shadows(void)
 {
   /* Include singleton and auto-instanced paths for both CUTOUT and BLEND.
@@ -1865,6 +1896,7 @@ int main(void)
       X_TEST(test_shared_image_cache),
       X_TEST(test_material_sampling_reuses_image_texture),
       X_TEST(test_renderer_instancing_batches_color_and_shadow),
+      X_TEST(test_renderer_camera_layers),
       X_TEST(test_renderer_textured_alpha_shadows),
       X_TEST(test_renderer_vertex_color_blend_shadow_exclusion),
       X_TEST(test_renderer_water_texture_bindings_and_optional_maps),

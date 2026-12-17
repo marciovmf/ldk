@@ -1771,8 +1771,8 @@ static void s_renderer_mesh_pass_draw_unsorted_submissions(
     if ((submit->flags & (LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY |
                               LDK_RENDERER_MESH_SUBMIT_FLAG_SCREEN_SPACE)) !=
             flags ||
-        (submit->view_id != LDK_RENDERER_VIEW_ALL &&
-            submit->view_id != view->id))
+        !ldki_renderer_submission_visible(
+            view, submit->view_id, submit->layer_mask))
     {
       continue;
     }
@@ -1925,8 +1925,8 @@ static void s_renderer_mesh_pass_draw_translucent(LDKRenderer *renderer,
     {
       LDKRendererMeshSubmit *submit = &renderer->submitted_meshes[i];
       if ((submit->flags & LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY) ||
-          (submit->view_id != LDK_RENDERER_VIEW_ALL &&
-              submit->view_id != view->id))
+          !ldki_renderer_submission_visible(
+            view, submit->view_id, submit->layer_mask))
       {
         continue;
       }
@@ -1947,8 +1947,8 @@ static void s_renderer_mesh_pass_draw_translucent(LDKRenderer *renderer,
   {
     LDKRendererMeshSubmit *submit = &renderer->submitted_meshes[i];
     if ((submit->flags & LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY) ||
-        (submit->view_id != LDK_RENDERER_VIEW_ALL &&
-            submit->view_id != view->id))
+        !ldki_renderer_submission_visible(
+            view, submit->view_id, submit->layer_mask))
     {
       continue;
     }

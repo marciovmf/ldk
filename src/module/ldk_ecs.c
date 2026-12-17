@@ -1366,6 +1366,21 @@ u64 ldk_ecs_entity_name_hash_get(LDKEntity entity)
   return ldk_entity_name_hash_get(ldk_ecs_entity_registry_get(), entity);
 }
 
+bool ldk_ecs_entity_layer_set(LDKEntity entity, u32 layer)
+{
+  return ldk_entity_layer_set(ldk_ecs_entity_registry_get(), entity, layer);
+}
+
+u8 ldk_ecs_entity_layer_get(LDKEntity entity)
+{
+  return ldk_entity_layer_get(ldk_ecs_entity_registry_get(), entity);
+}
+
+u16 ldk_ecs_entity_layer_mask_get(LDKEntity entity)
+{
+  return ldk_entity_layer_mask_get(ldk_ecs_entity_registry_get(), entity);
+}
+
 bool ldk_ecs_entity_is_alive(LDKEntity entity)
 {
   return ldk_entity_is_alive(ldk_ecs_entity_registry_get(), entity);

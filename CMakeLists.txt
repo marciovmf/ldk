@@ -973,6 +973,12 @@ if (OPTION_BUILD_EDITOR)
     src/editor/scene/ldk_editor_scene_apply.c
     src/editor/scene/ldk_editor_scene_catalog.h
     src/editor/scene/ldk_editor_scene_catalog.c
+    src/editor/ldk_editor_name_catalog.h
+    src/editor/ldk_editor_name_catalog.c
+    src/editor/ldk_editor_tag_catalog.h
+    src/editor/ldk_editor_tag_catalog.c
+    src/editor/ldk_editor_layer_catalog.h
+    src/editor/ldk_editor_layer_catalog.c
     src/editor/ldk_editor_package_catalog.h
     src/editor/ldk_editor_package_catalog.c
     src/editor/ldk_editor_theme.h

@@ -6,7 +6,8 @@
 #include "../file_explorer/ldk_editor_file_explorer.h"
 #include "../ldk_editor_hierarchy_viewer.h"
 #include "../schematics/ldk_editor_schematics.h"
-#include "../scene/ldk_editor_scene_catalog.h"
+#include "../ldk_editor_tag_catalog.h"
+#include "../ldk_editor_layer_catalog.h"
 #include "../ldk_editor_settings.h"
 #include "../ldk_editor_terrain.h"
 #include "../scene/ldk_editor_scene_ops.h"
@@ -270,6 +271,7 @@ typedef struct LDKEditorInspectorSelection
 
 static LDKEditorInspectorAreaState s_editor_inspector_area_state = {0};
 static LDKEditorInspectorFlagsState s_editor_inspector_flags_state = {0};
+static LDKEditorInspectorFlagsState s_editor_inspector_layers_state = {0};
 static LDKEditorInspectorCollapsedGroup *s_editor_inspector_collapsed_groups = NULL;
 static u32 s_editor_inspector_collapsed_group_count = 0u;
 static u32 s_editor_inspector_collapsed_group_capacity = 0u;
@@ -580,6 +582,8 @@ static void s_editor_inspector_selection_sync(LDKEditorContext *editor)
     return;
   }
   s_editor_inspector_selection = selection;
+  memset(&s_editor_inspector_layers_state, 0,
+      sizeof(s_editor_inspector_layers_state));
   s_editor_inspector_selection_override_valid = false;
   s_editor_inspector_area_state.collapsed_component_count = 0u;
   s_editor_inspector_collapsed_group_count = 0u;
@@ -769,13 +773,12 @@ static void s_editor_inspector_flags_state_sync(LDKEntity entity, u16 value)
       sizeof(s_editor_inspector_flags_state.input), value);
 }
 
-static void s_editor_inspector_flags_selector(
-    LDKEditorContext *editor, LDKECS *ecs, LDKEntity entity)
+/* Shared 16-bit selector for tags and camera layers. Draft changes are
+ * committed only by OK; Cancel is non-destructive. */
+static bool s_editor_inspector_mask_selector(LDKEditorContext *editor,
+    LDKEditorInspectorFlagsState *state, bool layers)
 {
   LDKUIContext *ui = &editor->ui;
-
-  ldk_ui_push_id_cstr(ui, "entity_flags_selector");
-
   for (u32 row = 0; row < 8; row++)
   {
     ldk_ui_begin_horizontal(ui);
@@ -787,17 +790,18 @@ static void s_editor_inspector_flags_selector(
       char label[LDK_EDITOR_TAG_NAME_CAPACITY + 16];
 
       snprintf(label, sizeof(label), "%u: %s", bit,
-          ldki_editor_tag_name_get(editor, bit));
+          layers ? ldki_editor_layer_name_get(editor, bit)
+                 : ldki_editor_tag_name_get(editor, bit));
 
       ldk_ui_push_id_u32(ui, bit);
       ldk_ui_set_next_width(ui, ldk_ui_fill());
       if (s_editor_inspector_flag_button(ui, label,
-              (s_editor_inspector_flags_state.draft_value & mask) != 0))
+              (state->draft_value & mask) != 0))
       {
-        s_editor_inspector_flags_state.draft_value ^= mask;
-        s_editor_inspector_flags_format(s_editor_inspector_flags_state.input,
-            sizeof(s_editor_inspector_flags_state.input),
-            s_editor_inspector_flags_state.draft_value);
+        state->draft_value ^= mask;
+        s_editor_inspector_flags_format(state->input,
+            sizeof(state->input),
+            state->draft_value);
       }
       ldk_ui_pop_id(ui);
     }
@@ -813,29 +817,72 @@ static void s_editor_inspector_flags_selector(
   bool ok = ldk_ui_button(ui, "OK");
   ldk_ui_end_horizontal(ui);
 
-  if (cancel)
+  if (ok || cancel)
+    state->selector_open = false;
+  return ok && !cancel;
+}
+
+static void s_editor_inspector_flags_selector(
+    LDKEditorContext *editor, LDKECS *ecs, LDKEntity entity)
+{
+  LDKUIContext *ui = &editor->ui;
+  ldk_ui_push_id_cstr(ui, "entity_flags_selector");
+  if (s_editor_inspector_mask_selector(editor,
+          &s_editor_inspector_flags_state, false) &&
+      ldk_entity_flags_get(&ecs->entity, entity) !=
+          s_editor_inspector_flags_state.draft_value)
   {
-    s_editor_inspector_flags_state.selector_open = false;
+    ldk_entity_flags_set(&ecs->entity, entity,
+        s_editor_inspector_flags_state.draft_value);
+    ldki_editor_scene_dirty_set(editor, true);
+  }
+  if (!s_editor_inspector_flags_state.selector_open)
     s_editor_inspector_flags_format(s_editor_inspector_flags_state.input,
         sizeof(s_editor_inspector_flags_state.input),
         ldk_entity_flags_get(&ecs->entity, entity));
-  }
-  else if (ok)
-  {
-    if (ldk_entity_flags_get(&ecs->entity, entity) !=
-        s_editor_inspector_flags_state.draft_value)
-    {
-      ldk_entity_flags_set(&ecs->entity, entity,
-          s_editor_inspector_flags_state.draft_value);
-      ldki_editor_scene_dirty_set(editor, true);
-    }
-    s_editor_inspector_flags_state.selector_open = false;
-    s_editor_inspector_flags_format(s_editor_inspector_flags_state.input,
-        sizeof(s_editor_inspector_flags_state.input),
-        s_editor_inspector_flags_state.draft_value);
-  }
-
   ldk_ui_pop_id(ui);
+}
+
+bool ldki_editor_inspector_layer_mask_draw(LDKEditorContext *editor,
+    LDKEntity entity, u32 current, u32 *out_value)
+{
+  LDKUIContext *ui = &editor->ui;
+  LDKEditorInspectorFlagsState *state = &s_editor_inspector_layers_state;
+  u16 value = (u16)current;
+  if (!state->valid || !ldki_editor_entity_equal(state->entity, entity))
+  {
+    memset(state, 0, sizeof(*state));
+    state->entity = entity;
+    state->valid = true;
+  }
+  ldk_ui_push_id_u32(ui, entity.index);
+  ldk_ui_push_id_u32(ui, entity.version);
+  ldki_editor_inspector_row_begin(editor, "Visible Layers");
+  u16 shown = state->selector_open ? state->draft_value : value;
+  char label[32];
+  if (shown == LDK_LAYER_MASK_ALL)
+    snprintf(label, sizeof(label), "All Layers");
+  else if (!shown)
+    snprintf(label, sizeof(label), "None");
+  else
+    s_editor_inspector_flags_format(label, sizeof(label), shown);
+  if (ldk_ui_button(ui, label))
+  {
+    state->selector_open = !state->selector_open;
+    state->draft_value = value;
+  }
+  ldk_ui_end_horizontal(ui);
+
+  bool changed = false;
+  if (state->selector_open &&
+      s_editor_inspector_mask_selector(editor, state, true))
+  {
+    *out_value = state->draft_value;
+    changed = *out_value != current;
+  }
+  ldk_ui_pop_id(ui);
+  ldk_ui_pop_id(ui);
+  return changed;
 }
 
 static void s_editor_inspector_flags_draw(
@@ -1554,6 +1601,32 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
   ldk_ui_pop_id(ui);
 
   s_editor_inspector_flags_draw(editor, ecs, entity);
+
+  {
+    char labels[LDK_LAYER_COUNT][LDK_EDITOR_TAG_NAME_CAPACITY + 16];
+    const char *names[LDK_LAYER_COUNT];
+    for (u32 i = 0u; i < LDK_LAYER_COUNT; ++i)
+    {
+      snprintf(labels[i], sizeof(labels[i]), "%u: %s", i,
+          ldki_editor_layer_name_get(editor, i));
+      names[i] = labels[i];
+    }
+    u32 layer = ldk_entity_layer_get(&ecs->entity, entity);
+    ldk_ui_push_id_cstr(ui, "entity_layer");
+    ldk_ui_push_id_u32(ui, entity.index);
+    ldk_ui_push_id_u32(ui, entity.version);
+    ldki_editor_inspector_row_begin(editor, "Layer");
+    u32 next = ldk_ui_combo_box(ui, names, LDK_LAYER_COUNT, layer);
+    ldk_ui_end_horizontal(ui);
+    if (next != layer && ldk_entity_layer_set(&ecs->entity, entity, next))
+    {
+      if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
+        ldki_editor_scene_dirty_set(editor, true);
+    }
+    ldk_ui_pop_id(ui);
+    ldk_ui_pop_id(ui);
+    ldk_ui_pop_id(ui);
+  }
 
   /* Prefab origin is editor-only metadata on the instantiated root.
    * A child can reveal its ancestor's asset, but cannot save itself as

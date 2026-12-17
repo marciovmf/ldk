@@ -44,6 +44,8 @@
 #include "ldk_editor_profiler.h"
 #include "project/ldk_editor_project.h"
 #include "scene/ldk_editor_scene_catalog.h"
+#include "ldk_editor_tag_catalog.h"
+#include "ldk_editor_layer_catalog.h"
 #include "ldk_editor_settings.h"
 #include "ldk_editor_statusbar.h"
 #include "ldk_editor_terrain.h"
@@ -253,6 +255,14 @@ static void s_draw_editor_ui(LDKEditorContext *editor, float delta_time)
 
   LDK_PROFILE_BEGIN("Editor Scene Catalog Sync");
   ldki_editor_scene_catalog_sync(editor);
+  LDK_PROFILE_END();
+
+  LDK_PROFILE_BEGIN("Editor Tag Catalog Sync");
+  ldki_editor_tag_catalog_sync(editor);
+  LDK_PROFILE_END();
+
+  LDK_PROFILE_BEGIN("Editor Layer Catalog Sync");
+  ldki_editor_layer_catalog_sync(editor);
   LDK_PROFILE_END();
 
   LDK_PROFILE_BEGIN("Editor Menubar");
