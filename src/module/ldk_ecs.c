@@ -9,6 +9,7 @@
 #include <component/ldk_grass_interact.h>
 #include <component/ldk_terrain_follower.h>
 #include <component/ldk_spring_arm.h>
+#include <component/ldk_collider.h>
 #include <component/ldk_terrain_component.h>
 #include <component/ldk_keyframe_animation_source.h>
 #include <component/ldk_material_instance.h>
@@ -1035,6 +1036,13 @@ bool ldk_ecs_initialize(
   if (!ldk_component_register(&context->component, &spring_arm_desc))
   {
     ldk_log_error("Failed to register component: SpringArm.\n");
+    error = true;
+  }
+
+  LDKComponentDesc collider_desc = ldk_collider_component_desc(16);
+  if (!ldk_component_register(&context->component, &collider_desc))
+  {
+    ldk_log_error("Failed to register component: Collider.");
     error = true;
   }
 

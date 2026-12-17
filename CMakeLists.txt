@@ -651,6 +651,7 @@ list(APPEND LDK_SOURCE
   ${INCLUDE_DIR}/component/ldk_terrain_follower.h
   src/component/ldk_terrain_follower.c
   ${INCLUDE_DIR}/component/ldk_spring_arm.h src/component/ldk_spring_arm.c
+  ${INCLUDE_DIR}/component/ldk_collider.h src/component/ldk_collider.c
   ${INCLUDE_DIR}/component/ldk_terrain_component.h
   src/component/ldk_terrain_component.c
 
@@ -1195,6 +1196,17 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
     COMMAND $<TARGET_FILE:test_ldk_spring_arm>
     COMMENT "Testing $<TARGET_FILE:test_ldk_spring_arm>"
     DEPENDS test_ldk_spring_arm)
+  # Standalone Collider test: exercises CPU geometry without a renderer.
+  add_executable(test_ldk_collider
+    src/tests/test_ldk_collider.c src/component/ldk_collider.c)
+  ldk_target_defaults(test_ldk_collider)
+  target_compile_definitions(test_ldk_collider PRIVATE LDK_ENGINE)
+  target_include_directories(test_ldk_collider PRIVATE ${INCLUDE_DIR})
+  ldk_target_output_dirs(test_ldk_collider RUNTIME "${LDK_OUTPUT_DIR}")
+  add_custom_target(test_test_ldk_collider ALL
+    COMMAND $<TARGET_FILE:test_ldk_collider>
+    COMMENT "Testing $<TARGET_FILE:test_ldk_collider>"
+    DEPENDS test_ldk_collider)
   ldk_test_build(TARGET test_ldk_script SOURCES src/tests/test_ldk_script.c)
   target_compile_definitions(test_ldk_script PRIVATE LDK_EDITOR)
   ldk_test_build(TARGET test_ldk_comet SOURCES src/tests/test_ldk_comet.c ${LDK_COMET_SOURCES})

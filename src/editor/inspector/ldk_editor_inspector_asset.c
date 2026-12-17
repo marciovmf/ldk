@@ -85,13 +85,12 @@ void ldki_editor_inspector_mesh_selector(
 }
 
 bool ldki_editor_inspector_mesh_asset_field(LDKEditorContext *editor,
-    const char *label, LDKAssetMesh *value, bool readonly)
+    const char *label, LDKAssetMesh *value, bool readonly, bool optional)
 {
   LDKAssetManager *assets;
   LDKAssetHandle handle;
   const LDKAssetInfo *info;
   XFSPath path = {0};
-  bool assign = false;
 
   if (!editor || !value)
   {
@@ -104,11 +103,27 @@ bool ldki_editor_inspector_mesh_asset_field(LDKEditorContext *editor,
       ? ldk_asset_get_info_const(assets, handle)
       : NULL;
 
-  assign = ldk_editor_ui_row_slot_mesh(editor, label,
-      ldki_editor_inspector_row_group_depth(), info, readonly, &path, NULL) ==
-      LDK_EDITOR_UI_ROW_SLOT_ASSIGN;
+  LDKEditorUIRowSlotAction action;
+  if (optional)
+  {
+    ldki_editor_inspector_row_begin(editor, label);
+    action = ldk_editor_ui_asset_slot(editor, info, readonly, true,
+        !x_handle_is_null(value->h), "Choose mesh", "Meshes\0*.mesh\0\0",
+        &path);
+    ldk_ui_end_horizontal(&editor->ui);
+  }
+  else
+  {
+    action = ldk_editor_ui_row_slot_mesh(editor, label,
+        ldki_editor_inspector_row_group_depth(), info, readonly, &path, NULL);
+  }
 
-  if (!assign)
+  if (action == LDK_EDITOR_UI_ROW_SLOT_CLEAR)
+  {
+    *value = ldk_asset_mesh_null();
+    return true;
+  }
+  if (action != LDK_EDITOR_UI_ROW_SLOT_ASSIGN)
   {
     return false;
   }

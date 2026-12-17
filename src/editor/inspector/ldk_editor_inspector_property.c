@@ -10,6 +10,8 @@
 #include <ldk_property.h>
 #include <component/ldk_post_processing.h>
 #include <component/ldk_material_instance.h>
+#include <component/ldk_collider.h>
+#include <ldk_mesh_asset.h>
 #include <module/ldk_ecs.h>
 #include <stdx/stdx_array.h>
 #include <ctype.h>
@@ -913,6 +915,31 @@ static u32 s_editor_inspector_value_text(void *user, char *buffer, u32 capacity)
   return row->readonly ? LDK_UI_INPUT_BOX_NONE : result;
 }
 
+static bool s_editor_collider_field_visible(const LDKCollider *collider,
+    const LDKComponentFieldMeta *field)
+{
+  if (field->offset == offsetof(LDKCollider, half_extents))
+  {
+    return collider->shape == LDK_COLLIDER_SHAPE_AABB ||
+        collider->shape == LDK_COLLIDER_SHAPE_OBB;
+  }
+  if (field->offset == offsetof(LDKCollider, radius))
+  {
+    return collider->shape == LDK_COLLIDER_SHAPE_SPHERE ||
+        collider->shape == LDK_COLLIDER_SHAPE_CAPSULE;
+  }
+  if (field->offset == offsetof(LDKCollider, height))
+  {
+    return collider->shape == LDK_COLLIDER_SHAPE_CAPSULE;
+  }
+  if (field->offset == offsetof(LDKCollider, mesh_asset) ||
+      field->offset == offsetof(LDKCollider, mesh_index))
+  {
+    return collider->shape == LDK_COLLIDER_SHAPE_MESH_FILE;
+  }
+  return true;
+}
+
 void ldki_editor_inspector_field_draw(
     LDKEditorContext *editor, LDKEntity entity,
     u32 component_type, const LDKComponentMeta *meta,
@@ -927,6 +954,12 @@ void ldki_editor_inspector_field_draw(
   const LDKEditorUIUndoProperty *undo_meta = NULL;
 
   if (!editor || !meta || !field || !component || field->offset >= meta->size)
+  {
+    return;
+  }
+
+  if (component_type == LDK_COMPONENT_TYPE_COLLIDER &&
+      !s_editor_collider_field_visible((const LDKCollider *)component, field))
   {
     return;
   }
@@ -1064,11 +1097,52 @@ void ldki_editor_inspector_field_draw(
     return;
   }
 
+  if (component_type == LDK_COMPONENT_TYPE_COLLIDER &&
+      field->offset == offsetof(LDKCollider, mesh_index))
+  {
+    LDKCollider *collider = (LDKCollider *)component;
+    LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+    u32 count = assets && !x_handle_is_null(collider->mesh_asset.h)
+        ? ldk_asset_manager_mesh_count(assets, collider->mesh_asset) : 0u;
+    if (count)
+    {
+      const char **names = x_arena_alloc(ui->frame_arena,
+          ((size_t)count + 1u) * sizeof(*names));
+      if (names)
+      {
+        for (u32 i = 0; i < count; ++i)
+        {
+          const char *name =
+              ldk_asset_manager_mesh_name(assets, collider->mesh_asset, i);
+          names[i] = name && name[0] ? name : "<unnamed>";
+        }
+        names[count] = "<invalid mesh index>";
+        u32 selected = collider->mesh_index < count
+            ? collider->mesh_index : count;
+        u32 next = ldk_editor_ui_row_enum(editor, "Mesh",
+            s_editor_inspector_row_group_depth, names,
+            count + (selected == count ? 1u : 0u), selected,
+            readonly, undo_meta);
+        if (!readonly && next < count && next != selected &&
+            s_editor_inspector_property_write(entity, component_type,
+                field, &next) &&
+            editor->editor_state == LDK_EDITOR_STATE_STOPED)
+        {
+          ldki_editor_scene_dirty_set(editor, true);
+        }
+      }
+    }
+    ldk_ui_pop_id(ui);
+    return;
+  }
+
   if (field->type == LDK_FIELD_ASSET_MESH)
   {
     LDKAssetMesh value = *(LDKAssetMesh *)field_value;
+    bool collider_asset = component_type == LDK_COMPONENT_TYPE_COLLIDER &&
+        field->offset == offsetof(LDKCollider, mesh_asset);
     bool changed = ldki_editor_inspector_mesh_asset_field(
-        editor, display_name, &value, readonly);
+        editor, display_name, &value, readonly, collider_asset);
 
     if ((component_type == LDK_COMPONENT_TYPE_MESH_SOURCE ||
         component_type == LDK_COMPONENT_TYPE_INSTANCED_MESH_SOURCE) &&
@@ -1085,6 +1159,14 @@ void ldki_editor_inspector_field_draw(
       }
 
       ldki_editor_inspector_mesh_selector(editor, mesh, readonly);
+    }
+    else if (changed && collider_asset)
+    {
+      LDKCollider *collider = (LDKCollider *)component;
+      collider->mesh_asset = value;
+      collider->mesh_index = 0u;
+      if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
+        ldki_editor_scene_dirty_set(editor, true);
     }
     else if (changed)
     {
@@ -1487,6 +1569,39 @@ void ldki_editor_inspector_header_toggle_write(LDKEditorContext *editor,
     ldk_editor_undo_clear(&editor->undo);
 }
 
+static void s_editor_collider_status_draw(LDKEditorContext *editor,
+    LDKEntity entity, const LDKCollider *collider)
+{
+  const char *message = NULL;
+  if (!ldk_collider_is_valid(collider))
+  {
+    if (collider->shape == LDK_COLLIDER_SHAPE_MESH_FILE &&
+        x_handle_is_null(collider->mesh_asset.h))
+      message = "Assign a mesh asset.";
+    else if (collider->shape == LDK_COLLIDER_SHAPE_CAPSULE)
+      message = "Capsule needs a positive radius and height >= 2 x radius.";
+    else
+      message = "Invalid collider dimensions or center.";
+  }
+  else if (collider->shape == LDK_COLLIDER_SHAPE_MESH_FILE ||
+           collider->shape == LDK_COLLIDER_SHAPE_FROM_MESH_SOURCE)
+  {
+    LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+    if (!ldk_collider_mesh_data_get(assets, entity, collider))
+    {
+      message = collider->shape == LDK_COLLIDER_SHAPE_FROM_MESH_SOURCE
+          ? "Requires a MeshSource with valid mesh geometry."
+          : "Mesh geometry is unavailable.";
+    }
+  }
+
+  if (message)
+  {
+    ldk_ui_set_next_height(&editor->ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+    ldk_ui_label(&editor->ui, message);
+  }
+}
+
 void ldki_editor_inspector_fields_draw(
     LDKEditorContext *editor, LDKEntity entity, u32 component_type,
     const LDKComponentMeta *meta, void *component, u32 group_domain,
@@ -1517,6 +1632,8 @@ void ldki_editor_inspector_fields_draw(
       s_editor_inspector_field_or_array_draw(editor, entity, component_type,
           meta, &meta->fields[field_i], component);
     }
+    if (component_type == LDK_COMPONENT_TYPE_COLLIDER)
+      s_editor_collider_status_draw(editor, entity, component);
     return;
   }
 

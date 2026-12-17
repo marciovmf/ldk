@@ -73,7 +73,7 @@ void ldki_editor_inspector_fields_draw(
 void ldki_editor_inspector_mesh_selector(
     LDKEditorContext *editor, LDKMeshSource *mesh, bool readonly);
 bool ldki_editor_inspector_mesh_asset_field(LDKEditorContext *editor,
-    const char *label, LDKAssetMesh *value, bool readonly);
+    const char *label, LDKAssetMesh *value, bool readonly, bool optional);
 bool ldki_editor_inspector_font_asset_field(LDKEditorContext *editor,
     const char *label, LDKAssetFont *value, bool readonly);
 bool ldki_editor_inspector_prefab_asset_field(LDKEditorContext *editor,
