@@ -127,6 +127,7 @@ static bool on_event_frame(const LDKEvent *event, void *state)
     ldki_editor_game_only_update(editor);
     if (editor->game_only_active)
     {
+      ldk_os_window_draggable_area_set(editor->window, ldk_rect(0, 0, 0, 0));
       return false;
     }
     ldki_editor_camera_ensure(editor);
@@ -175,6 +176,7 @@ static bool on_event_frame(const LDKEvent *event, void *state)
   ldki_editor_game_only_update(editor);
   if (editor->game_only_active)
   {
+    ldk_os_window_draggable_area_set(editor->window, ldk_rect(0, 0, 0, 0));
     ldki_editor_schematics_capture_stop();
     ldki_editor_dock_switcher_cancel(editor);
     if (editor->show_statistics)
@@ -580,6 +582,13 @@ static i32 s_editor_main(const char *project_file_path)
       module_event, on_event_window, LDK_EVENT_TYPE_WINDOW, editor);
 
   editor->window = ldk_engine_main_window_get();
+  if (!ldk_os_window_titlebar_set(editor->window, false))
+  {
+    ldk_log_error("Could not configure the editor titlebar.\n");
+    x_ini_free(&ini);
+    ldk_engine_terminate();
+    return 1;
+  }
   editor->renderer = ldk_module_get(LDK_MODULE_RENDERER);
 
   // Load editor settings.

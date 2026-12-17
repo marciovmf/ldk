@@ -254,13 +254,21 @@ extern "C"
   LDK_API size_t ldk_os_window_title_get(LDKWindow window, XSmallstr *outTitle);
 
   /**
-   * If a window was created with LDK_WINDOW_FLAG_NOTITLEBAR, this function sets
-   * the area where the mouse cursor can drag to mode the window. The default
-   * value is the whole window.
-   * If the window does not have the LDK_WINDOW_FLAG_NOTITLEBAR flag, this
-   * function does nothing.
+   * @brief Show or hide the native titlebar of an existing window.
    * @param window Native window handle.
-   * @param rect UI or geometry rectangle.
+   * @param visible True to show the native titlebar; false to use a custom one.
+   * @return True on success. Cannot change the titlebar in exclusive fullscreen.
+   * @group ldk.os
+   */
+  LDK_API bool ldk_os_window_titlebar_set(LDKWindow window, bool visible);
+
+  /**
+   * Set the draggable region of a window with no native titlebar.
+   * A nonpositive width or height disables dragging. Windows created with
+   * LDK_WINDOW_FLAG_NOTITLEBAR initially use the entire window; hiding the
+   * titlebar at runtime initially disables dragging.
+   * @param window Native window handle.
+   * @param rect Rectangle in window client pixels, not scaled UI coordinates.
    * @group ldk.os
    */
   LDK_API void ldk_os_window_draggable_area_set(LDKWindow window, LDKRect rect);
@@ -292,6 +300,14 @@ extern "C"
    * @group ldk.os
    */
   LDK_API void ldk_os_window_maximize(LDKWindow window);
+
+  /**
+   * @brief Check whether the native window is maximized.
+   * @param window Native window handle.
+   * @return True when the window is maximized.
+   * @group ldk.os
+   */
+  LDK_API bool ldk_os_window_is_maximized(LDKWindow window);
 
   /**
    * Minimizes a window

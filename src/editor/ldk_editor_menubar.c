@@ -12,6 +12,8 @@
 #include <module/ldk_ui.h>
 #include <stdio.h>
 #include <time.h>
+#include <math.h>
+#include <string.h>
 
 #define LDK_EDITOR_VERSION_STRING_(value) #value
 #define LDK_EDITOR_VERSION_STRING(value) LDK_EDITOR_VERSION_STRING_(value)
@@ -109,6 +111,157 @@ static void s_editor_about_show(LDKEditorContext *editor)
   (void)ldk_os_dialog_show_ok(editor->window, "About LDK", message);
 }
 
+static float s_editor_menu_button_width(LDKUIContext *ui, const char *text)
+{
+  return ldk_ttf_measure_text_cstr(ui->font, text).w + 16.0f;
+}
+
+static void s_editor_menu_slot_width(LDKUIContext *ui, float width)
+{
+  ldk_ui_set_next_width(ui, ldk_ui_px(width));
+  ldk_ui_set_next_weight(ui, 0.0f);
+}
+
+static LDKUIRect s_editor_menu_slot(LDKUIContext *ui, float width)
+{
+  s_editor_menu_slot_width(ui, width);
+  ldk_ui_spacer(ui);
+  return ldk_ui_last_rect(ui);
+}
+
+// Use existing non-interactive UI rendering for caption glyphs instead of
+// depending on font glyphs or modifying the generated icon atlas.
+static void s_editor_caption_line(
+    LDKUIContext *ui, rgba32 color, float x, float y, float w, float h)
+{
+  LDKUIRect rect = {x, y, w, h};
+  ldk_ui_widget_gradient(ui, 0, color, color, color, color, rect);
+}
+
+static bool s_editor_caption_button(LDKUIContext *ui, LDKUIId id,
+    LDKUIRect rect, bool disabled, bool minimize, bool maximized)
+{
+  ldk_ui_set_next_disabled(ui, disabled);
+  bool clicked = ldk_ui_widget_button_flat(ui, id, "", rect);
+  rgba32 color = ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
+  if (disabled)
+    color = ui->theme.colors[LDK_UI_COLOR_ICON_DISABLED];
+  else if (ui->active_id == id)
+    color = ui->theme.colors[LDK_UI_COLOR_ICON_ACTIVE];
+  else if (ui->hot_id == id)
+    color = ui->theme.colors[LDK_UI_COLOR_ICON_HOVERED];
+
+  const float size = fminf(12.0f, fminf(rect.w, rect.h) - 4.0f);
+  if (size < 6.0f)
+    return clicked;
+
+  const float x = rect.x + (rect.w - size) * 0.5f;
+  const float y = rect.y + (rect.h - size) * 0.5f;
+  const float line = 1.5f;
+
+  if (minimize)
+  {
+    s_editor_caption_line(ui, color, x, y + size - line, size, line);
+  }
+  else
+  {
+    float box_size = size;
+    float box_y = y;
+    if (maximized)
+    {
+      // Draw the visible edges of the rear window, then the front window.
+      const float offset = 3.0f;
+      box_size -= offset;
+      box_y += offset;
+      s_editor_caption_line(
+          ui, color, x + offset, y, box_size, line);
+      s_editor_caption_line(
+          ui, color, x + size - line, y, line, box_size);
+      s_editor_caption_line(ui, color, x + box_size, y + box_size - line,
+          offset, line);
+    }
+    s_editor_caption_line(ui, color, x, box_y, box_size, line);
+    s_editor_caption_line(
+        ui, color, x, box_y + box_size - line, box_size, line);
+    s_editor_caption_line(ui, color, x, box_y, line, box_size);
+    s_editor_caption_line(
+        ui, color, x + box_size - line, box_y, line, box_size);
+  }
+
+  return clicked;
+}
+
+static void s_editor_caption_title_show(
+    LDKEditorContext *editor, LDKUIRect rect)
+{
+  LDKUIContext *ui = &editor->ui;
+  XSmallstr title = {0};
+  if (rect.w <= 0.0f || rect.h <= 0.0f)
+    return;
+
+  if (ldk_os_window_title_get(editor->window, &title) != 0 ||
+      title.buf[0] == '\0')
+    return;
+
+  // Keep the title to a single line and truncate only at UTF-8 boundaries.
+  float width = ldk_ttf_measure_text_cstr(ui->font, title.buf).w;
+  if (width > rect.w)
+  {
+    const char ellipsis[] = "...";
+    const float ellipsis_width =
+        ldk_ttf_measure_text_cstr(ui->font, ellipsis).w;
+    if (ellipsis_width > rect.w)
+      return;
+
+    const char *cursor = title.buf;
+    const char *last_fit = cursor;
+    while (*cursor)
+    {
+      const char *next = cursor;
+      u32 codepoint;
+      if (!ldk_ttf_utf8_consume_codepoint(&next, &codepoint) ||
+          next <= cursor ||
+          (size_t)(next - title.buf) + sizeof(ellipsis) > sizeof(title.buf) ||
+          ldk_ttf_measure_text_cstrn(
+              ui->font, title.buf, (u32)(next - title.buf)).w +
+                  ellipsis_width > rect.w)
+        break;
+
+      last_fit = next;
+      cursor = next;
+    }
+    memcpy(title.buf + (last_fit - title.buf), ellipsis, sizeof(ellipsis));
+    width = ldk_ttf_measure_text_cstr(ui->font, title.buf).w;
+  }
+
+  // Center inside the space that remains between menus and caption buttons.
+  rect.x += fmaxf(0.0f, (rect.w - width) * 0.5f);
+  rect.w = fminf(rect.w, width + 1.0f);
+  ldk_ui_widget_label(ui, 0x5449544cu, title.buf, rect);
+}
+
+static void s_editor_caption_drag_area_set(
+    LDKEditorContext *editor, LDKUIRect rect)
+{
+  LDKUIContext *ui = &editor->ui;
+  LDKRect drag = {0};
+
+  // Popups must still receive clicks on the title area to dismiss them.
+  if (rect.w > 0.0f && rect.h > 0.0f &&
+      !ldk_os_window_fullscreen_get(editor->window) &&
+      (!ui->open_popups || x_array_ldk_ui_id_is_empty(ui->open_popups)))
+  {
+    const float scale = editor->ui_frame_scale;
+    const i32 x = (i32)ceilf(rect.x * scale);
+    const i32 y = (i32)ceilf(rect.y * scale);
+    const i32 right = (i32)floorf((rect.x + rect.w) * scale);
+    const i32 bottom = (i32)floorf((rect.y + rect.h) * scale);
+    drag = ldk_rect(x, y, right > x ? right - x : 0,
+        bottom > y ? bottom - y : 0);
+  }
+  ldk_os_window_draggable_area_set(editor->window, drag);
+}
+
 static void s_editor_menu_bar(LDKEditorContext *editor)
 {
   LDKUIContext *ui = &editor->ui;
@@ -129,38 +282,69 @@ static void s_editor_menu_bar(LDKEditorContext *editor)
 
   ldk_ui_begin_window_fixed(ui, "TOOLBAR", s_toolbar_rect, 0);
 
+  ldk_ui_set_next_height(ui, ldk_ui_px(ldki_editor_bar_control_height(ui)));
   ldk_ui_begin_horizontal(ui);
-  LDKUIMark mark = ldk_ui_mark(ui);
 
-  ldk_ui_set_next_weight(ui, 0.0f);
+  // The UI's flexible layout uses previous-frame measurements. Reserve all
+  // widths explicitly so that caption buttons remain aligned during resizing.
+  const float row_width = ui->current_layout->content_rect.w;
+  const float spacing = LDK_UI_DEFAULT_SPACING;
+  const float caption_width = fminf(ldki_editor_bar_control_height(ui) + 12.0f,
+      fmaxf(0.0f, (row_width - 9.0f * spacing) / 5.0f));
+  const char *about_label = "LDK v" LDK_EDITOR_VERSION_TEXT;
+  const float about_width = s_editor_menu_button_width(ui, about_label);
+  float menu_widths[] = {
+      s_editor_menu_button_width(ui, "FILE"),
+      s_editor_menu_button_width(ui, "PROJECT"),
+      s_editor_menu_button_width(ui, "SCENE"),
+      s_editor_menu_button_width(ui, "WINDOW"),
+      s_editor_menu_button_width(ui, "THEME")};
+  float menu_total = 0.0f;
+  for (u32 i = 0; i < X_ARRAY_COUNT(menu_widths); ++i)
+    menu_total += menu_widths[i];
+
+  const float available =
+      fmaxf(0.0f, row_width - 9.0f * spacing - 3.0f * caption_width);
+  const bool show_about = available >= menu_total + about_width + 48.0f;
+  const float menu_space =
+      fmaxf(0.0f, available - (show_about ? about_width : 0.0f));
+  // Retain a draggable area even when the menus must fit a narrow window.
+  const float min_title_width = fminf(48.0f, menu_space * 0.25f);
+  const float menu_scale = menu_total > 0.0f
+      ? fminf(1.0f, (menu_space - min_title_width) / menu_total)
+      : 1.0f;
+  const float title_width =
+      fmaxf(0.0f, menu_space - menu_total * menu_scale);
+
+  s_editor_menu_slot_width(ui, menu_widths[0] * menu_scale);
   if (ldk_ui_button_flat(ui, "FILE"))
   {
     ldk_ui_open_popup(ui, MENU_ID_FILE);
   }
   LDKUIRect file_button_rect = ldk_ui_last_rect(ui);
 
-  ldk_ui_set_next_weight(ui, 0.0f);
+  s_editor_menu_slot_width(ui, menu_widths[1] * menu_scale);
   if (ldk_ui_button_flat(ui, "PROJECT"))
   {
     ldk_ui_open_popup(ui, MENU_ID_PROJECT);
   }
   LDKUIRect edit_button_rect = ldk_ui_last_rect(ui);
 
-  ldk_ui_set_next_weight(ui, 0.0f);
+  s_editor_menu_slot_width(ui, menu_widths[2] * menu_scale);
   if (ldk_ui_button_flat(ui, "SCENE"))
   {
     ldk_ui_open_popup(ui, MENU_ID_SCENE);
   }
   LDKUIRect scene_button_rect = ldk_ui_last_rect(ui);
 
-  ldk_ui_set_next_weight(ui, 0.0f);
+  s_editor_menu_slot_width(ui, menu_widths[3] * menu_scale);
   if (ldk_ui_button_flat(ui, "WINDOW"))
   {
     ldk_ui_open_popup(ui, MENU_ID_WINDOW);
   }
   LDKUIRect window_button_rect = ldk_ui_last_rect(ui);
 
-  ldk_ui_set_next_weight(ui, 0.0f);
+  s_editor_menu_slot_width(ui, menu_widths[4] * menu_scale);
   if (ldk_ui_button_flat(ui, "THEME"))
   {
     ldki_editor_theme_refresh(editor);
@@ -168,11 +352,39 @@ static void s_editor_menu_bar(LDKEditorContext *editor)
   }
   LDKUIRect theme_button_rect = ldk_ui_last_rect(ui);
 
-  i32 menu_width = ldk_ui_measure_from(ui, mark).w;
+  LDKUIRect title_rect = s_editor_menu_slot(ui, title_width);
+  s_editor_caption_title_show(editor, title_rect);
 
-  ldk_ui_spacer(ui);
-  ldk_ui_set_next_weight(ui, 0.0f);
-  bool about_requested = ldk_ui_button_flat(ui, "LDK v" LDK_EDITOR_VERSION_TEXT);
+  bool about_requested = false;
+  if (show_about)
+  {
+    s_editor_menu_slot_width(ui, about_width);
+    about_requested = ldk_ui_button_flat(ui, about_label);
+  }
+  else
+  {
+    (void)s_editor_menu_slot(ui, 0.0f);
+  }
+
+  const bool fullscreen = ldk_os_window_fullscreen_get(editor->window);
+  const bool maximized = ldk_os_window_is_maximized(editor->window);
+  LDKUIRect minimize_rect = s_editor_menu_slot(ui, caption_width);
+  bool minimize_requested = s_editor_caption_button(ui, 0x43415001u,
+      minimize_rect, fullscreen, true, false);
+  LDKUIRect maximize_rect = s_editor_menu_slot(ui, caption_width);
+  bool maximize_requested = s_editor_caption_button(ui, 0x43415002u,
+      maximize_rect, fullscreen, false, maximized);
+
+  LDKUIRect close_rect = s_editor_menu_slot(ui, caption_width);
+  LDKUIIcon close_icon = {0};
+  close_icon.color_role = LDK_UI_ICON_COLOR_DEFAULT;
+  close_icon.size = ldk_sizef(16.0f, 16.0f);
+  close_icon.texture =
+      ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
+  close_icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_CLOSE];
+  bool close_requested = ldk_ui_widget_icon_button_flat(
+      ui, 0x43415003u, close_icon, NULL, close_rect);
+
   ldk_ui_end_horizontal(ui);
   ldk_ui_horizontal_line(ui);
 
@@ -222,6 +434,12 @@ static void s_editor_menu_bar(LDKEditorContext *editor)
     }
 
     ldk_ui_horizontal_line(ui);
+
+    if (!show_about && ldk_ui_button_flat(ui, "About LDK"))
+    {
+      ldk_ui_close_current_popup(ui);
+      about_requested = true;
+    }
 
     if (ldk_ui_button_flat(ui, "Exit"))
     {
@@ -382,7 +600,23 @@ static void s_editor_menu_bar(LDKEditorContext *editor)
 
   ldk_ui_end_window(ui);
 
-  if (about_requested)
+  s_editor_caption_drag_area_set(editor, title_rect);
+  if (close_requested)
+  {
+    ldk_editor_quit((LDKEditor *)editor);
+  }
+  else if (minimize_requested)
+  {
+    ldk_os_window_minimize(editor->window);
+  }
+  else if (maximize_requested)
+  {
+    if (maximized)
+      ldk_os_window_restore(editor->window);
+    else
+      ldk_os_window_maximize(editor->window);
+  }
+  else if (about_requested)
   {
     s_editor_about_show(editor);
   }

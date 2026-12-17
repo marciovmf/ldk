@@ -99,6 +99,7 @@ typedef struct
 {
   bool close_flag;
   bool is_fullscreen;
+  bool custom_titlebar;
   LDKWindowFlags
       activation_flags; // if window is created hidden, set this on show
   HWND handle;
@@ -863,6 +864,7 @@ LDKWindow ldk_os_window_create_with_flags(
   window->handle = window_handle;
   window->dc = GetDC(window_handle);
   window->is_fullscreen = false;
+  window->custom_titlebar = false;
   window->close_flag = false;
   window->drag_rect = ldk_rect(0, 0, windowWidth, windowHeight);
   window->activation_flags = flags;
@@ -1207,9 +1209,18 @@ LDKSize ldk_os_window_size_get(LDKWindow window)
 
 void ldk_os_window_client_area_size_set(LDKWindow window, i32 width, i32 height)
 {
+  LDKWin32Window *w = (LDKWin32Window *)window;
   RECT clientArea = {(LONG)0, (LONG)0, (LONG)width, (LONG)height};
-  if (!AdjustWindowRect(&clientArea, WS_OVERLAPPEDWINDOW, FALSE))
+  bool custom_frame = w->custom_titlebar && !w->is_fullscreen;
+  DWORD style = custom_frame
+      ? (DWORD)GetWindowLongPtr(w->handle, GWL_STYLE)
+      : WS_OVERLAPPEDWINDOW;
+  if (!AdjustWindowRect(&clientArea, style, FALSE))
     return;
+
+  // Match the native resize borders retained by WM_NCCALCSIZE.
+  if (custom_frame)
+    clientArea.top = height - clientArea.bottom;
 
   u32 windowWidth = clientArea.right - clientArea.left;
   u32 windowHeight = clientArea.bottom - clientArea.top;
@@ -1224,14 +1235,88 @@ void ldk_os_window_title_set(LDKWindow window, const char *title)
 
 size_t ldk_os_window_title_get(LDKWindow window, XSmallstr *outTitle)
 {
-  size_t length = GetWindowTextLengthA(window);
-
-  if (length >= X_FS_PATH_MAX_LENGTH)
-    return length;
+  if (!window || !outTitle)
+    return 0;
 
   HWND window_handle = ((LDKWin32Window *)window)->handle;
-  GetWindowTextA(window_handle, (char *)&outTitle->buf, X_FS_PATH_MAX_LENGTH);
+  size_t length = (size_t)GetWindowTextLengthA(window_handle);
+  outTitle->buf[0] = '\0';
+  outTitle->length = 0;
+
+  if (length >= sizeof(outTitle->buf))
+    return length;
+
+  outTitle->length = (size_t)GetWindowTextA(window_handle, outTitle->buf,
+      (int)sizeof(outTitle->buf));
   return 0;
+}
+
+bool ldk_os_window_titlebar_set(LDKWindow window, bool visible)
+{
+  LDKWin32Window *w = (LDKWin32Window *)window;
+  if (!w || w->is_fullscreen)
+    return false;
+
+  bool has_titlebar =
+      (w->activation_flags & LDK_WINDOW_FLAG_NOTITLEBAR) == 0;
+  if (has_titlebar == visible)
+    return true;
+
+  const LDKWindowFlags previous_flags = w->activation_flags;
+  const bool previous_custom_titlebar = w->custom_titlebar;
+  const LDKRect previous_drag_rect = w->drag_rect;
+  const LONG_PTR previous_style = GetWindowLongPtr(w->handle, GWL_STYLE);
+  LONG_PTR style = previous_style;
+
+  if (visible)
+  {
+    // A window created with the legacy NOTITLEBAR flag uses WS_POPUP.
+    // Restore a normal window style if its native titlebar is requested.
+    if (!w->custom_titlebar)
+    {
+      style = (style & ~WS_POPUP) | WS_OVERLAPPEDWINDOW;
+      if (w->activation_flags & LDK_WINDOW_FLAG_NORESIZE)
+        style &= ~WS_THICKFRAME;
+    }
+    w->activation_flags &= ~LDK_WINDOW_FLAG_NOTITLEBAR;
+    w->custom_titlebar = false;
+  }
+  else
+  {
+    // Keep the native window styles (system menu, resize and maximize).
+    // WM_NCCALCSIZE removes the standard frame rather than WS_POPUP.
+    w->activation_flags |= LDK_WINDOW_FLAG_NOTITLEBAR;
+    w->custom_titlebar = true;
+  }
+  w->drag_rect = ldk_rect(0, 0, 0, 0);
+
+  if (style != previous_style)
+  {
+    SetLastError(0);
+    if (SetWindowLongPtr(w->handle, GWL_STYLE, style) == 0 &&
+        GetLastError() != 0)
+    {
+      w->activation_flags = previous_flags;
+      w->custom_titlebar = previous_custom_titlebar;
+      w->drag_rect = previous_drag_rect;
+      return false;
+    }
+  }
+
+  const UINT flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE |
+      SWP_NOZORDER | SWP_NOACTIVATE;
+  if (!SetWindowPos(w->handle, NULL, 0, 0, 0, 0, flags))
+  {
+    w->activation_flags = previous_flags;
+    w->custom_titlebar = previous_custom_titlebar;
+    w->drag_rect = previous_drag_rect;
+    if (style != previous_style)
+      SetWindowLongPtr(w->handle, GWL_STYLE, previous_style);
+    SetWindowPos(w->handle, NULL, 0, 0, 0, 0, flags);
+    return false;
+  }
+
+  return true;
 }
 
 bool ldk_os_window_icon_set(LDKWindow window, const char *iconPath)
@@ -1261,6 +1346,11 @@ void ldk_os_window_maximize(LDKWindow window)
 {
   HWND window_handle = ((LDKWin32Window *)window)->handle;
   ShowWindow(window_handle, SW_SHOWMAXIMIZED);
+}
+
+bool ldk_os_window_is_maximized(LDKWindow window)
+{
+  return window && IsZoomed(((LDKWin32Window *)window)->handle);
 }
 
 void ldk_os_window_minimize(LDKWindow window)
@@ -1395,7 +1485,8 @@ size_t ldk_os_clipboard_text_get(
 void ldk_os_window_draggable_area_set(LDKWindow window, LDKRect rect)
 {
   LDKWin32Window *w = (LDKWin32Window *)window;
-  w->drag_rect = rect;
+  if (w && (w->activation_flags & LDK_WINDOW_FLAG_NOTITLEBAR))
+    w->drag_rect = rect;
 }
 
 static LRESULT s_window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -1408,59 +1499,135 @@ static LRESULT s_window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
   switch (uMsg)
   {
+  case WM_NCCALCSIZE:
+  {
+    // Exclusive fullscreen removes WS_CAPTION itself. Use the actual style
+    // here because the fullscreen flag is updated after SetWindowPos.
+    if (!window || !window->custom_titlebar ||
+        !(GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CAPTION))
+      return DefWindowProc(hwnd, uMsg, wParam, lParam);
+
+    RECT *client = wParam
+        ? &((NCCALCSIZE_PARAMS *)lParam)->rgrc[0]
+        : (RECT *)lParam;
+    if (IsZoomed(hwnd))
+    {
+      // Maximized overlapped windows extend beyond the monitor work area.
+      // Keep the custom client inside it, including on secondary monitors.
+      MONITORINFO info = {0};
+      info.cbSize = sizeof(info);
+      HMONITOR monitor = MonitorFromRect(client, MONITOR_DEFAULTTONEAREST);
+      RECT work_client;
+      if (GetMonitorInfo(monitor, &info) &&
+          IntersectRect(&work_client, client, &info.rcWork))
+        *client = work_client;
+    }
+    else
+    {
+      // Preserve the actual resize frame outside the client area. The UI
+      // must not lose clicks along its edges to an invisible resize strip.
+      RECT proposed = *client;
+      DefWindowProc(hwnd, uMsg, wParam, lParam);
+      LONG border_y = proposed.bottom - client->bottom;
+      if (border_y < 0)
+        border_y = 0;
+      client->top = proposed.top + border_y;
+      if (client->top > client->bottom)
+        client->top = client->bottom;
+    }
+    return 0;
+  }
+
   case WM_NCHITTEST:
   {
-    LRESULT result = DefWindowProc(hwnd, uMsg, wParam, lParam);
-    if (result == HTCLIENT)
+    if (!window || !(window->activation_flags & LDK_WINDOW_FLAG_NOTITLEBAR))
+      return DefWindowProc(hwnd, uMsg, wParam, lParam);
+
+    if (window->is_fullscreen ||
+        (window->custom_titlebar &&
+            !(GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CAPTION)))
+      return DefWindowProc(hwnd, uMsg, wParam, lParam);
+
+    POINT p = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    RECT r;
+    if (!ScreenToClient(hwnd, &p) || !GetClientRect(hwnd, &r))
+      return DefWindowProc(hwnd, uMsg, wParam, lParam);
+
+    bool inside_client = PtInRect(&r, p) != FALSE;
+    if (!inside_client && !window->custom_titlebar)
+      return DefWindowProc(hwnd, uMsg, wParam, lParam);
+
+    // Keep client mouse interactions intact when they cross the titlebar.
+    // The cached button state is set by WM_*BUTTONDOWN, not by hit testing.
+    if (window->custom_titlebar &&
+        (s_oswin32.mouse_capture_window == hwnd || GetCapture() == hwnd ||
+            ldk_os_mouse_button_is_pressed(
+                &s_oswin32.mouse_state, LDK_MOUSE_BUTTON_LEFT) ||
+            ldk_os_mouse_button_is_pressed(
+                &s_oswin32.mouse_state, LDK_MOUSE_BUTTON_RIGHT) ||
+            ldk_os_mouse_button_is_pressed(
+                &s_oswin32.mouse_state, LDK_MOUSE_BUTTON_MIDDLE) ||
+            ldk_os_mouse_button_is_pressed(
+                &s_oswin32.mouse_state, LDK_MOUSE_BUTTON_EXTRA_0) ||
+            ldk_os_mouse_button_is_pressed(
+                &s_oswin32.mouse_state, LDK_MOUSE_BUTTON_EXTRA_1)))
+      return HTCLIENT;
+
+    if (!IsZoomed(hwnd) &&
+        !(window->activation_flags & LDK_WINDOW_FLAG_NORESIZE))
     {
-      if (window->activation_flags & LDK_WINDOW_FLAG_NOTITLEBAR)
+      // Runtime custom frames keep the resize border outside the client.
+      // Preserve the existing inner border for legacy WS_POPUP windows.
+      const int border_x = window->custom_titlebar ? 0 : 8;
+      const int border_y = window->custom_titlebar ? 0 : 8;
+      bool left = p.x < r.left + border_x;
+      bool right = p.x >= r.right - border_x;
+      bool top = p.y < r.top + border_y;
+      bool bottom = p.y >= r.bottom - border_y;
+
+      if (top && left)
+        return HTTOPLEFT;
+      if (top && right)
+        return HTTOPRIGHT;
+      if (bottom && left)
+        return HTBOTTOMLEFT;
+      if (bottom && right)
+        return HTBOTTOMRIGHT;
+      if (left)
+        return HTLEFT;
+      if (right)
+        return HTRIGHT;
+      if (top)
+        return HTTOP;
+      if (bottom)
+        return HTBOTTOM;
+    }
+
+    if (!inside_client)
+      return HTBORDER;
+
+    if (window->drag_rect.w > 0 && window->drag_rect.h > 0 &&
+        ldk_rect_contains(&window->drag_rect, p.x, p.y))
+      return HTCAPTION;
+
+    return HTCLIENT;
+  }
+
+  case WM_NCMOUSEMOVE:
+  {
+    if (window && window->custom_titlebar && !window->is_fullscreen)
+    {
+      // The title is non-client for hit testing, but the editor still needs
+      // the cursor position to clear its previous widget hover state.
+      POINT p = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+      if (ScreenToClient(hwnd, &p))
       {
-        POINT p;
-        p.x = GET_X_LPARAM(lParam);
-        p.y = GET_Y_LPARAM(lParam);
-
-        ScreenToClient(hwnd, &p);
-
-        RECT r;
-        GetClientRect(hwnd, &r);
-
-        const int border = 8;
-
-        bool left = p.x >= r.left && p.x < r.left + border;
-        bool right = p.x < r.right && p.x >= r.right - border;
-        bool top = p.y >= r.top && p.y < r.top + border;
-        bool bottom = p.y < r.bottom && p.y >= r.bottom - border;
-
-        if (top && left)
-          return HTTOPLEFT;
-        else if (top && right)
-          return HTTOPRIGHT;
-        else if (bottom && left)
-          return HTBOTTOMLEFT;
-        else if (bottom && right)
-          return HTBOTTOMRIGHT;
-        else if (left)
-          return HTLEFT;
-        else if (right)
-          return HTRIGHT;
-        else if (top)
-          return HTTOP;
-        else if (bottom)
-          return HTBOTTOM;
-
-        if (ldk_rect_contains(&window->drag_rect, p.x, p.y))
-        {
-          printf("NCHITTEST: %d,%d,%d,%d\n", window->drag_rect.x,
-              window->drag_rect.y, window->drag_rect.w, window->drag_rect.h);
-          return HTCAPTION;
-        }
-
-        return result;
+        s_oswin32.mouse_state.cursor.x = p.x;
+        s_oswin32.mouse_state.cursor.y = p.y;
       }
     }
-    return result;
+    return DefWindowProc(hwnd, uMsg, wParam, lParam);
   }
-  break;
 
   case WM_SETCURSOR:
   {
@@ -1528,6 +1695,9 @@ static LRESULT s_window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
   case WM_SIZE:
   {
+    if (window && window->custom_titlebar)
+      window->drag_rect = ldk_rect(0, 0, 0, 0);
+
     // WM_SIZE is sent a lot of times in a row and would easily overflow our
     // event buffer. We just update the last event if it is a
     // LDK_EVENT_TYPE_WINDOW instead of adding a new event
