@@ -75,43 +75,43 @@ LDK_API LDKCharacterController ldk_character_controller_make_default(void);
 
 /** Accumulate world displacement for the next update. Multiply speed by dt
  * before calling Move. This displacement is additional to velocity * dt. */
-//@function category=CharacterController
+//@node category=CharacterController
 LDK_API bool ldk_character_controller_move(LDKEntity entity, Vec3 displacement);
 
 /** Set upward speed once while grounded. Returns false in the air. */
-//@function category=CharacterController
+//@node category=CharacterController
 LDK_API bool ldk_character_controller_jump(LDKEntity entity, float speed);
 
 /** Replace persistent world velocity, including its vertical component. */
-//@function category=CharacterController
+//@node category=CharacterController
 LDK_API bool ldk_character_controller_set_velocity(
     LDKEntity entity, Vec3 velocity);
 
-//@function pure category=CharacterController
+//@node pure category=CharacterController
 LDK_API Vec3 ldk_character_controller_get_velocity(LDKEntity entity);
 
 /** Results of the last completed update. Jump consumes grounding immediately.
  * Ground entity is null and normal and angle are zero when unsupported. */
-//@function pure category=CharacterController
+//@node pure category=CharacterController
 LDK_API Vec3 ldk_character_controller_get_displacement(LDKEntity entity);
 
-//@function pure category=CharacterController
+//@node pure category=CharacterController
 LDK_API bool ldk_character_controller_is_grounded(LDKEntity entity);
 
-//@function pure category=CharacterController
+//@node pure category=CharacterController
 LDK_API bool ldk_character_controller_is_on_wall(LDKEntity entity);
 
-//@function pure category=CharacterController
+//@node pure category=CharacterController
 LDK_API bool ldk_character_controller_is_on_ceiling(LDKEntity entity);
 
-//@function pure category=CharacterController
+//@node pure category=CharacterController
 LDK_API Vec3 ldk_character_controller_get_ground_normal(LDKEntity entity);
 
-//@function pure category=CharacterController
+//@node pure category=CharacterController
 LDK_API LDKEntity ldk_character_controller_get_ground_entity(LDKEntity entity);
 
 /** Slope in degrees from the horizontal. */
-//@function pure category=CharacterController
+//@node pure category=CharacterController
 LDK_API float ldk_character_controller_get_slope_angle(LDKEntity entity);
 
 #ifdef LDK_ENGINE

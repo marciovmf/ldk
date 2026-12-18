@@ -4,6 +4,7 @@
 #include <component/ldk_transform.h>
 #include <ldk.h>
 #include "ldk_engine_internal.h"
+#include "ldk_script_runtime.h"
 #include <string.h>
 #include <ldk_property.h>
 #include <ldk_scene.h>
@@ -306,9 +307,7 @@ static bool s_property_to_result(const LDKComponentFieldMeta *field,
       const LDKEnumOption *option = &field->enum_meta->options[i];
       if (option->value == in->integer)
       {
-        size_t n = strlen(option->name);
-        if (n >= sizeof(out->string)) return false;
-        memcpy(out->string, option->name, n + 1u);
+        out->string = option->name;
         return true;
       }
     }
@@ -325,8 +324,10 @@ static bool s_property_to_result(const LDKComponentFieldMeta *field,
   case LDK_FIELD_MAT4: out->mat4 = in->matrix; break;
   case LDK_FIELD_ENTITY: out->entity = in->handle; break;
   case LDK_FIELD_STRING:
-    if (in->string.length >= sizeof(out->string)) return false;
-    memcpy(out->string, in->string.buf, in->string.length + 1u); break;
+    if (in->string.length >= sizeof(in->string.buf) || in->string.buf[in->string.length])
+      return false;
+    out->string = ldki_script_string_copy(in->string.buf);
+    return out->string != NULL;
   case LDK_FIELD_ASSET_PREFAB: out->prefab.h = in->handle; break;
   case LDK_FIELD_ASSET_FONT: out->font.h = in->handle; break;
   case LDK_FIELD_ASSET_IMAGE: out->image.h = in->handle; break;
@@ -354,7 +355,7 @@ bool ldki_script_callable_invoke(const LDKFunctionMeta *meta, const LDKFunctionV
   if (!entry || (meta->parameter_count && !args)) return false;
   for (u32 i = 0; i < meta->parameter_count; ++i)
     if (args[i].type != meta->parameters[i].type ||
-        (args[i].type == LDK_FIELD_STRING && !memchr(args[i].string, 0, sizeof(args[i].string)))) return false;
+        (args[i].type == LDK_FIELD_STRING && !args[i].string)) return false;
   if (entry->conversion)
   {
     LDKHandle handle;
@@ -363,12 +364,13 @@ bool ldki_script_callable_invoke(const LDKFunctionMeta *meta, const LDKFunctionV
     const LDKAssetInfo *info = assets && !x_handle_is_null(handle) ?
         ldk_asset_get_info_const(assets, (LDKAssetHandle){handle}) : NULL;
     out[0] = (LDKFunctionValue){.type = LDK_FIELD_BOOL};
-    out[1] = (LDKFunctionValue){.type = LDK_FIELD_STRING};
+    out[1] = (LDKFunctionValue){.type = LDK_FIELD_STRING, .string = ""};
     if (info && info->type == ldk_property_asset_type(entry->asset_type) &&
-        info->asset_path.length && info->asset_path.length < sizeof(out[1].string) &&
+        info->asset_path.length && info->asset_path.length < sizeof(info->asset_path.buf) &&
         info->asset_path.buf[info->asset_path.length] == 0)
     {
-      memcpy(out[1].string, info->asset_path.buf, info->asset_path.length + 1u);
+      out[1].string = ldki_script_string_copy(info->asset_path.buf);
+      if (!out[1].string) return false;
       out[0].boolean = true;
     }
     return true;

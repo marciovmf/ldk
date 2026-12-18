@@ -595,7 +595,17 @@ list(APPEND LDK_SOURCE
   ${INCLUDE_DIR}/ldk_project.h      src/ldk_project.c
   ${INCLUDE_DIR}/ldk_package.h      src/ldk_package.c
   ${INCLUDE_DIR}/ldk_scene.h        src/ldk_scene.c src/ldk_scene_internal.h
-  ${INCLUDE_DIR}/ldk_script.h       src/ldk_script.c src/ldk_script_callable.c
+  ${INCLUDE_DIR}/ldk_script.h       src/ldk_script.c
+  src/ldk_script_internal.h
+  src/ldk_script_operators.h        src/ldk_script_operators.c
+  src/ldk_script_io.c
+  src/ldk_script_validate.c
+  src/ldk_script_prepare.c
+  src/ldk_script_runtime.h          src/ldk_script_runtime.c
+  src/ldk_script_interpreter.h      src/ldk_script_interpreter.c
+  src/ldk_script_functions.c
+  src/ldk_script_callable.c
+  ${INCLUDE_DIR}/ldk_function_arrays.h
   ${INCLUDE_DIR}/ldk_function.h     src/ldk_function.c
   ${INCLUDE_DIR}/ldk_type.h
   src/ldk_value_serialization.h src/ldk_value_serialization.c
@@ -808,6 +818,7 @@ set(LDK_COMET_SOURCES
   src/tool/comet/ldk_comet_system.c
   src/tool/comet/ldk_comet_callback.c
   src/tool/comet/ldk_comet_function.c
+  src/tool/ldk_script_nodes.c
   src/tool/comet/ldk_comet_parse.c
   src/tool/comet/ldk_comet_emit.c
   src/tool/comet/ldk_comet_validate.c

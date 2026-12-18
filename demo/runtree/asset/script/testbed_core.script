@@ -1,5 +1,5 @@
 script:
-  version: 9
+  version: 12
   variables:
     - id: 1000
       type: 17
@@ -54,7 +54,7 @@ script:
       y: 1050.37622
       input_1: 8.00000000, 8.00000000, 306.000000, 350.000000
       input_2: true
-      input_string: "01  Script fundamentals"
+      input_0: "01  Script fundamentals"
     - id: 3
       kind: "GetVariable"
       x: 7321.67432
@@ -79,7 +79,7 @@ script:
       y: 136.899994
       variable: 1000
       variable_type: 17
-      input_string: "PASS: Scene.Start"
+      input_0: "PASS: Scene.Start"
     - id: 7
       kind: "UIHorizontal"
       x: 7141.65430
@@ -97,7 +97,7 @@ script:
       y: 3348.07544
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Math / branch"
+      input_0: "Math / branch"
     - id: 10
       kind: "Branch"
       x: 8965.39941
@@ -120,7 +120,7 @@ script:
       y: 3612.07544
       variable: 1001
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 14
       kind: "Add"
       x: 8965.39941
@@ -142,14 +142,14 @@ script:
       y: 4328.77539
       variable: 1001
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 18
       kind: "SetVariable"
       x: 9157.39941
       y: 4328.77539
       variable: 1001
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 19
       kind: "UIHorizontal"
       x: 5320.00000
@@ -167,7 +167,7 @@ script:
       y: 5193.76025
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Vector math"
+      input_0: "Vector math"
     - id: 22
       kind: "Branch"
       x: 7288.07373
@@ -190,7 +190,7 @@ script:
       y: 5457.76025
       variable: 1002
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 26
       kind: "Function"
       x: 7173.07373
@@ -213,14 +213,14 @@ script:
       y: 6119.46045
       variable: 1002
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 30
       kind: "SetVariable"
       x: 7480.07324
       y: 6119.46045
       variable: 1002
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 31
       kind: "UIHorizontal"
       x: 4474.00000
@@ -238,7 +238,7 @@ script:
       y: 5257.65576
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Strings"
+      input_0: "Strings"
     - id: 34
       kind: "Branch"
       x: 5357.83691
@@ -261,7 +261,7 @@ script:
       y: 5521.65576
       variable: 1003
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 38
       kind: "Function"
       x: 5267.83691
@@ -269,7 +269,7 @@ script:
       function: "ldk_script_string_concat"
       signature: 331901038
       input_1: " Test"
-      input_string: "LDK"
+      input_0: "LDK"
     - id: 39
       kind: "Function"
       x: 5267.83691
@@ -287,14 +287,14 @@ script:
       y: 6178.35596
       variable: 1003
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 42
       kind: "SetVariable"
       x: 5549.83691
       y: 6178.35596
       variable: 1003
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 43
       kind: "UIHorizontal"
       x: 2416.88599
@@ -312,7 +312,7 @@ script:
       y: 6574.60986
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Random seed"
+      input_0: "Random seed"
     - id: 46
       kind: "Branch"
       x: 4190.59570
@@ -335,7 +335,7 @@ script:
       y: 6838.60986
       variable: 1004
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 50
       kind: "Function"
       x: 4190.59570
@@ -403,14 +403,14 @@ script:
       y: 8664.30859
       variable: 1004
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 62
       kind: "SetVariable"
       x: 4382.59570
       y: 8664.30859
       variable: 1004
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 63
       kind: "UIHorizontal"
       x: 943.323547
@@ -428,7 +428,7 @@ script:
       y: 7233.61230
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Noise (seeded)"
+      input_0: "Noise (seeded)"
     - id: 66
       kind: "Branch"
       x: 2466.83643
@@ -451,7 +451,7 @@ script:
       y: 7497.61279
       variable: 1005
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 70
       kind: "Function"
       x: 2154.83643
@@ -500,14 +500,14 @@ script:
       y: 8508.30566
       variable: 1005
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 79
       kind: "SetVariable"
       x: 2658.83716
       y: 8508.30566
       variable: 1005
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 80
       kind: "UIHorizontal"
       x: -39.4097252
@@ -525,7 +525,7 @@ script:
       y: 7758.62256
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Array / For Each"
+      input_0: "Array / For Each"
     - id: 83
       kind: "Branch"
       x: 408.682983
@@ -548,7 +548,7 @@ script:
       y: 8022.62012
       variable: 1006
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 87
       kind: "ArrayCreate"
       x: 408.682983
@@ -652,14 +652,14 @@ script:
       y: 10469.7188
       variable: 1006
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 106
       kind: "SetVariable"
       x: 382.682709
       y: 10469.7188
       variable: 1006
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 107
       kind: "UIHorizontal"
       x: -893.486877
@@ -677,7 +677,7 @@ script:
       y: 7952.87061
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "For Range"
+      input_0: "For Range"
     - id: 110
       kind: "Branch"
       x: -1201.48657
@@ -700,7 +700,7 @@ script:
       y: 8216.86621
       variable: 1008
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 114
       kind: "SetVariable"
       x: -1201.48657
@@ -751,14 +751,14 @@ script:
       y: 9424.96680
       variable: 1008
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 123
       kind: "SetVariable"
       x: -1201.48657
       y: 9424.96680
       variable: 1008
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 2150
       kind: "Sequence"
       x: 9213.23242

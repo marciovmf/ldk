@@ -3,6 +3,7 @@
 #define LDK_COMET_TEST_FIXTURE_H
 
 #include <ldk_common.h>
+#include <stdx/stdx_math.h>
 #include <module/ldk_system.h>
 #include <stdx/stdx_array.h>
 #include <stdx/stdx_string.h>
@@ -45,7 +46,17 @@ typedef struct TestCometSystem
 //@editor_callback component=TestCometComponent flags=Manual label=Refresh
 void test_comet_editor_callback(LDKEntity entity, float dt);
 
-//@function pure
+//@node pure
 float test_comet_blend(float a, float b);
+
+//@array
+typedef struct TestCometPoints
+{
+  u32 count;
+  Vec3 values[3];
+} TestCometPoints;
+
+//@node pure
+TestCometPoints test_comet_points(TestCometPoints points);
 
 #endif // LDK_COMET_TEST_FIXTURE_H

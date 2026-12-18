@@ -1,5 +1,5 @@
 script:
-  version: 10
+  version: 12
   editor_next_id: 1091
   variables:
     - id: 300
@@ -73,7 +73,7 @@ script:
       function: "ldk_script_input_action_define_axis2d"
       signature: 2446406243
       input_1: false
-      input_string: "TPC.Move"
+      input_0: "TPC.Move"
     - id: 4
       kind: "Function"
       x: 939.947510
@@ -83,7 +83,7 @@ script:
       signature: 1548891487
       input_1: "LDK_KEYCODE_W"
       input_2: 0.00000000, 1.00000000
-      input_string: "TPC.Move"
+      input_0: "TPC.Move"
     - id: 5
       kind: "Function"
       x: 939.947510
@@ -93,7 +93,7 @@ script:
       signature: 1548891487
       input_1: "LDK_KEYCODE_S"
       input_2: 0.00000000, -1.00000000
-      input_string: "TPC.Move"
+      input_0: "TPC.Move"
     - id: 6
       kind: "Function"
       x: 939.947510
@@ -103,7 +103,7 @@ script:
       signature: 1548891487
       input_1: "LDK_KEYCODE_A"
       input_2: -1.00000000, 0.00000000
-      input_string: "TPC.Move"
+      input_0: "TPC.Move"
     - id: 7
       kind: "Function"
       x: 939.947510
@@ -113,7 +113,7 @@ script:
       signature: 1548891487
       input_1: "LDK_KEYCODE_D"
       input_2: 1.00000000, 0.00000000
-      input_string: "TPC.Move"
+      input_0: "TPC.Move"
     - id: 8
       kind: "Function"
       x: 939.947510
@@ -125,7 +125,7 @@ script:
       input_2: false
       input_3: 1.00000000, 1.00000000
       input_4: 0.200000003
-      input_string: "TPC.Move"
+      input_0: "TPC.Move"
     - id: 9
       kind: "Function"
       x: 1479.57178
@@ -134,7 +134,7 @@ script:
       function: "ldk_script_input_action_define_axis2d"
       signature: 2446406243
       input_1: true
-      input_string: "TPC.LookMouse"
+      input_0: "TPC.LookMouse"
     - id: 10
       kind: "Function"
       x: 1479.56934
@@ -143,7 +143,7 @@ script:
       function: "ldk_script_input_action_bind_mouse_delta"
       signature: 3439268734
       input_1: -0.00200000009, -0.00200000009
-      input_string: "TPC.LookMouse"
+      input_0: "TPC.LookMouse"
     - id: 11
       kind: "Function"
       x: 2002.95752
@@ -152,7 +152,7 @@ script:
       function: "ldk_script_input_action_define_axis2d"
       signature: 2446406243
       input_1: true
-      input_string: "TPC.LookStick"
+      input_0: "TPC.LookStick"
     - id: 12
       kind: "Function"
       x: 2010.53247
@@ -164,7 +164,7 @@ script:
       input_2: true
       input_3: -2.00000000, 2.00000000
       input_4: 0.200000003
-      input_string: "TPC.LookStick"
+      input_0: "TPC.LookStick"
     - id: 13
       kind: "OnEvent"
       x: 4074.20337
@@ -185,7 +185,7 @@ script:
       editor_group: 201
       function: "ldk_input_action_axis2d_get"
       signature: 2733411976
-      input_string: "TPC.LookStick"
+      input_0: "TPC.LookStick"
     - id: 16
       kind: "SetVariable"
       x: 3580.07837
@@ -212,7 +212,7 @@ script:
       editor_group: 201
       function: "ldk_input_action_axis2d_get"
       signature: 2733411976
-      input_string: "TPC.LookMouse"
+      input_0: "TPC.LookMouse"
     - id: 20
       kind: "GetVariable"
       x: 5026.89014
@@ -303,7 +303,7 @@ script:
       function: "ldk_input_action_axis2d_get"
       signature: 2733411976
       split_32: 1
-      input_string: "TPC.Move"
+      input_0: "TPC.Move"
     - id: 33
       kind: "Negate"
       x: 6537.55664
@@ -440,7 +440,7 @@ script:
       editor_group: 205
       function: "ldk_script_key_down"
       signature: 2969272597
-      input_string: "LDK_KEYCODE_ESCAPE"
+      input_0: "LDK_KEYCODE_ESCAPE"
     - id: 57
       kind: "Branch"
       x: 6092.26074
@@ -461,7 +461,7 @@ script:
       editor_group: 205
       function: "ldk_script_mouse_down"
       signature: 203883110
-      input_string: "LDK_MOUSE_BUTTON_LEFT"
+      input_0: "LDK_MOUSE_BUTTON_LEFT"
     - id: 60
       kind: "Branch"
       x: 6541.05176

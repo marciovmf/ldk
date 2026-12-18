@@ -1,5 +1,5 @@
 script:
-  version: 9
+  version: 12
   variables:
     - id: 1000
       type: 17
@@ -42,7 +42,7 @@ script:
       y: 162.000000
       input_1: 326.000000, 8.00000000, 306.000000, 350.000000
       input_2: true
-      input_string: "02  Runtime resources"
+      input_0: "02  Runtime resources"
     - id: 3
       kind: "GetVariable"
       x: 4568.00000
@@ -67,7 +67,7 @@ script:
       y: 137.000000
       variable: 1000
       variable_type: 17
-      input_string: "PASS: Scene.Start"
+      input_0: "PASS: Scene.Start"
     - id: 7
       kind: "UIHorizontal"
       x: 4478.00000
@@ -85,7 +85,7 @@ script:
       y: 2549.79980
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Entity lifecycle"
+      input_0: "Entity lifecycle"
     - id: 10
       kind: "Branch"
       x: 8020.00000
@@ -108,7 +108,7 @@ script:
       y: 2813.79980
       variable: 1001
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 14
       kind: "Function"
       x: 8020.00000
@@ -151,14 +151,14 @@ script:
       y: 4003.49976
       variable: 1001
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 22
       kind: "SetVariable"
       x: 8212.00000
       y: 4003.49976
       variable: 1001
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 23
       kind: "UIHorizontal"
       x: 3632.00000
@@ -176,7 +176,7 @@ script:
       y: 3699.09961
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "World transform"
+      input_0: "World transform"
     - id: 26
       kind: "Branch"
       x: 6328.00000
@@ -199,7 +199,7 @@ script:
       y: 3963.09961
       variable: 1002
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 30
       kind: "Function"
       x: 6328.00000
@@ -254,14 +254,14 @@ script:
       y: 5364.79980
       variable: 1002
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 40
       kind: "SetVariable"
       x: 6520.00000
       y: 5364.79980
       variable: 1002
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 41
       kind: "UIHorizontal"
       x: 2786.00000
@@ -279,7 +279,7 @@ script:
       y: 4552.29980
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Procedural image"
+      input_0: "Procedural image"
     - id: 44
       kind: "Branch"
       x: 4478.00000
@@ -302,7 +302,7 @@ script:
       y: 4816.29980
       variable: 1003
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 48
       kind: "Function"
       x: 4478.00000
@@ -406,14 +406,14 @@ script:
       y: 7335.00000
       variable: 1003
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 67
       kind: "SetVariable"
       x: 4670.00000
       y: 7335.00000
       variable: 1003
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 68
       kind: "UIHorizontal"
       x: 1782.00000
@@ -431,7 +431,7 @@ script:
       y: 4998.79932
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Material"
+      input_0: "Material"
     - id: 71
       kind: "Branch"
       x: 2628.00000
@@ -454,7 +454,7 @@ script:
       y: 5262.79932
       variable: 1004
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 75
       kind: "Function"
       x: 2628.00000
@@ -514,14 +514,14 @@ script:
       y: 6851.49951
       variable: 1004
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 86
       kind: "SetVariable"
       x: 2820.00000
       y: 6851.49951
       variable: 1004
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 87
       kind: "UIHorizontal"
       x: 936.000000
@@ -539,7 +539,7 @@ script:
       y: 5401.89941
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Procedural mesh"
+      input_0: "Procedural mesh"
     - id: 90
       kind: "Branch"
       x: 936.000000
@@ -562,7 +562,7 @@ script:
       y: 5665.89941
       variable: 1005
       variable_type: 17
-      input_string: "RUNNING"
+      input_0: "RUNNING"
     - id: 94
       kind: "Function"
       x: 936.000000
@@ -651,14 +651,14 @@ script:
       y: 8107.59961
       variable: 1005
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 108
       kind: "SetVariable"
       x: 1128.00000
       y: 8107.59961
       variable: 1005
       variable_type: 17
-      input_string: "FAIL"
+      input_0: "FAIL"
     - id: 109
       kind: "GetVariable"
       x: 90.0000000
@@ -694,14 +694,14 @@ script:
       y: 476.000000
       variable: 1006
       variable_type: 17
-      input_string: "PASS: event received"
+      input_0: "PASS: event received"
     - id: 115
       kind: "TriggerEvent"
       x: 10090.0000
       y: 638.000000
       function: "ldk_animation_event_string"
       signature: 2655937909
-      input_string: "LDK_TESTBED_ACK"
+      input_2: "LDK_TESTBED_ACK"
     - id: 2167
       kind: "Sequence"
       x: 8302.00000

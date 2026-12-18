@@ -381,13 +381,13 @@ static bool s_editor_schematics_add(LDKEditorSchematics *graph,
     graph->definitions[index].variable_type = LDK_TYPE_COLLECTION_OF(LDK_FIELD_FLOAT);
   if (kind == LDK_SCRIPT_NODE_UI_WINDOW)
   {
-    snprintf(graph->definitions[index].string, sizeof(graph->definitions[index].string), "Window");
+    snprintf(graph->definitions[index].literals[0], LDK_SCRIPT_LITERAL_CAPACITY, "Window");
     snprintf(graph->definitions[index].literals[1], LDK_SCRIPT_LITERAL_CAPACITY, "0,0,320,240");
     snprintf(graph->definitions[index].literals[2], LDK_SCRIPT_LITERAL_CAPACITY, "true");
   }
   if (kind == LDK_SCRIPT_NODE_UI_PANEL)
   {
-    snprintf(graph->definitions[index].string, sizeof(graph->definitions[index].string), "Panel");
+    snprintf(graph->definitions[index].literals[0], LDK_SCRIPT_LITERAL_CAPACITY, "Panel");
     snprintf(graph->definitions[index].literals[1], LDK_SCRIPT_LITERAL_CAPACITY, "true");
   }
   if (kind == LDK_SCRIPT_NODE_UI_FONT)
@@ -518,8 +518,9 @@ static const char *s_editor_schematics_type_name(LDKTypeRef type)
   case LDK_FIELD_VEC4: return "Vec4";
   case LDK_FIELD_QUAT: return "Quat";
   case LDK_FIELD_QUATDUAL: return "QuatDual";
-  case LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT): return "float[]";
-  case LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT): return "Quat[]";
+#define X(T, kind, member, array) case LDK_TYPE_ARRAY_OF(kind): return #T "[]";
+    LDK_FUNCTION_ARRAY_TYPES(X)
+#undef X
   case LDK_FIELD_MAT2: return "Mat2";
   case LDK_FIELD_MAT3: return "Mat3";
   case LDK_FIELD_MAT4: return "Mat4";
@@ -674,21 +675,10 @@ static void s_editor_schematics_apply_configuration(LDKEditorSchematics *graph)
             (old->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT && old->signature != next->signature));
     for (u32 p = 0; p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
     {
-      u32 pin = (old->kind == LDK_SCRIPT_NODE_FUNCTION ||
-          old->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) ? LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + p :
-          ldk_script_variadic_pin(p);
       LDKTypeRef a, b;
-      if (!ldk_script_node_pin_type(old, pin, false, &a) ||
-          !ldk_script_node_pin_type(next, pin, false, &b) || a != b || target_changed)
-      {
+      if (target_changed || !ldk_script_node_input_type(old, p, &a) ||
+          !ldk_script_node_input_type(next, p, &b) || a != b)
         next->literals[p][0] = 0;
-        if (target_changed || (ldk_script_node_pin_type(old, pin, false, &a) && a == LDK_FIELD_STRING))
-          next->string[0] = 0;
-        if (target_changed || (ldk_script_node_pin_type(old, pin, false, &a) && a == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT)))
-          next->float_array[0] = 0;
-        if (target_changed || (ldk_script_node_pin_type(old, pin, false, &a) && a == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT)))
-          next->quat_array[0] = 0;
-      }
     }
     u32 old_count = ldk_script_node_variadic_count(old);
     u32 new_count = ldk_script_node_variadic_count(next);
@@ -740,7 +730,9 @@ static float s_editor_schematics_widget_width(LDKTypeRef type)
   case LDK_FIELD_VEC3: return 270.0f;
   case LDK_FIELD_VEC4: case LDK_FIELD_QUAT: return 360.0f;
   case LDK_FIELD_STRING: return 220.0f;
-  case LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT): case LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT): return 260.0f;
+#define X(T, kind, member, array) case LDK_TYPE_ARRAY_OF(kind): return 260.0f;
+    LDK_FUNCTION_ARRAY_TYPES(X)
+#undef X
   default: return 0.0f;
   }
 }
@@ -1675,17 +1667,6 @@ static bool s_editor_schematics_scene_pin(LDKUIContext *ui, LDKUIId id,
   return true;
 }
 
-static u32 s_editor_schematics_input_index(const LDKScriptNode *node, u32 pin)
-{
-  u32 root = ldk_script_pin_root(pin);
-  if (node->kind == LDK_SCRIPT_NODE_FUNCTION || node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
-    return root - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT;
-  if (root >= LDK_SCRIPT_PIN_EXTRA_ARGUMENT) return root - LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 2u;
-  if (root == LDK_SCRIPT_PIN_FLOAT_A) return 0u;
-  if (root == LDK_SCRIPT_PIN_FLOAT_B) return 1u;
-  return UINT32_MAX;
-}
-
 static void s_editor_schematics_pin_widget(LDKUIContext *ui, LDKUIId id,
     LDKUIGraphPinRef ref, LDKUIRect rect, void *user)
 {
@@ -1695,7 +1676,7 @@ static void s_editor_schematics_pin_widget(LDKUIContext *ui, LDKUIId id,
   if (i >= graph->node_count || !s_editor_schematics_pin_type(graph, ref, false, &type)) return;
   LDKScriptNode *node = &graph->definitions[i];
   u32 root = ldk_script_pin_root(ref.pin);
-  u32 p = s_editor_schematics_input_index(node, root);
+  u32 p = ldk_script_node_input_index(node, ref.pin);
   if (p >= LDK_FUNCTION_PARAMETER_CAPACITY) return;
   if (ref.pin != root)
   {
@@ -1717,14 +1698,9 @@ static void s_editor_schematics_pin_widget(LDKUIContext *ui, LDKUIId id,
   }
   const char *fallback = ldk_script_literal_default(type);
   if (!fallback && type != LDK_FIELD_ENTITY && !ldk_script_type_is_asset(type)) return;
-  bool primary_string = type == LDK_FIELD_STRING &&
-      ldk_script_node_string_input_is_primary(node, p);
-  char *buffer = primary_string ? node->string :
-      type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ? node->float_array :
-      type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ? node->quat_array : node->literals[p];
-  u32 capacity = (primary_string || type == LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT) ||
-      type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT)) ? LDK_FUNCTION_STRING_CAPACITY : LDK_SCRIPT_LITERAL_CAPACITY;
   const LDKFunctionMeta *meta = ldk_script_node_function(node);
+  char *buffer = node->literals[p];
+  u32 capacity = sizeof(node->literals[p]);
   bool readonly = graph->readonly || graph->view.interaction != LDK_UI_GRAPH_IDLE;
   if (type == LDK_FIELD_U32 && ldk_script_function_input_default(meta, p) &&
       !strcmp(meta->parameters[p].name, "layer_mask"))

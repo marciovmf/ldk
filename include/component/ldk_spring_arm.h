@@ -73,11 +73,11 @@ LDK_API LDKSpringArmComponent ldk_spring_arm_component_make_default(void);
 
 /** Set an absolute orbit orientation (radians), yaw about +Y, then pitch
  * about local +X. The caller decides angle limits. */
-//@function category=SpringArm
+//@node category=SpringArm
 LDK_API bool ldk_spring_arm_set_orbit(LDKEntity entity, float yaw, float pitch);
 
 /** Discard damping history. The next valid system update snaps to the target. */
-//@function category=SpringArm
+//@node category=SpringArm
 LDK_API bool ldk_spring_arm_reset(LDKEntity entity);
 
 #ifdef LDK_ENGINE

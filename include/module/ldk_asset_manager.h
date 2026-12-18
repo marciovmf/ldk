@@ -217,7 +217,7 @@ extern "C" {
    * @return Null handle.
    * @group ldk.module.asset_manager
    */
-  //@function pure category=KeyframeAnimation
+  //@node pure category=KeyframeAnimation
   LDK_API LDKAssetKeyframeAnimation ldk_asset_keyframe_animation_null(void);
   /**
    * @brief Check whether a handle refers to a live keyframe-animation asset.
@@ -226,7 +226,7 @@ extern "C" {
    * @return True only for a currently alive asset of the expected type.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager category=KeyframeAnimation
+  //@node context=asset_manager category=KeyframeAnimation
   LDK_API bool ldk_asset_manager_keyframe_animation_is_alive(
       LDKAssetManager *manager, LDKAssetKeyframeAnimation asset);
   /**
@@ -255,7 +255,7 @@ extern "C" {
    * @return Live shared handle, or null on failure. Owned by the manager.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager string=path category=KeyframeAnimation
+  //@node context=asset_manager category=KeyframeAnimation
   LDK_API LDKAssetKeyframeAnimation ldk_asset_manager_keyframe_animation_load_shared(
       LDKAssetManager *manager, const char *path);
   /**
@@ -291,7 +291,7 @@ extern "C" {
    * @return Null handle.
    * @group ldk.module.asset_manager
    */
-  //@function pure category=Prefab
+  //@node pure category=Prefab
   LDK_API LDKAssetPrefab ldk_asset_prefab_null(void);
   /** @brief Check whether a handle refers to a live prefab asset.
    * @param manager Initialized asset manager.
@@ -299,7 +299,7 @@ extern "C" {
    * @return True only for a live asset of the expected type.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager category=Prefab
+  //@node context=asset_manager category=Prefab
   LDK_API bool ldk_asset_manager_prefab_is_alive(
       LDKAssetManager *manager, LDKAssetPrefab asset);
   /** @brief Load or reuse a prefab through the configured asset source.
@@ -309,7 +309,7 @@ extern "C" {
    * @return Shared manager-owned handle, or null on failure.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager string=path
+  //@node context=asset_manager
   LDK_API LDKAssetPrefab ldk_asset_manager_prefab_load_shared(
       LDKAssetManager *manager, const char *path);
   /** @brief Refresh the source of a cached shared prefab in place.
@@ -349,7 +349,7 @@ extern "C" {
    * @return An invalid or empty handle.
    * @group ldk.module.asset_manager
    */
-  //@function pure category=TextureAtlas
+  //@node pure category=TextureAtlas
   LDK_API LDKAssetTextureAtlas ldk_asset_texture_atlas_null(void);
   /**
    * @brief Check whether the asset manager texture atlas refers to a live resource.
@@ -358,7 +358,7 @@ extern "C" {
    * @return True when the queried condition holds; false otherwise.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager category=TextureAtlas
+  //@node context=asset_manager category=TextureAtlas
   LDK_API bool ldk_asset_manager_texture_atlas_is_alive(
       LDKAssetManager *manager, LDKAssetTextureAtlas asset);
   /**
@@ -377,7 +377,7 @@ extern "C" {
    * @return Handle to the requested object or resource.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager string=path category=TextureAtlas
+  //@node context=asset_manager category=TextureAtlas
   LDK_API LDKAssetTextureAtlas ldk_asset_manager_texture_atlas_load_shared(
       LDKAssetManager *manager, const char *path);
   /**
@@ -423,7 +423,7 @@ extern "C" {
    * @return An invalid or empty handle.
    * @group ldk.module.asset_manager
    */
-  //@function pure category=Image
+  //@node pure category=Image
   LDK_API LDKAssetImage ldk_asset_image_null(void);
   /**
    * @brief Check whether the asset manager image refers to a live resource.
@@ -432,7 +432,7 @@ extern "C" {
    * @return True when the queried condition holds; false otherwise.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager category=Image
+  //@node context=asset_manager category=Image
   LDK_API bool ldk_asset_manager_image_is_alive(LDKAssetManager* manager, LDKAssetImage asset);
   /**
    * @brief Create the asset manager image.
@@ -484,7 +484,7 @@ extern "C" {
    * @return Handle to the requested object or resource.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager string=path category=Image
+  //@node context=asset_manager category=Image
   LDK_API LDKAssetImage ldk_asset_manager_image_load_shared(
       LDKAssetManager* manager, const char* path);
   /* Shared magenta/black checkerboard for an unavailable image. Preserve the
@@ -544,7 +544,7 @@ extern "C" {
    * @return An invalid or empty handle.
    * @group ldk.module.asset_manager
    */
-  //@function pure category=Font
+  //@node pure category=Font
   LDK_API LDKAssetFont ldk_asset_font_null(void);
   /**
    * @brief Check whether the asset manager font refers to a live resource.
@@ -553,7 +553,7 @@ extern "C" {
    * @return True when the queried condition holds; false otherwise.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager category=Font
+  //@node context=asset_manager category=Font
   LDK_API bool ldk_asset_manager_font_is_alive(LDKAssetManager* manager, LDKAssetFont asset);
   /**
    * @brief Create the asset manager font.
@@ -581,7 +581,7 @@ extern "C" {
    * @return Handle to the requested object or resource.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager string=path category=Font
+  //@node context=asset_manager category=Font
   LDK_API LDKAssetFont ldk_asset_manager_font_load_shared(
       LDKAssetManager* manager, const char* path);
   /**
@@ -626,7 +626,7 @@ extern "C" {
    * @return An invalid or empty handle.
    * @group ldk.module.asset_manager
    */
-  //@function pure category=Audio
+  //@node pure category=Audio
   LDK_API LDKAssetAudio ldk_asset_audio_null(void);
   /**
    * @brief Check whether the asset manager audio refers to a live resource.
@@ -635,7 +635,7 @@ extern "C" {
    * @return True when the queried condition holds; false otherwise.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager category=Audio
+  //@node context=asset_manager category=Audio
   LDK_API bool ldk_asset_manager_audio_is_alive(
       LDKAssetManager* manager, LDKAssetAudio asset);
   /**
@@ -645,7 +645,7 @@ extern "C" {
    * @return Handle to the requested object or resource.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager string=path category=Audio
+  //@node context=asset_manager category=Audio
   LDK_API LDKAssetAudio ldk_asset_manager_audio_load_shared(
       LDKAssetManager* manager, const char* path);
   /**
@@ -706,7 +706,7 @@ extern "C" {
    * @return An invalid or empty handle.
    * @group ldk.module.asset_manager
    */
-  //@function pure category=Mesh
+  //@node pure category=Mesh
   LDK_API LDKAssetMesh ldk_asset_mesh_null(void);
   /**
    * @brief Check whether the asset manager mesh refers to a live resource.
@@ -715,7 +715,7 @@ extern "C" {
    * @return True when the queried condition holds; false otherwise.
    * @group ldk.module.asset_manager
    */
-  //@function context=asset_manager category=Mesh
+  //@node context=asset_manager category=Mesh
   LDK_API bool ldk_asset_manager_mesh_is_alive(LDKAssetManager* manager, LDKAssetMesh asset);
   /**
    * @brief Create the asset manager mesh.

@@ -3025,6 +3025,7 @@ void ldk_engine_terminate(void)
 
   ldki_script_property_catalog_clear();
   s_terminate_all_modules(e);
+  ldk_script_strings_clear();
 
   memset(e, 0, sizeof(*e));
   g_engine_initialized = false;

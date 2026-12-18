@@ -1,12 +1,54 @@
 #include "ldk_comet_internal.h"
 
+void ldk_meta_catalog_clear(LDKMetaState *state)
+{
+  free(state->structures);
+  free(state->components);
+  free(state->fields);
+  free(state->groups);
+  free(state->systems);
+  free(state->enums);
+  free(state->editor_callbacks);
+  free(state->functions);
+  free(state->arrays);
+  memset(state, 0, sizeof(*state));
+}
+
+bool ldk_meta_catalog_read(LDKMetaState *state, const char **files, u32 count,
+    const LDKMetaState *external)
+{
+  if (!state || (count && !files) || state == external)
+    return false;
+  state->external = external;
+  /* Discover types before binding prototypes, regardless of file order. */
+  for (u32 pass = 0; pass < 2; ++pass)
+  {
+    for (u32 i = 0; i < count; ++i)
+    {
+      bool ok = pass ? ldk_meta_parse_file(state, files[i]) :
+                       ldk_meta_parse_types(state, files[i]);
+      state->source_text = NULL;
+      if (!ok)
+      {
+        ldk_meta_print_error(state, files[i]);
+        return false;
+      }
+    }
+  }
+  if (!ldk_meta_validate_functions(state, external))
+  {
+    ldk_meta_print_error(state, NULL);
+    return false;
+  }
+  return true;
+}
+
 bool ldk_meta_generate_header_with_external_systems(
     const char **input_files, u32 input_file_count, const char *output_header_path,
     const char **external_files, u32 external_file_count)
 {
   LDKMetaState state;
   LDKMetaState external = {0};
-  u32 i = 0;
   bool ok = true;
 
   memset(&state, 0, sizeof(state));
@@ -16,26 +58,8 @@ bool ldk_meta_generate_header_with_external_systems(
     return false;
   }
 
-  /* Discover enum types before fields, independent of input order. */
-  for (i = 0; i < input_file_count; ++i)
-  {
-    if (!ldk_meta_parse_enums(&state, input_files[i]))
-    {
-      ldk_meta_print_error(&state, input_files[i]);
-      ok = false;
-      break;
-    }
-  }
-
-  for (i = 0; ok && i < input_file_count; i++)
-  {
-    if (!ldk_meta_parse_file(&state, input_files[i]))
-    {
-      ldk_meta_print_error(&state, input_files[i]);
-      ok = false;
-      break;
-    }
-  }
+  ok = ldk_meta_catalog_read(&external, external_files, external_file_count, NULL)
+      && ldk_meta_catalog_read(&state, input_files, input_file_count, &external);
 
   if (ok && !ldk_meta_resolve_array_structs(&state, input_files, input_file_count))
   {
@@ -49,31 +73,7 @@ bool ldk_meta_generate_header_with_external_systems(
     ok = false;
   }
 
-  /* Parse native declarations in a separate catalog: they must not be
-   * emitted again in the game-generated metadata. */
-  for (u32 j = 0; ok && j < external_file_count; ++j)
-  {
-    if (!ldk_meta_parse_enums(&external, external_files[j]))
-    {
-      ldk_meta_print_error(&external, external_files[j]);
-      ok = false;
-    }
-  }
-  for (u32 j = 0; ok && j < external_file_count; ++j)
-  {
-    if (!ldk_meta_parse_file(&external, external_files[j]))
-    {
-      ldk_meta_print_error(&external, external_files[j]);
-      ok = false;
-    }
-  }
   if (ok && !ldk_meta_resolve_component_systems(&state, &external))
-  {
-    ldk_meta_print_error(&state, NULL);
-    ok = false;
-  }
-
-  if (ok && !ldk_meta_validate_functions(&state, &external))
   {
     ldk_meta_print_error(&state, NULL);
     ok = false;
@@ -145,22 +145,8 @@ bool ldk_meta_generate_header_with_external_systems(
     ok = false;
   }
 
-  free(state.structures);
-  free(state.components);
-  free(state.fields);
-  free(state.groups);
-  free(state.systems);
-  free(state.enums);
-  free(state.editor_callbacks);
-  free(state.functions);
-  free(external.structures);
-  free(external.components);
-  free(external.fields);
-  free(external.groups);
-  free(external.systems);
-  free(external.enums);
-  free(external.editor_callbacks);
-  free(external.functions);
+  ldk_meta_catalog_clear(&state);
+  ldk_meta_catalog_clear(&external);
 
   return ok;
 }

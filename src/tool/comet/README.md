@@ -16,8 +16,8 @@ source parser, not a full C compiler.
 
 Annotations are ordinary C line comments beginning with `//@`. Place them
 before the declaration they describe. Options are separated by whitespace and
-use either a standalone keyword or `key=value`. Comma-separated lists must not
-contain spaces. Inspector labels and group names support quoted strings.
+use either a standalone keyword or `key=value`. Node parameter lists allow spaces around commas and colons.
+Use compact lists for other annotations. Inspector labels and group names support quoted strings.
 
 ```c
 //@enum
@@ -52,7 +52,8 @@ to customize their metadata. Unsupported unannotated fields are skipped.
 | `//@component systems=A,B` | Associates systems with the scene when the editor adds the component. This is not a runtime dependency. |
 | `//@enum` | Reflects a typedef enum for use in fields and Inspector selection. |
 | `//@system` | Registers a stateful system struct or a function-based system. |
-| `//@function` | Exposes an externally linked native function to scripting. |
+| `//@node` | Exposes a native function as a visual script node. |
+| `//@array` | Registers a bounded array typedef for use in native signatures. |
 | `//@event` | Declares a typed custom event and generates its C emitter and reflected signature. |
 | `//@editor_callback` | Exposes a function as a component or system editor callback. |
 | `//@inspect ...` | Customizes the following field. |
@@ -104,99 +105,111 @@ Required signatures:
 
 ### Native functions
 
-```c
-//@function pure
-X_MATH_API float float_lerp(float a, float b, float t);
-```
-
-Place the annotation on a named function prototype in a header included in the
-Comet metadata input set. Comet generates a typed C invocation wrapper and a
-reflected signature. The editor discovers functions and their typed pins
-through the runtime catalog (`ldk_function_metadata_count`, `ldk_function_metadata_get` and
-`ldk_function_metadata_find`). Names and signature hashes identify function
-nodes in scripts. Engine and game metadata are combined at runtime. There is
-no need to implement a node or register an invocation wrapper manually.
-
-For example, expose a game function in a scanned header:
+Place `//@node` on a named prototype in a scanned header. Implement the
+function in the engine or game. Comet records the C declaration and the
+annotation. The visual scripting code in `src/tool/ldk_script_nodes.c`
+binds parameters to pins and emits typed C wrappers during metadata generation.
+The runtime catalog exposes these nodes to the editor through
+`ldk_function_metadata_count`, `ldk_function_metadata_get` and
+`ldk_function_metadata_find`.
 
 ```c
-//@function category=Gameplay
-bool character_damage(LDKEntity entity, float amount);
+//@node category=Transform output=rotation
+LDK_API bool ldk_script_world_rotation_get(LDKEntity entity, Quat *rotation);
+
+//@node input=entity,direction output=rotation
+bool look_at(LDKEntity entity, const Vec3 *direction, Quat *rotation);
+
+//@node pure input=value,scale output=value
+void scale_vector(Vec3 *value, float scale);
 ```
 
-Implement it normally in a C source file linked into the game. The editor
-shows it under Gameplay, with execution input/output pins, an Entity and a
-Float input, and a Bool result. Unlike an event emitter, the implementation is
-provided by the developer. The wrapper calls the native function when the
-node executes. An annotated header must be part of the Comet input set (see
-Running Comet below).
+- By default, values and pointers to const data are inputs. A `const char *`
+  is a String input. An explicit `input=` list names every visible input.
+- Declare each mutable pointer in `input=`, `output=` or both. The wrapper
+  copies inputs into local storage and zeroes output-only values. Listing a
+  parameter in both directions publishes its updated copy. The native
+  function must never retain pointers to these values.
+- The C declaration determines pin order. A node accepts up to 16 inputs and
+  four pointer outputs. Slot zero holds the C return value, including the
+  reserved slot for `void`. Use `ldk_function_invoke_outputs` for extra outputs.
+  Check a native success flag before using the values it guards.
+- `pure` requests evaluation on demand and requires at least one result.
+  The developer guarantees that the function has no side effects and reads
+  no mutable external state. Other nodes have execution pins.
+- `category=Name` overrides the inferred editor group without affecting the
+  signature. Use up to 63 letters, digits, underscores or hyphens.
+- `context=audio` and `context=asset_manager` supply the matching first
+  module pointer at invocation time. The pointer has no pin. These functions
+  must have execution pins.
 
-Supported values are `float`, `bool`, `int` / `int32_t` / `i32`, `u32`, `u64`,
-`Vec2`, `Vec3`, `Vec4`, `Quat`, `QuatDual`, `Mat2`, `Mat3`, `Mat4`,
-`LDKEntity`, all nine supported asset handles (`LDKAssetPrefab`, `LDKAssetFont`,
-`LDKAssetTextureAtlas`, `LDKAssetImage`, `LDKAssetAudio`,
-`LDKAssetKeyframeAnimation`, `LDKAssetMesh`, `LDKAssetMaterial`,
-`LDKAssetSkybox`), and `void` (return only). Strings and bounded lists require
-explicit adapters. Functions have at most 16 reflected input arguments. Options:
+Supported values include scalars, vectors, quaternions, matrices, entities,
+asset handles and bounded arrays. See `ldk_meta_type_find` for the type table.
+A `const char *` return is an immutable borrowed string. Its storage must
+remain readable through the caller's consumption of the result.
+A null result becomes an empty string. Other pointer returns, variadic
+declarations and unsupported types are rejected.
+Event declarations have their own options, including explicit string bindings.
 
-- `category=Name`: explicit editor group (letters, digits, `_`, `-`, up to
-  63 characters). Overrides the group inferred from the module context or
-  known native name prefix. Category changes do not change the signature hash.
-- `pure`: no side effects or external mutable state; evaluated on demand.
-  Pure functions must have a return value or an output parameter. Other
-  functions have execution pins.
-- `context=audio` or `context=asset_manager`: resolve the matching first
-  module pointer at invocation time, without an input pin.
-- `string=parameter_name`: pass a script-owned, null-terminated string as
-  a `const char *` argument. Repeat `string=` for each string parameter,
-  for example `string=a string=b`. Each name must refer to a distinct string
-  input. The function must not retain these pointers.
-- `out`: explicitly declares that trailing mutable pointer parameters are
-  single-value outputs (up to four). They must not be retained by the native
-  function. For example, `//@function pure out` on `mat4_decompose` produces
-  three output pins. Return slot 0 is reserved for the C return type, including
-  `void`; output parameters occupy subsequent slots. The invocation initializes
-  outputs to zero; callers must check any native success return before using
-  them. Use `ldk_function_invoke_outputs` for functions with extra outputs.
-- `array_count=count`: exposes `const float *` and/or `const Quat *` inputs as
-  bounded typed lists, one of each type, and derives the final `int count`
-  argument. Generated wrappers reject empty, oversized or unequal-length lists.
-  The lists hold at most `LDK_FUNCTION_ARRAY_CAPACITY` (8) entries and their
-  pointers must not be retained. Example: `quat_interpolate`.
+#### Bounded arrays
 
-For example, `//@function category=Gameplay string=name` exposes a function
-with a `const char *name` parameter as a String input. A function annotated
-`//@function out` with a final `Vec3 *position` parameter exposes a Vec3 output
-in addition to its native return value. The `pure` keyword is a contract, not
-an automatic analysis of the implementation: do not mark a mutable property
-read, random number generation or an operation with side effects as pure.
+```c
+//@node pure array=qs:count,ws:count
+X_MATH_API Quat quat_interpolate(const Quat *qs, const float *ws, int count);
 
-Other pointer parameters, pointer returns, C variadic functions and unsupported
-types are rejected. Intrinsic visual-script operators with configurable numbers
-of pins are not C variadic functions. `src/ldk_script_math.h` redeclares the public STDX math
-functions, including the inline scalar helpers, with annotations. No math
-implementation is duplicated.
+//@node array=vertices:vertex_count,indices:index_count
+void draw_mesh(const Vec3 *vertices, u32 vertex_count,
+    const u32 *indices, u32 index_count);
+```
 
-Field and function reflection use the same native type recognition table and
-`LDKFieldType` identifiers (`include/ldk_type.h`). `LDKTypeRef` qualifies an
-array with its element kind using `LDK_TYPE_ARRAY_OF`. Native invocation
-storage (`LDKFunctionValue`) is independent of the reflected type identity;
-for example, `XSmallstr` fields and `const char *` inputs share String identity.
-The same type table is used for event declarations. Existing function and
-custom-event signature hashes retain their original encoding for compatibility.
-Parameter names, types and order matter; changing a reflected signature can
-invalidate existing nodes, while changing `category` does not. Rebuild the
-metadata and the game module after editing an annotation.
+Each pair maps a const element pointer to a hidden `int`, `i32` or `u32`
+parameter. The wrapper derives each count from the corresponding pin. In
+`quat_interpolate`, each quaternion needs one weight, so the wrapper rejects
+unequal lengths before calling C. In `draw_mesh`, the counts are independent.
+Each pointer must receive between one and `LDK_FUNCTION_ARRAY_CAPACITY` (8)
+elements. Multiple pins may have the same element type.
+
+`LDKFunctionFloatArray` and `LDKFunctionQuatArray` are built in. Mark other
+bounded array types once on the typedef. Use the same field names and order.
+
+```c
+//@array
+typedef struct TestCometPoints
+{
+  u32 count;
+  Vec3 values[3];
+} TestCometPoints;
+
+//@node pure
+TestCometPoints test_comet_points(TestCometPoints points);
+```
+
+The capacity may be a decimal size from 1 to 8 or
+`LDK_FUNCTION_ARRAY_CAPACITY`. Supported elements are `bool`, `i32`, `u32`,
+`u64`, `float`, `Vec2`, `Vec3`, `Vec4` and `Quat`. Structs carry their own
+count and can be inputs, outputs or return values. The wrapper checks the
+declared capacity on conversion. Script types use `LDK_TYPE_ARRAY_OF` with
+the element identity. Dynamic collections are separate.
+
+#### Tool catalog and rebuilds
+
+Tools can read the catalog with `ldk_meta_catalog_read` and release it with
+`ldk_meta_catalog_clear`. Type discovery precedes function binding.
+`LDKMetaFunction` retains the annotation, return type and native parameters
+in C order, including qualifiers, hidden parameters and pin mappings.
+The native parameter mappings are one-based with zero for an absent mapping.
+
+Rebuild metadata after editing a declaration. Replace old function markers
+with `//@node` and update any affected script signatures. The count binding
+changes the hash of `quat_interpolate`. Rebuild the editor and game together
+for game ABI 26. Regenerate the engine and game headers. The layout of
+`LDKFunctionValue` and every typed event containing it has changed.
 
 ### Visual script values and reflected properties
 
-Script graphs use TML version 10. Versions 1 through 9 are read; saving writes
-the current version. Version 4 introduced the shared scene value codec and
-unified type identities, version 5 configurable nodes, version 6 `OnEvent`,
-version 7 `Trigger Event`, version 8 collections, version 9 UI scope nodes,
-and version 10 compound pins. A saved node references its reflected name and
-signature, not an address or catalog index. The editor generates pins from
-metadata and validates links against `LDKTypeRef`.
+Script graphs use TML version 12. Each saved native node stores its reflected
+name and signature. The editor generates pins from metadata and validates
+links against `LDKTypeRef`.
 
 Right-click a compound input or output pin in Schematics to select `Split Pin`.
 Vectors and quaternions expose scalar components; matrices expose column
@@ -215,21 +228,57 @@ IDs, and parents with only whole-value links are recombined. Graphs with both
 whole-value and member links on the same output cannot be represented by the
 original compound design and are rejected without modifying the loaded graph.
 
-Inline values are retained in `input_N` fields, where N is the zero-based
-reflected input index. Scalars and supported vector and quaternion values use
-the shared scene TML value codec. The first string input uses `input_string`;
-additional string inputs use `input_N` (their parameter index). Additional
-inline strings have the normal `LDK_SCRIPT_LITERAL_CAPACITY`; connect a String
-node or variable for longer text. Bounded lists retain `input_float_array` and
-`input_quat_array` text encoding. A link overrides its inline value without
-deleting it. Unlinked scalar and vector inputs use zero, quaternions use
-identity, strings use empty text, and lists default to one identity quaternion /
-weight 1. Split matrix and dual quaternion inputs assemble values from identity
-defaults, explicit root literals, and linked members; existing unsplit native
-arguments of those types still require a connection or explicit literal.
-Compound literals for matrices and dual quaternions use comma-separated
-components; quaternion lists use semicolons between quaternions. Opaque handles
-require a connection or a supported reference selection.
+Each inline argument uses `input_N` in TML and `node->literals[N]` in C.
+N is the zero-based data input index. Execution pins, implicit contexts and
+hidden counts have no slot. The tag of `ldk_script_timer_start` is `input_2`
+because the first two arguments are seconds and repeat. Use
+`ldk_script_node_input_index` to map a data pin to its root slot and
+`ldk_script_node_input_type` to query the type at that slot.
+
+The loader rejects `input_string`, `input_float_array` and `input_quat_array`.
+Move their text to the corresponding indexed input before opening old graphs.
+Inline literals hold 287 bytes plus the terminator. For longer strings use a
+String constant or variable and connect it to the input. The String node
+stores its own value in `node->string` (up to 511 bytes). Links override
+inline values without deleting them.
+
+Use `ldk_script_literal_parse` and `ldk_script_literal_format` for scalar,
+compound and bounded array values. Separate scalar array elements with commas.
+For vector and quaternion arrays, use commas between components and semicolons
+between elements. Unlinked arrays default to one element, with weight 1 for
+floats and the identity for quaternions. A split matrix or dual quaternion
+combines identity defaults, the root literal and any linked members. An
+unsplit native argument of either type requires an explicit literal or a link.
+Opaque handles require a connection or a supported reference selection.
+
+#### Runtime string ownership
+
+Scripts expose one String type. `LDKFunctionValue.string` holds a borrowed
+UTF-8 `const char *`. Assign a pointer to a NUL-terminated string when
+constructing a C argument. Use `""` for an empty argument. Never write into
+a returned pointer. A string parsed by `ldk_script_literal_parse` borrows the
+source text. A direct `ldk_function_invoke` result follows the native
+function's lifetime contract.
+
+- Each instance owns its graph constants. Temporary results and snapshots
+  use an `XArena` for the duration of one event dispatch, including all its
+  entry points. Nested instances have separate arenas. A dispatch can request
+  up to 64 MiB of temporary text. Allocation failure fails the affected node.
+- Each persistent String variable owns an `XStrBuilder`. Assignments copy the
+  text. A read snapshots the value so later writes cannot change an earlier
+  result. String arrays own their elements, and For Each snapshots them
+  before the first iteration. Timers own their tags.
+- Typed event enqueue copies every string into the event allocation.
+  Handlers may read those copies only during delivery.
+- Native calls to string helpers outside script dispatch share a separate
+  gameplay-thread arena. Call `ldk_script_strings_clear()` after the last
+  consumer of a batch. Engine shutdown also releases this arena.
+
+Runtime results can exceed the editor's fixed literal sizes. In the file
+format a String constant or initial variable value holds up to 511 bytes.
+Native destinations such as `XSmallstr` and asset paths retain their limits.
+
+#### Variables and reflected properties
 
 Variables retain stable IDs, names, types and initial values, using shared type
 kinds and a separate `element_type` field for bounded arrays. Get Variable and
@@ -241,7 +290,7 @@ widgets share the underlying scalar/vector value editor.
 
 The runtime also builds configurable component and system property Get/Set
 nodes from existing `//@component`, `//@system`, `//@enum` and `//@inspect`
-metadata. No separate `//@function` declaration is needed for each field.
+metadata. No separate `//@node` declaration is needed for each field.
 Component property access takes an Entity input; system property access uses
 the registered system ID. Only supported reflected fields are exposed; hidden
 fields have no metadata, and readonly/runtime fields have no setter. Enum
@@ -338,8 +387,7 @@ bool demo_finished(void);
 The return type must be `bool`. An event supports up to 16 named by-value
 parameters of the supported function reflection types. Zero parameters are
 written as `(void)`. Use one `string=parameter_name` annotation for each `const char *` input;
-the emitter rejects a null or oversized string and copies valid text into the
-payload. `category=Name` is accepted (the default is Events). `pure`, context
+the queue rejects null strings and copies the full text into the payload. `category=Name` is accepted (the default is Events). `pure`, context
 parameters, output parameters and array adapters are not supported.
 
 The generated metadata uses `LDKFunctionMeta` with `event=true`, the event
@@ -441,7 +489,7 @@ legacy graphs. No extra event node is required for each lifecycle hook.
 Comet runs automatically through LDK's CMake build. The game metadata input
 set includes component/system headers and explicitly listed game sources,
 including headers listed as game sources. Add a header containing a
-`//@function` declaration to this input set; including an arbitrary header from
+`//@node` declaration to this input set; including an arbitrary header from
 a scanned source does not make Comet recursively parse it. Event prototypes
 may also be declared directly in a scanned `.c` file, as in the demo.
 Generated metadata is compiled into the engine or game module; do not define

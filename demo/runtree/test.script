@@ -1,5 +1,5 @@
 script:
-  version: 10
+  version: 12
   editor_next_id: 14
   variables:
   nodes:

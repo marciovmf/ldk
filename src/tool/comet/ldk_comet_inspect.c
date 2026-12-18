@@ -34,8 +34,10 @@ static const LDKMetaTypeInfo s_type_info[] = {
     {"Mat3", "LDK_FIELD_MAT3", NULL, "mat3"},
     {"QuatDual", "LDK_FIELD_QUATDUAL", NULL, "quatdual"},
     {"const char *", "LDK_FIELD_STRING", NULL, "string"},
-    {"const float *", "LDK_TYPE_ARRAY_OF(LDK_FIELD_FLOAT)", NULL, "float_array"},
-    {"const Quat *", "LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT)", NULL, "quat_array"},
+#define X(type, kind, member, array) \
+    {"const " #type " *", "LDK_TYPE_ARRAY_OF(" #kind ")", NULL, #array},
+    LDK_FUNCTION_ARRAY_TYPES(X)
+#undef X
 };
 
 const LDKMetaTypeInfo *ldk_meta_type_find(const char *name)

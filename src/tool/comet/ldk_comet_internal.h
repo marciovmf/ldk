@@ -2,6 +2,7 @@
 #define LDK_TOOL_COMET_INTERNAL_H
 
 #include <ldk_common.h>
+#include <ldk_function_arrays.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -108,16 +109,41 @@ typedef struct LDKMetaEnum
 #define LDK_META_FUNCTION_PARAMETER_CAPACITY 16u
 #define LDK_META_FUNCTION_OUTPUT_CAPACITY 4u
 
+/* The native signature stays in declaration order. Pin and count references
+ * are one-based. Zero means absent. Input and output may coexist. */
+#define LDK_META_NATIVE_CAPACITY (2u * LDK_META_FUNCTION_PARAMETER_CAPACITY + \
+    LDK_META_FUNCTION_OUTPUT_CAPACITY + 1u)
+
+typedef struct LDKMetaNativeParameter
+{
+  char type[64];
+  char name[128];
+  bool pointer, is_const;
+  u32 input, output;
+  u32 count_parameter;
+  bool is_count, is_context;
+} LDKMetaNativeParameter;
+
+typedef struct LDKMetaArray
+{
+  char name[64];
+  char element[32];
+  u32 capacity;
+} LDKMetaArray;
+
 typedef struct LDKMetaFunctionParameter
 {
-  char type[32];
+  char type[64];
   char name[128];
 } LDKMetaFunctionParameter;
 
 typedef struct LDKMetaFunction
 {
   char name[128];
-  char return_type[32];
+  char return_type[64];
+  char annotation[4096];
+  LDKMetaNativeParameter native[LDK_META_NATIVE_CAPACITY];
+  u32 native_count;
   LDKMetaFunctionParameter parameters[LDK_META_FUNCTION_PARAMETER_CAPACITY];
   u32 parameter_count;
   LDKMetaFunctionParameter outputs[LDK_META_FUNCTION_OUTPUT_CAPACITY];
@@ -127,9 +153,6 @@ typedef struct LDKMetaFunction
   bool event;
   char context[32];
   char category[64];
-  char string_parameters[LDK_META_FUNCTION_PARAMETER_CAPACITY][128];
-  u32 string_parameter_count;
-  char array_count_parameter[128];
   const char *source_path;
   u32 source_line;
 } LDKMetaFunction;
@@ -159,8 +182,13 @@ typedef struct LDKMetaState
   u32 editor_callback_count;
   u32 editor_callback_capacity;
 
+  LDKMetaArray *arrays;
+  u32 array_count;
+  const struct LDKMetaState *external;
+
   LDKMetaFunction *functions;
   u32 function_count;
+  u32 function_capacity;
 
   LDKMetaEnum *enums;
   u32 enum_count;
@@ -226,7 +254,23 @@ bool ldk_meta_kind_from_type(const char* type_name, char* out_kind, size_t out_s
 bool ldk_meta_apply_inspect_annotation(LDKMetaState *state,
     LDKMetaField *field, const char *annotation);
 
-bool ldk_meta_parse_enums(LDKMetaState *state, const char *path);
+bool ldk_meta_token(const char **cursor, char token[128]);
+const LDKMetaArray *ldk_meta_array_find(const LDKMetaState *state,
+    const char *name);
+const LDKMetaTypeInfo *ldk_meta_function_type(const LDKMetaState *state,
+    const char *name);
+bool ldki_script_bind_node(LDKMetaState *state, LDKMetaFunction *function);
+void ldki_script_write_invoker(FILE *out, const LDKMetaState *state,
+    const LDKMetaFunction *function, u32 index);
+
+/* Zero-initialize before reading. Keep paths and external catalog alive.
+ * Clear on success or failure. No runtime, DLL or output file is required. */
+bool ldk_meta_catalog_read(LDKMetaState *state, const char **files, u32 count,
+    const LDKMetaState *external);
+void ldk_meta_catalog_clear(LDKMetaState *state);
+
+bool ldk_meta_parse_arrays(LDKMetaState *state, const char *text);
+bool ldk_meta_parse_types(LDKMetaState *state, const char *path);
 
 void ldk_meta_write_enums(FILE *out, LDKMetaState *state);
 

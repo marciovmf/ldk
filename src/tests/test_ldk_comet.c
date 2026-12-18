@@ -20,15 +20,7 @@ typedef struct CometFailureCase
 
 static void test_comet_clear(LDKMetaState *state)
 {
-  free(state->structures);
-  free(state->components);
-  free(state->fields);
-  free(state->groups);
-  free(state->systems);
-  free(state->enums);
-  free(state->editor_callbacks);
-  free(state->functions);
-  memset(state, 0, sizeof(*state));
+  ldk_meta_catalog_clear(state);
 }
 
 static bool test_comet_parse(LDKMetaState *state, const char *text)
@@ -338,7 +330,7 @@ static int test_comet_array_element_fields_reallocation(void)
   LDKMetaField *fields;
   u32 original_count;
 
-  ASSERT_TRUE(ldk_meta_parse_file(&state, inputs[0]));
+  ASSERT_TRUE(ldk_meta_catalog_read(&state, inputs, 1u, NULL));
   original_count = state.field_count;
   ASSERT_TRUE(original_count > 0u);
 
@@ -360,9 +352,9 @@ static int test_comet_array_element_fields_reallocation(void)
   return 0;
 }
 
-static int test_comet_function_annotations(void)
+static int test_comet_node_annotations(void)
 {
-  const char *source = "//@function pure\nfloat blend(float a, float b);\n";
+  const char *source = "//@node pure\nfloat blend(float a, float b);\n";
   LDKMetaState state = {.source_path = "functions.h", .source_text = source};
   ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
   ASSERT_EQ(state.function_count, 1u);
@@ -375,20 +367,20 @@ static int test_comet_function_annotations(void)
   ASSERT_FALSE(ldk_meta_validate_functions(&state, NULL));
   test_comet_clear(&state);
 
-  source = "//@function pure category=Gameplay\nfloat float_blend(float a, float b);";
+  source = "//@node pure category=Gameplay\nfloat float_blend(float a, float b);";
   state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
   ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
   ASSERT_TRUE(strcmp(state.functions[0].category, "Gameplay") == 0);
   u32 categorized_signature = state.functions[0].signature;
   test_comet_clear(&state);
-  source = "//@function pure\nfloat float_blend(float a, float b);";
+  source = "//@node pure\nfloat float_blend(float a, float b);";
   state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
   ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
   ASSERT_TRUE(strcmp(state.functions[0].category, "Math") == 0);
   ASSERT_EQ(categorized_signature, state.functions[0].signature);
   test_comet_clear(&state);
 
-  source = "//@function context=asset_manager string=path\n"
+  source = "//@node context=asset_manager\n"
       "LDKAssetPrefab load(LDKAssetManager *manager, const char *path);\n";
   state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
   ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
@@ -398,7 +390,7 @@ static int test_comet_function_annotations(void)
   ASSERT_TRUE(strcmp(state.functions[0].category, "Assets") == 0);
   test_comet_clear(&state);
 
-  source = "//@function pure out\nvoid decompose(Mat4 m, Vec3 *t, Quat *r, Vec3 *s);";
+  source = "//@node pure output=t,r,s\nvoid decompose(Mat4 m, Vec3 *t, Quat *r, Vec3 *s);";
   state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
   ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
   ASSERT_EQ(state.functions[0].parameter_count, 1u);
@@ -406,14 +398,16 @@ static int test_comet_function_annotations(void)
   ASSERT_TRUE(strcmp(state.functions[0].outputs[1].type, "Quat") == 0);
   test_comet_clear(&state);
 
-  source = "//@function pure array_count=count\nQuat interpolate(const Quat *qs, const float *ws, int count);";
+  source = "//@node pure array=qs:count,ws:count\nQuat interpolate(const Quat *qs, const float *ws, int count);";
   state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
   ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
   ASSERT_EQ(state.functions[0].parameter_count, 2u);
-  ASSERT_TRUE(strcmp(state.functions[0].array_count_parameter, "count") == 0);
+  ASSERT_EQ(state.functions[0].native[0].count_parameter, 3u);
+  ASSERT_EQ(state.functions[0].native[1].count_parameter, 3u);
+  ASSERT_TRUE(state.functions[0].native[2].is_count);
   test_comet_clear(&state);
 
-  source = "//@function category=Scene\nconst char *scene_name(u32 index);";
+  source = "//@node category=Scene\nconst char *scene_name(u32 index);";
   state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
   ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
   ASSERT_TRUE(!strcmp(state.functions[0].return_type, "const char *"));
@@ -426,17 +420,16 @@ static int test_comet_function_annotations(void)
   fclose(generated);
   generated_text[generated_size] = 0;
   ASSERT_TRUE(strstr(generated_text, "const char *returned = scene_name(") != NULL);
-  ASSERT_TRUE(strstr(generated_text, "if (length >= sizeof(out->string)) return false;") != NULL);
-  ASSERT_TRUE(strstr(generated_text, "memcpy(out->string, returned, length + 1u);") != NULL);
+  ASSERT_TRUE(strstr(generated_text, "out->string = returned ? returned : \"\";") != NULL);
   ASSERT_TRUE(strstr(generated_text, "LDK_FIELD_STRING") != NULL);
   test_comet_clear(&state);
 
-  source = "//@function pure string=a string=b string=c\n"
+  source = "//@node pure\n"
       "const char *join(const char *a, const char *b, const char *c);";
   state = (LDKMetaState){.source_path = "functions.h", .source_text = source};
   ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
   ASSERT_EQ(state.functions[0].parameter_count, 3u);
-  ASSERT_EQ(state.functions[0].string_parameter_count, 3u);
+  ASSERT_TRUE(state.functions[0].native[1].is_const);
   generated = tmpfile();
   ASSERT_TRUE(generated != NULL);
   ldk_meta_write_functions(generated, &state);
@@ -455,34 +448,127 @@ static int test_comet_function_annotations(void)
   test_comet_clear(&state);
 
   const char *invalid[] = {
-      "//@function string=a\nvoid f(const char *a, const char *b);",
-      "//@function string=a string=a\nvoid f(const char *a);",
-      "//@function string=a string=b\nvoid f(const char *a, float b);",
-      "//@function string=a string=missing\nvoid f(const char *a);",
-      "//@function category=\nfloat f(float x);",
-      "//@function category=A category=B\nfloat f(float x);",
-      "//@function category=A/B\nfloat f(float x);",
-      "//@function\nfloat f(float *x);",
-      "//@function out\nfloat f(float x);",
-      "//@function out\nfloat f(float *x, float y);",
-      "//@function pure array_count=count\nQuat f(const Quat *q, float count);",
-      "//@function pure array_count=count\nQuat f(const Quat *q, const Quat *r, int count);",
-      "//@function pure array_count=count\nQuat f(const Quat *q, int count, float x);",
-      "//@function\nfloat *f(void);",
-      "//@function\nconst int *f(void);",
-      "//@function\nvoid f(const char *text);",
-      "//@function string=text\nvoid f(float text);",
-      "//@function pure context=audio\nfloat f(LDKAudio *audio);",
-      "//@function context=audio\nfloat f(float x);",
-      "//@function\nstatic float f(float x);",
-      "//@function\nfloat f(float a[]);",
-      "//@function\nfloat f();",
+      "//@node category=\nfloat f(float x);",
+      "//@node category=A category=B\nfloat f(float x);",
+      "//@node category=A/B\nfloat f(float x);",
+      "//@node\nfloat f(float *x);",
+      "//@node output=x\nfloat f(float x);",
+      "//@node input=x output=x\nfloat f(float x);",
+      "//@node pure array=q:count\nQuat f(const Quat *q, float count);",
+      "//@node array=q:count,q:count\nQuat f(const Quat *q, int count);",
+      "//@node array=q:bad\nQuat f(const Quat *q, int count);",
+      "//@node\nfloat *f(void);",
+      "//@node\nconst int *f(void);",
+      "//@node\nvoid f(char *text);",
+      "//@node string=text\nvoid f(float text);",
+      "//@node pure context=audio\nfloat f(LDKAudio *audio);",
+      "//@node context=audio\nfloat f(float x);",
+      "//@node\nstatic float f(float x);",
+      "//@node\nfloat f(float a[]);",
+      "//@node\nfloat f();",
   };
   for (u32 i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i)
   {
     state = (LDKMetaState){.source_path = "functions.h", .source_text = invalid[i]};
     ASSERT_FALSE(ldk_meta_parse_function_at(&state, invalid[i]));
     ASSERT_TRUE(state.error[0] != 0);
+    test_comet_clear(&state);
+  }
+  return 0;
+}
+
+static int test_comet_node_directions(void)
+{
+  const char *source = "//@node input=offset, scale, name output=score,offset\n"
+      "bool adjust(float *score, Vec3 *offset, const float *scale, "
+      "const char *name);";
+  LDKMetaState state = {.source_path = "nodes.h", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  const LDKMetaFunction *f = &state.functions[0];
+  ASSERT_EQ(f->native_count, 4u);
+  ASSERT_EQ(f->parameter_count, 3u);
+  ASSERT_EQ(f->output_count, 2u);
+  ASSERT_EQ(f->native[0].output, 1u);
+  ASSERT_EQ(f->native[0].input, 0u);
+  ASSERT_EQ(f->native[1].input, 1u);
+  ASSERT_EQ(f->native[1].output, 2u);
+  ASSERT_TRUE(f->native[2].is_const && f->native[2].pointer);
+  ASSERT_TRUE(!strcmp(f->parameters[2].type, "const char *"));
+  FILE *output = tmpfile();
+  ASSERT_TRUE(output != NULL);
+  ldk_meta_write_functions(output, &state);
+  rewind(output);
+  char text[4096] = {0};
+  ASSERT_TRUE(fread(text, 1u, sizeof(text) - 1u, output) > 0);
+  fclose(output);
+  ASSERT_TRUE(strstr(text, "out[2].vec3 = args[0].vec3;") != NULL);
+  ASSERT_TRUE(strstr(text, "adjust(&out[1].f32, &out[2].vec3, "
+      "&args[1].f32, args[2].string)") != NULL);
+  test_comet_clear(&state);
+
+  const char *invalid[] = {
+      "//@node input=x,x\nvoid f(float x);",
+      "//@node input=x\nvoid f(float x, float y);",
+      "//@node output=x\nvoid f(const float *x);",
+      "//@node output=bad\nvoid f(float *x);",
+      "//@node output=x,x\nvoid f(float *x);",
+      "//@node output=a\nvoid f(float *a, float *b);",
+      "//@node array=a:n input=a,n\nvoid f(const float *a, int n);",
+      "//@node array=a:n\nvoid f(float a, int n);",
+      "//@node array=a:n\nvoid f(const char *a, int n);",
+      "//@node array=a:n\nvoid f(const float *a, float *n);",
+      "//@node array=a:n,\nvoid f(const float *a, int n);",
+      "//@node out\nvoid f(float *x);",
+      "//@node pure\nvoid f(float x);"};
+  for (u32 i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i)
+  {
+    state.source_path = "invalid.h";
+    state.source_text = invalid[i];
+    ASSERT_FALSE(ldk_meta_parse_function_at(&state, invalid[i]));
+    ASSERT_TRUE(state.error[0] != 0);
+    test_comet_clear(&state);
+  }
+  return 0;
+}
+
+static int test_comet_node_arrays(void)
+{
+  const char *source = "//@node array=a:na, b:nb\n"
+      "u32 sizes(const float *a, u32 na, const float *b, int nb);";
+  LDKMetaState state = {.source_path = "arrays.h", .source_text = source};
+  ASSERT_TRUE(ldk_meta_parse_function_at(&state, source));
+  const LDKMetaFunction *f = state.functions;
+  ASSERT_EQ(f->parameter_count, 2u);
+  ASSERT_EQ(f->native[0].count_parameter, 2u);
+  ASSERT_EQ(f->native[2].count_parameter, 4u);
+  ASSERT_TRUE(f->native[1].is_count && f->native[3].is_count);
+  test_comet_clear(&state);
+
+  const char *inputs[] = {LDK_COMET_TEST_FIXTURE};
+  ASSERT_TRUE(ldk_meta_catalog_read(&state, inputs, 1u, NULL));
+  const LDKMetaArray *array = ldk_meta_array_find(&state, "TestCometPoints");
+  ASSERT_TRUE(array && !strcmp(array->element, "Vec3"));
+  ASSERT_EQ(array->capacity, 3u);
+  ASSERT_TRUE(ldk_meta_array_find(&state, "LDKFunctionFloatArray") != NULL);
+  ASSERT_TRUE(ldk_meta_array_find(&state, "LDKFunctionQuatArray") != NULL);
+  const LDKMetaTypeInfo *type =
+      ldk_meta_function_type(&state, "TestCometPoints");
+  ASSERT_TRUE(type && !strcmp(type->kind, "LDK_TYPE_ARRAY_OF(LDK_FIELD_VEC3)"));
+  ASSERT_EQ(state.function_count, 2u);
+  ASSERT_TRUE(!strcmp(state.functions[1].return_type, "TestCometPoints"));
+  test_comet_clear(&state);
+
+  const char *invalid[] = {
+      "//@array\ntypedef struct { float count; Vec3 values[2]; } Bad;",
+      "//@array\ntypedef struct { u32 count; float values[0]; } Bad;",
+      "//@array\ntypedef struct { u32 count; float values[9]; } Bad;",
+      "//@array\ntypedef struct { u32 count; float *values; } Bad;",
+      "//@array\ntypedef struct { u32 count; Missing values[2]; } Bad;"};
+  for (u32 i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i)
+  {
+    state.source_path = "invalid.h";
+    state.source_text = invalid[i];
+    ASSERT_FALSE(ldk_meta_parse_arrays(&state, invalid[i]));
     test_comet_clear(&state);
   }
   return 0;
@@ -525,6 +611,8 @@ static int test_comet_generator_fixture(void)
   ASSERT_TRUE(strstr(buffer, "ldk_array_element_TestCometElement") != NULL);
   ASSERT_TRUE(strstr(buffer, "ldk_enum_TestCometMode") != NULL);
   ASSERT_TRUE(strstr(buffer, "test_comet_editor_callback") != NULL);
+  ASSERT_TRUE(strstr(buffer, "args[0].vec3_array.count > 3u") != NULL);
+  ASSERT_TRUE(strstr(buffer, "returned.count > 3u") != NULL);
   ASSERT_TRUE(strstr(buffer, "out->f32 = test_comet_blend(args[0].f32, args[1].f32)") != NULL);
   remove(LDK_COMET_TEST_OUTPUT);
   return 0;
@@ -584,7 +672,9 @@ int main(void)
     X_TEST(test_comet_component_system_annotation_failures),
     X_TEST(test_comet_editor_callback_validation),
     X_TEST(test_comet_generator_fixture),
-    X_TEST(test_comet_function_annotations),
+    X_TEST(test_comet_node_annotations),
+    X_TEST(test_comet_node_directions),
+    X_TEST(test_comet_node_arrays),
     X_TEST(test_comet_event_annotations),
     X_TEST(test_comet_shared_type_identity),
     X_TEST(test_comet_array_element_fields_reallocation),

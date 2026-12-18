@@ -1,5 +1,6 @@
 script:
-  version: 9
+  version: 12
+  editor_next_id: 2896
   variables:
     - id: 1000
       type: 17
@@ -12,7 +13,7 @@ script:
     - id: 1002
       type: 10
       name: "AnimationObject"
-      initial: "Testbed Animation"
+      initial: ""
     - id: 1003
       type: 2
       name: "AnimationState"
@@ -56,15 +57,15 @@ script:
     - id: 1013
       type: 10
       name: "MeshObject"
-      initial: "Testbed Mesh"
+      initial: ""
     - id: 1014
       type: 10
       name: "ControlObject"
-      initial: "Testbed Controller"
+      initial: ""
     - id: 1015
       type: 10
       name: "Camera"
-      initial: "Testbed Camera"
+      initial: ""
     - id: 1016
       type: 0
       name: "ControlEnabled"
@@ -141,16 +142,16 @@ script:
       kind: "UIWindow"
       x: 10410.0000
       y: 162.000000
+      input_0: "04  Visible runtime tests"
       input_1: 8.00000000, 366.000000, 624.000000, 346.000000
       input_2: true
-      input_string: "04  Visible runtime tests"
     - id: 11
       kind: "Function"
       x: 10410.0000
       y: 369.000000
       function: "ldk_script_ui_label"
       signature: 1849680992
-      input_string: "Watch the objects in the right-hand viewport."
+      input_0: "Watch the objects in the right-hand viewport."
     - id: 12
       kind: "UIHorizontal"
       x: 10410.0000
@@ -168,7 +169,7 @@ script:
       y: 4257.29980
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Generate tetrahedron"
+      input_0: "Generate tetrahedron"
     - id: 15
       kind: "Branch"
       x: 18940.0000
@@ -332,7 +333,7 @@ script:
       y: 8555.70020
       variable: 1000
       variable_type: 17
-      input_string: "FAIL: geometry"
+      input_0: "FAIL: geometry"
     - id: 43
       kind: "Function"
       x: 18658.0000
@@ -385,7 +386,7 @@ script:
       y: 9643.40039
       variable: 1000
       variable_type: 17
-      input_string: "PASS: 4 verts / 4 tris"
+      input_0: "PASS: 4 verts / 4 tris"
     - id: 52
       kind: "Function"
       x: 18850.0000
@@ -398,7 +399,7 @@ script:
       y: 9344.40039
       variable: 1000
       variable_type: 17
-      input_string: "FAIL: assign"
+      input_0: "FAIL: assign"
     - id: 54
       kind: "UIHorizontal"
       x: 9282.00000
@@ -416,7 +417,7 @@ script:
       y: 6847.19971
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Play"
+      input_0: "Play"
     - id: 57
       kind: "Branch"
       x: 11608.0000
@@ -457,7 +458,7 @@ script:
       signature: 3472629589
       input_0: 2.50000000
       input_1: false
-      input_string: "LDK_TESTBED_PLAY"
+      input_2: "LDK_TESTBED_PLAY"
     - id: 64
       kind: "SetVariable"
       x: 11326.0000
@@ -486,21 +487,21 @@ script:
       y: 8877.29980
       variable: 1001
       variable_type: 17
-      input_string: "PENDING: marker"
+      input_0: "PENDING: marker"
     - id: 69
       kind: "SetVariable"
       x: 11518.0000
       y: 8877.29980
       variable: 1001
       variable_type: 17
-      input_string: "FAIL: timer"
+      input_0: "FAIL: timer"
     - id: 70
       kind: "SetVariable"
       x: 12082.0000
       y: 7978.59961
       variable: 1001
       variable_type: 17
-      input_string: "FAIL: play"
+      input_0: "FAIL: play"
     - id: 71
       kind: "Function"
       x: 13018.0000
@@ -514,7 +515,7 @@ script:
       y: 6847.19971
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Pause"
+      input_0: "Pause"
     - id: 73
       kind: "Branch"
       x: 13018.0000
@@ -563,7 +564,7 @@ script:
       signature: 3472629589
       input_0: 0.349999994
       input_1: false
-      input_string: "LDK_TESTBED_PAUSE"
+      input_2: "LDK_TESTBED_PAUSE"
     - id: 81
       kind: "SetVariable"
       x: 13018.0000
@@ -598,14 +599,14 @@ script:
       y: 9038.89941
       variable: 1001
       variable_type: 17
-      input_string: "PENDING: pause"
+      input_0: "PENDING: pause"
     - id: 87
       kind: "SetVariable"
       x: 13210.0000
       y: 9038.89941
       variable: 1001
       variable_type: 17
-      input_string: "FAIL: timer"
+      input_0: "FAIL: timer"
     - id: 88
       kind: "Function"
       x: 14146.0000
@@ -619,7 +620,7 @@ script:
       y: 6847.19971
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Stop"
+      input_0: "Stop"
     - id: 90
       kind: "Branch"
       x: 14146.0000
@@ -682,14 +683,14 @@ script:
       y: 8532.89941
       variable: 1001
       variable_type: 17
-      input_string: "PASS: stop / frame 13"
+      input_0: "PASS: stop / frame 13"
     - id: 101
       kind: "SetVariable"
       x: 14338.0000
       y: 8532.89941
       variable: 1001
       variable_type: 17
-      input_string: "FAIL: stop pose"
+      input_0: "FAIL: stop pose"
     - id: 102
       kind: "Function"
       x: 15274.0000
@@ -703,7 +704,7 @@ script:
       y: 6847.19971
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Seek 0.5s"
+      input_0: "Seek 0.5s"
     - id: 104
       kind: "Branch"
       x: 15274.0000
@@ -783,14 +784,14 @@ script:
       y: 8988.89941
       variable: 1001
       variable_type: 17
-      input_string: "PASS: seek / frame 18"
+      input_0: "PASS: seek / frame 18"
     - id: 118
       kind: "SetVariable"
       x: 15466.0000
       y: 8988.89941
       variable: 1001
       variable_type: 17
-      input_string: "FAIL: seek pose"
+      input_0: "FAIL: seek pose"
     - id: 119
       kind: "Function"
       x: 16966.0000
@@ -804,7 +805,7 @@ script:
       y: 6847.19971
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Speed"
+      input_0: "Speed"
     - id: 121
       kind: "Branch"
       x: 16966.0000
@@ -870,14 +871,14 @@ script:
       y: 9040.29980
       variable: 1007
       variable_type: 17
-      input_string: "PASS: 0.5x"
+      input_0: "PASS: 0.5x"
     - id: 133
       kind: "SetVariable"
       x: 16594.0000
       y: 8878.29980
       variable: 1007
       variable_type: 17
-      input_string: "FAIL: speed"
+      input_0: "FAIL: speed"
     - id: 134
       kind: "GetVariable"
       x: 17620.0000
@@ -929,14 +930,14 @@ script:
       y: 9040.29980
       variable: 1007
       variable_type: 17
-      input_string: "PASS: 2.0x"
+      input_0: "PASS: 2.0x"
     - id: 143
       kind: "SetVariable"
       x: 17722.0000
       y: 8878.29980
       variable: 1007
       variable_type: 17
-      input_string: "FAIL: speed"
+      input_0: "FAIL: speed"
     - id: 144
       kind: "GetVariable"
       x: 5534.00000
@@ -955,7 +956,7 @@ script:
       y: 5737.29980
       function: "ldk_script_string_format"
       signature: 3289390463
-      input_string: "Animation: {0} | Speed: {1}"
+      input_0: "Animation: {0} | Speed: {1}"
     - id: 147
       kind: "Function"
       x: 5616.00000
@@ -1032,7 +1033,7 @@ script:
       y: 1236.00000
       variable: 1001
       variable_type: 17
-      input_string: "PASS: marker received"
+      input_0: "PASS: marker received"
     - id: 161
       kind: "OnEvent"
       x: 22446.0000
@@ -1111,14 +1112,14 @@ script:
       y: 1800.69995
       variable: 1001
       variable_type: 17
-      input_string: "PASS: pause held pose"
+      input_0: "PASS: pause held pose"
     - id: 176
       kind: "SetVariable"
       x: 22638.0000
       y: 1800.69995
       variable: 1001
       variable_type: 17
-      input_string: "FAIL: pause changed pose"
+      input_0: "FAIL: pause changed pose"
     - id: 177
       kind: "OnEvent"
       x: 23886.0000
@@ -1188,7 +1189,7 @@ script:
       y: 1104.00000
       variable: 1001
       variable_type: 17
-      input_string: "FAIL: no marker"
+      input_0: "FAIL: no marker"
     - id: 190
       kind: "UIHorizontal"
       x: 5616.00000
@@ -1206,7 +1207,7 @@ script:
       y: 8129.70020
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Switch skybox"
+      input_0: "Switch skybox"
     - id: 193
       kind: "Branch"
       x: 8506.00000
@@ -1239,7 +1240,7 @@ script:
       y: 8990.29980
       function: "ldk_script_skybox_load"
       signature: 1027983875
-      input_string: "asset/skybox/testbed/day.skybox"
+      input_0: "asset/skybox/testbed/day.skybox"
     - id: 199
       kind: "Function"
       x: 7660.00000
@@ -1256,7 +1257,7 @@ script:
       y: 9583.70020
       variable: 1008
       variable_type: 17
-      input_string: "FAIL: load"
+      input_0: "FAIL: load"
     - id: 202
       kind: "GetVariable"
       x: 7468.00000
@@ -1286,21 +1287,21 @@ script:
       y: 10361.9004
       variable: 1008
       variable_type: 17
-      input_string: "PASS: day"
+      input_0: "PASS: day"
     - id: 207
       kind: "SetVariable"
       x: 7570.00000
       y: 10199.9004
       variable: 1008
       variable_type: 17
-      input_string: "FAIL: camera"
+      input_0: "FAIL: camera"
     - id: 208
       kind: "Function"
       x: 9352.00000
       y: 8990.29980
       function: "ldk_script_skybox_load"
       signature: 1027983875
-      input_string: "asset/skybox/testbed/night.skybox"
+      input_0: "asset/skybox/testbed/night.skybox"
     - id: 209
       kind: "Function"
       x: 9352.00000
@@ -1317,7 +1318,7 @@ script:
       y: 9583.70020
       variable: 1008
       variable_type: 17
-      input_string: "FAIL: load"
+      input_0: "FAIL: load"
     - id: 212
       kind: "GetVariable"
       x: 9160.00000
@@ -1347,14 +1348,14 @@ script:
       y: 10361.9004
       variable: 1008
       variable_type: 17
-      input_string: "PASS: night"
+      input_0: "PASS: night"
     - id: 217
       kind: "SetVariable"
       x: 9262.00000
       y: 10199.9004
       variable: 1008
       variable_type: 17
-      input_string: "FAIL: camera"
+      input_0: "FAIL: camera"
     - id: 218
       kind: "UIHorizontal"
       x: 3642.00000
@@ -1372,7 +1373,7 @@ script:
       y: 8656.00000
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Switch ambient light"
+      input_0: "Switch ambient light"
     - id: 221
       kind: "Branch"
       x: 5122.00000
@@ -1425,14 +1426,14 @@ script:
       y: 10001.7002
       variable: 1009
       variable_type: 17
-      input_string: "PASS: cool"
+      input_0: "PASS: cool"
     - id: 230
       kind: "SetVariable"
       x: 4750.00000
       y: 9839.70020
       variable: 1009
       variable_type: 17
-      input_string: "FAIL: ambient"
+      input_0: "FAIL: ambient"
     - id: 231
       kind: "Function"
       x: 5686.00000
@@ -1459,14 +1460,14 @@ script:
       y: 10001.7002
       variable: 1009
       variable_type: 17
-      input_string: "PASS: warm"
+      input_0: "PASS: warm"
     - id: 235
       kind: "SetVariable"
       x: 5878.00000
       y: 9839.70020
       variable: 1009
       variable_type: 17
-      input_string: "FAIL: ambient"
+      input_0: "FAIL: ambient"
     - id: 236
       kind: "UIHorizontal"
       x: 2232.00000
@@ -1484,7 +1485,7 @@ script:
       y: 8886.20020
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Enable / disable control"
+      input_0: "Enable / disable control"
     - id: 239
       kind: "Branch"
       x: 2866.00000
@@ -1533,21 +1534,21 @@ script:
       y: 9923.90039
       variable: 1010
       variable_type: 17
-      input_string: "READY: WASD"
+      input_0: "READY: WASD"
     - id: 248
       kind: "SetVariable"
       x: 2494.00000
       y: 10085.9004
       variable: 1011
       variable_type: 17
-      input_string: "READY: RMB"
+      input_0: "READY: RMB"
     - id: 249
       kind: "SetVariable"
       x: 3058.00000
       y: 9923.90039
       variable: 1010
       variable_type: 17
-      input_string: "DISABLED"
+      input_0: "DISABLED"
     - id: 250
       kind: "UIHorizontal"
       x: 1386.00000
@@ -1565,7 +1566,7 @@ script:
       y: 9163.29980
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Reset controlled object"
+      input_0: "Reset controlled object"
     - id: 253
       kind: "Branch"
       x: 1226.00000
@@ -1621,21 +1622,21 @@ script:
       y: 10177.2998
       variable: 1010
       variable_type: 17
-      input_string: "READY: WASD"
+      input_0: "READY: WASD"
     - id: 262
       kind: "SetVariable"
       x: 1226.00000
       y: 10339.2998
       variable: 1011
       variable_type: 17
-      input_string: "READY: RMB"
+      input_0: "READY: RMB"
     - id: 263
       kind: "Function"
       x: 662.000000
       y: 8748.70020
       function: "ldk_script_ui_label"
       signature: 1849680992
-      input_string: "Click the 3D view, then WASD / right mouse drag."
+      input_0: "Click the 3D view, then WASD / right mouse drag."
     - id: 264
       kind: "OnEvent"
       x: 28304.0000
@@ -1672,7 +1673,7 @@ script:
       y: 1832.92505
       function: "ldk_script_key_is_pressed"
       signature: 3631722894
-      input_string: "LDK_KEYCODE_W"
+      input_0: "LDK_KEYCODE_W"
     - id: 271
       kind: "Branch"
       x: 25548.5000
@@ -1699,7 +1700,7 @@ script:
       y: 2745.69995
       variable: 1010
       variable_type: 17
-      input_string: "FAIL: get position"
+      input_0: "FAIL: get position"
     - id: 276
       kind: "Multiply"
       x: 25283.0000
@@ -1777,21 +1778,21 @@ script:
       y: 4005.39990
       variable: 1010
       variable_type: 17
-      input_string: "PASS: W"
+      input_0: "PASS: W"
     - id: 288
       kind: "SetVariable"
       x: 25386.0000
       y: 4005.39990
       variable: 1010
       variable_type: 17
-      input_string: "FAIL: move"
+      input_0: "FAIL: move"
     - id: 289
       kind: "Function"
       x: 27385.5000
       y: 1832.92505
       function: "ldk_script_key_is_pressed"
       signature: 3631722894
-      input_string: "LDK_KEYCODE_S"
+      input_0: "LDK_KEYCODE_S"
     - id: 290
       kind: "Branch"
       x: 27385.5000
@@ -1818,7 +1819,7 @@ script:
       y: 2745.69995
       variable: 1010
       variable_type: 17
-      input_string: "FAIL: get position"
+      input_0: "FAIL: get position"
     - id: 295
       kind: "Multiply"
       x: 27120.0000
@@ -1896,21 +1897,21 @@ script:
       y: 4005.39990
       variable: 1010
       variable_type: 17
-      input_string: "PASS: S"
+      input_0: "PASS: S"
     - id: 307
       kind: "SetVariable"
       x: 27223.0000
       y: 4005.39990
       variable: 1010
       variable_type: 17
-      input_string: "FAIL: move"
+      input_0: "FAIL: move"
     - id: 308
       kind: "Function"
       x: 29222.5000
       y: 1832.92505
       function: "ldk_script_key_is_pressed"
       signature: 3631722894
-      input_string: "LDK_KEYCODE_A"
+      input_0: "LDK_KEYCODE_A"
     - id: 309
       kind: "Branch"
       x: 29222.5000
@@ -1937,7 +1938,7 @@ script:
       y: 2745.69995
       variable: 1010
       variable_type: 17
-      input_string: "FAIL: get position"
+      input_0: "FAIL: get position"
     - id: 314
       kind: "Multiply"
       x: 28957.0000
@@ -2015,21 +2016,21 @@ script:
       y: 4005.39990
       variable: 1010
       variable_type: 17
-      input_string: "PASS: A"
+      input_0: "PASS: A"
     - id: 326
       kind: "SetVariable"
       x: 29060.0000
       y: 4005.39990
       variable: 1010
       variable_type: 17
-      input_string: "FAIL: move"
+      input_0: "FAIL: move"
     - id: 327
       kind: "Function"
       x: 31059.5000
       y: 1832.92505
       function: "ldk_script_key_is_pressed"
       signature: 3631722894
-      input_string: "LDK_KEYCODE_D"
+      input_0: "LDK_KEYCODE_D"
     - id: 328
       kind: "Branch"
       x: 31059.5000
@@ -2056,7 +2057,7 @@ script:
       y: 2745.69995
       variable: 1010
       variable_type: 17
-      input_string: "FAIL: get position"
+      input_0: "FAIL: get position"
     - id: 333
       kind: "Multiply"
       x: 30794.0000
@@ -2134,14 +2135,14 @@ script:
       y: 4005.39990
       variable: 1010
       variable_type: 17
-      input_string: "PASS: D"
+      input_0: "PASS: D"
     - id: 345
       kind: "SetVariable"
       x: 30897.0000
       y: 4005.39990
       variable: 1010
       variable_type: 17
-      input_string: "FAIL: move"
+      input_0: "FAIL: move"
     - id: 346
       kind: "OnEvent"
       x: 32590.0000
@@ -2178,7 +2179,7 @@ script:
       y: 700.000000
       function: "ldk_script_mouse_is_pressed"
       signature: 2469854847
-      input_string: "LDK_MOUSE_BUTTON_RIGHT"
+      input_0: "LDK_MOUSE_BUTTON_RIGHT"
     - id: 353
       kind: "Branch"
       x: 32590.0000
@@ -2266,14 +2267,14 @@ script:
       y: 2831.69995
       variable: 1011
       variable_type: 17
-      input_string: "PASS: mouse"
+      input_0: "PASS: mouse"
     - id: 369
       kind: "SetVariable"
       x: 32782.0000
       y: 2831.69995
       variable: 1011
       variable_type: 17
-      input_string: "FAIL: rotation"
+      input_0: "FAIL: rotation"
     - id: 2469
       kind: "Sequence"
       x: 19222.0000
