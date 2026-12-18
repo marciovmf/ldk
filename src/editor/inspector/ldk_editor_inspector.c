@@ -783,7 +783,7 @@ static void s_editor_inspector_flags_state_sync(LDKEntity entity, u16 value)
 /* Shared 16-bit selector for tags and camera layers. Draft changes are
  * committed only by OK; Cancel is non-destructive. */
 static bool s_editor_inspector_mask_selector(LDKEditorContext *editor,
-    LDKEditorInspectorFlagsState *state, bool layers)
+    LDKEditorInspectorFlagsState *state, bool layers, bool popup)
 {
   LDKUIContext *ui = &editor->ui;
   for (u32 row = 0; row < 8; row++)
@@ -801,7 +801,7 @@ static bool s_editor_inspector_mask_selector(LDKEditorContext *editor,
                  : ldki_editor_tag_name_get(editor, bit));
 
       ldk_ui_push_id_u32(ui, bit);
-      ldk_ui_set_next_width(ui, ldk_ui_fill());
+      ldk_ui_set_next_width(ui, popup ? ldk_ui_px(170.0f) : ldk_ui_fill());
       if (s_editor_inspector_flag_button(ui, label,
               (state->draft_value & mask) != 0))
       {
@@ -829,13 +829,23 @@ static bool s_editor_inspector_mask_selector(LDKEditorContext *editor,
   return ok && !cancel;
 }
 
+bool ldki_editor_layer_mask_selector(LDKEditorContext *editor,
+    u16 *draft, bool *open)
+{
+  LDKEditorInspectorFlagsState state = {.draft_value = *draft, .selector_open = true};
+  bool commit = s_editor_inspector_mask_selector(editor, &state, true, true);
+  *draft = state.draft_value;
+  *open = state.selector_open;
+  return commit;
+}
+
 static void s_editor_inspector_flags_selector(
     LDKEditorContext *editor, LDKECS *ecs, LDKEntity entity)
 {
   LDKUIContext *ui = &editor->ui;
   ldk_ui_push_id_cstr(ui, "entity_flags_selector");
   if (s_editor_inspector_mask_selector(editor,
-          &s_editor_inspector_flags_state, false) &&
+          &s_editor_inspector_flags_state, false, false) &&
       ldk_entity_flags_get(&ecs->entity, entity) !=
           s_editor_inspector_flags_state.draft_value)
   {
@@ -882,7 +892,7 @@ bool ldki_editor_inspector_layer_mask_draw(LDKEditorContext *editor,
 
   bool changed = false;
   if (state->selector_open &&
-      s_editor_inspector_mask_selector(editor, state, true))
+      s_editor_inspector_mask_selector(editor, state, true, false))
   {
     *out_value = state->draft_value;
     changed = *out_value != current;

@@ -16,6 +16,7 @@ static const LDKMetaTypeInfo s_type_info[] = {
     {"Vec4", "LDK_FIELD_VEC4", "LDK_FIELD_WIDGET_VEC4", "vec4"},
     {"Quat", "LDK_FIELD_QUAT", "LDK_FIELD_WIDGET_QUAT", "quat"},
     {"Mat4", "LDK_FIELD_MAT4", "LDK_FIELD_WIDGET_MAT4", "mat4"},
+    {"LDKScriptEntityArray", "LDK_TYPE_COLLECTION_OF(LDK_FIELD_ENTITY)", NULL, "uint64"},
     {"LDKEntity", "LDK_FIELD_ENTITY", "LDK_FIELD_WIDGET_ENTITY", "entity"},
     {"LDKAssetMesh", "LDK_FIELD_ASSET_MESH", "LDK_FIELD_WIDGET_ASSET_MESH", "mesh"},
     {"LDKAssetFont", "LDK_FIELD_ASSET_FONT", "LDK_FIELD_WIDGET_ASSET_FONT", "font"},

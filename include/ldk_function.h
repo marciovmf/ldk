@@ -16,7 +16,7 @@ extern "C" {
 #endif
 
 #define LDK_FUNCTION_PARAMETER_CAPACITY 16u
-#define LDK_FUNCTION_OUTPUT_CAPACITY 4u /* return (even void) + up to three out parameters */
+#define LDK_FUNCTION_OUTPUT_CAPACITY 5u /* return (even void) + up to four out parameters */
 #define LDK_FUNCTION_ARRAY_CAPACITY 8u
 #define LDK_FUNCTION_NAME_CAPACITY 128u
 #define LDK_FUNCTION_STRING_CAPACITY (LDK_ASSET_PATH_MAX_LENGTH + 1u)

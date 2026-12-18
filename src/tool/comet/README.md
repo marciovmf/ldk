@@ -152,7 +152,7 @@ explicit adapters. Functions have at most 16 reflected input arguments. Options:
   for example `string=a string=b`. Each name must refer to a distinct string
   input. The function must not retain these pointers.
 - `out`: explicitly declares that trailing mutable pointer parameters are
-  single-value outputs (up to three). They must not be retained by the native
+  single-value outputs (up to four). They must not be retained by the native
   function. For example, `//@function pure out` on `mat4_decompose` produces
   three output pins. Return slot 0 is reserved for the C return type, including
   `void`; output parameters occupy subsequent slots. The invocation initializes

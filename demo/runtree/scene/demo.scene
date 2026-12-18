@@ -111,7 +111,7 @@ scene:
             ssao_intensity: 1.99246693
             ssao_bias: 0.0364735387
             ssao_half_resolution: false
-        - type: 2190886186 # LDKSpringArmComponent
+        - type: 4294967275 # LDKSpringArmComponent
           fields:
             target: 48
             pivot_offset: 0.00000000, 0.00000000, 0.00000000
@@ -899,7 +899,7 @@ scene:
             casts_shadows: true
             billboard: false
             material_asset: "guid:a145aa9c5cfe4b97a685f413a27bac49"
-        - type: 708199962 # LDKCollider
+        - type: 4294967274 # LDKCollider
           fields:
             shape: 5
             center: 0.00000000, 0.00000000, 0.00000000
@@ -1028,8 +1028,8 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: -11.1808853, 0.945107818, 10.2331190
-            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_position: -11.1808853, 1.60000002, 10.2331190
+            local_scale: 0.800000012, 1.75000000, 0.800000012
             local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
         - type: 4294967292 # LDKMeshSource
           fields:
@@ -1042,5 +1042,14 @@ scene:
             material_specular: 0
             material_shininess: 32
             material_emission: 0
+        - type: 4294967274 # LDKCollider
+          fields:
+            shape: 3
+            center: 0.00000000, 0.00000000, 0.00000000
+            half_extents: 0.500000000, 0.500000000, 0.500000000
+            radius: 0.500000060
+            height: 2.00000024
+            mesh_asset: -1
+            mesh_index: 0
   systems:
     - id: "0xa9fcee9329a569ce"

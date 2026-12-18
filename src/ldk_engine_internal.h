@@ -15,6 +15,7 @@ bool ldki_engine_game_stop_requested(void);
 void ldki_input_actions_update(float delta_time, bool enabled, bool edges,
     Vec2 mouse_delta, float mouse_wheel);
 void ldki_input_actions_clear(void);
+Vec2 ldki_input_game_view_size(void);
 void ldki_script_current_scene_update(float delta_time);
 bool ldki_script_current_scene_has_ui(void);
 void ldki_script_current_scene_ui(LDKUIContext *ui, float delta_time);

@@ -685,6 +685,20 @@ static void s_game_mouse_capture_update(LDKRoot *e, Vec2 *mouse_delta)
   }
 }
 
+Vec2 ldki_input_game_view_size(void)
+{
+  if (!g_engine_initialized) return (Vec2){0};
+#ifdef LDK_EDITOR
+  const LDKInputGameView *view = &g_input_game_view;
+  if (!view->valid || view->width <= 0 || view->height <= 0) return (Vec2){0};
+  return (Vec2){(float)view->game_width, (float)view->game_height};
+#else
+  if (!g_engine.window) return (Vec2){0};
+  LDKSize size = ldk_os_window_client_area_size_get(g_engine.window);
+  return (Vec2){(float)size.w, (float)size.h};
+#endif
+}
+
 void ldk_input_mouse_state_get(LDKMouseState *out_state)
 {
   X_ASSERT(out_state != NULL);

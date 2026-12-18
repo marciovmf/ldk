@@ -1,5 +1,6 @@
 #include "ldk_editor_schematics.h"
 #include "../ldk_editor_value.h"
+#include "../inspector/ldk_editor_inspector.h"
 #include "ldk_editor_schematics_presentation.h"
 #include "../ldk_editor_ui.h"
 #include "../ldk_editor_hierarchy_viewer.h"
@@ -90,6 +91,7 @@ typedef struct LDKEditorSchematics
   LDKUIGraphState view;
   LDKEditorContext *editor;
   bool readonly;
+  u16 layer_draft;
   bool horizontal_execution; /* Default presentation for newly added nodes. */
   LDKEditorSchematicsValueInput value_input;
   LDKEditorSchematicsQuickAdd quick_add;
@@ -1001,7 +1003,13 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
         node->width = 280.0f + width;
     }
     if (meta->return_type != LDK_FIELD_VOID)
-      s_editor_schematics_function_pin(graph, i, LDK_SCRIPT_PIN_FUNCTION_RESULT, "Result", meta->return_type, true);
+    {
+      const char *label = "Result";
+      if (meta->category && !strcmp(meta->category, "Spatial") &&
+          !strncmp(meta->name, "ldk_script_", 11))
+        label = meta->return_type == LDK_FIELD_BOOL ? "Hit" : "Entities";
+      s_editor_schematics_function_pin(graph, i, LDK_SCRIPT_PIN_FUNCTION_RESULT, label, meta->return_type, true);
+    }
     for (u32 p = 0; p < meta->output_count; ++p)
       s_editor_schematics_function_pin(graph, i, LDK_SCRIPT_PIN_FUNCTION_RESULT + p + 1u,
           meta->outputs[p].name, meta->outputs[p].type, true);
@@ -1581,6 +1589,39 @@ static bool s_editor_schematics_entity_field(LDKEditorContext *editor,
   return false;
 }
 
+static bool s_editor_schematics_layer_pin(LDKEditorSchematics *graph,
+    char *buffer, u32 capacity, LDKUIId id, LDKUIRect rect, bool readonly)
+{
+  LDKUIContext *ui = &graph->editor->ui;
+  LDKFunctionValue value;
+  bool valid = ldk_script_literal_parse(LDK_FIELD_U32, buffer, &value) &&
+      value.uint32 <= UINT16_MAX;
+  u16 mask = valid ? (u16)value.uint32 : 0;
+  char bits[16];
+  snprintf(bits, sizeof(bits), "0x%04X", (unsigned)mask);
+  const char *label = !valid ? "Invalid Mask" : mask == LDK_LAYER_MASK_ALL ?
+      "All Layers" : mask ? bits : "None";
+  bool clicked = ldk_ui_widget_button(ui, id, label, rect);
+  LDKUIId popup = id ^ 0x4C415952u;
+  if (!popup) popup = 1u;
+  if (readonly) { ldk_ui_close_popup(ui, popup); return false; }
+  if (clicked)
+  {
+    graph->layer_draft = mask;
+    ldk_ui_open_popup_at(ui, popup, (LDKUIPoint){rect.x, rect.y + rect.h});
+  }
+  if (!ldk_ui_begin_popup(ui, popup)) return false;
+  bool open = true;
+  bool changed = ldki_editor_layer_mask_selector(graph->editor,
+      &graph->layer_draft, &open) && (!valid || graph->layer_draft != mask);
+  if (changed) snprintf(buffer, capacity, "%u", (unsigned)graph->layer_draft);
+  if (!open) ldk_ui_close_current_popup(ui);
+  ldk_ui_end_popup(ui);
+  ui->last_rect = ui->last_bounding_rect = rect;
+  ui->last_id = id;
+  return changed;
+}
+
 static bool s_editor_schematics_asset_pin(LDKEditorContext *editor, LDKTypeRef type,
     char *buffer, u32 capacity, LDKUIId id, LDKUIRect rect, bool readonly)
 {
@@ -1685,6 +1726,13 @@ static void s_editor_schematics_pin_widget(LDKUIContext *ui, LDKUIId id,
       type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT)) ? LDK_FUNCTION_STRING_CAPACITY : LDK_SCRIPT_LITERAL_CAPACITY;
   const LDKFunctionMeta *meta = ldk_script_node_function(node);
   bool readonly = graph->readonly || graph->view.interaction != LDK_UI_GRAPH_IDLE;
+  if (type == LDK_FIELD_U32 && ldk_script_function_input_default(meta, p) &&
+      !strcmp(meta->parameters[p].name, "layer_mask"))
+  {
+    if (s_editor_schematics_layer_pin(graph, buffer, capacity, id, rect, readonly))
+      graph->dirty = true;
+    return;
+  }
   if (type == LDK_FIELD_ENTITY)
   {
     if (s_editor_schematics_entity_field(graph->editor, buffer, capacity, id, rect, readonly)) graph->dirty = true;
@@ -1908,6 +1956,18 @@ static bool s_editor_schematics_spawn(LDKEditorSchematics *graph,
           (40.0f + offset - graph->view.pan.y) / z});
 }
 
+static void s_editor_schematics_function_defaults(LDKScriptNode *node,
+    const LDKFunctionMeta *meta)
+{
+  if (!meta) return;
+  for (u32 p = 0; p < meta->parameter_count; ++p)
+  {
+    const char *value = ldk_script_function_input_default(meta, p);
+    if (value && !node->literals[p][0])
+      snprintf(node->literals[p], sizeof(node->literals[p]), "%s", value);
+  }
+}
+
 static void s_editor_schematics_spawn_function(LDKEditorSchematics *graph,
     const LDKFunctionMeta *meta)
 {
@@ -1915,6 +1975,7 @@ static void s_editor_schematics_spawn_function(LDKEditorSchematics *graph,
   LDKScriptNode *definition = &graph->definitions[graph->node_count - 1u];
   snprintf(definition->function, sizeof(definition->function), "%s", meta->name);
   definition->signature = meta->signature;
+  s_editor_schematics_function_defaults(definition, meta);
 }
 
 /* The UI owns presentation only; the serialized graph is independent of UI. */
@@ -2055,6 +2116,8 @@ static bool s_editor_schematics_import(LDKEditorSchematics *graph,
     graph->nodes[i].id = n->id;
     graph->nodes[i].group_id = n->editor_group;
     graph->definitions[i] = *n;
+    if (n->kind == LDK_SCRIPT_NODE_FUNCTION)
+      s_editor_schematics_function_defaults(&graph->definitions[i], ldk_script_node_function(n));
     if (n->id > max_id) max_id = n->id;
     if (n->kind == LDK_SCRIPT_NODE_FLOAT)
       snprintf(graph->values[i], sizeof(graph->values[i]), "%.9g", (double)n->value);

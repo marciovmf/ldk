@@ -378,6 +378,113 @@ static int test_scene_mesh_shapes(void)
   return 0;
 }
 
+static bool s_stop_after_first(LDKEntity entity, void *user)
+{
+  *(LDKEntity *)user = entity;
+  return false;
+}
+
+static int test_spatial_overlaps(void)
+{
+  s_setup();
+  TestOwner *first = s_add(0, mat4_identity(), 0);
+  TestOwner *second = s_add(1, mat4_translate((Vec3){1, 0, 0}), 15);
+  second->collider.shape = LDK_COLLIDER_SHAPE_OBB;
+  LDKEntity none = x_handle_null(), found = none;
+  Vec3 center = {0};
+  ASSERT_EQ(ldk_spatial_overlap_sphere(center, 0.6f, UINT16_MAX, none,
+      NULL, NULL), 2u);
+  ASSERT_EQ(ldk_spatial_overlap_sphere(center, 0.6f, UINT16_MAX, none,
+      s_stop_after_first, &found), 1u);
+  ASSERT_EQ(found.index, first->entity.index);
+  ASSERT_EQ(ldk_spatial_overlap_sphere(center, 0.4f, 0x8000, none,
+      NULL, NULL), 0u);
+  ASSERT_EQ(ldk_spatial_overlap_sphere(center, 0.5f, 0x8000, none,
+      NULL, NULL), 1u);
+  ASSERT_EQ(ldk_spatial_overlap_sphere(center, 1, 0, none, NULL, NULL), 0u);
+  ASSERT_EQ(ldk_spatial_overlap_box(center, (Vec3){1, 1, 1}, quat_id(),
+      UINT16_MAX, first->entity, NULL, NULL), 1u);
+  ASSERT_EQ(ldk_spatial_overlap_capsule(center, (Vec3){0, 1, 0}, 0.1f,
+      UINT16_MAX, none, NULL, NULL), 1u);
+  second->enabled = false;
+  ASSERT_EQ(ldk_spatial_overlap_sphere(center, 5, UINT16_MAX, none,
+      NULL, NULL), 1u);
+  ASSERT_EQ(ldk_spatial_overlap_box(center, (Vec3){-1, 1, 1}, quat_id(),
+      UINT16_MAX, none, NULL, NULL), 0u);
+  return 0;
+}
+
+static int test_spatial_casts(void)
+{
+  s_setup();
+  TestOwner *object = s_add(0, mat4_translate((Vec3){0, 0, 5}), 0);
+  LDKEntity none = x_handle_null();
+  Vec3 origin = {0}, forward = {0, 0, 3};
+  LDKSpatialRaycastHit hit = {0};
+  for (u32 i = 0; i <= LDK_COLLIDER_SHAPE_FROM_MESH_SOURCE; ++i)
+  {
+    object->collider.shape = (LDKColliderShape)i;
+    object->collider.mesh_asset = s_mesh_asset;
+    float expected = i >= LDK_COLLIDER_SHAPE_MESH_FILE ? 4.5f : 4.0f;
+    ASSERT_TRUE(ldk_spatial_sphere_cast(origin, 0.5f, forward, 10, 1, none, &hit));
+    ASSERT_TRUE(s_near(hit.hit.distance, expected));
+    ASSERT_TRUE(s_near(hit.hit.position.z, expected + 0.5f));
+    ASSERT_TRUE(hit.hit.normal.z < -0.99f);
+    ASSERT_EQ(hit.hit.triangle_index,
+        i >= LDK_COLLIDER_SHAPE_MESH_FILE ? 0u : UINT32_MAX);
+    ASSERT_TRUE(ldk_spatial_box_cast(origin, (Vec3){0.5f, 0.5f, 0.5f},
+        quat_id(), forward, 10, 1, none, &hit));
+    ASSERT_TRUE(s_near(hit.hit.distance, expected));
+    ASSERT_TRUE(ldk_spatial_capsule_cast((Vec3){0, -0.25f, 0},
+        (Vec3){0, 0.25f, 0}, 0.5f, forward, 10, 1, none, &hit));
+    ASSERT_TRUE(s_near(hit.hit.distance, expected));
+    ASSERT_FALSE(ldk_spatial_sphere_cast(origin, 0.5f, forward,
+        expected - 0.01f, 1, none, &hit));
+    ASSERT_FALSE(ldk_spatial_sphere_cast((Vec3){3, 0, 0}, 0.5f, forward,
+        10, 1, none, &hit));
+    ASSERT_EQ(ldk_spatial_overlap_sphere((Vec3){0, 0, 5}, 0.25f,
+        1, none, NULL, NULL), 1u);
+  }
+  object->collider.shape = LDK_COLLIDER_SHAPE_SPHERE;
+  ASSERT_TRUE(ldk_spatial_sphere_cast((Vec3){0, 0, 5}, 1, forward, 0, 1, none, &hit));
+  ASSERT_TRUE(s_near(hit.hit.distance, 0));
+  ASSERT_FALSE(ldk_spatial_sphere_cast(origin, 1, origin, 10, 1, none, NULL));
+  ASSERT_FALSE(ldk_spatial_sphere_cast(origin, 1, forward, 10, 1, object->entity, NULL));
+  ASSERT_TRUE(ldk_spatial_sphere_cast((Vec3){0.6f, 0, 0}, 0.5f, forward,
+      10, 1, none, &hit));
+  ASSERT_TRUE(s_near(hit.hit.distance, 4.2f));
+  return 0;
+}
+
+static int test_spatial_cast_precision(void)
+{
+  s_setup();
+  TestOwner *object = s_add(0, mat4_identity(), 0);
+  LDKSpatialRaycastHit hit;
+  Vec3 origin = {0}, forward = {0, 0, 1};
+  LDKEntity none = x_handle_null();
+  for (u32 i = 0; i < 32; ++i)
+  {
+    float x = 0.03f * (float)i;
+    object->world = mat4_translate((Vec3){x, 0, 900});
+    ASSERT_TRUE(ldk_spatial_sphere_cast(origin, 0.5f, forward, 1000, 1, none, &hit));
+    ASSERT_TRUE(s_near(hit.hit.distance, 900 - sqrtf(1 - x * x)));
+  }
+
+  object->world = mat4_translate((Vec3){0, 0, 6});
+  object->collider.shape = LDK_COLLIDER_SHAPE_OBB;
+  object->collider.half_extents = (Vec3){1, 1, 0.001f};
+  Quat rotation = quat_axis_angle((Vec3){0, 1, 0}, STDXM_PI * 0.5f);
+  Vec3 half = {1, 0.5f, 0.25f};
+  ASSERT_TRUE(ldk_spatial_box_cast(origin, half, rotation, forward, 1000, 1, none, &hit));
+  ASSERT_TRUE(s_near(hit.hit.distance, 4.999f));
+  ASSERT_EQ(ldk_spatial_overlap_box((Vec3){0, 0, 5.2f}, half, rotation,
+      1, none, NULL, NULL), 1u);
+  ASSERT_EQ(ldk_spatial_overlap_box((Vec3){0, 0, 5.2f}, half, quat_id(),
+      1, none, NULL, NULL), 0u);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
@@ -388,6 +495,9 @@ int main(void)
       X_TEST(test_scene_filters),
       X_TEST(test_scene_shapes_and_local_center),
       X_TEST(test_scene_mesh_shapes),
+      X_TEST(test_spatial_overlaps),
+      X_TEST(test_spatial_casts),
+      X_TEST(test_spatial_cast_precision),
   };
   int result = x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
   if (s_owners)

@@ -106,7 +106,7 @@ typedef struct LDKMetaEnum
 } LDKMetaEnum;
 
 #define LDK_META_FUNCTION_PARAMETER_CAPACITY 16u
-#define LDK_META_FUNCTION_OUTPUT_CAPACITY 3u
+#define LDK_META_FUNCTION_OUTPUT_CAPACITY 4u
 
 typedef struct LDKMetaFunctionParameter
 {

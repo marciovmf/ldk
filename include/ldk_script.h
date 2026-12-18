@@ -265,6 +265,8 @@ LDK_API LDKTypeRef ldk_script_collection_element_type_get(u32 index);
 LDK_API u32 ldk_script_variable_type_count(void);
 LDK_API LDKTypeRef ldk_script_variable_type_get(u32 index);
 /** Default text for editable value types; NULL for types without a literal codec. */
+/* NULL inherits the type default. An empty string allows a null reference. */
+LDK_API const char *ldk_script_function_input_default(const LDKFunctionMeta *meta, u32 index);
 LDK_API const char *ldk_script_literal_default(LDKTypeRef type);
 /** Parse a value literal, or a string, without exposing pointers. */
 LDK_API bool ldk_script_literal_parse(LDKTypeRef type, const char *text, LDKFunctionValue *out);
@@ -816,6 +818,47 @@ LDK_API LDKEntity ldk_script_raycast_scene_meshes(Vec3 origin, Vec3 direction,
 //@function category=Raycast out
 LDK_API bool ldk_script_screen_ray(LDKEntity camera, Vec2 screen_position,
     Vec2 viewport_size, Vec3 *origin, Vec3 *direction);
+
+/* Spatial queries against enabled colliders. Screen and mouse coordinates
+ * use game-view pixels. Overlap returns a script-owned entity array, reused
+ * on the next execution of the same node. Copy it for a persistent snapshot.
+ * A zero token indicates failure. A valid empty array means no overlap. */
+typedef u64 LDKScriptEntityArray;
+
+//@function category=Spatial out
+LDK_API bool ldk_script_raycast(Vec3 origin, Vec3 direction, float max_distance,
+    u32 layer_mask, LDKEntity ignore_entity, LDKEntity *entity,
+    Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Spatial out
+LDK_API bool ldk_script_screen_raycast(LDKEntity camera, Vec2 screen_position,
+    float max_distance, u32 layer_mask, LDKEntity ignore_entity,
+    LDKEntity *entity, Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Spatial out
+LDK_API bool ldk_script_mouse_raycast(LDKEntity camera, float max_distance,
+    u32 layer_mask, LDKEntity ignore_entity, LDKEntity *entity,
+    Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Spatial out
+LDK_API bool ldk_script_sphere_cast(Vec3 center, float radius, Vec3 direction,
+    float max_distance, u32 layer_mask, LDKEntity ignore_entity,
+    LDKEntity *entity, Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Spatial out
+LDK_API bool ldk_script_box_cast(Vec3 center, Vec3 half_extents, Quat rotation,
+    Vec3 direction, float max_distance, u32 layer_mask,
+    LDKEntity ignore_entity, LDKEntity *entity, Vec3 *position, Vec3 *normal,
+    float *distance);
+//@function category=Spatial out
+LDK_API bool ldk_script_capsule_cast(Vec3 a, Vec3 b, float radius, Vec3 direction,
+    float max_distance, u32 layer_mask, LDKEntity ignore_entity,
+    LDKEntity *entity, Vec3 *position, Vec3 *normal, float *distance);
+//@function category=Spatial out
+LDK_API LDKScriptEntityArray ldk_script_overlap_sphere(Vec3 center, float radius,
+    u32 layer_mask, LDKEntity ignore_entity, u32 *count);
+//@function category=Spatial out
+LDK_API LDKScriptEntityArray ldk_script_overlap_box(Vec3 center, Vec3 half_extents,
+    Quat rotation, u32 layer_mask, LDKEntity ignore_entity, u32 *count);
+//@function category=Spatial out
+LDK_API LDKScriptEntityArray ldk_script_overlap_capsule(Vec3 a, Vec3 b, float radius,
+    u32 layer_mask, LDKEntity ignore_entity, u32 *count);
 
 /* RHI diagnostics use the last completed renderer frame, not the current pass. */
 //@function category=RHI

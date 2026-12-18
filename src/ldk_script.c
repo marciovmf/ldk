@@ -8,6 +8,7 @@
 #include <component/ldk_line.h>
 #include <component/ldk_trail.h>
 #include <ldk_raycast.h>
+#include <ldk_spatial_query.h>
 #include <component/ldk_mesh_source.h>
 #include <component/ldk_instanced_mesh_source.h>
 #include <ldk_mesh_asset.h>
@@ -2138,6 +2139,21 @@ static void s_prepared_clear(LDKPreparedScript *prepared)
 }
 
 
+const char *ldk_script_function_input_default(const LDKFunctionMeta *meta, u32 index)
+{
+  if (!meta || index >= meta->parameter_count || !meta->category ||
+      strcmp(meta->category, "Spatial") || strncmp(meta->name, "ldk_script_", 11))
+    return NULL;
+  const char *name = meta->parameters[index].name;
+  if (!strcmp(name, "ignore_entity")) return "";
+  if (!strcmp(name, "layer_mask")) return "65535";
+  if (!strcmp(name, "max_distance")) return "1000";
+  if (!strcmp(name, "radius")) return "0.5";
+  if (!strcmp(name, "half_extents")) return "0.5, 0.5, 0.5";
+  if (!strcmp(name, "direction")) return "0, 0, -1";
+  return NULL;
+}
+
 static bool s_prepare_literals(const LDKScript *script,
     LDKPreparedScript *prepared)
 {
@@ -2162,8 +2178,10 @@ static bool s_prepare_literals(const LDKScript *script,
       if ((type == LDK_FIELD_MAT2 || type == LDK_FIELD_MAT3 || type == LDK_FIELD_MAT4 ||
           type == LDK_FIELD_QUATDUAL) && !node->literals[p][0] &&
           !ldk_script_node_pin_expanded(node, pin)) continue;
+      const char *fallback = callable ?
+          ldk_script_function_input_default(resolved->meta, p) : NULL;
       /* Preserve the error for an unconnected reference without a selection. */
-      if (!ldk_script_literal_default(type) &&
+      if (!fallback && !ldk_script_literal_default(type) &&
           !(s_reference_type(type) && node->literals[p][0])) continue;
       resolved->literal_mask |= 1u << p;
       const char *literal = type == LDK_FIELD_STRING &&
@@ -2172,6 +2190,7 @@ static bool s_prepare_literals(const LDKScript *script,
           type == LDK_TYPE_ARRAY_OF(LDK_FIELD_QUAT) ? node->quat_array :
           node->literals[p];
       LDKFunctionValue value;
+      if (fallback && !literal[0]) literal = fallback;
       /* As before, report an invalid literal only if its input is read. */
       if (!(s_reference_type(type) ? s_reference_runtime_initial(type, literal, &value) :
           ldk_script_literal_parse(type, literal, &value))) continue;
@@ -2390,6 +2409,7 @@ typedef struct LDKScriptRandomGenerator
 typedef struct LDKScriptCollection
 {
   struct LDKScriptCollection *next;
+  u32 query_node;
   u64 id;
   LDKTypeRef type;
   XArray *values;
@@ -2414,6 +2434,7 @@ struct LDKScriptInstance
   LDKScriptTimer *timers;
   u32 timer_count;
   LDKScriptCollection *collections;
+  u32 active_node;
   size_t collection_snapshot_bytes;
   LDKScriptRandomGenerator *random_generators;
   LDKScriptAudioVoice *voices;
@@ -2564,7 +2585,11 @@ static bool s_invoke(LDKScriptExecution *execution, const LDKScriptNode *node,
     return s_node_error(execution, node, "UI widget requires an active window or layout");
   if (ui_call && !s_ui_node_push(s_script_ui, node->id))
     return s_node_error(execution, node, "cannot allocate UI ID scope");
+  LDKScriptInstance *owner = s_procedural_owner;
+  u32 previous_node = owner ? owner->active_node : 0;
+  if (owner) owner->active_node = node->id;
   bool invoked = ldki_script_callable_invoke(meta, args, results);
+  if (owner) owner->active_node = previous_node;
   if (ui_call) s_ui_node_pop(s_script_ui);
   if (!invoked) return s_node_error(execution, node, "native invocation failed");
   memcpy(out, results, (meta->output_count + 1u) * sizeof(*out));
@@ -6299,6 +6324,155 @@ bool ldk_script_screen_ray(LDKEntity camera, Vec2 screen_position, Vec2 viewport
     Vec3 *origin, Vec3 *direction)
 {
   return ldk_camera_screen_to_ray(camera, screen_position, viewport_size, origin, direction);
+}
+
+static bool s_spatial_result(bool found, const LDKSpatialRaycastHit *hit,
+    LDKEntity *entity, Vec3 *position, Vec3 *normal, float *distance)
+{
+  if (entity) *entity = found ? hit->entity : x_handle_null();
+  if (position) *position = found ? hit->hit.position : (Vec3){0};
+  if (normal) *normal = found ? hit->hit.normal : (Vec3){0};
+  if (distance) *distance = found ? hit->hit.distance : 0.0f;
+  return found;
+}
+
+bool ldk_script_raycast(Vec3 origin, Vec3 direction, float max_distance,
+    u32 layer_mask, LDKEntity ignore_entity, LDKEntity *entity,
+    Vec3 *position, Vec3 *normal, float *distance)
+{
+  LDKSpatialRaycastHit hit;
+  bool found = layer_mask <= UINT16_MAX &&
+      ldk_spatial_raycast((LDKRay){origin, direction},
+          max_distance, (u16)layer_mask, ignore_entity, &hit);
+  return s_spatial_result(found, &hit, entity, position, normal, distance);
+}
+
+bool ldk_script_screen_raycast(LDKEntity camera, Vec2 screen_position,
+    float max_distance, u32 layer_mask, LDKEntity ignore_entity,
+    LDKEntity *entity, Vec3 *position, Vec3 *normal, float *distance)
+{
+  Vec2 size = ldki_input_game_view_size();
+  Vec3 origin, direction;
+  if (screen_position.x >= 0 && screen_position.y >= 0 &&
+      screen_position.x < size.x && screen_position.y < size.y &&
+      ldk_camera_screen_to_ray(camera, screen_position, size, &origin, &direction))
+    return ldk_script_raycast(origin, direction, max_distance, layer_mask,
+        ignore_entity, entity, position, normal, distance);
+  return s_spatial_result(false, NULL, entity, position, normal, distance);
+}
+
+bool ldk_script_mouse_raycast(LDKEntity camera, float max_distance,
+    u32 layer_mask, LDKEntity ignore_entity, LDKEntity *entity,
+    Vec3 *position, Vec3 *normal, float *distance)
+{
+  if (!ldk_engine_is_initialized())
+    return s_spatial_result(false, NULL, entity, position, normal, distance);
+  return ldk_script_screen_raycast(camera, ldk_script_mouse_position(),
+      max_distance, layer_mask, ignore_entity, entity, position, normal, distance);
+}
+
+bool ldk_script_sphere_cast(Vec3 center, float radius, Vec3 direction,
+    float max_distance, u32 layer_mask, LDKEntity ignore_entity,
+    LDKEntity *entity, Vec3 *position, Vec3 *normal, float *distance)
+{
+  LDKSpatialRaycastHit hit;
+  bool found = layer_mask <= UINT16_MAX &&
+      ldk_spatial_sphere_cast(center, radius, direction,
+          max_distance, (u16)layer_mask, ignore_entity, &hit);
+  return s_spatial_result(found, &hit, entity, position, normal, distance);
+}
+
+bool ldk_script_box_cast(Vec3 center, Vec3 half_extents, Quat rotation,
+    Vec3 direction, float max_distance, u32 layer_mask,
+    LDKEntity ignore_entity, LDKEntity *entity, Vec3 *position, Vec3 *normal,
+    float *distance)
+{
+  LDKSpatialRaycastHit hit;
+  bool found = layer_mask <= UINT16_MAX &&
+      ldk_spatial_box_cast(center, half_extents, rotation, direction,
+          max_distance, (u16)layer_mask, ignore_entity, &hit);
+  return s_spatial_result(found, &hit, entity, position, normal, distance);
+}
+
+bool ldk_script_capsule_cast(Vec3 a, Vec3 b, float radius, Vec3 direction,
+    float max_distance, u32 layer_mask, LDKEntity ignore_entity,
+    LDKEntity *entity, Vec3 *position, Vec3 *normal, float *distance)
+{
+  LDKSpatialRaycastHit hit;
+  bool found = layer_mask <= UINT16_MAX &&
+      ldk_spatial_capsule_cast(a, b, radius, direction,
+          max_distance, (u16)layer_mask, ignore_entity, &hit);
+  return s_spatial_result(found, &hit, entity, position, normal, distance);
+}
+
+static LDKScriptCollection *s_overlap_array(u32 *count)
+{
+  if (count) *count = 0;
+  if (!s_procedural_owner || !s_procedural_owner->active_node) return NULL;
+  u32 id = s_procedural_owner->active_node;
+  for (LDKScriptCollection *entry = s_procedural_owner->collections;
+      entry; entry = entry->next)
+  {
+    if (entry->query_node == id)
+    {
+      x_array_clear(entry->values);
+      return entry;
+    }
+  }
+  LDKFunctionValue ref =
+      s_collection_create(LDK_TYPE_COLLECTION_OF(LDK_FIELD_ENTITY));
+  LDKScriptCollection *entry = s_collection_find(&ref);
+  if (entry) entry->query_node = id;
+  return entry;
+}
+
+static bool s_overlap_add(LDKEntity entity, void *user)
+{
+  LDKScriptCollection *entry = user;
+  return x_array_count(entry->values) < entry->limit &&
+      x_array_add(entry->values, &entity) == XARRAY_OK;
+}
+
+static LDKScriptEntityArray s_overlap_finish(LDKScriptCollection *entry,
+    u32 visited, u32 *count)
+{
+  if (visited != x_array_count(entry->values))
+  {
+    x_array_clear(entry->values);
+    return 0;
+  }
+  if (count) *count = visited;
+  return entry->id;
+}
+
+LDKScriptEntityArray ldk_script_overlap_sphere(Vec3 center, float radius,
+    u32 layer_mask, LDKEntity ignore_entity, u32 *count)
+{
+  LDKScriptCollection *entry = s_overlap_array(count);
+  if (!entry || layer_mask > UINT16_MAX) return 0;
+  u32 visited = ldk_spatial_overlap_sphere(center, radius,
+      (u16)layer_mask, ignore_entity, s_overlap_add, entry);
+  return s_overlap_finish(entry, visited, count);
+}
+
+LDKScriptEntityArray ldk_script_overlap_box(Vec3 center, Vec3 half_extents,
+    Quat rotation, u32 layer_mask, LDKEntity ignore_entity, u32 *count)
+{
+  LDKScriptCollection *entry = s_overlap_array(count);
+  if (!entry || layer_mask > UINT16_MAX) return 0;
+  u32 visited = ldk_spatial_overlap_box(center, half_extents, rotation,
+      (u16)layer_mask, ignore_entity, s_overlap_add, entry);
+  return s_overlap_finish(entry, visited, count);
+}
+
+LDKScriptEntityArray ldk_script_overlap_capsule(Vec3 a, Vec3 b, float radius,
+    u32 layer_mask, LDKEntity ignore_entity, u32 *count)
+{
+  LDKScriptCollection *entry = s_overlap_array(count);
+  if (!entry || layer_mask > UINT16_MAX) return 0;
+  u32 visited = ldk_spatial_overlap_capsule(a, b, radius,
+      (u16)layer_mask, ignore_entity, s_overlap_add, entry);
+  return s_overlap_finish(entry, visited, count);
 }
 
 static const LDKRenderer *s_script_rhi_renderer(void)

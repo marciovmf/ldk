@@ -2991,6 +2991,70 @@ static void s_array_test_exec(LDKScript *graph, u32 from, u32 to)
   s_array_test_link(graph, from, LDK_SCRIPT_PIN_EXEC_OUT, to, LDK_SCRIPT_PIN_EXEC_IN);
 }
 
+static int test_script_spatial_nodes(void)
+{
+  const char *names[] = {
+      "ldk_script_raycast", "ldk_script_screen_raycast", "ldk_script_mouse_raycast",
+      "ldk_script_sphere_cast", "ldk_script_box_cast", "ldk_script_capsule_cast",
+      "ldk_script_overlap_sphere", "ldk_script_overlap_box", "ldk_script_overlap_capsule"};
+  const LDKTypeRef entities = LDK_TYPE_COLLECTION_OF(LDK_FIELD_ENTITY);
+  const LDKTypeRef cast[] = {LDK_FIELD_BOOL, LDK_FIELD_ENTITY, LDK_FIELD_VEC3,
+      LDK_FIELD_VEC3, LDK_FIELD_FLOAT};
+  const LDKTypeRef overlap[] = {entities, LDK_FIELD_U32};
+  LDKScript *graph = s_fixture_create();
+  ASSERT_TRUE(graph != NULL);
+  LDKScriptResult result = {0};
+  for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+  {
+    ASSERT_TRUE(s_fixture_reset(graph));
+    s_array_test_node(graph, 1, LDK_SCRIPT_NODE_SCENE_START, 0);
+    LDKScriptNode *node = &graph->nodes[graph->node_count++];
+    ASSERT_TRUE(s_native_node(node, 2, names[i]));
+    const LDKFunctionMeta *meta = ldk_script_node_function(node);
+    ASSERT_TRUE(meta && !meta->pure && meta->parameter_count >= 2u);
+    ASSERT_TRUE(!strcmp(meta->category, "Spatial"));
+    u32 mask = meta->parameter_count - 2u;
+    ASSERT_EQ(meta->parameters[mask].type, LDK_FIELD_U32);
+    ASSERT_EQ(meta->parameters[mask + 1u].type, LDK_FIELD_ENTITY);
+    const char *all = ldk_script_function_input_default(meta, mask);
+    const char *ignore = ldk_script_function_input_default(meta, mask + 1u);
+    ASSERT_TRUE(all && !strcmp(all, "65535") && ignore && !ignore[0]);
+    ASSERT_EQ(meta->output_count, i < 6u ? 4u : 1u);
+    LDKTypeRef type;
+    for (u32 p = 0; p <= meta->output_count; ++p)
+    {
+      ASSERT_TRUE(ldk_script_node_pin_type(node, LDK_SCRIPT_PIN_FUNCTION_RESULT + p, true, &type));
+      ASSERT_EQ(type, i < 6u ? cast[p] : overlap[p]);
+    }
+    s_array_test_exec(graph, 1, 2);
+    if (i >= 6u)
+    {
+      s_array_test_node(graph, 3, LDK_SCRIPT_NODE_ARRAY_FOR_EACH, entities);
+      s_array_test_exec(graph, 2, 3);
+      s_array_test_link(graph, 2, LDK_SCRIPT_PIN_FUNCTION_RESULT, 3, LDK_SCRIPT_PIN_FLOAT_A);
+      ASSERT_TRUE(ldk_script_node_pin_type(&graph->nodes[2], LDK_SCRIPT_PIN_FLOAT_OUT, true, &type));
+      ASSERT_EQ(type, LDK_FIELD_ENTITY);
+    }
+    else
+    {
+      ASSERT_TRUE(ldk_script_node_pin_expand(node, LDK_SCRIPT_PIN_FUNCTION_RESULT + 2u, true, true));
+      ASSERT_TRUE(ldk_script_node_pin_expand(node, LDK_SCRIPT_PIN_FUNCTION_RESULT + 3u, true, true));
+    }
+    ASSERT_TRUE(ldk_script_validate(graph, &result));
+    /* Screen and mouse require a live camera. The other nodes must run
+     * with their defaults and an unbound ignore_entity, even in an empty scene. */
+    if (i != 1u && i != 2u)
+    {
+      LDKScriptInstance *instance = ldk_script_instance_create(graph, &result);
+      ASSERT_TRUE(instance != NULL);
+      ASSERT_TRUE(ldk_script_instance_start(instance, &result));
+      ldk_script_instance_destroy(instance);
+    }
+  }
+  s_fixture_destroy(graph);
+  return 0;
+}
+
 static int test_script_dynamic_arrays(void)
 {
   LDKScript *graph = s_fixture_create(), *loaded = s_fixture_create();
@@ -3898,6 +3962,7 @@ int main(void)
       X_TEST(test_script_mesh_primitives),
       X_TEST(test_script_rhi_without_engine),
       X_TEST(test_script_reference_literals),
+      X_TEST(test_script_spatial_nodes),
       X_TEST(test_script_entity_audio_nodes),
       X_TEST(test_script_sequence),
       X_TEST(test_script_range_branch),

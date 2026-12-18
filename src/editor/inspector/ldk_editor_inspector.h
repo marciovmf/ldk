@@ -8,6 +8,8 @@
 #define LDK_EDITOR_TERRAIN_FOLD_FIRST_ITEM 5u
 
 
+bool ldki_editor_layer_mask_selector(LDKEditorContext *editor,
+    u16 *draft, bool *open);
 void ldki_editor_inspector_show(LDKEditorContext *editor);
 void ldki_editor_inspector_defaults_load(XIni *ini);
 /* Terrain collections reuse the Inspector's persisted per-selection fold state. */
