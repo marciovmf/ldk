@@ -653,6 +653,8 @@ list(APPEND LDK_SOURCE
   src/component/ldk_terrain_follower.c
   ${INCLUDE_DIR}/component/ldk_spring_arm.h src/component/ldk_spring_arm.c
   ${INCLUDE_DIR}/component/ldk_collider.h src/component/ldk_collider.c
+  ${INCLUDE_DIR}/component/ldk_character_controller.h
+  src/component/ldk_character_controller.c
   ${INCLUDE_DIR}/component/ldk_terrain_component.h
   src/component/ldk_terrain_component.c
 
@@ -660,6 +662,8 @@ list(APPEND LDK_SOURCE
   ${INCLUDE_DIR}/system/ldk_terrain_follower_system.h
   src/system/ldk_terrain_follower_system.c
   ${INCLUDE_DIR}/system/ldk_spring_arm_system.h src/system/ldk_spring_arm_system.c
+  ${INCLUDE_DIR}/system/ldk_character_controller_system.h
+  src/system/ldk_character_controller_system.c
   ${INCLUDE_DIR}/system/ldk_grass_system.h
   src/system/ldk_grass_system.c
   ${INCLUDE_DIR}/system/ldk_terrain_system.h
@@ -1213,7 +1217,9 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
   # Standalone CPU spatial queries with synthetic ECS and actual geometry.
   add_executable(test_ldk_spatial_query
     src/tests/test_ldk_spatial_query.c src/ldk_raycast.c
-    src/ldk_spatial_query.c src/component/ldk_collider.c)
+    src/ldk_spatial_query.c src/component/ldk_collider.c
+    src/component/ldk_character_controller.c
+    src/system/ldk_character_controller_system.c)
   ldk_target_defaults(test_ldk_spatial_query)
   target_compile_definitions(test_ldk_spatial_query PRIVATE LDK_ENGINE LDK_MONOLITHIC)
   target_include_directories(test_ldk_spatial_query PRIVATE ${INCLUDE_DIR})

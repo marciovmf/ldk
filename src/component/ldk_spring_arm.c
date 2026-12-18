@@ -10,6 +10,11 @@ LDKSpringArmComponent ldk_spring_arm_component_make_default(void)
   arm.target = x_handle_null();
   arm.length = 5.0f;
   arm.rotation = quat_id();
+  arm.collision_enabled = false;
+  arm.collision_radius = 0.2f;
+  arm.collision_layer_mask = LDK_LAYER_MASK_ALL;
+  arm.collision_margin = 0.05f;
+  arm.collision_recovery_speed = 10.0f;
   arm.runtime_target = x_handle_null();
   arm.runtime_rotation = quat_id();
   return arm;
@@ -62,6 +67,8 @@ static bool s_spring_arm_attach(LDKEntityRegistry *entities,
   arm->runtime_target = x_handle_null();
   arm->runtime_pivot = (Vec3){0};
   arm->runtime_rotation = quat_id();
+  arm->runtime_length = 0.0f;
+  arm->runtime_shortened = false;
   return true;
 }
 

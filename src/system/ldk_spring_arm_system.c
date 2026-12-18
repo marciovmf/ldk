@@ -4,6 +4,7 @@
 #include <component/ldk_transform.h>
 #include <module/ldk_ecs.h>
 #include <module/ldk_scenegraph.h>
+#include <ldk_spatial_query.h>
 
 #include <math.h>
 
@@ -61,6 +62,47 @@ static float s_damping_alpha(float rate, float dt)
   return isfinite(dt) && dt > 0.0f ? -expm1f(-rate * dt) : 0.0f;
 }
 
+/* Probe the entire requested length each frame, even while recovering.
+ * The hit distance already accounts for the sphere radius. */
+static bool s_collision_length(const LDKSpringArmComponent *arm,
+    LDKEntity target, Vec3 pivot, Quat rotation, bool continuing, float dt,
+    float *length)
+{
+  u16 mask = (u16)arm->collision_layer_mask;
+  if (!arm->collision_enabled || !mask || *length <= 0.0f)
+  {
+    return true;
+  }
+  if (!isfinite(arm->collision_radius) || arm->collision_radius <= 0.0f ||
+      !isfinite(arm->collision_margin) || arm->collision_margin < 0.0f ||
+      !isfinite(arm->collision_recovery_speed) ||
+      arm->collision_recovery_speed < 0.0f)
+  {
+    return false;
+  }
+
+  Vec3 direction = quat_mul_vec3(rotation, vec3_make(0.0f, 0.0f, 1.0f));
+  LDKSpatialRaycastHit hit;
+  if (ldk_spatial_sphere_cast(pivot, arm->collision_radius, direction,
+          *length, mask, target, &hit))
+  {
+    *length = fmaxf(0.0f, hit.hit.distance - arm->collision_margin);
+  }
+
+  /* Retract immediately. Only an obstruction can start recovery, so normal
+   * zoom changes are unaffected when there is no collision history. */
+  if (continuing && arm->runtime_shortened && *length > arm->runtime_length)
+  {
+    float alpha = s_damping_alpha(arm->collision_recovery_speed, dt);
+    float gap = *length - arm->runtime_length;
+    if (alpha < 1.0f && gap > STDXM_EPS * fmaxf(1.0f, *length))
+    {
+      *length = arm->runtime_length + gap * alpha;
+    }
+  }
+  return true;
+}
+
 static bool s_spring_arm_update(LDKEntity entity, LDKSpringArmComponent *arm,
     float dt)
 {
@@ -95,7 +137,9 @@ static bool s_spring_arm_update(LDKEntity entity, LDKSpringArmComponent *arm,
   {
     rotation = quat_mul(target_rotation, rotation);
   }
-  if (arm->runtime_initialized && s_entity_eq(target, arm->runtime_target))
+  bool continuing = arm->runtime_initialized &&
+      s_entity_eq(target, arm->runtime_target);
+  if (continuing)
   {
     pivot = vec3_lerp(arm->runtime_pivot, pivot,
         s_damping_alpha(arm->position_damping, dt));
@@ -107,9 +151,15 @@ static bool s_spring_arm_update(LDKEntity entity, LDKSpringArmComponent *arm,
     return false;
   }
 
-  /* LDK uses -Z as forward; +Z is behind the pivot. No scale inheritance
-   * for the arm length. Damping changes the pivot/orientation, not length. */
-  float length = fmaxf(0.0f, arm->length);
+  /* LDK uses -Z as forward. Resolve the arm in world units before
+   * converting the result to the owner's parent space. */
+  float requested = fmaxf(0.0f, arm->length);
+  float length = requested;
+  if (!s_vec3_finite(pivot) || !s_collision_length(arm, target, pivot,
+          rotation, continuing, dt, &length))
+  {
+    return false;
+  }
   Vec3 position = vec3_add(pivot,
       quat_mul_vec3(rotation, vec3_make(0.0f, 0.0f, length)));
   Quat local_rotation = rotation;
@@ -133,7 +183,7 @@ static bool s_spring_arm_update(LDKEntity entity, LDKSpringArmComponent *arm,
     position = mat4_mul_point(inverse, position);
     local_rotation = quat_mul(quat_unit_inverse(parent_rotation), rotation);
   }
-  if (!s_vec3_finite(pivot) || !s_vec3_finite(position) ||
+  if (!s_vec3_finite(position) ||
       !s_quat_normalize(local_rotation, &local_rotation))
   {
     return false;
@@ -148,6 +198,8 @@ static bool s_spring_arm_update(LDKEntity entity, LDKSpringArmComponent *arm,
   arm->runtime_target = target;
   arm->runtime_pivot = pivot;
   arm->runtime_rotation = rotation;
+  arm->runtime_length = length;
+  arm->runtime_shortened = length < requested;
   return true;
 }
 

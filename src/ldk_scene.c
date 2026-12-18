@@ -29,6 +29,7 @@
 #include <component/ldk_material_instance.h>
 #include <component/ldk_post_processing.h>
 #include <component/ldk_spring_arm.h>
+#include <component/ldk_character_controller.h>
 #include <component/ldk_terrain_follower.h>
 #include <component/ldk_text3d.h>
 
@@ -398,6 +399,11 @@ u32 ldk_scene_component_meta_runtime_type(const LDKComponentMeta *meta)
     if (strcmp(meta->name, "LDKSpringArmComponent") == 0)
     {
       return LDK_COMPONENT_TYPE_SPRING_ARM;
+    }
+
+    if (strcmp(meta->name, "LDKCharacterController") == 0)
+    {
+      return LDK_COMPONENT_TYPE_CHARACTER_CONTROLLER;
     }
 
     if (strcmp(meta->name, "LDKCollider") == 0)

@@ -120,6 +120,11 @@ scene:
             inherit_target_rotation: false
             position_damping: 0.00000000
             rotation_damping: 0.00000000
+            collision_enabled: true
+            collision_radius: 0.200000003
+            collision_layer_mask: 65535
+            collision_margin: 0.0500000007
+            collision_recovery_speed: 10.0000000
     - entity: 1
       parent: 45
       flags: 0
@@ -1028,8 +1033,8 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: -11.1808853, 1.60000002, 10.2331190
-            local_scale: 0.800000012, 1.75000000, 0.800000012
+            local_position: -11.1808853, 1.18454528, 10.2331190
+            local_scale: 1.00000000, 1.00000000, 1.00000000
             local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
         - type: 4294967292 # LDKMeshSource
           fields:

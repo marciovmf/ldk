@@ -7,6 +7,7 @@
 #include <stdx/stdx_hpool.h>
 #include <stdx/stdx_test.h>
 #include <component/ldk_spring_arm.h>
+#include <ldk_spatial_query.h>
 #include <component/ldk_transform.h>
 #include <system/ldk_spring_arm_system.h>
 #include <module/ldk_ecs.h>
@@ -23,6 +24,41 @@ static const LDKEntity s_owner = {0, 1};
 static const LDKEntity s_target = {1, 1};
 static const LDKEntity s_parent = {2, 1};
 static const LDKEntity s_other = {3, 1};
+
+/* The standalone system test controls the nearest contact and checks
+ * the probe arguments. Geometry is covered by test_ldk_spatial_query. */
+static struct
+{
+  u32 calls;
+  Vec3 center;
+  Vec3 direction;
+  float radius;
+  float length;
+  u16 mask;
+  LDKEntity ignored;
+  bool blocked;
+  float distance;
+} s_probe;
+
+bool ldk_spatial_sphere_cast(Vec3 center, float radius, Vec3 direction,
+    float max_distance, u16 layer_mask, LDKEntity ignore_entity,
+    LDKSpatialRaycastHit *out_hit)
+{
+  ++s_probe.calls;
+  s_probe.center = center;
+  s_probe.radius = radius;
+  s_probe.direction = direction;
+  s_probe.length = max_distance;
+  s_probe.mask = layer_mask;
+  s_probe.ignored = ignore_entity;
+  if (!s_probe.blocked || s_probe.distance > max_distance)
+  {
+    return false;
+  }
+  *out_hit = (LDKSpatialRaycastHit){.entity = s_other,
+      .hit = {.distance = s_probe.distance}};
+  return true;
+}
 
 static LDKTransform *s_transform(LDKEntity entity)
 {
@@ -91,6 +127,7 @@ bool ldk_transform_set_local_rotation(LDKEntity entity, Quat rotation)
 
 static void s_setup(void)
 {
+  memset(&s_probe, 0, sizeof(s_probe));
   s_arm = ldk_spring_arm_component_make_default();
   s_arm.target = s_target;
   s_enabled = true;
@@ -134,15 +171,26 @@ static int test_defaults_and_attach(void)
   ASSERT_TRUE(arm.length == 5.0f);
   ASSERT_TRUE(arm.rotation.w == 1.0f);
   ASSERT_FALSE(arm.runtime_initialized);
+  ASSERT_FALSE(arm.collision_enabled);
+  ASSERT_EQ(arm.collision_layer_mask, LDK_LAYER_MASK_ALL);
+  ASSERT_TRUE(s_near(arm.collision_radius, 0.2f));
+  ASSERT_TRUE(s_near(arm.collision_margin, 0.05f));
+  ASSERT_TRUE(s_near(arm.collision_recovery_speed, 10.0f));
   LDKComponentDesc desc = ldk_spring_arm_component_desc(4);
   ASSERT_EQ(desc.type, LDK_COMPONENT_TYPE_SPRING_ARM);
   ASSERT_EQ(desc.entry_size, sizeof(arm));
   ASSERT_EQ(desc.required_component_count, 1u);
   ASSERT_EQ(desc.required_components[0], LDK_COMPONENT_TYPE_TRANSFORM);
   arm.runtime_initialized = true;
+  arm.runtime_shortened = true;
+  arm.runtime_length = 1.0f;
+  arm.collision_enabled = true;
   LDKSpringArmComponent copy;
   ASSERT_TRUE(desc.attach(NULL, NULL, s_owner, &copy, 0, &arm, NULL));
   ASSERT_FALSE(copy.runtime_initialized);
+  ASSERT_FALSE(copy.runtime_shortened);
+  ASSERT_TRUE(copy.runtime_length == 0.0f);
+  ASSERT_TRUE(copy.collision_enabled);
   ASSERT_TRUE(copy.length == arm.length);
   return 0;
 }
@@ -267,6 +315,131 @@ static int test_numeric_validation(void)
   return 0;
 }
 
+static int test_collision_probe(void)
+{
+  s_setup();
+  s_probe.blocked = true;
+  s_probe.distance = 2.0f;
+  s_update(0.1f);
+  ASSERT_EQ(s_probe.calls, 0u);
+  ASSERT_TRUE(s_near(s_owner_world().z, 5.0f));
+
+  s_arm.collision_enabled = true;
+  s_arm.collision_layer_mask = 0x8001u;
+  s_arm.collision_radius = 0.35f;
+  s_arm.collision_margin = 0.1f;
+  s_arm.pivot_offset = vec3_make(0, 1, 0);
+  s_transforms[1].local_position = vec3_make(2, 1, 0);
+  s_transforms[0].parent = s_parent;
+  s_transforms[2].local_scale = vec3_make(3, 2, 4);
+  s_transforms[2].local_rotation = quat_axis_angle(vec3_make(0, 1, 0), 0.4f);
+  ASSERT_TRUE(ldk_spring_arm_set_orbit(s_owner, STDXM_PI * 0.5f, 0));
+  s_update(0.0f);
+  ASSERT_EQ(s_probe.calls, 1u);
+  ASSERT_TRUE(s_vec_near(s_probe.center, vec3_make(2, 2, 0)));
+  ASSERT_TRUE(s_vec_near(s_probe.direction, vec3_make(1, 0, 0)));
+  ASSERT_TRUE(s_near(s_probe.radius, 0.35f));
+  ASSERT_TRUE(s_near(s_probe.length, 5.0f));
+  ASSERT_EQ(s_probe.mask, 0x8001u);
+  ASSERT_EQ(s_probe.ignored.index, s_target.index);
+  ASSERT_EQ(s_probe.ignored.version, s_target.version);
+  ASSERT_TRUE(s_vec_near(s_owner_world(), vec3_make(3.9f, 2, 0)));
+  ASSERT_TRUE(s_near(s_arm.length, 5.0f));
+
+  s_arm.target = x_handle_null();
+  s_probe.distance = 0.0f;
+  s_update(0.1f);
+  ASSERT_EQ(s_probe.ignored.index, s_parent.index);
+  ASSERT_TRUE(s_vec_near(s_owner_world(), s_probe.center));
+  s_arm.collision_layer_mask = 0;
+  s_update(0.1f);
+  ASSERT_EQ(s_probe.calls, 2u);
+  ASSERT_TRUE(s_near(s_arm.runtime_length, s_arm.length));
+  return 0;
+}
+
+static float s_recovered_length(u32 steps)
+{
+  s_setup();
+  s_arm.collision_enabled = true;
+  s_probe.blocked = true;
+  s_probe.distance = 2.05f;
+  s_update(0.0f);
+  s_probe.blocked = false;
+  for (u32 i = 0; i < steps; ++i)
+  {
+    s_update(0.1f / (float)steps);
+  }
+  return s_owner_world().z;
+}
+
+static int test_collision_recovery(void)
+{
+  float one = s_recovered_length(1);
+  ASSERT_TRUE(s_near(one, 5.0f - 3.0f * expf(-1.0f)));
+  ASSERT_TRUE(s_near(one, s_recovered_length(30)));
+  ASSERT_TRUE(s_near(s_probe.length, 5.0f));
+  s_probe.blocked = true;
+  s_probe.distance = 1.05f;
+  s_update(0.0f);
+  ASSERT_TRUE(s_near(s_owner_world().z, 1.0f));
+  s_probe.distance = 2.05f;
+  s_update(0.1f);
+  ASSERT_TRUE(s_near(s_owner_world().z, 2.0f - expf(-1.0f)));
+  s_probe.blocked = false;
+  s_update(0.0f);
+  ASSERT_TRUE(s_near(s_owner_world().z, 2.0f - expf(-1.0f)));
+  ASSERT_TRUE(ldk_spring_arm_reset(s_owner));
+  s_update(0.0f);
+  ASSERT_TRUE(s_near(s_owner_world().z, 5.0f));
+
+  s_arm.length = 8.0f;
+  s_update(0.016f);
+  ASSERT_TRUE(s_near(s_owner_world().z, 8.0f));
+  s_probe.blocked = true;
+  s_update(0.016f);
+  s_arm.target = s_parent;
+  s_probe.blocked = false;
+  s_update(0.016f);
+  ASSERT_TRUE(s_near(s_owner_world().z, 8.0f));
+  s_probe.blocked = true;
+  s_update(0.016f);
+  s_arm.collision_recovery_speed = 0.0f;
+  s_probe.blocked = false;
+  s_update(0.016f);
+  ASSERT_TRUE(s_near(s_owner_world().z, 8.0f));
+  return 0;
+}
+
+static int test_collision_damping_and_validation(void)
+{
+  s_setup();
+  s_arm.collision_enabled = true;
+  s_arm.position_damping = 2.0f;
+  s_arm.rotation_damping = 2.0f;
+  s_update(0.0f);
+  s_transforms[1].local_position.x = 8.0f;
+  ASSERT_TRUE(ldk_spring_arm_set_orbit(s_owner, STDXM_PI * 0.5f, 0));
+  s_probe.blocked = true;
+  s_probe.distance = 1.05f;
+  s_update(logf(2.0f) * 0.5f);
+  ASSERT_TRUE(s_near(s_probe.center.x, 4.0f));
+  ASSERT_TRUE(s_near(s_probe.direction.x, sqrtf(0.5f)));
+  ASSERT_TRUE(s_vec_near(s_owner_world(),
+      vec3_add(s_probe.center, s_probe.direction)));
+  Vec3 old = s_owner_world();
+  s_arm.collision_radius = NAN;
+  s_update(0.1f);
+  ASSERT_FALSE(s_arm.runtime_initialized);
+  ASSERT_TRUE(s_vec_near(s_owner_world(), old));
+  s_arm.collision_enabled = false;
+  s_update(0.1f);
+  ASSERT_TRUE(s_arm.runtime_initialized);
+  ASSERT_TRUE(s_near(s_arm.runtime_length, s_arm.length));
+  ASSERT_EQ(s_probe.calls, 2u);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
@@ -276,6 +449,9 @@ int main(void)
       X_TEST(test_damping),
       X_TEST(test_invalid_targets),
       X_TEST(test_numeric_validation),
+      X_TEST(test_collision_probe),
+      X_TEST(test_collision_recovery),
+      X_TEST(test_collision_damping_and_validation),
   };
   return x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
 }

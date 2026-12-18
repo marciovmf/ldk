@@ -39,6 +39,22 @@ typedef struct LDKSpringArmComponent
   //@inspect min=0
   float rotation_damping;
 
+  //@begin_group "Collision"
+  bool collision_enabled;
+  /* World-space sphere swept from the damped pivot toward the owner. */
+  //@inspect min=0.001
+  float collision_radius;
+  /* Low 16 bits, independent from the camera's visible layers. */
+  //@inspect label="Collision Layer Mask"
+  u32 collision_layer_mask;
+  /* Extra clearance along the arm after the sphere touches a collider. */
+  //@inspect min=0
+  float collision_margin;
+  /* Exponential recovery rate in inverse seconds. Zero restores instantly. */
+  //@inspect min=0
+  float collision_recovery_speed;
+  //@end_group
+
   //@inspect hidden runtime
   bool runtime_initialized;
   //@inspect hidden runtime
@@ -47,6 +63,10 @@ typedef struct LDKSpringArmComponent
   Vec3 runtime_pivot;
   //@inspect hidden runtime
   Quat runtime_rotation;
+  //@inspect hidden runtime
+  float runtime_length;
+  //@inspect hidden runtime
+  bool runtime_shortened;
 } LDKSpringArmComponent;
 
 LDK_API LDKSpringArmComponent ldk_spring_arm_component_make_default(void);

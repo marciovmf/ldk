@@ -4,14 +4,25 @@ scene:
     ambient_sky_color: 3302817791
     ambient_ground_color: 2020368639
     ambient_intensity: 0.200000003
+    environment_intensity: 1.00000000
     fog_enabled: false
     fog_color: 4294967295
     fog_density: 0.0299999993
     fog_start: 55.0000000
+    scripts:
+      - path: "guid:eedaa249fcc94033901c2848d35e3bef"
+        variables:
+          - id: 1086
+            type: 10
+            entity: 4
+          - id: 1082
+            type: 10
+            entity: 1
   entities:
     - entity: 0
       parent: -1
       flags: 0
+      layer: 0
       name: "Terrain"
       name_hash: "0x6a63c902245f5e0e"
       components:
@@ -247,6 +258,7 @@ scene:
     - entity: 1
       parent: -1
       flags: 0
+      layer: 0
       name: "Main Camera"
       name_hash: "0xa448be2894a4b117"
       components:
@@ -264,9 +276,10 @@ scene:
             near_plane: 0.100000001
             far_plane: 1000.00000
             enabled: true
+            layer_mask: 65535
             background_mode: 1
             background_color: 2880154623
-            skybox_asset: "guid:2d68ad6a816c478ebf5f37ffa9509fab"
+            skybox_asset: -1
         - type: 4294967286 # LDKPostProcessing
           fields:
             tonemapping_enabled: true
@@ -328,9 +341,15 @@ scene:
             retro_dither_offset_y: 0.00000000
             retro_dither_horizontal_band_enabled: false
             retro_dither_band_half_height: 0.229645014
+            ssao_enabled: false
+            ssao_radius: 0.500000000
+            ssao_intensity: 1.00000000
+            ssao_bias: 0.0250000004
+            ssao_half_resolution: true
     - entity: 2
       parent: -1
       flags: 0
+      layer: 0
       name: "directional_light"
       name_hash: "0xf8fa3014b7a0263c"
       components:
@@ -348,6 +367,7 @@ scene:
     - entity: 3
       parent: -1
       flags: 0
+      layer: 0
       name: "Text"
       name_hash: "0x2492f5fb1b05b45e"
       components:
@@ -375,25 +395,48 @@ scene:
     - entity: 4
       parent: -1
       flags: 0
-      name: "Sphere"
-      name_hash: "0x6e9ec2fc72e7f158"
+      layer: 0
+      name: "Capsule"
+      name_hash: "0xe61afc6bb8a571cc"
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: 0.00000000, 12.2792521, 0.00000000
+            local_position: 0.00000000, 1.29259193, 0.00000000
             local_scale: 1.00000000, 1.00000000, 1.00000000
             local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
         - type: 4294967292 # LDKMeshSource
           fields:
-            source_asset: "builtin:mesh/sphere"
+            source_asset: "builtin:mesh/capsule"
             mesh_index: 0
             casts_shadows: true
             billboard: false
             material_type: 4
             material_color: 0xffffffff
-            material_specular: 1
-            material_shininess: 13.8993664
+            material_specular: 0
+            material_shininess: 32
             material_emission: 0
+        - type: 4294967274 # LDKCollider
+          fields:
+            shape: 3
+            center: 0.00000000, 0.00000000, 0.00000000
+            half_extents: 0.500000000, 0.500000000, 0.500000000
+            radius: 0.500000060
+            height: 2.00000024
+            mesh_asset: -1
+            mesh_index: 0
+        - type: 4294967273 # LDKCharacterController
+          fields:
+            collision_layer_mask: 65535
+            collision_margin: 0.00999999978
+            max_step_height: 0.300000012
+            use_gravity: true
+            gravity_scale: 1.00000000
+            terminal_velocity: 50.0000000
+            ground_detection_distance: 0.0500000007
+            snap_to_ground: true
+            ground_snap_distance: 0.200000003
+            max_slope_angle: 45.0000000
+            slide_on_steep_slopes: true
   systems:
     - id: "0x05047ea6f003fb8f"
       data:
@@ -456,6 +499,7 @@ scene:
         detail_speed: 0.200000003
         specular: 0.500000000
         shininess: 64.0000000
+        reflection_minimum: 0.00000000
         noise_texture: "guid:c3c7030459b44521a1d7246a3b64d653"
         noise_scale: 5.00000000
         noise_speed: 0.119999997
@@ -481,3 +525,4 @@ scene:
         caustics_speed: 0.200000003
         caustics_depth: 2.00000000
         chunks_per_draw: 4
+    - id: "0xcce2491f20f70b10"

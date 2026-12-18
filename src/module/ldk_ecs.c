@@ -9,6 +9,7 @@
 #include <component/ldk_grass_interact.h>
 #include <component/ldk_terrain_follower.h>
 #include <component/ldk_spring_arm.h>
+#include <component/ldk_character_controller.h>
 #include <component/ldk_collider.h>
 #include <component/ldk_terrain_component.h>
 #include <component/ldk_keyframe_animation_source.h>
@@ -1043,6 +1044,14 @@ bool ldk_ecs_initialize(
   if (!ldk_component_register(&context->component, &collider_desc))
   {
     ldk_log_error("Failed to register component: Collider.");
+    error = true;
+  }
+
+  LDKComponentDesc controller_desc =
+      ldk_character_controller_component_desc(4);
+  if (!ldk_component_register(&context->component, &controller_desc))
+  {
+    ldk_log_error("Failed to register component: CharacterController.");
     error = true;
   }
 

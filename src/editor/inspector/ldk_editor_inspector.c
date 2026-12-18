@@ -278,7 +278,8 @@ typedef struct LDKEditorInspectorSelection
 
 static LDKEditorInspectorAreaState s_editor_inspector_area_state = {0};
 static LDKEditorInspectorFlagsState s_editor_inspector_flags_state = {0};
-static LDKEditorInspectorFlagsState s_editor_inspector_layers_state = {0};
+/* Visible and collision layers can be edited on the same entity. */
+static LDKEditorInspectorFlagsState s_editor_inspector_layers_state[3] = {0};
 static LDKEditorInspectorCollapsedGroup *s_editor_inspector_collapsed_groups = NULL;
 static u32 s_editor_inspector_collapsed_group_count = 0u;
 static u32 s_editor_inspector_collapsed_group_capacity = 0u;
@@ -861,10 +862,13 @@ static void s_editor_inspector_flags_selector(
 }
 
 bool ldki_editor_inspector_layer_mask_draw(LDKEditorContext *editor,
-    LDKEntity entity, u32 current, u32 *out_value)
+    LDKEntity entity, u32 component_type, const char *field_label,
+    u32 current, u32 *out_value)
 {
   LDKUIContext *ui = &editor->ui;
-  LDKEditorInspectorFlagsState *state = &s_editor_inspector_layers_state;
+  u32 index = component_type == LDK_BUILTIN_COMPONENT_TYPE_CAMERA ? 0u :
+      component_type == LDK_BUILTIN_COMPONENT_TYPE_SPRING_ARM ? 1u : 2u;
+  LDKEditorInspectorFlagsState *state = &s_editor_inspector_layers_state[index];
   u16 value = (u16)current;
   if (!state->valid || !ldki_editor_entity_equal(state->entity, entity))
   {
@@ -874,7 +878,7 @@ bool ldki_editor_inspector_layer_mask_draw(LDKEditorContext *editor,
   }
   ldk_ui_push_id_u32(ui, entity.index);
   ldk_ui_push_id_u32(ui, entity.version);
-  ldki_editor_inspector_row_begin(editor, "Visible Layers");
+  ldki_editor_inspector_row_begin(editor, field_label);
   u16 shown = state->selector_open ? state->draft_value : value;
   char label[32];
   if (shown == LDK_LAYER_MASK_ALL)

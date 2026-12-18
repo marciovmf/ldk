@@ -1,4 +1,5 @@
 #include <system/ldk_terrain_system.h>
+#include "../ldk_terrain_geometry.h"
 
 #include <ldk.h>
 #include <ldk_image.h>
@@ -538,77 +539,19 @@ static bool s_source_refresh(LDKTerrainSystem *system,
   return true;
 }
 
-static float s_texel_channel(u32 x, u32 y, LDKTerrainChannel channel)
-{
-  const LDKImageInfo *info = &s_runtime.source;
-  if (!info->pixels || x >= info->width || y >= info->height ||
-      channel > LDK_TERRAIN_CHANNEL_A)
-    return 0.0f;
-
-  size_t index = ((size_t)y * info->width + x) * info->channel_count +
-      (size_t)channel;
-  if (info->format == LDK_IMAGE_FORMAT_RGBA16_UNORM)
-    return (float)((const u16 *)info->pixels)[index] * (1.0f / 65535.0f);
-  return (float)info->pixels[index] * (1.0f / 255.0f);
-}
-
-static float s_vertex_normalized_height(
-    const LDKTerrainSystem *system, u32 vx, u32 vy)
-{
-  (void)system;
-  float total = 0.0f;
-  u32 count = 0u;
-  for (i32 oy = -1; oy <= 0; ++oy)
-  {
-    i64 y = (i64)vy + oy;
-    if (y < 0 || y >= (i64)s_runtime.source.height)
-      continue;
-    for (i32 ox = -1; ox <= 0; ++ox)
-    {
-      i64 x = (i64)vx + ox;
-      if (x < 0 || x >= (i64)s_runtime.source.width)
-        continue;
-      total += s_texel_channel((u32)x, (u32)y, s_runtime.config.height_channel);
-      ++count;
-    }
-  }
-  return count ? total / (float)count : 0.0f;
-}
-
 static float s_vertex_world_height(
     const LDKTerrainSystem *system, u32 x, u32 y)
 {
-  return s_runtime.config.height_offset +
-      s_vertex_normalized_height(system, x, y) * s_runtime.config.height_scale;
+  (void)system;
+  return ldki_terrain_height_vertex(&s_runtime.config, &s_runtime.source, x, y);
 }
 
 static void s_world_origin(
     const LDKTerrainSystem *system, float *out_x, float *out_z)
 {
   (void)system;
-  float x = s_runtime.config.origin_x;
-  float z = s_runtime.config.origin_z;
-  if (s_runtime.config.center_on_origin)
-  {
-    x -= (float)s_runtime.source.width * s_runtime.config.cell_size * 0.5f;
-    z -= (float)s_runtime.source.height * s_runtime.config.cell_size * 0.5f;
-  }
-  *out_x = x;
-  *out_z = z;
-}
-
-/* Map the rendered mesh grid onto the original heightmap grid. The final
- * cell can be shorter when the source dimensions are not divisible by step.
- * This preserves the original terrain extents and keeps chunk edges aligned. */
-static u32 s_mesh_source_index(u32 mesh_index, u32 step, u32 source_limit)
-{
-  u64 index = (u64)mesh_index * (u64)step;
-  return index >= (u64)source_limit ? source_limit : (u32)index;
-}
-
-static u32 s_mesh_cell_count(u32 source_cells, u32 step)
-{
-  return source_cells / step + (source_cells % step != 0u ? 1u : 0u);
+  ldki_terrain_grid_origin(&s_runtime.config, s_runtime.source.width,
+      s_runtime.source.height, out_x, out_z);
 }
 
 static Vec3 s_vertex_normal(const LDKTerrainSystem *system,
@@ -620,12 +563,12 @@ static Vec3 s_vertex_normal(const LDKTerrainSystem *system,
   u32 up    = mesh_y < mesh_cells_y ? mesh_y + 1u : mesh_y;
 
   u32 step = s_runtime.mesh_sample_step;
-  u32 sx = s_mesh_source_index(mesh_x, step, s_runtime.source.width);
-  u32 sy = s_mesh_source_index(mesh_y, step, s_runtime.source.height);
-  u32 sx0 = s_mesh_source_index(left, step, s_runtime.source.width);
-  u32 sx1 = s_mesh_source_index(right, step, s_runtime.source.width);
-  u32 sy0 = s_mesh_source_index(down, step, s_runtime.source.height);
-  u32 sy1 = s_mesh_source_index(up, step, s_runtime.source.height);
+  u32 sx = ldki_terrain_mesh_source_index(mesh_x, step, s_runtime.source.width);
+  u32 sy = ldki_terrain_mesh_source_index(mesh_y, step, s_runtime.source.height);
+  u32 sx0 = ldki_terrain_mesh_source_index(left, step, s_runtime.source.width);
+  u32 sx1 = ldki_terrain_mesh_source_index(right, step, s_runtime.source.width);
+  u32 sy0 = ldki_terrain_mesh_source_index(down, step, s_runtime.source.height);
+  u32 sy1 = ldki_terrain_mesh_source_index(up, step, s_runtime.source.height);
 
   float h0 = s_vertex_world_height(system, sx0, sy);
   float h1 = s_vertex_world_height(system, sx1, sy);
@@ -769,8 +712,8 @@ static bool s_chunk_mesh_build(LDKTerrainSystem *system,
     {
       u32 mx = start_x + x;
       u32 my = start_y + y;
-      u32 sx = s_mesh_source_index(mx, step, s_runtime.source.width);
-      u32 sy = s_mesh_source_index(my, step, s_runtime.source.height);
+      u32 sx = ldki_terrain_mesh_source_index(mx, step, s_runtime.source.width);
+      u32 sy = ldki_terrain_mesh_source_index(my, step, s_runtime.source.height);
       u32 vi = y * vw + x;
       float wx = origin_x + (float)sx * s_runtime.config.cell_size;
       float wz = origin_z + (float)sy * s_runtime.config.cell_size;
@@ -827,13 +770,13 @@ static bool s_chunk_mesh_build(LDKTerrainSystem *system,
   chunk->mesh = mesh;
   chunk->bounds_min = bmin;
   chunk->bounds_max = bmax;
-  chunk->source_x0 = s_mesh_source_index(
+  chunk->source_x0 = ldki_terrain_mesh_source_index(
       start_x, step, s_runtime.source.width);
-  chunk->source_y0 = s_mesh_source_index(
+  chunk->source_y0 = ldki_terrain_mesh_source_index(
       start_y, step, s_runtime.source.height);
-  chunk->source_x1 = s_mesh_source_index(
+  chunk->source_x1 = ldki_terrain_mesh_source_index(
       start_x + cells_x, step, s_runtime.source.width);
-  chunk->source_y1 = s_mesh_source_index(
+  chunk->source_y1 = ldki_terrain_mesh_source_index(
       start_y + cells_y, step, s_runtime.source.height);
   return true;
 }
@@ -841,8 +784,8 @@ static bool s_chunk_mesh_build(LDKTerrainSystem *system,
 static bool s_chunks_rebuild(LDKTerrainSystem *system, LDKRenderer *renderer)
 {
   const u32 step = s_runtime.mesh_sample_step;
-  const u32 mesh_cells_x = s_mesh_cell_count(s_runtime.source.width, step);
-  const u32 mesh_cells_y = s_mesh_cell_count(s_runtime.source.height, step);
+  const u32 mesh_cells_x = ldki_terrain_mesh_cell_count(s_runtime.source.width, step);
+  const u32 mesh_cells_y = ldki_terrain_mesh_cell_count(s_runtime.source.height, step);
   const u32 chunks_x = 1u + (mesh_cells_x - 1u) / s_runtime.chunk_size;
   const u32 chunks_y = 1u + (mesh_cells_y - 1u) / s_runtime.chunk_size;
   const u64 total64 = (u64)chunks_x * chunks_y;
@@ -893,8 +836,8 @@ static bool s_chunks_update_region(LDKTerrainSystem *system,
     LDKRenderer *renderer, LDKTerrainHeightmapRegion region)
 {
   const u32 step = s_runtime.mesh_sample_step;
-  const u32 mesh_cells_x = s_mesh_cell_count(s_runtime.source.width, step);
-  const u32 mesh_cells_y = s_mesh_cell_count(s_runtime.source.height, step);
+  const u32 mesh_cells_x = ldki_terrain_mesh_cell_count(s_runtime.source.width, step);
+  const u32 mesh_cells_y = ldki_terrain_mesh_cell_count(s_runtime.source.height, step);
   const u32 chunks_x = 1u + (mesh_cells_x - 1u) / s_runtime.chunk_size;
   const u32 chunks_y = 1u + (mesh_cells_y - 1u) / s_runtime.chunk_size;
   if (!s_runtime.chunks ||
@@ -1310,6 +1253,34 @@ static bool s_terrain_sample_entry(LDKTerrainRuntime *entry,
             inverse.m[10] * local_normal.z);
     *normal = vec3_norm(transformed);
   }
+  return true;
+}
+
+/* Read the live source even before the first render or after a brush edit.
+ * Never retain the borrowed pixels across ECS changes. */
+bool ldki_terrain_query_heightmap(const LDKTerrainComponent *component,
+    LDKImageInfo *out)
+{
+  if (component->heightmap)
+  {
+    return ldk_terrain_component_heightmap_info_get(component, out) &&
+        out->pixels && out->width == component->terrain.width &&
+        out->height == component->terrain.height;
+  }
+  if (s_direct_heightmap_valid && !x_handle_is_null(s_direct_heightmap.h))
+  {
+    LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
+    const LDKAssetImageData *data = assets ?
+        ldk_asset_manager_image_get_const(assets, s_direct_heightmap) : NULL;
+    return data && !data->is_missing && data->image &&
+        ldk_image_get_info(data->image, out) && out->pixels;
+  }
+  if (component->terrain.heightmap_path.length)
+  {
+    return false;
+  }
+  *out = (LDKImageInfo){.width = component->terrain.width,
+      .height = component->terrain.height};
   return true;
 }
 

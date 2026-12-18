@@ -12,6 +12,8 @@
 #include <component/ldk_material_instance.h>
 #include <component/ldk_collider.h>
 #include <component/ldk_camera.h>
+#include <component/ldk_spring_arm.h>
+#include <component/ldk_character_controller.h>
 #include <component/ldk_instanced_mesh_source.h>
 #include <component/ldk_keyframe_animation_source.h>
 #include <component/ldk_mesh_source.h>
@@ -1001,13 +1003,19 @@ void ldki_editor_inspector_field_draw(
 
   ldk_ui_push_id_cstr(ui, field->name);
 
-  if (component_type == LDK_COMPONENT_TYPE_CAMERA &&
-      field->type == LDK_FIELD_U32 && strcmp(field->name, "layer_mask") == 0)
+  bool collision_mask =
+      (component_type == LDK_COMPONENT_TYPE_SPRING_ARM &&
+          field->offset == offsetof(LDKSpringArmComponent, collision_layer_mask)) ||
+      (component_type == LDK_COMPONENT_TYPE_CHARACTER_CONTROLLER &&
+          field->offset == offsetof(LDKCharacterController, collision_layer_mask));
+  bool camera_mask = component_type == LDK_COMPONENT_TYPE_CAMERA &&
+      field->offset == offsetof(LDKCamera, layer_mask);
+  if (field->type == LDK_FIELD_U32 && (camera_mask || collision_mask))
   {
     u32 next = *(u32 *)field_value;
     ldk_ui_begin_disabled(ui, readonly);
     bool changed = ldki_editor_inspector_layer_mask_draw(editor, entity,
-        next, &next);
+        component_type, display_name, next, &next);
     ldk_ui_end_disabled(ui);
     if (changed && !readonly)
     {

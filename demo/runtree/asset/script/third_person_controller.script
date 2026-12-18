@@ -42,7 +42,7 @@ script:
     - id: 203
       folded: 0
       title: "04 - Camera relative movement"
-      description: "Rotate XZ input by orbit yaw. Move Speed is in world units/second; preserve the Y coordinate. Skip idle movement."
+      description: "Rotate XZ input by orbit yaw. Move sends world displacement to CharacterController. Gravity runs even when idle."
     - id: 204
       folded: 0
       title: "05 - Character facing"
@@ -54,21 +54,21 @@ script:
   nodes:
     - id: 1
       kind: "OnEvent"
-      x: 159.705978
-      y: -360.845215
+      x: 419.947632
+      y: -101.739914
       editor_group: 200
       function: "Scene.Start"
       signature: 3785029463
     - id: 2
       kind: "Sequence"
-      x: 164.015060
-      y: -204.988342
+      x: 424.256714
+      y: 54.1169357
       editor_group: 200
       sequence_count: 3
     - id: 3
       kind: "Function"
-      x: 679.705872
-      y: -360.845215
+      x: 939.947510
+      y: -101.739914
       editor_group: 200
       function: "ldk_script_input_action_define_axis2d"
       signature: 2446406243
@@ -76,8 +76,8 @@ script:
       input_string: "TPC.Move"
     - id: 4
       kind: "Function"
-      x: 679.705872
-      y: -190.845169
+      x: 939.947510
+      y: 68.2601089
       editor_group: 200
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
@@ -86,8 +86,8 @@ script:
       input_string: "TPC.Move"
     - id: 5
       kind: "Function"
-      x: 679.705872
-      y: -0.845129251
+      x: 939.947510
+      y: 258.260132
       editor_group: 200
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
@@ -96,8 +96,8 @@ script:
       input_string: "TPC.Move"
     - id: 6
       kind: "Function"
-      x: 679.705872
-      y: 189.154770
+      x: 939.947510
+      y: 448.260132
       editor_group: 200
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
@@ -106,8 +106,8 @@ script:
       input_string: "TPC.Move"
     - id: 7
       kind: "Function"
-      x: 679.705872
-      y: 379.154877
+      x: 939.947510
+      y: 638.260132
       editor_group: 200
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
@@ -116,8 +116,8 @@ script:
       input_string: "TPC.Move"
     - id: 8
       kind: "Function"
-      x: 679.705872
-      y: 589.155151
+      x: 939.947510
+      y: 848.260132
       editor_group: 200
       function: "ldk_script_input_action_bind_joystick_stick"
       signature: 207300345
@@ -128,8 +128,8 @@ script:
       input_string: "TPC.Move"
     - id: 9
       kind: "Function"
-      x: 1219.33008
-      y: -359.762909
+      x: 1479.57178
+      y: -100.657578
       editor_group: 200
       function: "ldk_script_input_action_define_axis2d"
       signature: 2446406243
@@ -137,8 +137,8 @@ script:
       input_string: "TPC.LookMouse"
     - id: 10
       kind: "Function"
-      x: 1219.32764
-      y: -184.915573
+      x: 1479.56934
+      y: 74.1897125
       editor_group: 200
       function: "ldk_script_input_action_bind_mouse_delta"
       signature: 3439268734
@@ -146,8 +146,8 @@ script:
       input_string: "TPC.LookMouse"
     - id: 11
       kind: "Function"
-      x: 1742.71582
-      y: -359.762909
+      x: 2002.95752
+      y: -100.657578
       editor_group: 200
       function: "ldk_script_input_action_define_axis2d"
       signature: 2446406243
@@ -155,8 +155,8 @@ script:
       input_string: "TPC.LookStick"
     - id: 12
       kind: "Function"
-      x: 1750.29077
-      y: -185.997925
+      x: 2010.53247
+      y: 73.1073608
       editor_group: 200
       function: "ldk_script_input_action_bind_joystick_stick"
       signature: 207300345
@@ -352,26 +352,6 @@ script:
       x: 5452.58447
       y: 1955.75720
       editor_group: 203
-    - id: 40
-      kind: "Function"
-      x: 5439.94775
-      y: 2142.99512
-      editor_group: 203
-      function: "ldk_script_entity_reference_resolve"
-      signature: 232606551
-      input_string: "Player"
-    - id: 41
-      kind: "Function"
-      x: 5427.43506
-      y: 2310.04517
-      editor_group: 203
-      function: "ldk_script_world_position_get"
-      signature: 1807072895
-    - id: 42
-      kind: "Branch"
-      x: 5424.92432
-      y: 2745.36865
-      editor_group: 203
     - id: 43
       kind: "GetVariable"
       x: 7951.64941
@@ -391,20 +371,13 @@ script:
       editor_group: 203
       function: "vec3_mul"
       signature: 3899542388
-    - id: 46
-      kind: "Function"
-      x: 7769.63525
-      y: 2553.43652
-      editor_group: 203
-      function: "vec3_add"
-      signature: 988223741
     - id: 47
       kind: "Function"
       x: 5415.89307
-      y: 3071.74414
+      y: 2520.00000
       editor_group: 203
-      function: "ldk_script_world_position_set"
-      signature: 1558343813
+      function: "ldk_character_controller_move"
+      signature: 2800194078
     - id: 48
       kind: "Function"
       x: 5534.84766
@@ -728,23 +701,8 @@ script:
     - id: 1045
       from_node: 39
       from_pin: 2
-      to_node: 40
+      to_node: 47
       to_pin: 1
-    - id: 1046
-      from_node: 40
-      from_pin: 2
-      to_node: 41
-      to_pin: 1
-    - id: 1048
-      from_node: 41
-      from_pin: 2
-      to_node: 42
-      to_pin: 1
-    - id: 1049
-      from_node: 41
-      from_pin: 32
-      to_node: 42
-      to_pin: 3
     - id: 1050
       from_node: 43
       from_pin: 5
@@ -765,21 +723,6 @@ script:
       from_pin: 5
       to_node: 45
       to_pin: 17
-    - id: 1054
-      from_node: 41
-      from_pin: 33
-      to_node: 46
-      to_pin: 16
-    - id: 1055
-      from_node: 45
-      from_pin: 32
-      to_node: 46
-      to_pin: 17
-    - id: 1056
-      from_node: 42
-      from_pin: 2
-      to_node: 47
-      to_pin: 1
     - id: 1059
       from_node: 47
       from_pin: 2
@@ -881,7 +824,7 @@ script:
       to_node: 61
       to_pin: 1
     - id: 1081
-      from_node: 46
+      from_node: 45
       from_pin: 32
       to_node: 47
       to_pin: 17
@@ -894,11 +837,6 @@ script:
       from_node: 1083
       from_pin: 5
       to_node: 30
-      to_pin: 16
-    - id: 1088
-      from_node: 1087
-      from_pin: 5
-      to_node: 41
       to_pin: 16
     - id: 1089
       from_node: 1087

@@ -1,4 +1,5 @@
 #include <ldk_terrain.h>
+#include "ldk_terrain_geometry.h"
 #include <ldk.h>
 
 #include <module/ldk_asset_source.h>
@@ -202,57 +203,6 @@ bool ldk_terrain_validate(const LDKTerrain *terrain)
   return true;
 }
 
-/* Heightfield sampling is shared by TerrainSystem queries and terrain-linked
- * vegetation. Terrain vertices use the average of up to four neighboring
- * source pixels; mesh triangles split along tx == tz within each cell. */
-static float s_height_texel(const LDKTerrain *terrain,
-    const LDKImageInfo *source, u32 x, u32 z)
-{
-  if (!source || !source->pixels || x >= source->width || z >= source->height)
-  {
-    return 0.0f;
-  }
-  size_t index = ((size_t)z * source->width + x) * 4u +
-      (u32)terrain->height_channel;
-  if (source->format == LDK_IMAGE_FORMAT_RGBA16_UNORM)
-  {
-    u16 v;
-    memcpy(&v, source->pixels + index * sizeof(v), sizeof(v));
-    return (float)v * (1.0f / 65535.0f);
-  }
-  return (float)source->pixels[index] * (1.0f / 255.0f);
-}
-
-static float s_height_vertex(const LDKTerrain *terrain,
-    const LDKImageInfo *source, u32 x, u32 z)
-{
-  float value = 0.0f;
-  u32 count = 0u;
-  if (source && source->pixels)
-  {
-    for (i32 dz = -1; dz <= 0; ++dz)
-    {
-      i64 zz = (i64)z + dz;
-      if (zz < 0 || zz >= (i64)source->height)
-      {
-        continue;
-      }
-      for (i32 dx = -1; dx <= 0; ++dx)
-      {
-        i64 xx = (i64)x + dx;
-        if (xx < 0 || xx >= (i64)source->width)
-        {
-          continue;
-        }
-        value += s_height_texel(terrain, source, (u32)xx, (u32)zz);
-        ++count;
-      }
-    }
-  }
-  return terrain->height_offset +
-      (count ? value / (float)count : 0.0f) * terrain->height_scale;
-}
-
 bool ldk_terrain_heightmap_range_expand(LDKTerrain *terrain,
     u16 *rgba16_pixels, float required_min, float required_max)
 {
@@ -363,13 +313,8 @@ bool ldk_terrain_surface_sample(const LDKTerrain *terrain,
     return false;
   }
 
-  float ox = terrain->origin_x;
-  float oz = terrain->origin_z;
-  if (terrain->center_on_origin)
-  {
-    ox -= (float)terrain->width * terrain->cell_size * 0.5f;
-    oz -= (float)terrain->height * terrain->cell_size * 0.5f;
-  }
+  float ox, oz;
+  ldki_terrain_grid_origin(terrain, terrain->width, terrain->height, &ox, &oz);
   float lx = (x - ox) / terrain->cell_size;
   float lz = (z - oz) / terrain->cell_size;
   if (lx < 0.0f || lz < 0.0f ||
@@ -384,10 +329,10 @@ bool ldk_terrain_surface_sample(const LDKTerrain *terrain,
   if (ix >= terrain->width) { ix = terrain->width - 1u; tx = 1.0f; }
   if (iz >= terrain->height) { iz = terrain->height - 1u; tz = 1.0f; }
 
-  float h00 = s_height_vertex(terrain, source, ix, iz);
-  float h10 = s_height_vertex(terrain, source, ix + 1u, iz);
-  float h01 = s_height_vertex(terrain, source, ix, iz + 1u);
-  float h11 = s_height_vertex(terrain, source, ix + 1u, iz + 1u);
+  float h00 = ldki_terrain_height_vertex(terrain, source, ix, iz);
+  float h10 = ldki_terrain_height_vertex(terrain, source, ix + 1u, iz);
+  float h01 = ldki_terrain_height_vertex(terrain, source, ix, iz + 1u);
+  float h11 = ldki_terrain_height_vertex(terrain, source, ix + 1u, iz + 1u);
   if (out_height)
   {
     *out_height = tx >= tz
