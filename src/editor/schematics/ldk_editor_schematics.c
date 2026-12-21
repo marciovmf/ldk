@@ -820,6 +820,75 @@ static void s_editor_schematics_function_pin(LDKEditorSchematics *graph, u32 ind
     }
 }
 
+static const char *s_editor_schematics_builtin_category(LDKScriptNodeKind kind)
+{
+  if (kind == LDK_SCRIPT_NODE_LOCAL_ENTRY || kind == LDK_SCRIPT_NODE_LOCAL_RETURN ||
+      kind == LDK_SCRIPT_NODE_LOCAL_CALL) return "Local Functions";
+  if (kind == LDK_SCRIPT_NODE_SCENE_START || kind == LDK_SCRIPT_NODE_ON_EVENT ||
+      kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) return "Events";
+  if (kind == LDK_SCRIPT_NODE_FLOAT || kind == LDK_SCRIPT_NODE_STRING) return "Constants";
+  if (kind == LDK_SCRIPT_NODE_PRINT) return "Debug";
+  if (kind == LDK_SCRIPT_NODE_VARIABLE_GET || kind == LDK_SCRIPT_NODE_VARIABLE_SET) return "Variable Nodes";
+  if (ldk_script_node_is_collection(kind)) return "Collections";
+  if (ldk_script_node_is_ui(kind)) return "Game UI";
+  if (kind >= LDK_SCRIPT_NODE_BRANCH) return "Flow";
+  if (kind >= LDK_SCRIPT_NODE_I32_TO_FLOAT) return "Conversions";
+  if (kind >= LDK_SCRIPT_NODE_AND) return "Logic";
+  if (kind >= LDK_SCRIPT_NODE_FLOAT_EQUAL) return "Comparisons";
+  return "Operators";
+}
+
+static const char *s_editor_schematics_category(const LDKFunctionMeta *meta)
+{
+  if (meta->category && !strcmp(meta->category, "Game_UI")) return "Game UI";
+  return meta->category && meta->category[0] ? meta->category : "Functions";
+}
+
+static const char *s_editor_schematics_callable_category(const LDKFunctionMeta *meta)
+{
+  if (!meta) return "Functions";
+  LDKScriptCallableKind kind = ldk_script_callable_kind(meta);
+  return kind == LDK_SCRIPT_CALLABLE_ASSET_PATH ? "Conversions" :
+      kind != LDK_SCRIPT_CALLABLE_NATIVE ? "Properties" : s_editor_schematics_category(meta);
+}
+
+static rgba32 s_editor_schematics_category_color(const char *category)
+{
+  static const struct { const char *name; rgba32 color; } colors[] = {
+    {"Events", 0xA44747FFu}, {"Constants", 0x606D7BFFu},
+    {"Debug", 0xA36B32FFu}, {"Flow", 0x376E9EFFu},
+    {"Operators", 0x7561A8FFu}, {"Comparisons", 0xA05283FFu},
+    {"Logic", 0x397E7BFFu}, {"Conversions", 0x826547FFu},
+    {"Variable Nodes", 0x4C8050FFu}, {"Collections", 0x777D38FFu},
+    {"Game UI", 0xA15B68FFu}, {"Local Functions", 0x5260ADFFu},
+    {"Audio", 0x985C3DFFu}, {"Camera", 0x327F9AFFu},
+    {"CharacterController", 0x36866AFFu}, {"Animation", 0x88569BFFu},
+  };
+  for (u32 i = 0; i < sizeof(colors) / sizeof(colors[0]); ++i)
+    if (!strcmp(category, colors[i].name)) return colors[i].color;
+
+  /* Stable FNV-1a hue, with bounded saturation and brightness. */
+  u32 hash = 2166136261u;
+  for (const unsigned char *p = (const unsigned char *)category; *p; ++p)
+    hash = (hash ^ *p) * 16777619u;
+  u32 hue = hash % 360u;
+  u32 low = 55u + ((hash >> 16u) % 18u);
+  u32 high = 126u + ((hash >> 24u) % 25u);
+  u32 rising = low + (high - low) * (hue % 60u) / 60u;
+  u32 falling = high - (high - low) * (hue % 60u) / 60u;
+  u32 r, g, b;
+  switch (hue / 60u)
+  {
+  case 0: r = high; g = rising; b = low; break;
+  case 1: r = falling; g = high; b = low; break;
+  case 2: r = low; g = high; b = rising; break;
+  case 3: r = low; g = falling; b = high; break;
+  case 4: r = rising; g = low; b = high; break;
+  default: r = high; g = low; b = falling; break;
+  }
+  return (r << 24u) | (g << 16u) | (b << 8u) | 0xFFu;
+}
+
 /* Resolve on each draw; the editor never retains a pointer into game DLL
  * metadata across frames or hot reload. The labels are editor-owned. */
 static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
@@ -828,6 +897,10 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
   {
     LDKScriptNode *definition = &graph->definitions[i];
     LDKUIGraphNode *node = &graph->nodes[i];
+    const char *category = definition->kind == LDK_SCRIPT_NODE_FUNCTION ?
+        s_editor_schematics_callable_category(ldk_script_node_function(definition)) :
+        s_editor_schematics_builtin_category(definition->kind);
+    node->highlight = s_editor_schematics_category_color(category);
     u32 capacity = S_SCHEMATICS_FUNCTION_PIN_CAPACITY;
     for (u32 p = 0; p < LDK_SCRIPT_SPLIT_PIN_CAPACITY; ++p)
       for (u32 bit = 0; bit < 5u; ++bit)
@@ -3198,31 +3271,9 @@ static const char *s_editor_schematics_builtin_label(LDKScriptNodeKind kind)
   }
 }
 
-static const char *s_editor_schematics_builtin_category(LDKScriptNodeKind kind)
-{
-  if (kind == LDK_SCRIPT_NODE_SCENE_START || kind == LDK_SCRIPT_NODE_ON_EVENT ||
-      kind == LDK_SCRIPT_NODE_TRIGGER_EVENT) return "Events";
-  if (kind == LDK_SCRIPT_NODE_FLOAT || kind == LDK_SCRIPT_NODE_STRING) return "Constants";
-  if (kind == LDK_SCRIPT_NODE_PRINT) return "Debug";
-  if (kind == LDK_SCRIPT_NODE_VARIABLE_GET || kind == LDK_SCRIPT_NODE_VARIABLE_SET) return "Variable Nodes";
-  if (ldk_script_node_is_collection(kind)) return "Collections";
-  if (ldk_script_node_is_ui(kind)) return "Game UI";
-  if (kind >= LDK_SCRIPT_NODE_BRANCH) return "Flow";
-  if (kind >= LDK_SCRIPT_NODE_I32_TO_FLOAT) return "Conversions";
-  if (kind >= LDK_SCRIPT_NODE_AND) return "Logic";
-  if (kind >= LDK_SCRIPT_NODE_FLOAT_EQUAL) return "Comparisons";
-  return "Operators";
-}
-
-static const char *s_editor_schematics_category(const LDKFunctionMeta *meta)
-{
-  if (meta->category && !strcmp(meta->category, "Game_UI")) return "Game UI";
-  return meta->category && meta->category[0] ? meta->category : "Functions";
-}
-
 /* Store names, never metadata pointers: game DLL catalogs can be reloaded. */
 static bool s_editor_schematics_group_open(LDKEditorSchematicsCatalog *catalog,
-    LDKUIContext *ui, const char *name, bool filtering)
+    LDKEditorContext *editor, LDKUIContext *ui, const char *name, bool filtering)
 {
   u32 i = 0;
   while (i < catalog->group_count && strcmp(catalog->groups[i].name, name)) ++i;
@@ -3232,7 +3283,19 @@ static bool s_editor_schematics_group_open(LDKEditorSchematicsCatalog *catalog,
     ++catalog->group_count;
   }
   bool open = i < catalog->group_count ? catalog->groups[i].open : true;
-  bool clicked = ldk_ui_tree_node(ui, name, filtering || open, 0, 0);
+  LDKUIIcon icon = {0};
+  icon.texture = ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
+  icon.size = ldk_sizef(10.0f, 10.0f);
+  icon.color = s_editor_schematics_category_color(name);
+  /* The center of the stop icon is an opaque white square in the atlas. */
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_BUTTON_STOP];
+  icon.uv.x += icon.uv.w / 3.0f;
+  icon.uv.y += icon.uv.h / 3.0f;
+  icon.uv.w /= 3.0f;
+  icon.uv.h /= 3.0f;
+  bool clicked = filtering || open;
+  if (ldk_ui_tree_node_ex(ui, name, icon, clicked, 0, 0) & LDK_UI_TREE_NODE_RESULT_TOGGLED)
+    clicked = !clicked;
   if (!filtering && i < catalog->group_count) catalog->groups[i].open = clicked;
   return filtering || clicked;
 }
@@ -3259,7 +3322,7 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
     if (!group_matches) continue;
     matches += group_matches;
     ldk_ui_push_id_cstr(ui, category);
-    if (s_editor_schematics_group_open(catalog, ui, category, filter[0] != 0))
+    if (s_editor_schematics_group_open(catalog, graph->editor, ui, category, filter[0] != 0))
     {
       ldk_ui_begin_disabled(ui, readonly || graph->next_id >= UINT32_MAX - 1u);
       for (u32 k = 0; k < LDK_SCRIPT_NODE_COUNT; ++k)
@@ -3314,7 +3377,7 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
   }
   ldk_ui_pop_id(ui);
   ldk_ui_push_id_cstr(ui, "local_functions");
-  if (graph->function_count && s_editor_schematics_group_open(catalog, ui, "Local Functions", filter[0] != 0))
+  if (graph->function_count && s_editor_schematics_group_open(catalog, graph->editor, ui, "Local Functions", filter[0] != 0))
     for (u32 i = 0; i < graph->function_count; ++i)
     {
       LDKScriptFunction *f = &graph->functions[i];
@@ -3362,8 +3425,7 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
       if (!meta || meta->event) continue;
       LDKScriptCallableKind kind = ldk_script_callable_kind(meta);
       const char *label = s_editor_schematics_callable_label(kind);
-      const char *category = kind == LDK_SCRIPT_CALLABLE_ASSET_PATH ? "Conversions" :
-          kind != LDK_SCRIPT_CALLABLE_NATIVE ? "Properties" : s_editor_schematics_category(meta);
+      const char *category = s_editor_schematics_callable_category(meta);
       char friendly[LDK_FUNCTION_NAME_CAPACITY + 32u];
       s_editor_schematics_friendly_name(meta->name, friendly, sizeof(friendly));
       if (!s_editor_schematics_filter_matches(category, filter) &&
@@ -3392,7 +3454,7 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
     {
       const char *category = groups[g].name;
       ldk_ui_push_id_cstr(ui, category);
-      if (s_editor_schematics_group_open(catalog, ui, category, filter[0] != 0))
+      if (s_editor_schematics_group_open(catalog, graph->editor, ui, category, filter[0] != 0))
       {
         ldk_ui_begin_disabled(ui, readonly || graph->next_id >= UINT32_MAX - 1u);
         for (u32 j = groups[g].first; j != UINT32_MAX; j = items[j].next)

@@ -43,7 +43,7 @@ extern "C"
     const LDKUIGraphPin *pins;
     u32 pin_count;
     bool body_before_pins; /* Optional configuration area above the pins. */
-    rgba32 highlight; /* Optional header accent. Zero means no highlight. */
+    rgba32 highlight; /* Optional header background. Zero uses the theme. */
     bool selected; /* Transient membership in the box selection. */
     bool vertical_execution; /* Execution inputs at top, outputs at bottom. */
     u32 group_id; /* Optional presentation-only membership. */

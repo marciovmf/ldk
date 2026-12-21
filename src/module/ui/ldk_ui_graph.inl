@@ -566,8 +566,8 @@ static void s_ui_graph_cancel(LDKUIContext *ctx, LDKUIGraphState *state)
   state->drag_pin = (LDKUIGraphPinRef){0};
 }
 
-static void s_ui_graph_text(LDKUIContext *ctx, const char *text, LDKUIRect rect,
-    float zoom, bool right, LDKUIRect clip)
+static void s_ui_graph_text_color(LDKUIContext *ctx, const char *text, LDKUIRect rect,
+    float zoom, bool right, LDKUIRect clip, rgba32 color)
 {
   if (!text || !ctx->font)
     return;
@@ -580,13 +580,20 @@ static void s_ui_graph_text(LDKUIContext *ctx, const char *text, LDKUIRect rect,
   // Reuse normal text rendering and scale only the emitted glyph geometry.
   XArray_ldk_ui_vertex *vertices = s_ui_target_vertices(ctx);
   u32 first = x_array_ldk_ui_vertex_count(vertices);
-  s_ui_render_text(ctx, text, x, y, ctx->theme.colors[LDK_UI_COLOR_TEXT], clip);
+  s_ui_render_text(ctx, text, x, y, color, clip);
   for (u32 i = first; i < x_array_ldk_ui_vertex_count(vertices); ++i)
   {
     LDKUIVertex *v = x_array_ldk_ui_vertex_get(vertices, i);
     v->x = x + (v->x - x) * zoom;
     v->y = y + (v->y - y) * zoom;
   }
+}
+
+static void s_ui_graph_text(LDKUIContext *ctx, const char *text, LDKUIRect rect,
+    float zoom, bool right, LDKUIRect clip)
+{
+  s_ui_graph_text_color(ctx, text, rect, zoom, right, clip,
+      ctx->theme.colors[LDK_UI_COLOR_TEXT]);
 }
 
 static void s_ui_graph_draw_node(LDKUIContext *ctx, LDKUIId id,
@@ -608,16 +615,15 @@ static void s_ui_graph_draw_node(LDKUIContext *ctx, LDKUIId id,
   if (!disabled)
     s_ui_add_hit_candidate(ctx, id, bounds, visible);
   s_ui_render_quad(ctx, rect, ctx->theme.colors[LDK_UI_COLOR_CONTROL_BG], clip, 0);
-  s_ui_render_quad(ctx, header, ctx->theme.colors[LDK_UI_COLOR_TITLE_BAR], clip, 0);
+  s_ui_render_quad(ctx, header, node->highlight ? node->highlight :
+      ctx->theme.colors[LDK_UI_COLOR_TITLE_BAR], clip, 0);
   bool selected = s_ui_graph_selected(state, node);
   s_ui_render_border(ctx, rect, fminf(selected ? 2.0f : 1.0f, fminf(rect.w, rect.h)*0.5f),
       ctx->theme.colors[selected ? LDK_UI_COLOR_FOCUS : LDK_UI_COLOR_CONTROL_BORDER], clip);
-  if (node->highlight)
-    s_ui_render_quad(ctx, (LDKUIRect){header.x, header.y, header.w, fminf(header.h, s_ui_maxf(2.0f, 3.0f * z))},
-        node->highlight, clip, 0);
   if (z < S_GRAPH_DETAIL_ZOOM) return;
-  s_ui_graph_text(ctx, node->title, (LDKUIRect){header.x + S_GRAPH_PAD * z,
-      header.y, header.w - S_GRAPH_PAD * 2.0f * z, header.h}, z, false, clip);
+  s_ui_graph_text_color(ctx, node->title, (LDKUIRect){header.x + S_GRAPH_PAD * z,
+      header.y, header.w - S_GRAPH_PAD * 2.0f * z, header.h}, z, false, clip,
+      node->highlight ? 0xFFFFFFFFu : ctx->theme.colors[LDK_UI_COLOR_TEXT]);
   for (u32 p = 0; p < node->pin_count; ++p)
   {
     const LDKUIGraphPin *pin = &node->pins[p];
