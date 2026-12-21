@@ -21,6 +21,8 @@
 #include <string.h>
 #include <component/ldk_camera.h>
 
+#include "ldk_script_test_compile.h"
+
 static bool s_current_script_version(const char *text)
 {
   char header[64];
@@ -221,7 +223,7 @@ static int test_script_execute(void)
   logger->listener = s_observe;
   logger->listener_user = &prints;
   LDKScriptResult result;
-  bool ok = ldk_script_scene_start(&script, &result);
+  bool ok = s_test_scene_start(&script, &result);
   *logger = saved;
   ASSERT_TRUE(ok);
   ASSERT_EQ(prints.count, 2u);
@@ -256,7 +258,7 @@ static int test_script_invalid(void)
   ASSERT_EQ(graph.node_count, 4u);
   ASSERT_TRUE(ldk_script_from_tml("script:\n  version: 1\n  nodes:\n  links:\n", &graph, &result));
   ASSERT_EQ(graph.node_count, 0u);
-  ASSERT_TRUE(ldk_script_scene_start(&graph, &result));
+  ASSERT_TRUE(s_test_scene_start(&graph, &result));
   ASSERT_TRUE(ldk_script_from_tml("script:\n  version: 2\n  nodes:\n  links:\n", &graph, &result));
   ASSERT_EQ(graph.variable_count, 0u);
   ldk_script_clear(&graph);
@@ -342,7 +344,7 @@ static int test_script_reflected_functions(void)
   logger->level = XLOG_LEVEL_INFO;
   logger->listener = s_observe;
   logger->listener_user = &prints;
-  bool ok = ldk_script_scene_start(&loaded, &result);
+  bool ok = s_test_scene_start(&loaded, &result);
   *logger = saved;
   ASSERT_TRUE(ok);
   ASSERT_EQ(prints.expected, 1u);
@@ -354,7 +356,7 @@ static int test_script_reflected_functions(void)
   ASSERT_FALSE(ldk_script_validate(&loaded, &result));
   ASSERT_TRUE(ldk_script_copy(&loaded, &graph));
   loaded.links[1] = loaded.links[--loaded.link_count];
-  ASSERT_TRUE(ldk_script_scene_start(&loaded, &result));
+  ASSERT_TRUE(s_test_scene_start(&loaded, &result));
   snprintf(loaded.nodes[4].literals[0], LDK_SCRIPT_LITERAL_CAPACITY, "not a float");
   ASSERT_FALSE(ldk_script_validate(&loaded, &result));
   ldk_script_clear(&graph);
@@ -374,7 +376,7 @@ static int test_script_reflected_effect_order(void)
   graph.links[1] = (LDKScriptLink){5, 2, LDK_SCRIPT_PIN_FUNCTION_RESULT, 3, LDK_SCRIPT_PIN_FLOAT_A};
   graph.link_count = 2;
   LDKScriptResult result;
-  ASSERT_FALSE(ldk_script_scene_start(&graph, &result));
+  ASSERT_FALSE(s_test_scene_start(&graph, &result));
   ASSERT_TRUE(strstr(result.error, "before function execution") != NULL);
   const LDKFunctionMeta *load = ldk_function_metadata_find("ldk_asset_manager_prefab_load_shared");
   ASSERT_TRUE(load != NULL);
@@ -418,15 +420,15 @@ static int test_script_inline_literals(void)
   logger->level = XLOG_LEVEL_INFO;
   logger->listener = s_observe;
   logger->listener_user = &prints;
-  bool ok = ldk_script_scene_start(&loaded, &result);
+  bool ok = s_test_scene_start(&loaded, &result);
   /* A linked input overrides its stored literal; removing it restores the literal. */
   loaded.nodes[3] = (LDKScriptNode){6, LDK_SCRIPT_NODE_FLOAT, 0, 0, 43};
   loaded.node_count++;
   loaded.links[1] = (LDKScriptLink){7, 6, LDK_SCRIPT_PIN_FLOAT_OUT, 2, LDK_SCRIPT_PIN_FLOAT_A};
   strcpy(loaded.nodes[1].literals[0], "42");
-  ok = ok && ldk_script_scene_start(&loaded, &result);
+  ok = ok && s_test_scene_start(&loaded, &result);
   loaded.link_count--;
-  ok = ok && ldk_script_scene_start(&loaded, &result);
+  ok = ok && s_test_scene_start(&loaded, &result);
   *logger = saved;
   ASSERT_TRUE(ok);
   ASSERT_EQ(prints.count, 3u);
@@ -497,7 +499,7 @@ static int test_script_multiple_outputs(void)
   logger->level = XLOG_LEVEL_INFO;
   logger->listener = s_observe;
   logger->listener_user = &prints;
-  bool ok = ldk_script_scene_start(&graph, &result);
+  bool ok = s_test_scene_start(&graph, &result);
   *logger = saved;
   ASSERT_TRUE(ok);
   ASSERT_EQ(prints.expected, 1u);
@@ -714,7 +716,7 @@ static bool s_run_loop(const LDKScript *graph, LDKScriptResult *result, ScriptLo
   logger->level = XLOG_LEVEL_INFO;
   logger->listener = s_loop_observe;
   logger->listener_user = prints;
-  bool ok = ldk_script_scene_start(graph, result);
+  bool ok = s_test_scene_start(graph, result);
   *logger = saved;
   return ok;
 }
@@ -948,7 +950,7 @@ static int test_script_compound_native_outputs(void)
   logger->level = XLOG_LEVEL_INFO;
   logger->listener = s_observe;
   logger->listener_user = &prints;
-  bool ok = ldk_script_scene_start(&loaded, &result);
+  bool ok = s_test_scene_start(&loaded, &result);
   *logger = saved;
   ASSERT_TRUE(ok);
   ASSERT_EQ(prints.expected, 1u);
@@ -1147,7 +1149,7 @@ static int test_script_prepared_inputs(void)
   memcpy(graph->links, links, sizeof(links));
   graph->link_count = sizeof(links) / sizeof(links[0]);
   LDKScriptResult result;
-  LDKScriptInstance *instance = ldk_script_instance_create(graph, &result);
+  LDKScriptInstance *instance = s_test_instance_create(graph, &result);
   ASSERT_TRUE(instance != NULL);
   /* Prepared inputs belong to the immutable instance, not the editor graph. */
   strcpy(graph->nodes[3].literals[1], "200");
@@ -1161,7 +1163,7 @@ static int test_script_prepared_inputs(void)
   logger->listener_user = &prints;
   bool ok = ldk_script_instance_start(instance, &result);
   *logger = saved;
-  ldk_script_instance_destroy(instance);
+  s_test_instance_destroy(instance);
   ASSERT_TRUE(ok);
   const float expected[] = {40, 99, 41, 99, 41, 99, 42, 99};
   ASSERT_EQ(prints.count, sizeof(expected) / sizeof(expected[0]));
@@ -1246,7 +1248,7 @@ static int test_script_operator_boundaries(void)
   op->kind = LDK_SCRIPT_NODE_I32_DIVIDE;
   ASSERT_FALSE(s_run_loop(graph, &result, &prints));
   ASSERT_TRUE(
-      strstr(result.error, "Node 2 (I32Divide): arithmetic overflow") != NULL);
+      strstr(result.error, "Node 2: arithmetic overflow") != NULL);
 
   op->kind = LDK_SCRIPT_NODE_U32_SUBTRACT;
   graph->nodes[2].kind = LDK_SCRIPT_NODE_U32_TO_FLOAT;
@@ -1254,7 +1256,7 @@ static int test_script_operator_boundaries(void)
   strcpy(op->literals[1], "1");
   ASSERT_FALSE(s_run_loop(graph, &result, &prints));
   ASSERT_TRUE(
-      strstr(result.error, "Node 2 (U32Subtract): arithmetic overflow") != NULL);
+      strstr(result.error, "Node 2: arithmetic overflow") != NULL);
 
   op->kind = LDK_SCRIPT_NODE_U64_MULTIPLY;
   graph->nodes[2].kind = LDK_SCRIPT_NODE_U64_TO_FLOAT;
@@ -1262,7 +1264,7 @@ static int test_script_operator_boundaries(void)
   strcpy(op->literals[1], "2");
   ASSERT_FALSE(s_run_loop(graph, &result, &prints));
   ASSERT_TRUE(
-      strstr(result.error, "Node 2 (U64Multiply): arithmetic overflow") != NULL);
+      strstr(result.error, "Node 2: arithmetic overflow") != NULL);
 
   /* Feed the float result straight to Print. */
   graph->links[1].to_node = 4;
@@ -1276,7 +1278,7 @@ static int test_script_operator_boundaries(void)
   strcpy(op->literals[1], "-0.0");
   ASSERT_FALSE(s_run_loop(graph, &result, &prints));
   ASSERT_TRUE(
-      strstr(result.error, "Node 2 (Modulo): division by zero") != NULL);
+      strstr(result.error, "Node 2: division by zero") != NULL);
   ASSERT_EQ(prints.count, 1u);
   s_fixture_destroy(graph);
   return 0;
@@ -1310,16 +1312,16 @@ static int test_script_operator_eager_inputs(void)
   strcpy(graph->nodes[4].literals[0], "1");
   strcpy(graph->nodes[4].literals[1], "0");
   LDKScriptResult result = {0};
-  ASSERT_FALSE(ldk_script_scene_start(graph, &result));
+  ASSERT_FALSE(s_test_scene_start(graph, &result));
   ASSERT_TRUE(
-      strstr(result.error, "Node 5 (Divide): division by zero") != NULL);
+      strstr(result.error, "Node 5: division by zero") != NULL);
   graph->nodes[2].kind = LDK_SCRIPT_NODE_OR;
   strcpy(graph->nodes[2].literals[0], "true");
-  ASSERT_FALSE(ldk_script_scene_start(graph, &result));
+  ASSERT_FALSE(s_test_scene_start(graph, &result));
   ASSERT_TRUE(
-      strstr(result.error, "Node 5 (Divide): division by zero") != NULL);
+      strstr(result.error, "Node 5: division by zero") != NULL);
   strcpy(graph->nodes[4].literals[1], "1");
-  ASSERT_TRUE(ldk_script_scene_start(graph, &result));
+  ASSERT_TRUE(s_test_scene_start(graph, &result));
   s_fixture_destroy(graph);
   return 0;
 }
@@ -1438,7 +1440,7 @@ static int test_script_loop_budget(void)
   graph->links[0] = (LDKScriptLink){3, 1, LDK_SCRIPT_PIN_EXEC_OUT, 2, LDK_SCRIPT_PIN_EXEC_IN};
   graph->link_count = 1;
   LDKScriptResult result;
-  ASSERT_FALSE(ldk_script_scene_start(graph, &result));
+  ASSERT_FALSE(s_test_scene_start(graph, &result));
   ASSERT_TRUE(strstr(result.error, "budget exceeded") != NULL);
   s_fixture_destroy(graph);
   return 0;
@@ -1574,7 +1576,7 @@ static int test_script_type_migration(void)
     ASSERT_TRUE(ldk_script_from_tml(text, loaded, &result));
     ASSERT_EQ(loaded->variables[0].type, legacy[i].type);
     ASSERT_EQ(loaded->nodes[0].variable_type, legacy[i].type);
-    ASSERT_TRUE(ldk_script_scene_start(loaded, &result));
+    ASSERT_TRUE(s_test_scene_start(loaded, &result));
     if (ldk_script_literal_default(legacy[i].type))
     {
       LDKFunctionValue before, after;
@@ -1741,7 +1743,7 @@ static int test_script_asset_variables(void)
     ASSERT_TRUE(!strcmp(loaded.variables[i].initial, reference));
     loaded.variables[i].initial[0] = 0;
   }
-  ASSERT_TRUE(ldk_script_scene_start(&loaded, &result));
+  ASSERT_TRUE(s_test_scene_start(&loaded, &result));
   strcpy(loaded.variables[0].initial, "../invalid.prefab");
   ASSERT_FALSE(ldk_script_validate(&loaded, &result));
   loaded.variables[0].initial[0] = 0;
@@ -1845,7 +1847,7 @@ static int test_script_rendering_catalog(void)
   return 0;
 }
 
-/* Exercise the builder through the actual graph executor without a renderer.
+/* Exercise the builder through a compiled script without a renderer.
  * The instance owns the builder even when the graph omits Destroy. */
 static int test_script_mesh_builder_scope(void)
 {
@@ -2673,7 +2675,7 @@ static int test_script_scene_mutation(void)
   graph.link_count = 2;
   LDKSceneProperties saved = *ldk_scene_properties_get();
   LDKScriptResult result;
-  bool ok = ldk_script_scene_start(&graph, &result);
+  bool ok = s_test_scene_start(&graph, &result);
   LDKSceneProperties changed = *ldk_scene_properties_get();
   bool restored = ldk_scene_properties_set(&saved);
   ASSERT_TRUE(ok && restored);
@@ -2732,7 +2734,7 @@ static int test_script_trigger_event_metadata_required(void)
       LDK_SCRIPT_PIN_FUNCTION_RESULT, true, &type));
   ASSERT_FALSE(ldk_script_validate(&graph, &result));
   ASSERT_TRUE(strstr(result.error, "Unknown event") != NULL);
-  ASSERT_FALSE(ldk_script_scene_start(&graph, &result));
+  ASSERT_FALSE(s_test_scene_start(&graph, &result));
   ldk_script_clear(&graph);
   return 0;
 }
@@ -3052,7 +3054,7 @@ static int test_script_lifecycle_events(void)
   ASSERT_TRUE(ldk_script_node_event(&graph.nodes[0]) == start);
   ASSERT_EQ(graph.links[0].from_node, 1u);
   ASSERT_EQ(graph.links[0].from_pin, LDK_SCRIPT_PIN_EXEC_OUT);
-  ASSERT_TRUE(ldk_script_scene_start(&graph, &result));
+  ASSERT_TRUE(s_test_scene_start(&graph, &result));
 
   /* Changing the event on a generic OnEvent changes its pins. */
   graph.nodes[0].signature = update->signature;
@@ -3132,11 +3134,11 @@ static int test_script_dynamic_graph(void)
   ASSERT_EQ(loaded.node_count, 195u);
   ASSERT_EQ(loaded.link_count, 194u);
   ASSERT_EQ(loaded.variable_count, 48u);
-  LDKScriptInstance *instance = ldk_script_instance_create(&loaded, &result);
+  LDKScriptInstance *instance = s_test_instance_create(&loaded, &result);
   ASSERT_TRUE(instance != NULL);
   ldk_script_clear(&loaded);
   ASSERT_TRUE(ldk_script_instance_start(instance, &result));
-  ldk_script_instance_destroy(instance);
+  s_test_instance_destroy(instance);
   return 0;
 }
 
@@ -3264,10 +3266,10 @@ static int test_script_spatial_nodes(void)
      * with their defaults and an unbound ignore_entity, even in an empty scene. */
     if (i != 1u && i != 2u)
     {
-      LDKScriptInstance *instance = ldk_script_instance_create(graph, &result);
+      LDKScriptInstance *instance = s_test_instance_create(graph, &result);
       ASSERT_TRUE(instance != NULL);
       ASSERT_TRUE(ldk_script_instance_start(instance, &result));
-      ldk_script_instance_destroy(instance);
+      s_test_instance_destroy(instance);
     }
   }
   s_fixture_destroy(graph);
@@ -3482,8 +3484,8 @@ static int test_script_collection_scope(void)
   s_array_test_link(graph, 7, LDK_SCRIPT_PIN_EXEC_BODY, 8, LDK_SCRIPT_PIN_EXEC_IN);
   s_array_test_link(graph, 7, LDK_SCRIPT_PIN_FLOAT_OUT, 8, LDK_SCRIPT_PIN_FLOAT_A);
   LDKScriptResult result = {0};
-  LDKScriptInstance *a = ldk_script_instance_create(graph, &result);
-  LDKScriptInstance *b = ldk_script_instance_create(graph, &result);
+  LDKScriptInstance *a = s_test_instance_create(graph, &result);
+  LDKScriptInstance *b = s_test_instance_create(graph, &result);
   ASSERT_TRUE(a && b);
   ASSERT_TRUE(ldk_script_instance_start(a, &result));
   ASSERT_TRUE(ldk_script_instance_start(b, &result));
@@ -3504,11 +3506,11 @@ static int test_script_collection_scope(void)
   ok = ok && ldk_script_instance_event(a, &event, &result);
   event.args[1].f32 = 1.0f;
   ok = ok && ldk_script_instance_event(b, &event, &result);
-  ldk_script_instance_destroy(b);
+  s_test_instance_destroy(b);
   event.args[1].f32 = 0.75f;
   ok = ok && ldk_script_instance_event(a, &event, &result);
   *logger = saved;
-  ldk_script_instance_destroy(a);
+  s_test_instance_destroy(a);
   s_fixture_destroy(graph);
   ASSERT_TRUE(ok);
   const float expected[] = {0.25f, 0.25f, 0.5f, 1.0f, 0.25f, 0.5f, 0.75f};
@@ -3645,7 +3647,7 @@ static int test_script_ui_scopes(void)
   ASSERT_TRUE(s_current_script_version(text));
   ASSERT_TRUE(ldk_script_from_tml(text, loaded, &result));
   ASSERT_TRUE(!strcmp(loaded->nodes[1].literals[0], "HUD"));
-  LDKScriptInstance *instance = ldk_script_instance_create(loaded, &result);
+  LDKScriptInstance *instance = s_test_instance_create(loaded, &result);
   ASSERT_TRUE(instance && ldk_script_instance_start(instance, &result));
   LDKUIContext ui = {0};
   ASSERT_TRUE(s_ui_test_initialize(&ui));
@@ -3661,7 +3663,7 @@ static int test_script_ui_scopes(void)
     ASSERT_TRUE(ldk_ui_get_render_data(&ui)->vertex_count > 0);
   }
   ldk_ui_terminate(&ui);
-  ldk_script_instance_destroy(instance);
+  s_test_instance_destroy(instance);
   s_fixture_destroy(loaded);
   s_fixture_destroy(graph);
   return 0;
@@ -3682,7 +3684,7 @@ static int test_script_ui_error_cleanup(void)
   s_array_test_link(graph, 3, LDK_SCRIPT_PIN_EXEC_BODY, 4, LDK_SCRIPT_PIN_EXEC_IN);
   s_array_test_exec(graph, 5, 6);
   LDKScriptResult result = {0};
-  LDKScriptInstance *instance = ldk_script_instance_create(graph, &result);
+  LDKScriptInstance *instance = s_test_instance_create(graph, &result);
   ASSERT_TRUE(instance && ldk_script_instance_start(instance, &result));
   LDKUIContext ui = {0};
   ASSERT_TRUE(s_ui_test_initialize(&ui));
@@ -3695,7 +3697,7 @@ static int test_script_ui_error_cleanup(void)
   ASSERT_FALSE(ldk_script_instance_update(instance, 0.016f, &result));
   ASSERT_TRUE(strstr(result.error, "require Scene.UI") != NULL);
   ldk_ui_terminate(&ui);
-  ldk_script_instance_destroy(instance);
+  s_test_instance_destroy(instance);
   s_fixture_destroy(graph);
   return 0;
 }
@@ -3870,7 +3872,7 @@ static int test_script_persistent_strings(void)
     s_array_test_link(graph, id + 1u, LDK_SCRIPT_PIN_FLOAT_OUT, id + 2u, LDK_SCRIPT_PIN_FLOAT_A);
   }
   LDKScriptResult result = {0};
-  LDKScriptInstance *instance = ldk_script_instance_create(graph, &result);
+  LDKScriptInstance *instance = s_test_instance_create(graph, &result);
   s_fixture_destroy(graph);
   ASSERT_TRUE(instance && ldk_script_instance_start(instance, &result));
   XLogger *logger = ldk_module_get(LDK_MODULE_LOG);
@@ -3883,7 +3885,7 @@ static int test_script_persistent_strings(void)
   bool ok = ldk_script_instance_update(instance, 0.5f, &result) &&
       ldk_script_instance_update(instance, 0.5f, &result);
   *logger = saved;
-  ldk_script_instance_destroy(instance);
+  s_test_instance_destroy(instance);
   ASSERT_TRUE(ok);
   ASSERT_EQ(prints.count, 3u);
   for (u32 i = 0; i < prints.count; ++i)
@@ -3919,8 +3921,8 @@ static int test_script_timer_dispatch(void)
   text[size] = 0;
   LDKScript loaded = {0};
   ASSERT_TRUE(ldk_script_from_tml(text, &loaded, &result));
-  LDKScriptInstance *a = ldk_script_instance_create(&loaded, &result);
-  LDKScriptInstance *b = ldk_script_instance_create(&loaded, &result);
+  LDKScriptInstance *a = s_test_instance_create(&loaded, &result);
+  LDKScriptInstance *b = s_test_instance_create(&loaded, &result);
   ASSERT_TRUE(a && b);
   ASSERT_TRUE(ldk_script_instance_start(a, &result));
   ASSERT_TRUE(ldk_script_instance_start(b, &result));
@@ -3947,10 +3949,10 @@ static int test_script_timer_dispatch(void)
   ok = ok && ldk_script_instance_update(a, 0.0f, &result);
   ok = ok && ldk_script_instance_update(a, 0.25f, &result); /* retain phase */
   ok = ok && ldk_script_instance_update(b, 0.25f, &result);
-  ldk_script_instance_destroy(a);
+  s_test_instance_destroy(a);
   ok = ok && ldk_script_instance_update(b, 0.25f, &result);
   *logger = saved;
-  ldk_script_instance_destroy(b);
+  s_test_instance_destroy(b);
   ldk_script_clear(&loaded);
   s_fixture_destroy(graph);
   ASSERT_TRUE(ok);
@@ -4007,7 +4009,7 @@ static int test_script_timer_control(void)
   s_array_test_exec(graph, 10, 11);
   s_array_test_link(graph, 10, LDK_SCRIPT_PIN_EXEC_FALSE, 12, LDK_SCRIPT_PIN_EXEC_IN);
   LDKScriptResult result = {0};
-  LDKScriptInstance *instance = ldk_script_instance_create(graph, &result);
+  LDKScriptInstance *instance = s_test_instance_create(graph, &result);
   ASSERT_TRUE(instance);
   ASSERT_TRUE(ldk_script_instance_start(instance, &result));
   XLogger *logger = ldk_module_get(LDK_MODULE_LOG);
@@ -4031,7 +4033,7 @@ static int test_script_timer_control(void)
   ok = ok && ldk_script_instance_update(instance, 0.25f, &result);
   ok = ok && ldk_script_instance_update(instance, 10.0f, &result);
   *logger = saved;
-  ldk_script_instance_destroy(instance);
+  s_test_instance_destroy(instance);
   s_fixture_destroy(graph);
   ASSERT_TRUE(ok);
   ASSERT_EQ(prints.count, 2u);
@@ -4063,7 +4065,7 @@ static int test_script_timer_reschedule(void)
   s_array_test_link(graph, 6, LDK_SCRIPT_PIN_EXEC_FALSE, 8, LDK_SCRIPT_PIN_EXEC_IN);
   s_array_test_exec(graph, 8, 9);
   LDKScriptResult result = {0};
-  LDKScriptInstance *instance = ldk_script_instance_create(graph, &result);
+  LDKScriptInstance *instance = s_test_instance_create(graph, &result);
   ASSERT_TRUE(instance);
   ASSERT_TRUE(ldk_script_instance_start(instance, &result));
   XLogger *logger = ldk_module_get(LDK_MODULE_LOG);
@@ -4081,7 +4083,7 @@ static int test_script_timer_reschedule(void)
   ok = ok && prints.count == 2u;
   ok = ok && ldk_script_instance_update(instance, 0.125f, &result);
   *logger = saved;
-  ldk_script_instance_destroy(instance);
+  s_test_instance_destroy(instance);
   s_fixture_destroy(graph);
   ASSERT_TRUE(ok);
   ASSERT_EQ(prints.count, 3u);
@@ -4213,9 +4215,9 @@ static int test_script_entity_variable_declaration(void)
     ASSERT_EQ(graph.variables[0].type, LDK_FIELD_ENTITY);
     ASSERT_TRUE(!strcmp(graph.variables[0].name, "Player"));
     ASSERT_EQ(graph.variables[0].initial[0], 0);
-    LDKScriptInstance *instance = ldk_script_instance_create(&graph, &result);
+    LDKScriptInstance *instance = s_test_instance_create(&graph, &result);
     ASSERT_TRUE(instance != NULL);
-    ldk_script_instance_destroy(instance);
+    s_test_instance_destroy(instance);
     ASSERT_TRUE(ldk_script_save_file(path, &graph, &result));
     FILE *file = fopen(path, "rb");
     ASSERT_TRUE(file != NULL);
@@ -4353,6 +4355,7 @@ int main(void)
       X_TEST(test_event_queue_discard_boundary),
   };
   int result = x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
+  s_test_modules_clear();
   ldk_script_strings_clear();
   return result;
 }
