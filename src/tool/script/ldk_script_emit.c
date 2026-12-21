@@ -15,6 +15,7 @@ typedef struct ScriptEmitter
 {
   const LDKScript *graph;
   const LDKPreparedScript *prepared;
+  const LDKScriptEmission *unit;
   LDKScriptResult *result;
   FILE *file;
   u32 *evaluated, *order, *depth;
@@ -376,7 +377,8 @@ static bool s_state(ScriptEmitter *e)
   if (!graph->function_count)
     fputs("  ScriptScratch scratch;\n", file);
   for (u32 i = 0; i < e->prepared->literal_count; ++i)
-    if (ldki_script_reference_type(e->prepared->literals[i].type))
+    if (ldki_script_reference_type(e->prepared->literals[i].type) &&
+        e->prepared->literals[i].text[0])
       fprintf(file, "  LDKFunctionValue ref_%u;\n", i + 1u);
   fputs("} ScriptState;\n\n"
         "static void s_initialize(void *state)\n{\n"
@@ -394,7 +396,8 @@ static bool s_state(ScriptEmitter *e)
     fputs(";\n", file);
   }
   for (u32 i = 0; i < e->prepared->literal_count; ++i)
-    if (ldki_script_reference_type(e->prepared->literals[i].type))
+    if (ldki_script_reference_type(e->prepared->literals[i].type) &&
+        e->prepared->literals[i].text[0])
       fprintf(file,
           "  s->ref_%u = (LDKFunctionValue){.type = LDK_FIELD_VOID};\n",
           i + 1u);
@@ -406,7 +409,7 @@ static bool s_state(ScriptEmitter *e)
   for (u32 i = 0; i < e->prepared->literal_count; ++i)
   {
     const LDKPreparedScriptLiteral *ref = &e->prepared->literals[i];
-    if (!ldki_script_reference_type(ref->type))
+    if (!ldki_script_reference_type(ref->type) || !ref->text[0])
       continue;
     fprintf(file, "  if (!resolve(user, 0, %uu, ", ref->type);
     s_string(file, ref->text);
@@ -499,7 +502,7 @@ static bool s_input(
     if (!type.name)
       return s_error(e, i, "unsupported literal type");
     snprintf(out->name, sizeof(out->name), "literal_%u", input);
-    if (ldki_script_reference_type(literal->type))
+    if (ldki_script_reference_type(literal->type) && literal->text[0])
     {
       fprintf(e->file,
           "    if (s->ref_%u.type != %uu) return (LDKCompiledScriptError){%uu, "
@@ -510,7 +513,11 @@ static bool s_input(
     }
     else
     {
-      if (!ldk_script_literal_parse(literal->type, literal->text, &value))
+      if (!(ldki_script_reference_type(literal->type)
+                  ? ldki_script_reference_initial(
+                        literal->type, literal->text, &value)
+                  : ldk_script_literal_parse(
+                        literal->type, literal->text, &value)))
         return s_error(e, i, "unsupported literal");
       fprintf(e->file, "    %s %s = ", type.name, out->name);
       if (!s_constant(e->file, &value))
@@ -616,10 +623,29 @@ static bool s_call(ScriptEmitter *e, u32 i, u32 depth)
       s_pack(e->file, node->local_inputs[p], value.name);
       fputs(";\n", e->file);
     }
+    const LDKScriptFunction *callee =
+        ldk_script_function_find(e->graph, node->callee_id);
+    if (callee->import_function_id)
+    {
+      const char *name = e->unit->import_names[callee - e->graph->functions];
+      fprintf(e->file,
+          "    LDKCompiledScriptCall call = {.host = host, .print = print, "
+          ".user = user,\n"
+          "        .steps = steps, .depth = ctx->call_depth, "
+          ".key = ctx->call_key, .node_id = %uu};\n"
+          "    LDKCompiledScriptError local_error = "
+          "ldk_public_%s_%u(&call, %s, ctx->scratch->r_%u);\n",
+          id, name, callee->import_function_id, args, id);
+    }
+    else
+      fprintf(e->file,
+          "    LDKCompiledScriptError local_error = "
+          "s_function_%u(ctx, %uu, %s, ctx->scratch->r_%u);\n",
+          node->callee_id, id, args, id);
     fprintf(e->file,
-        "    LDKCompiledScriptError local_error = s_function_%u(ctx, %uu, %s, ctx->scratch->r_%u);\n"
         "    if (local_error.message) return local_error;\n"
-        "    ctx->done_%u = true;\n", node->callee_id, id, args, id, id);
+        "    ctx->done_%u = true;\n",
+        id);
     return true;
   }
   if (meta->parameter_count)
@@ -1104,7 +1130,61 @@ static bool s_entry(ScriptEmitter *e, u32 i)
   return true;
 }
 
-static bool s_generate(ScriptEmitter *e, const char *name)
+static void s_public_signature(FILE *file, const char *name, u32 id)
+{
+  fprintf(file,
+      "LDKCompiledScriptError ldk_public_%s_%u(\n"
+      "    const LDKCompiledScriptCall *call, "
+      "const LDKFunctionValue *args, LDKFunctionValue *out)",
+      name, id);
+}
+
+static void s_public_definition(
+    FILE *file, const char *name, const LDKScriptFunction *function)
+{
+  s_public_signature(file, name, function->id);
+  fputs("\n{\n  if (!call", file);
+  if (function->input_count)
+    fputs(" || !args", file);
+  if (function->output_count)
+    fputs(" || !out", file);
+  for (u32 p = 0; p < function->input_count; ++p)
+  {
+    fprintf(file, " || args[%u].type != %uu", p, function->inputs[p].type);
+    if (function->inputs[p].type == LDK_FIELD_STRING)
+      fprintf(file, " || !args[%u].string", p);
+  }
+  fputs(")\n    return (LDKCompiledScriptError){0, "
+        "\"invalid public function arguments\"};\n"
+        "  ScriptExecution caller = {.print = call->print, "
+        ".user = call->user, .host = call->host,\n"
+        "      .steps = call->steps, .call_depth = call->depth, "
+        ".call_key = call->key};\n",
+      file);
+  fprintf(file,
+      "  return s_function_%u(&caller, call->node_id, args, out);\n}\n\n",
+      function->id);
+}
+
+static bool s_header(FILE *file, const LDKScript *graph, const char *name)
+{
+  fprintf(file,
+      "/* Generated by ldk_script_compiler. */\n"
+      "#ifndef LDK_GENERATED_%s_H\n#define LDK_GENERATED_%s_H\n\n"
+      "#include \"ldk_script_compiled.h\"\n\n",
+      name, name);
+  for (u32 i = 0; i < graph->function_count; ++i)
+    if (graph->functions[i].is_public &&
+        !graph->functions[i].import_function_id)
+    {
+      s_public_signature(file, name, graph->functions[i].id);
+      fputs(";\n", file);
+    }
+  fputs("\n#endif\n", file);
+  return !ferror(file);
+}
+
+static bool s_generate(ScriptEmitter *e, const char *name, const char *header)
 {
   FILE *file = e->file;
   fputs("/* Generated by ldk_script_compiler. */\n"
@@ -1112,6 +1192,22 @@ static bool s_generate(ScriptEmitter *e, const char *name)
         "#include \"ldk_script_operators.h\"\n"
         "#include <string.h>\n#include <stdlib.h>\n\n",
       file);
+  fprintf(file, "#include \"%s\"\n", header);
+  for (u32 i = 0; i < e->graph->function_count; ++i)
+  {
+    const LDKScriptFunction *f = &e->graph->functions[i];
+    if (!f->import_function_id)
+      continue;
+    const char *import = e->unit->import_names[i];
+    bool repeated = false;
+    for (u32 j = 0; j < i; ++j)
+      if (e->graph->functions[j].import_function_id &&
+          !strcmp(e->unit->import_names[j], import))
+        repeated = true;
+    if (!repeated)
+      fprintf(file, "#include \"%s.h\"\n", import);
+  }
+  fputc('\n', file);
   fprintf(file,
       "static inline bool s_step(u32 *steps)\n"
       "{\n  if (!steps) return true;\n  if (*steps >= %uu) return false;\n"
@@ -1121,14 +1217,22 @@ static bool s_generate(ScriptEmitter *e, const char *name)
     return false;
   const LDKPreparedScript *prepared = e->prepared;
   for (u32 i = 0; i < e->graph->function_count; ++i)
-    fprintf(file, "static LDKCompiledScriptError s_function_%u(ScriptExecution *caller, u32 call_id, const LDKFunctionValue *args, LDKFunctionValue *out);\n",
-        e->graph->functions[i].id);
+    if (!e->graph->functions[i].import_function_id)
+      fprintf(file,
+          "static LDKCompiledScriptError s_function_%u(ScriptExecution "
+          "*caller, u32 call_id, const LDKFunctionValue *args, "
+          "LDKFunctionValue *out);\n",
+          e->graph->functions[i].id);
   for (u32 i = 0; i < e->graph->node_count; ++i)
     if (e->graph->nodes[i].kind == LDK_SCRIPT_NODE_LOCAL_ENTRY)
     {
       e->steps = 0u;
       if (!s_entry(e, i)) return false;
     }
+  for (u32 i = 0; i < e->graph->function_count; ++i)
+    if (e->graph->functions[i].is_public &&
+        !e->graph->functions[i].import_function_id)
+      s_public_definition(file, name, &e->graph->functions[i]);
   /* Bound code expansion per handler. Runtime accounts for the actually
    * executed branch and shares the step budget across dispatches. */
   for (u32 j = 0; j < prepared->entry_count; ++j)
@@ -1189,13 +1293,13 @@ static void s_binding(FILE *file, const LDKScript *graph)
   fputs("  default: return false;\n  }\n}\n\n", file);
 }
 
-static bool s_unit(
-    ScriptEmitter *e, const char *name, const LDKScriptEmission *unit)
+static bool s_unit(ScriptEmitter *e, const char *name, const char *header,
+    const LDKScriptEmission *unit)
 {
   FILE *file = e->file;
   const LDKScript *g = e->graph;
   fputs("#include \"ldk_script_bundle.h\"\n#include <string.h>\n\n", file);
-  if (!s_generate(e, name))
+  if (!s_generate(e, name, header))
     return false;
   s_binding(file, g);
   fprintf(file, "const LDKScriptUnit ldk_unit_%s = {\n    ", name);
@@ -1228,7 +1332,18 @@ bool ldki_script_emit_c(const LDKScript *graph,
   if (length <= 2u || strcmp(path + length - 2u, ".c"))
     return ldki_script_error(result, "Expected a .c output path.");
 
-  ScriptEmitter e = {.graph = graph, .prepared = prepared, .result = result};
+  ScriptEmitter e = {
+      .graph = graph, .prepared = prepared, .unit = unit, .result = result};
+  for (u32 i = 0; i < graph->function_count; ++i)
+    if (graph->functions[i].import_function_id &&
+        (!unit->import_names || !unit->import_names[i]))
+      return ldki_script_error(result, "Missing imported unit name.");
+  const char *base = path;
+  for (const char *p = path; *p; ++p)
+    if (*p == '/' || *p == '\\')
+      base = p + 1;
+  if (strpbrk(base, "\"<>\r\n"))
+    return ldki_script_error(result, "Invalid C output filename.");
   if (!s_supported(&e))
     return false;
   for (u32 i = 0; i < graph->variable_count; ++i)
@@ -1240,11 +1355,18 @@ bool ldki_script_emit_c(const LDKScript *graph,
   e.body_flags = calloc(graph->node_count + 1u, sizeof(*e.body_flags));
   e.evaluated = calloc(graph->node_count + 1u, sizeof(*e.evaluated));
   char *temporary = malloc(length + sizeof(".tmp"));
+  char *header = malloc(length + 1u);
+  char *header_tmp = malloc(length + sizeof(".tmp"));
   bool ok = false;
-  if (!temporary || !e.evaluated || !e.depth || !e.body_flags)
+  if (!header || !header_tmp || !temporary || !e.evaluated || !e.depth ||
+      !e.body_flags)
     ldki_script_error(result, "Cannot allocate C emission storage.");
   else
   {
+    memcpy(header, path, length + 1u);
+    header[length - 1u] = 'h';
+    memcpy(header_tmp, header, length);
+    memcpy(header_tmp + length, ".tmp", sizeof(".tmp"));
     memcpy(temporary, path, length);
     memcpy(temporary + length, ".tmp", sizeof(".tmp"));
     e.file = fopen(temporary, "wbx");
@@ -1253,10 +1375,26 @@ bool ldki_script_emit_c(const LDKScript *graph,
           "Cannot create temporary output '%s'.", temporary);
     else
     {
-      ok = s_unit(&e, name, unit);
+      ok = s_unit(&e, name, header + (base - path), unit);
       bool failed = ferror(e.file) != 0;
       if (fclose(e.file) != 0)
         failed = true;
+      if (ok && !failed)
+      {
+        FILE *declarations = fopen(header_tmp, "wbx");
+        if (!declarations)
+          failed = true;
+        else
+        {
+          failed = !s_header(declarations, graph, name);
+          if (fclose(declarations) != 0)
+            failed = true;
+          if (!failed && !s_replace(header_tmp, header))
+            failed = true;
+          if (failed)
+            remove(header_tmp);
+        }
+      }
       if (failed || (ok && !s_replace(temporary, path)))
       {
         snprintf(result->error, sizeof(result->error),
@@ -1271,6 +1409,8 @@ bool ldki_script_emit_c(const LDKScript *graph,
   }
   if (ok)
     printf("%s: native C\n", unit->asset);
+  free(header_tmp);
+  free(header);
   free(temporary);
   free(e.evaluated);
   free(e.depth);

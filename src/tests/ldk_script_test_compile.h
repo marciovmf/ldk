@@ -100,7 +100,7 @@ typedef struct ScriptTestBytes
 typedef struct ScriptTestFixture
 {
   struct ScriptTestFixture *next;
-  ScriptTestBytes script, source, binary;
+  ScriptTestBytes script, source, header, binary;
 } ScriptTestFixture;
 
 static ScriptTestFixture *s_test_fixtures;
@@ -146,13 +146,26 @@ static bool s_test_write(const char *path, const ScriptTestBytes *bytes)
   return ok;
 }
 
+/* Preserve both generated inputs when their contents have not changed. */
+static bool s_test_update(const char *path, const ScriptTestBytes *bytes)
+{
+  ScriptTestBytes previous = {0};
+  s_test_read(path, &previous);
+  bool ok = s_test_bytes_equal(bytes, &previous) || s_test_write(path, bytes);
+  free(previous.data);
+  return ok;
+}
+
 static ScriptTestFixture *s_test_fixture_build(
     const LDKScript *graph, LDKScriptResult *result)
 {
   const char *script_path = LDK_TEST_DIR "/fixture.script";
   const char *source_path = LDK_TEST_DIR "/fixture.c";
-  const char *candidate_path = LDK_TEST_DIR "/fixture_candidate.c";
-  ScriptTestBytes script = {0}, source = {0}, previous = {0}, binary = {0};
+  const char *header_path = LDK_TEST_DIR "/fixture.h";
+  /* Keep the same basename as the actual C input so its include is stable. */
+  const char *candidate_path = LDK_TEST_DIR "/candidate/fixture.c";
+  const char *candidate_header = LDK_TEST_DIR "/candidate/fixture.h";
+  ScriptTestBytes script = {0}, source = {0}, header = {0}, binary = {0};
   ScriptTestFixture *fixture = NULL;
   /* Always validate against the live catalog, including on cache hits. */
   if (!ldk_script_save_file(script_path, graph, result)) return NULL;
@@ -163,19 +176,21 @@ static ScriptTestFixture *s_test_fixture_build(
   ++s_test_emission_count;
   if (!s_test_process(LDK_TEST_COMPILER,
           "--inputs \"" LDK_TEST_INPUTS
-          "\" --emit-c fixture.script fixture_candidate.c --name fixture"))
+          "\" --emit-c fixture.script candidate/fixture.c --name fixture"))
   {
     snprintf(result->error, sizeof(result->error), "Test graph C emission failed.");
     goto cleanup;
   }
-  if (!s_test_read(candidate_path, &source)) goto failed;
+  if (!s_test_read(candidate_path, &source) ||
+      !s_test_read(candidate_header, &header)) goto failed;
   for (fixture = s_test_fixtures; fixture; fixture = fixture->next)
-    if (s_test_bytes_equal(&fixture->source, &source)) goto hit;
+    if (s_test_bytes_equal(&fixture->source, &source) &&
+        s_test_bytes_equal(&fixture->header, &header)) goto hit;
 
-  /* Do not touch the actual C input when emission produced identical bytes.
-   * Ninja can then reuse its object across runs if dependencies are unchanged. */
-  s_test_read(source_path, &previous);
-  if (!s_test_bytes_equal(&source, &previous) && !s_test_write(source_path, &source))
+  /* Ninja can reuse the object across runs if both generated inputs and
+   * the remaining dependencies have not changed. */
+  if (!s_test_update(header_path, &header) ||
+      !s_test_update(source_path, &source))
     goto failed;
   const char *build = LDK_TEST_CONFIGURATION[0]
                           ? "--build . --config \"" LDK_TEST_CONFIGURATION
@@ -193,10 +208,11 @@ static ScriptTestFixture *s_test_fixture_build(
   if (!fixture) goto failed;
   fixture->script = script;
   fixture->source = source;
+  fixture->header = header;
   fixture->binary = binary;
   fixture->next = s_test_fixtures;
   s_test_fixtures = fixture;
-  script = source = binary = (ScriptTestBytes){0};
+  script = source = header = binary = (ScriptTestBytes){0};
   goto cleanup;
 hit:
   ++s_test_cache_hits;
@@ -207,9 +223,10 @@ failed:
 cleanup:
   free(script.data);
   free(source.data);
-  free(previous.data);
+  free(header.data);
   free(binary.data);
   remove(candidate_path);
+  remove(candidate_header);
   return fixture;
 }
 
@@ -295,6 +312,7 @@ static void s_test_modules_clear(void)
     s_test_fixtures = fixture->next;
     free(fixture->script.data);
     free(fixture->source.data);
+    free(fixture->header.data);
     free(fixture->binary.data);
     free(fixture);
   }

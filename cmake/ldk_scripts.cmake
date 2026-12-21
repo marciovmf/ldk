@@ -30,8 +30,32 @@ endfunction()
 function(ldk_script_sources target root inputs)
   set(dir "${CMAKE_CURRENT_BINARY_DIR}/scripts/${target}/$<CONFIG>")
   set(index "")
+  set(units "")
+  set(manifest "${dir}/ldk_script_units.txt")
   set(sources)
+  set(game_registry)
+  if(OPTION_GAME_DIR AND root STREQUAL "${OPTION_GAME_DIR}/runtree")
+    ldk_game_project_file_resolve(game_registry)
+  endif()
   foreach(asset IN LISTS ARGN)
+    set(import_args)
+    set(import_registry)
+    set(import_log "")
+    if(game_registry)
+      set(import_root "${root}")
+      set(import_registry "${game_registry}")
+    elseif(root STREQUAL "${LDK_ROOT_DIR}" AND asset MATCHES "^demo/runtree/")
+      file(GLOB demo_registry LIST_DIRECTORIES false "${LDK_ROOT_DIR}/demo/*.ldk")
+      list(LENGTH demo_registry demo_registry_count)
+      if(demo_registry_count EQUAL 1)
+        set(import_root "${LDK_ROOT_DIR}/demo/runtree")
+        set(import_registry "${demo_registry}")
+      endif()
+    endif()
+    if(import_registry)
+      set(import_args --root "${import_root}" --registry "${import_registry}")
+      set(import_log " --root \"${import_root}\" --registry \"${import_registry}\"")
+    endif()
     string(SHA256 key "${asset}")
     string(SUBSTRING "${key}" 0 24 key)
     get_filename_component(label "${asset}" NAME)
@@ -41,23 +65,34 @@ function(ldk_script_sources target root inputs)
     string(SUBSTRING "${label}" 0 32 label)
     set(name "s_${label}_${key}")
     set(output "${dir}/${name}.c")
+    set(header "${dir}/${name}.h")
+    set(depfile "${output}.d")
+    string(APPEND units "${name}\t${root}/${asset}\n")
     string(APPEND index "LDK_SCRIPT_UNIT(${name})\n")
-    add_custom_command(OUTPUT "${output}"
+    add_custom_command(OUTPUT "${output}" "${header}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${dir}"
       COMMAND ${CMAKE_COMMAND} -E echo
         "Compiling visual script: ${asset}"
       COMMAND ${CMAKE_COMMAND} -E echo
-        "\"$<TARGET_FILE:ldk_script_compiler>\" --inputs \"${inputs}\" --emit-c \"${root}/${asset}\" \"${output}\" --asset \"${asset}\" --name \"${name}\""
+        "\"$<TARGET_FILE:ldk_script_compiler>\" --inputs \"${inputs}\" --emit-c \"${root}/${asset}\" \"${output}\" --asset \"${asset}\" --name \"${name}\"${import_log} --units \"${manifest}\" --depfile \"${depfile}\""
       COMMAND $<TARGET_FILE:ldk_script_compiler> --inputs "${inputs}"
         --emit-c "${root}/${asset}" "${output}" --asset "${asset}"
-        --name "${name}"
-      DEPENDS ldk_script_compiler "${root}/${asset}" "${inputs}"
+        --name "${name}" ${import_args} --units "${manifest}" --depfile "${depfile}"
+      DEPFILE "${depfile}"
+      DEPENDS ldk_script_compiler "${root}/${asset}" "${inputs}" "${manifest}" ${import_registry}
         ${LDK_ENGINE_METADATA_INPUTS} ${GAME_METADATA_INPUTS}
       COMMENT "Compiling ${asset} for ${target}"
       VERBATIM)
-    list(APPEND sources "${output}")
+    list(APPEND sources "${output}" "${header}")
   endforeach()
   file(GENERATE OUTPUT "${dir}/ldk_script_units.inc" CONTENT "${index}")
+  file(GENERATE OUTPUT "${manifest}" CONTENT "${units}")
+  if(sources)
+    # Headers from every script must exist before any C translation unit is
+    # compiled, including on parallel builds and after deleting an output.
+    add_custom_target(${target}_script_codegen DEPENDS ${sources})
+    add_dependencies(${target} ${target}_script_codegen)
+  endif()
   target_sources(${target} PRIVATE "${LDK_ROOT_DIR}/src/ldk_script_bundle.c"
     "${dir}/ldk_script_units.inc" ${sources})
   target_include_directories(${target} PRIVATE

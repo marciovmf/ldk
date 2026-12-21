@@ -332,6 +332,29 @@ bool ldki_script_from_tml_ordered(const char *text, LDKScript *out,
       snprintf(f->name, sizeof(f->name), "%s", name.data);
       f->input_count = (u32)inputs;
       f->output_count = (u32)outputs;
+      i64 flag;
+      if (tml_node_find_entry(doc, child, "public"))
+      {
+        ok = version >= 14 && tml_node_get_i64(doc, child, "public", &flag) &&
+            (flag == 0 || flag == 1);
+        if (ok) f->is_public = flag != 0;
+      }
+      if (ok && tml_node_find_entry(doc, child, "final"))
+      {
+        ok = version >= 14 && tml_node_get_i64(doc, child, "final", &flag) &&
+            (flag == 0 || flag == 1);
+        if (ok) f->is_final = flag != 0;
+      }
+      if (ok && tml_node_find_entry(doc, child, "import"))
+      {
+        TMLString reference;
+        ok = version >= 14 && ldki_tml_read_string(
+            tml_node_find_entry(doc, child, "import"),
+            sizeof(f->import_reference) - 1u, &reference) &&
+            s_read_id(doc, child, "import_function", &f->import_function_id);
+        if (ok) snprintf(f->import_reference, sizeof(f->import_reference),
+            "%s", reference.data);
+      }
       for (u32 d = 0; ok && d < 2; ++d)
         for (u32 p = 0; ok && p < (d ? f->output_count : f->input_count); ++p)
         {
@@ -595,6 +618,13 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
         s_write_string(file, builder, f->name) &&
         fprintf(file, "\n      inputs: %u\n      outputs: %u\n",
             f->input_count, f->output_count) >= 0;
+    if (ok && f->is_public) ok = fputs("      public: 1\n", file) != EOF;
+    if (ok && f->is_final) ok = fputs("      final: 1\n", file) != EOF;
+    if (ok && f->import_function_id)
+      ok = fputs("      import: ", file) != EOF &&
+          s_write_string(file, builder, f->import_reference) &&
+          fprintf(file, "\n      import_function: %u\n",
+              f->import_function_id) >= 0;
     for (u32 d = 0; ok && d < 2; ++d)
       for (u32 p = 0; ok && p < (d ? f->output_count : f->input_count); ++p)
       {

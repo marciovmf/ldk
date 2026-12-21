@@ -644,11 +644,19 @@ if (EXISTS "${LDK_ROOT_DIR}/demo/demo.c")
     "${LDK_ROOT_DIR}/demo/runtree/asset/script/*.script"
     "${LDK_ROOT_DIR}/demo/runtree/*.script")
   if (demo_scripts)
+    set(demo_import_args)
+    file(GLOB demo_registry CONFIGURE_DEPENDS LIST_DIRECTORIES false
+      "${LDK_ROOT_DIR}/demo/*.ldk")
+    list(LENGTH demo_registry demo_registry_count)
+    if(demo_registry_count EQUAL 1)
+      set(demo_import_args --root "${LDK_ROOT_DIR}/demo/runtree"
+        --registry "${demo_registry}")
+    endif()
     add_custom_target(ldk_check_demo_scripts
       COMMAND $<TARGET_FILE:ldk_script_compiler>
         --engine ${LDK_ENGINE_METADATA_INPUTS}
         --game "${LDK_ROOT_DIR}/demo/demo.c"
-        --check ${demo_scripts}
+        ${demo_import_args} --check ${demo_scripts}
       DEPENDS ldk_script_compiler
       VERBATIM)
   endif()
@@ -669,7 +677,7 @@ if (OPTION_BUILD_TESTS)
   set(script_fixture "${LDK_ROOT_DIR}/src/tests/ldk_script_emission.script")
   set(script_output "${CMAKE_CURRENT_BINARY_DIR}/generated/$<CONFIG>")
   set(script_generated "${script_output}/ldk_script_emission.c")
-  add_custom_command(OUTPUT "${script_generated}"
+  add_custom_command(OUTPUT "${script_generated}" "${script_output}/ldk_script_emission.h"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${script_output}"
     COMMAND $<TARGET_FILE:ldk_script_compiler>
       --emit-c "${script_fixture}" "${script_generated}" --name fixture
@@ -677,7 +685,8 @@ if (OPTION_BUILD_TESTS)
     VERBATIM)
   # Link the generated translation unit without the model or engine.
   add_executable(test_ldk_script_emission
-    src/tests/test_ldk_script_emission.c "${script_generated}")
+    src/tests/test_ldk_script_emission.c "${script_generated}"
+    "${script_output}/ldk_script_emission.h")
   target_include_directories(test_ldk_script_emission PRIVATE
     "${INCLUDE_DIR}" "${LDK_ROOT_DIR}/src")
   target_compile_definitions(test_ldk_script_emission PRIVATE LDK_MONOLITHIC)
@@ -691,14 +700,15 @@ if (OPTION_BUILD_TESTS)
     VERBATIM)
   set(local_fixture "${LDK_ROOT_DIR}/src/tests/ldk_script_local_functions.script")
   set(local_generated "${script_output}/ldk_script_local_functions.c")
-  add_custom_command(OUTPUT "${local_generated}"
+  add_custom_command(OUTPUT "${local_generated}" "${script_output}/ldk_script_local_functions.h"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${script_output}"
     COMMAND $<TARGET_FILE:ldk_script_compiler>
       --emit-c "${local_fixture}" "${local_generated}" --name local
     DEPENDS ldk_script_compiler "${local_fixture}"
     VERBATIM)
   add_executable(test_ldk_script_local_functions
-    src/tests/test_ldk_script_local_functions.c "${local_generated}")
+    src/tests/test_ldk_script_local_functions.c "${local_generated}"
+    "${script_output}/ldk_script_local_functions.h")
   target_include_directories(test_ldk_script_local_functions PRIVATE
     "${INCLUDE_DIR}" "${LDK_ROOT_DIR}/src")
   target_compile_definitions(test_ldk_script_local_functions PRIVATE LDK_MONOLITHIC)
@@ -709,6 +719,49 @@ if (OPTION_BUILD_TESTS)
   add_custom_target(test_script_local_functions ALL
     COMMAND $<TARGET_FILE:test_ldk_script_local_functions>
     DEPENDS test_ldk_script_local_functions VERBATIM)
+  set(import_fixture "${LDK_ROOT_DIR}/src/tests/script_imports")
+  set(import_output "${script_output}/imports")
+  set(import_manifest "${import_output}/units.txt")
+  set(import_units "")
+  set(import_generated)
+  foreach(unit caller library facade)
+    string(APPEND import_units "${unit}\t${import_fixture}/${unit}.script\n")
+    set(source "${import_output}/${unit}.c")
+    set(header "${import_output}/${unit}.h")
+    add_custom_command(OUTPUT "${source}" "${header}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${import_output}"
+      COMMAND $<TARGET_FILE:ldk_script_compiler>
+        --emit-c "${import_fixture}/${unit}.script" "${source}"
+        --root "${import_fixture}" --registry "${import_fixture}/test.ldk"
+        --asset "${unit}.script" --name "${unit}"
+        --units "${import_manifest}" --depfile "${source}.d"
+      DEPFILE "${source}.d"
+      DEPENDS ldk_script_compiler "${import_fixture}/${unit}.script"
+        "${import_fixture}/test.ldk" "${import_manifest}"
+      VERBATIM)
+    list(APPEND import_generated "${source}" "${header}")
+  endforeach()
+  file(GENERATE OUTPUT "${import_manifest}" CONTENT "${import_units}")
+  add_custom_target(test_ldk_script_imports_codegen DEPENDS ${import_generated})
+  add_executable(test_ldk_script_imports
+    src/tests/test_ldk_script_imports.c ${import_generated})
+  add_dependencies(test_ldk_script_imports test_ldk_script_imports_codegen)
+  target_include_directories(test_ldk_script_imports PRIVATE
+    "${INCLUDE_DIR}" "${LDK_ROOT_DIR}/src" "${import_output}")
+  target_compile_definitions(test_ldk_script_imports PRIVATE LDK_MONOLITHIC)
+  target_compile_features(test_ldk_script_imports PRIVATE c_std_11)
+  if (UNIX)
+    target_link_libraries(test_ldk_script_imports PRIVATE m)
+  endif()
+  add_custom_target(test_script_imports ALL
+    COMMAND $<TARGET_FILE:test_ldk_script_imports>
+    COMMAND ${CMAKE_COMMAND}
+      "-Dcompiler=$<TARGET_FILE:ldk_script_compiler>"
+      "-Dinputs=${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt"
+      "-Dfixture=${import_fixture}"
+      "-Doutput_dir=${import_output}/negative"
+      -P "${LDK_ROOT_DIR}/cmake/ldk_script_import_test_failure.cmake"
+    DEPENDS test_ldk_script_imports VERBATIM)
   add_custom_target(test_script_emission_failure ALL
     COMMAND ${CMAKE_COMMAND}
       "-Dcompiler=$<TARGET_FILE:ldk_script_compiler>"

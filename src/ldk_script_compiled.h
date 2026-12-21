@@ -36,6 +36,17 @@ typedef struct LDKCompiledScriptHost
       LDKCompiledScriptBody body, void *user);
 } LDKCompiledScriptHost;
 
+/* Shared ABI for calls between generated script translation units. It carries
+ * the caller's execution resources, never another script's persistent state. */
+typedef struct LDKCompiledScriptCall
+{
+  const LDKCompiledScriptHost *host;
+  LDKCompiledScriptPrint print;
+  void *user;
+  u32 *steps;
+  u32 depth, key, node_id;
+} LDKCompiledScriptCall;
+
 typedef struct LDKCompiledScriptEntry
 {
   const char *name;

@@ -1,6 +1,6 @@
 script:
-  version: 13
-  editor_next_id: 1148
+  version: 14
+  editor_next_id: 1151
   functions:
     - id: 1092
       name: "Configure Input"
@@ -344,8 +344,8 @@ script:
       split_5: 1
     - id: 32
       kind: "Function"
-      x: 4704.03613
-      y: 2156.13403
+      x: 4364.36035
+      y: 2167.37476
       function_id: 1116
       editor_group: 203
       function: "ldk_input_action_axis2d_get"
@@ -354,14 +354,14 @@ script:
       input_0: "TPC.Move"
     - id: 33
       kind: "Negate"
-      x: 5809.99414
-      y: 2512.92358
+      x: 4947.14404
+      y: 2635.58325
       function_id: 1116
       editor_group: 203
     - id: 34
       kind: "GetVariable"
-      x: 5192.42822
-      y: 1931.52698
+      x: 4511.14062
+      y: 2623.36816
       function_id: 1116
       editor_group: 203
       variable: 300
@@ -369,8 +369,8 @@ script:
       split_5: 1
     - id: 35
       kind: "Function"
-      x: 5623.81348
-      y: 1958.22009
+      x: 4933.19287
+      y: 2761.72461
       function_id: 1116
       editor_group: 203
       function: "quat_axis_angle"
@@ -378,8 +378,8 @@ script:
       input_0: 0.00000000, 1.00000000, 0.00000000
     - id: 36
       kind: "Function"
-      x: 6283.22656
-      y: 2163.42358
+      x: 5617.26025
+      y: 2525.00635
       function_id: 1116
       editor_group: 203
       function: "quat_mul_vec3"
@@ -388,73 +388,73 @@ script:
       input_1: 0.00000000, 0.00000000, 0.00000000
     - id: 37
       kind: "Function"
-      x: 5926.59180
-      y: 2743.17529
+      x: 5600.86035
+      y: 2762.98315
       function_id: 1116
       editor_group: 203
       function: "vec3_len2"
       signature: 3286628851
     - id: 38
       kind: "FloatGreater"
-      x: 4239.12451
-      y: 2424.41187
+      x: 5576.08301
+      y: 2905.46948
       function_id: 1116
       editor_group: 203
       input_1: 9.99999997e-07
     - id: 39
       kind: "Branch"
-      x: 4701.49512
-      y: 2445.50732
+      x: 5284.47217
+      y: 2177.72266
       function_id: 1116
       editor_group: 203
     - id: 43
       kind: "GetVariable"
-      x: 7149.49561
-      y: 2474.81104
+      x: 6914.47119
+      y: 2761.13232
       function_id: 1116
       editor_group: 203
       variable: 302
       variable_type: 3
     - id: 44
       kind: "Multiply"
-      x: 7171.35400
-      y: 2614.00415
+      x: 7411.97656
+      y: 2845.47778
       function_id: 1116
       editor_group: 203
     - id: 45
       kind: "Function"
-      x: 6784.54395
-      y: 3134.82056
+      x: 7988.07861
+      y: 2714.42334
       function_id: 1116
       editor_group: 203
       function: "vec3_mul"
       signature: 3899542388
     - id: 47
       kind: "Function"
-      x: 4705.19873
-      y: 2722.91602
+      x: 6010.51758
+      y: 2190.78540
       function_id: 1116
       editor_group: 203
       function: "ldk_character_controller_move"
       signature: 2800194078
     - id: 48
       kind: "Function"
-      x: 5040.32178
-      y: 4255.46289
+      x: 7173.10010
+      y: 3688.56665
       function_id: 1116
       editor_group: 204
       function: "ldk_script_world_rotation_get"
       signature: 3044037
     - id: 49
       kind: "Branch"
-      x: 5044.87744
-      y: 4409.32520
+      x: 7177.65576
+      y: 3842.42896
       function_id: 1116
       editor_group: 204
     - id: 50
       kind: "Function"
-      x: 5841.62891
-      y: 4093.10596
+      x: 7974.41260
+      y: 3526.20972
       function_id: 1116
       editor_group: 204
       function: "quat_from_to"
@@ -462,22 +462,22 @@ script:
       input_0: 0.00000000, 0.00000000, -1.00000000
     - id: 51
       kind: "GetVariable"
-      x: 5984.80566
-      y: 4699.81201
+      x: 8029.97705
+      y: 4119.43457
       function_id: 1116
       editor_group: 204
       variable: 303
       variable_type: 3
     - id: 52
       kind: "Multiply"
-      x: 6582.54736
-      y: 4689.32227
+      x: 8715.32031
+      y: 4122.42578
       function_id: 1116
       editor_group: 204
     - id: 53
       kind: "Function"
-      x: 6572.29541
-      y: 4533.47607
+      x: 8705.06836
+      y: 3966.57983
       function_id: 1116
       editor_group: 204
       function: "float_clamp"
@@ -486,16 +486,16 @@ script:
       input_2: 1.00000000
     - id: 54
       kind: "Function"
-      x: 6536.09277
-      y: 4291.57129
+      x: 8668.86719
+      y: 3724.67505
       function_id: 1116
       editor_group: 204
       function: "quat_slerp"
       signature: 463442568
     - id: 55
       kind: "Function"
-      x: 5055.83252
-      y: 4662.39404
+      x: 7188.61084
+      y: 4095.49780
       function_id: 1116
       editor_group: 204
       function: "ldk_script_world_rotation_set"
@@ -557,8 +557,8 @@ script:
       variable_type: 10
     - id: 1087
       kind: "GetVariable"
-      x: 4308.87451
-      y: 3145.92480
+      x: 6241.04541
+      y: 2318.62305
       function_id: 1116
       variable: 1086
       variable_type: 10
@@ -622,29 +622,29 @@ script:
       function_id: 1108
     - id: 1115
       kind: "LocalCall"
-      x: 616.940369
-      y: 495.735779
+      x: 620.142517
+      y: 477.323090
       callee: 1108
     - id: 1117
       kind: "FunctionEntry"
-      x: 4054.00000
-      y: 1956.00000
+      x: 6709.14062
+      y: 1161.46838
       function_id: 1116
     - id: 1118
       kind: "Sequence"
-      x: 4354.00000
-      y: 1956.00000
+      x: 6709.14062
+      y: 1293.46838
       function_id: 1116
       sequence_count: 2
     - id: 1119
       kind: "Return"
-      x: 4354.00000
-      y: 2256.00000
+      x: 9463.14062
+      y: 2394.36816
       function_id: 1116
     - id: 1123
       kind: "LocalCall"
-      x: 981.814148
-      y: 494.460693
+      x: 973.808777
+      y: 456.834991
       callee: 1116
     - id: 1128
       kind: "FunctionEntry"

@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define LDK_SCRIPT_TML_VERSION 13u
+#define LDK_SCRIPT_TML_VERSION 14u
 #define LDK_SCRIPT_VARIABLE_NAME_CAPACITY 64u
 #define LDK_SCRIPT_LITERAL_CAPACITY 288u
 #define LDK_SCRIPT_SPLIT_PIN_CAPACITY 128u
@@ -145,6 +145,9 @@ typedef struct LDKScriptFunction
   u32 id;
   char name[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
   u32 input_count, output_count;
+  bool is_public, is_final;
+  char import_reference[LDK_ASSET_PATH_MAX_LENGTH + 1u];
+  u32 import_function_id; /* Nonzero for a reference to another script. */
   LDKScriptFunctionPort inputs[LDK_FUNCTION_PARAMETER_CAPACITY];
   LDKScriptFunctionPort outputs[LDK_FUNCTION_OUTPUT_CAPACITY];
 } LDKScriptFunction;

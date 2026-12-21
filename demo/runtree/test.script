@@ -1,6 +1,18 @@
 script:
-  version: 12
-  editor_next_id: 14
+  version: 14
+  editor_next_id: 22
+  functions:
+    - id: 15
+      name: "simple_sum"
+      inputs: 2
+      outputs: 1
+      public: 1
+      in_0_name: "a"
+      in_0_type: 3
+      in_1_name: "b"
+      in_1_type: 3
+      out_0_name: "result"
+      out_0_type: 3
   variables:
   nodes:
     - id: 5
@@ -26,6 +38,21 @@ script:
       y: 319.705780
       function: "Scene.Start"
       signature: 3785029463
+    - id: 16
+      kind: "FunctionEntry"
+      x: 52.0000000
+      y: -93.5000000
+      function_id: 15
+    - id: 17
+      kind: "Return"
+      x: 380.000000
+      y: 95.0000000
+      function_id: 15
+    - id: 19
+      kind: "Add"
+      x: 474.750000
+      y: -124.076180
+      function_id: 15
   links:
     - id: 7
       from_node: 5
@@ -42,3 +69,23 @@ script:
       from_pin: 2
       to_node: 10
       to_pin: 1
+    - id: 18
+      from_node: 16
+      from_pin: 2
+      to_node: 17
+      to_pin: 1
+    - id: 20
+      from_node: 16
+      from_pin: 32
+      to_node: 19
+      to_pin: 3
+    - id: 21
+      from_node: 16
+      from_pin: 33
+      to_node: 19
+      to_pin: 4
+    - id: 22
+      from_node: 19
+      from_pin: 5
+      to_node: 17
+      to_pin: 16

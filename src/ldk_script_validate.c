@@ -1,4 +1,5 @@
 #include "ldk_script_internal.h"
+#include <module/ldk_asset_source.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,9 +51,17 @@ static bool s_validate_functions(const LDKScript *script,
         f->input_count > LDK_FUNCTION_PARAMETER_CAPACITY ||
         f->output_count > LDK_FUNCTION_OUTPUT_CAPACITY)
       return ldki_script_error(result, "Invalid local function declaration.");
+    bool imported = f->import_function_id != 0;
+    if (!memchr(f->import_reference, 0, sizeof(f->import_reference)) ||
+        (imported ? (!ldk_asset_reference_is_guid(f->import_reference) ||
+            f->is_public || f->is_final) : f->import_reference[0] != 0))
+      return ldki_script_error(result, "Invalid imported function declaration.");
     for (u32 j = 0; j < i; ++j)
       if (script->functions[j].id == f->id ||
-          !strcmp(script->functions[j].name, f->name))
+          (!imported && !script->functions[j].import_function_id &&
+           !strcmp(script->functions[j].name, f->name)) ||
+          (imported && script->functions[j].import_function_id == f->import_function_id &&
+           !strcmp(script->functions[j].import_reference, f->import_reference)))
         return ldki_script_error(result, "Duplicate local function.");
     for (u32 d = 0; d < 2; ++d)
     {
@@ -73,10 +82,11 @@ static bool s_validate_functions(const LDKScript *script,
     for (u32 n = 0; n < script->node_count; ++n)
       if (script->nodes[n].function_id == f->id)
       {
+        if (imported) return ldki_script_error(result, "Imported function cannot own nodes.");
         entries += script->nodes[n].kind == LDK_SCRIPT_NODE_LOCAL_ENTRY;
         returns += script->nodes[n].kind == LDK_SCRIPT_NODE_LOCAL_RETURN;
       }
-    if (entries != 1 || returns != 1)
+    if (!imported && (entries != 1 || returns != 1))
       return ldki_script_error(result, "Local function needs one Entry and one Return.");
   }
   return true;
@@ -119,6 +129,84 @@ static bool s_validate_calls(const LDKScript *script, LDKScriptResult *result)
   return pending == count || ldki_script_error(result, "Recursive local function calls are not supported.");
 }
 
+/* Function local variables are persistent too. Propagate the restriction
+ * through private helper calls, not just direct accesses in public bodies. */
+static bool s_validate_public_state(const LDKScript *script,
+    LDKScriptResult *result)
+{
+  u32 count = script->function_count;
+  if (!count) return true;
+  bool *stateful = calloc(count, sizeof(*stateful));
+  if (!stateful) return ldki_script_error(result, "Cannot validate public functions.");
+  for (u32 i = 0; i < script->node_count; ++i)
+  {
+    const LDKScriptNode *n = &script->nodes[i];
+    if (!n->function_id)
+      continue;
+    u32 owner = (u32)(ldk_script_function_find(script, n->function_id) -
+                      script->functions);
+    if (n->kind == LDK_SCRIPT_NODE_VARIABLE_GET ||
+        n->kind == LDK_SCRIPT_NODE_VARIABLE_SET)
+      stateful[owner] = true;
+    /* Asset/entity literals are resolved into the owning scene instance.
+     * A public function can only use references supplied via its inputs. */
+    for (u32 p = 0; p < LDK_FUNCTION_PARAMETER_CAPACITY; ++p)
+    {
+      LDKTypeRef type;
+      if (!ldk_script_node_input_type(n, p, &type) ||
+          !ldki_script_reference_type(type))
+        continue;
+      const LDKFunctionMeta *meta =
+          n->kind == LDK_SCRIPT_NODE_FUNCTION ? ldk_script_node_function(n)
+          : n->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT ? ldk_script_node_event(n)
+                                                     : NULL;
+      const char *literal = n->literals[p];
+      if (!literal[0] && meta)
+        literal = ldk_script_function_input_default(meta, p);
+      if (!literal || !literal[0])
+        continue;
+      bool linked = false;
+      for (u32 j = 0; j < script->link_count; ++j)
+        if (script->links[j].to_node == n->id &&
+            ldk_script_node_input_index(n, script->links[j].to_pin) == p)
+          linked = true;
+      if (!linked)
+        stateful[owner] = true;
+    }
+  }
+  bool changed;
+  do
+  {
+    changed = false;
+    for (u32 i = 0; i < script->node_count; ++i)
+    {
+      const LDKScriptNode *n = &script->nodes[i];
+      if (!n->function_id || n->kind != LDK_SCRIPT_NODE_LOCAL_CALL) continue;
+      u32 owner = (u32)(ldk_script_function_find(script, n->function_id) - script->functions);
+      u32 callee = (u32)(ldk_script_function_find(script, n->callee_id) - script->functions);
+      if (stateful[callee] && !stateful[owner])
+      {
+        stateful[owner] = true;
+        changed = true;
+      }
+    }
+  } while (changed);
+  bool ok = true;
+  for (u32 i = 0; i < count; ++i)
+    if (script->functions[i].is_public && stateful[i])
+    {
+      if (result)
+        snprintf(result->error, sizeof(result->error),
+            "Public function '%s' depends on persistent variables or scene "
+            "references.",
+            script->functions[i].name);
+      ok = false;
+      break;
+    }
+  free(stateful);
+  return ok;
+}
+
 bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
 {
   return ldki_script_validate_ordered(script, result, NULL);
@@ -149,8 +237,12 @@ bool ldki_script_validate_ordered(const LDKScript *script,
         !memchr(v->name, 0, sizeof(v->name)) ||
         ldki_script_variable_index(script, v->id) != i || !ldki_script_variable_initial(v, &initial))
       return ldki_script_error(result, "Invalid script variable or initial value.");
-    if (v->function_id && !ldk_script_function_find(script, v->function_id))
-      return ldki_script_error(result, "Missing variable function scope.");
+    if (v->function_id)
+    {
+      const LDKScriptFunction *owner = ldk_script_function_find(script, v->function_id);
+      if (!owner || owner->import_function_id)
+        return ldki_script_error(result, "Invalid variable function scope.");
+    }
     for (u32 j = 0; j < i; ++j)
       if (v->function_id == script->variables[j].function_id &&
           !strcmp(v->name, script->variables[j].name))
@@ -260,5 +352,6 @@ bool ldki_script_validate_ordered(const LDKScript *script,
         return ldki_script_error(result, "Execution output has multiple connections. Use Sequence.");
     }
   }
-  return s_validate_calls(script, result) && s_validate_acyclic(script, result, order);
+  return s_validate_calls(script, result) && s_validate_public_state(script, result) &&
+      s_validate_acyclic(script, result, order);
 }

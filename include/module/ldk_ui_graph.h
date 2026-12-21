@@ -119,6 +119,7 @@ extern "C"
     LDKUIGraphGroup *groups; /* Borrowed for the duration of a draw. */
     u32 group_count;
     u32 selected_group;
+    bool inspect_disabled; /* Allow context-node inspection when read-only. */
   } LDKUIGraphState;
 
   typedef struct LDKUIGraphResult

@@ -1369,6 +1369,16 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
     state->branch_last_click_ticks = 0;
     state->link_click_ticks = 0;
     state->focus_ticks = 0;
+    /* Read-only graphs still allow the host to inspect node declarations. */
+    if (mouse && disabled && !popup && state->inspect_disabled &&
+        !ctx->active_id && ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_RIGHT))
+    {
+      LDKPoint point = ldk_os_mouse_cursor(mouse);
+      cursor = (LDKUIPoint){(float)point.x, (float)point.y};
+      if (s_ui_rect_contains(&clip, cursor.x, cursor.y) &&
+          (!ctx->current_window || ctx->hovered_window_id == ctx->current_window->id))
+        result.context_node = s_ui_graph_node_at(nodes, node_count, state, canvas, cursor);
+    }
   }
 
   s_ui_render_quad(ctx, canvas, s_ui_graph_canvas_color(ctx), clip, 0);

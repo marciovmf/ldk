@@ -7,6 +7,7 @@ typedef struct LDKScriptEmission
 {
   const char *asset;
   u32 size, hash;
+  const char **import_names; /* indexed by graph function */
 } LDKScriptEmission;
 
 /* The validated graph and its prepared bindings must remain alive. */
