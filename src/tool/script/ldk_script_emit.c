@@ -118,6 +118,7 @@ static bool s_tracks_result(const ScriptEmitter *e, u32 i)
 {
   LDKScriptNodeKind kind = e->graph->nodes[i].kind;
   return s_builtin(kind) || kind == LDK_SCRIPT_NODE_TRIGGER_EVENT ||
+         kind == LDK_SCRIPT_NODE_LOCAL_CALL ||
          (kind == LDK_SCRIPT_NODE_FUNCTION &&
              !e->prepared->nodes[i].meta->pure);
 }
@@ -170,6 +171,16 @@ static bool s_supported(ScriptEmitter *e)
         return s_error(e, i, "unsupported native return type");
       break;
     }
+    case LDK_SCRIPT_NODE_LOCAL_ENTRY:
+    case LDK_SCRIPT_NODE_LOCAL_RETURN:
+    case LDK_SCRIPT_NODE_LOCAL_CALL:
+      for (u32 p = 0; p < node->local_input_count; ++p)
+        if (!s_type(node->local_inputs[p]).name)
+          return s_error(e, i, "unsupported local input type");
+      for (u32 p = 0; p < node->local_output_count; ++p)
+        if (!s_type(node->local_outputs[p]).name)
+          return s_error(e, i, "unsupported local output type");
+      break;
     case LDK_SCRIPT_NODE_SEQUENCE:
     case LDK_SCRIPT_NODE_BRANCH:
     case LDK_SCRIPT_NODE_VARIABLE_SET:
@@ -319,6 +330,33 @@ static bool s_state(ScriptEmitter *e)
 {
   FILE *file = e->file;
   const LDKScript *graph = e->graph;
+  fputs("typedef struct ScriptScratch\n{\n  unsigned char reserved;\n", file);
+  for (u32 i = 0; i < graph->node_count; ++i)
+  {
+    const LDKScriptNode *n = &graph->nodes[i];
+    if (s_builtin(n->kind))
+    {
+      fprintf(file, "  LDKFunctionValue a_%u[4], r_%u[2];\n", n->id, n->id);
+      continue;
+    }
+    if (n->kind == LDK_SCRIPT_NODE_LOCAL_CALL)
+    {
+      if (n->local_input_count)
+        fprintf(file, "  LDKFunctionValue a_%u[%u];\n", n->id, n->local_input_count);
+      fprintf(file, "  LDKFunctionValue r_%u[LDK_FUNCTION_OUTPUT_CAPACITY];\n", n->id);
+      continue;
+    }
+    if (n->kind != LDK_SCRIPT_NODE_FUNCTION &&
+        n->kind != LDK_SCRIPT_NODE_TRIGGER_EVENT)
+      continue;
+    const LDKFunctionMeta *meta = e->prepared->nodes[i].meta;
+    if (meta->parameter_count)
+      fprintf(
+          file, "  LDKFunctionValue a_%u[%u];\n", n->id, meta->parameter_count);
+    fprintf(file, "  LDKFunctionValue r_%u[LDK_FUNCTION_OUTPUT_CAPACITY];\n",
+        n->id);
+  }
+  fputs("} ScriptScratch;\n\n", file);
   fputs("typedef struct ScriptState\n{\n", file);
   if (!graph->variable_count)
     fputs("  unsigned char reserved;\n", file);
@@ -335,24 +373,8 @@ static bool s_state(ScriptEmitter *e)
     }
     fprintf(file, "  %s v_%u;\n", type.name, v->id);
   }
-  for (u32 i = 0; i < graph->node_count; ++i)
-  {
-    const LDKScriptNode *n = &graph->nodes[i];
-    if (s_builtin(n->kind))
-    {
-      fprintf(file, "  LDKFunctionValue a_%u[4], r_%u[2];\n", n->id, n->id);
-      continue;
-    }
-    if (n->kind != LDK_SCRIPT_NODE_FUNCTION &&
-        n->kind != LDK_SCRIPT_NODE_TRIGGER_EVENT)
-      continue;
-    const LDKFunctionMeta *meta = e->prepared->nodes[i].meta;
-    if (meta->parameter_count)
-      fprintf(
-          file, "  LDKFunctionValue a_%u[%u];\n", n->id, meta->parameter_count);
-    fprintf(file, "  LDKFunctionValue r_%u[LDK_FUNCTION_OUTPUT_CAPACITY];\n",
-        n->id);
-  }
+  if (!graph->function_count)
+    fputs("  ScriptScratch scratch;\n", file);
   for (u32 i = 0; i < e->prepared->literal_count; ++i)
     if (ldki_script_reference_type(e->prepared->literals[i].type))
       fprintf(file, "  LDKFunctionValue ref_%u;\n", i + 1u);
@@ -396,7 +418,7 @@ static bool s_state(ScriptEmitter *e)
     const LDKScriptVariable *v = &graph->variables[i];
     if (!ldk_script_type_is_asset(v->type))
       continue;
-    fprintf(file, "  if (!resolve(user, %uu, %uu, ", v->id, v->type);
+    fprintf(file, "  if (!resolve(user, %uu, %uu, ", v->function_id ? 0u : v->id, v->type);
     s_string(file, v->initial);
     fprintf(file, ", &value)) return false;\n  s->v_%u = value.%s;\n", v->id,
         s_type(v->type).member);
@@ -410,6 +432,7 @@ static bool s_state(ScriptEmitter *e)
   for (u32 i = 0; i < graph->variable_count; ++i)
   {
     const LDKScriptVariable *v = &graph->variables[i];
+    if (v->function_id) continue; /* Not a scene binding. */
     char expression[48];
     snprintf(expression, sizeof(expression), "s->v_%u", v->id);
     fprintf(file, "  case %uu:\n    *out = ", v->id);
@@ -419,13 +442,23 @@ static bool s_state(ScriptEmitter *e)
   fputs("  default: return false;\n  }\n}\n\n", file);
   fputs("typedef struct ScriptExecution\n{\n"
         "  ScriptState *state;\n  const LDKTypedEvent *event;\n"
+        "  ScriptScratch *scratch;\n"
+        "  const LDKFunctionValue *local_args;\n"
+        "  LDKFunctionValue *local_out;\n"
+        "  u32 call_depth, call_key;\n"
         "  LDKCompiledScriptPrint print;\n  void *user;\n"
         "  const LDKCompiledScriptHost *host;\n  u32 *steps;\n",
       file);
   for (u32 i = 0; i < graph->node_count; ++i)
     if (s_tracks_result(e, i))
       fprintf(file, "  bool done_%u;\n", graph->nodes[i].id);
-  fputs("} ScriptExecution;\n\n", file);
+  fputs("} ScriptExecution;\n\n"
+        "static inline u32 s_node_key(const ScriptExecution *ctx, u32 id)\n"
+        "{\n  if (!ctx->call_key) return id;\n"
+        "  u32 key = ((ctx->call_key * 16777619u) ^ id) * 16777619u;\n"
+        "  return key ? key : 1u;\n}\n\n", file);
+  if (graph->function_count)
+    fputs("static const char s_local_return[] = \"local return\";\n\n", file);
   return true;
 }
 
@@ -529,15 +562,20 @@ static bool s_output(ScriptEmitter *e, const LDKPreparedScriptLink *link,
   if (!member_name)
     member_name = "";
   if (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
+      node->kind == LDK_SCRIPT_NODE_LOCAL_CALL ||
       node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT || s_builtin(node->kind))
   {
-    u32 slot = node->kind == LDK_SCRIPT_NODE_FUNCTION
+    u32 slot = (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
+                   node->kind == LDK_SCRIPT_NODE_LOCAL_CALL)
                    ? pin - LDK_SCRIPT_PIN_FUNCTION_RESULT
                : pin == LDK_SCRIPT_PIN_ARRAY_AUX ? 1u
                                                  : 0u;
-    snprintf(out->name, sizeof(out->name), "s->r_%u[%u]%s%s", node->id, slot,
+    snprintf(out->name, sizeof(out->name), "ctx->scratch->r_%u[%u]%s%s", node->id, slot,
         dot, member_name);
   }
+  else if (node->kind == LDK_SCRIPT_NODE_LOCAL_ENTRY)
+    snprintf(out->name, sizeof(out->name), "ctx->local_args[%u]%s%s",
+        pin - LDK_SCRIPT_PIN_FUNCTION_RESULT, dot, member_name);
   else if (node->kind == LDK_SCRIPT_NODE_ON_EVENT)
     snprintf(out->name, sizeof(out->name), "event->args[%u]%s%s",
         pin - LDK_SCRIPT_PIN_EVENT_ARGUMENT, dot, member_name);
@@ -566,15 +604,33 @@ static bool s_call(ScriptEmitter *e, u32 i, u32 depth)
   const LDKFunctionMeta *meta = e->prepared->nodes[i].meta;
   u32 id = node->id;
   char args[48] = "NULL";
+  if (node->kind == LDK_SCRIPT_NODE_LOCAL_CALL)
+  {
+    if (node->local_input_count)
+      snprintf(args, sizeof(args), "ctx->scratch->a_%u", id);
+    for (u32 p = 0; p < node->local_input_count; ++p)
+    {
+      ScriptOperand value;
+      if (!s_input(e, i, p, depth, &value)) return false;
+      fprintf(e->file, "    ctx->scratch->a_%u[%u] = ", id, p);
+      s_pack(e->file, node->local_inputs[p], value.name);
+      fputs(";\n", e->file);
+    }
+    fprintf(e->file,
+        "    LDKCompiledScriptError local_error = s_function_%u(ctx, %uu, %s, ctx->scratch->r_%u);\n"
+        "    if (local_error.message) return local_error;\n"
+        "    ctx->done_%u = true;\n", node->callee_id, id, args, id, id);
+    return true;
+  }
   if (meta->parameter_count)
-    snprintf(args, sizeof(args), "s->a_%u", id);
+    snprintf(args, sizeof(args), "ctx->scratch->a_%u", id);
   for (u32 p = 0; p < meta->parameter_count; ++p)
   {
     ScriptOperand value;
     LDKTypeRef type = meta->parameters[p].type;
     if (!s_input(e, i, p, depth, &value))
       return false;
-    fprintf(e->file, "    s->a_%u[%u] = ", id, p);
+    fprintf(e->file, "    ctx->scratch->a_%u[%u] = ", id, p);
     s_pack(e->file, type, value.name);
     fputs(";\n", e->file);
   }
@@ -583,7 +639,7 @@ static bool s_call(ScriptEmitter *e, u32 i, u32 depth)
     fprintf(e->file,
         "    if (!host || !host->emit) return (LDKCompiledScriptError){%uu, "
         "\"missing event host\"};\n"
-        "    s->r_%u[0] = (LDKFunctionValue){.type = LDK_FIELD_BOOL, .boolean "
+        "    ctx->scratch->r_%u[0] = (LDKFunctionValue){.type = LDK_FIELD_BOOL, .boolean "
         "= host->emit(",
         id, id);
     s_string(e->file, meta->name);
@@ -595,11 +651,11 @@ static bool s_call(ScriptEmitter *e, u32 i, u32 depth)
     fprintf(e->file,
         "    if (!host || !host->invoke) return (LDKCompiledScriptError){%uu, "
         "\"missing callable host\"};\n"
-        "    if ((error = host->invoke(%uu, ",
+        "    if ((error = host->invoke(s_node_key(ctx, %uu), ",
         id, id);
     s_string(e->file, meta->name);
     fprintf(e->file,
-        ", %uu, %s, s->r_%u)) != NULL)\n"
+        ", %uu, %s, ctx->scratch->r_%u)) != NULL)\n"
         "      return (LDKCompiledScriptError){%uu, error};\n",
         meta->signature, args, id, id);
   }
@@ -665,12 +721,14 @@ static bool s_value(ScriptEmitter *e, u32 i, u32 depth)
           "string\"};\n",
           node->id, node->id, node->id);
   }
-  else if (node->kind == LDK_SCRIPT_NODE_ON_EVENT)
+  else if (node->kind == LDK_SCRIPT_NODE_ON_EVENT ||
+           node->kind == LDK_SCRIPT_NODE_LOCAL_ENTRY)
   {
     if (i != e->entry)
       return s_error(e, i, "event argument outside handler");
   }
   else if (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
+           node->kind == LDK_SCRIPT_NODE_LOCAL_CALL ||
            node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT || s_builtin(node->kind))
   {
     if (node->kind == LDK_SCRIPT_NODE_FUNCTION &&
@@ -772,7 +830,7 @@ static bool s_emit_builtin(ScriptEmitter *e, u32 i, u32 depth)
   const LDKScriptNode *node = &e->graph->nodes[i];
   FILE *file = e->file;
   u32 id = node->id;
-  fprintf(file, "    memset(s->a_%u, 0, sizeof(s->a_%u));\n", id, id);
+  fprintf(file, "    memset(ctx->scratch->a_%u, 0, sizeof(ctx->scratch->a_%u));\n", id, id);
   for (u32 p = 0; p < 4u; ++p)
   {
     LDKTypeRef type;
@@ -781,7 +839,7 @@ static bool s_emit_builtin(ScriptEmitter *e, u32 i, u32 depth)
     ScriptOperand value;
     if (!s_input(e, i, p, depth, &value))
       return false;
-    fprintf(file, "    s->a_%u[%u] = ", id, p);
+    fprintf(file, "    ctx->scratch->a_%u[%u] = ", id, p);
     s_pack(file, type, value.name);
     fputs(";\n", file);
   }
@@ -792,14 +850,16 @@ static bool s_emit_builtin(ScriptEmitter *e, u32 i, u32 depth)
     fprintf(file,
         "    if (!host || !host->scope) return (LDKCompiledScriptError){%uu, "
         "\"missing scope host\"};\n"
-        "    LDKCompiledScriptError scope_error = host->scope(%uu, %uu, %uu, "
-        "s->a_%u, s->r_%u, steps, ",
+        "    LDKCompiledScriptError scope_error = host->scope(s_node_key(ctx, %uu), %uu, %uu, "
+        "ctx->scratch->a_%u, ctx->scratch->r_%u, steps, ",
         id, id, node->kind, node->variable_type, id, id);
     if (s_has_body(node->kind))
       fprintf(file, "s_body_%u_%u", e->graph->nodes[e->entry].id, id);
     else
       fputs("NULL", file);
-    fputs(", ctx);\n    if (scope_error.message) return scope_error;\n", file);
+    fprintf(file, ", ctx);\n    if (scope_error.message)\n"
+        "    {\n      if (scope_error.node_id == s_node_key(ctx, %uu)) scope_error.node_id = %uu;\n"
+        "      return scope_error;\n    }\n", id, id);
     if (s_loop(node->kind))
     {
       s_reset_body(e, i);
@@ -813,7 +873,7 @@ static bool s_emit_builtin(ScriptEmitter *e, u32 i, u32 depth)
     fprintf(file,
         "    if (!host || !host->collection) return "
         "(LDKCompiledScriptError){%uu, \"missing collection host\"};\n"
-        "    if ((error = host->collection(%uu, %uu, s->a_%u, s->r_%u)) != "
+        "    if ((error = host->collection(%uu, %uu, ctx->scratch->a_%u, ctx->scratch->r_%u)) != "
         "NULL)\n"
         "      return (LDKCompiledScriptError){%uu, error};\n"
         "    ctx->done_%u = true;\n",
@@ -874,7 +934,22 @@ static bool s_execute(ScriptEmitter *e, u32 i, u32 depth, u32 nesting)
       fputs("    }\n  }\n", file);
       return true;
     }
+    if (node->kind == LDK_SCRIPT_NODE_LOCAL_RETURN)
+    {
+      for (u32 p = 0; p < node->local_output_count; ++p)
+      {
+        ScriptOperand value;
+        if (!s_input(e, i, p, depth, &value)) return false;
+        fprintf(file, "    ctx->local_out[%u] = ", p);
+        s_pack(file, node->local_outputs[p], value.name);
+        fputs(";\n", file);
+      }
+      fprintf(file, "    return (LDKCompiledScriptError){%uu, s_local_return};\n  }\n",
+          node->id);
+      return true;
+    }
     if (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
+        node->kind == LDK_SCRIPT_NODE_LOCAL_CALL ||
         node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
     {
       if (!s_call(e, i, depth))
@@ -886,6 +961,7 @@ static bool s_execute(ScriptEmitter *e, u32 i, u32 depth, u32 nesting)
         return false;
     }
     else if (node->kind != LDK_SCRIPT_NODE_ON_EVENT &&
+             node->kind != LDK_SCRIPT_NODE_LOCAL_ENTRY &&
              node->kind != LDK_SCRIPT_NODE_SCENE_START)
     {
       ScriptOperand value;
@@ -927,7 +1003,9 @@ static bool s_execute(ScriptEmitter *e, u32 i, u32 depth, u32 nesting)
 static bool s_entry(ScriptEmitter *e, u32 i)
 {
   FILE *file = e->file;
-  u32 id = e->graph->nodes[i].id;
+  const LDKScriptNode *entry = &e->graph->nodes[i];
+  u32 id = entry->id;
+  bool local = entry->kind == LDK_SCRIPT_NODE_LOCAL_ENTRY;
   const LDKFunctionMeta *meta = e->prepared->nodes[i].meta;
   if (!s_entry_depth(e, i))
     return false;
@@ -936,39 +1014,68 @@ static bool s_entry(ScriptEmitter *e, u32 i)
     if (e->depth[j] && s_has_body(e->graph->nodes[j].kind))
       fprintf(file, "static LDKCompiledScriptError s_body_%u_%u(void *user);\n",
           id, e->graph->nodes[j].id);
-  fprintf(file,
-      "static LDKCompiledScriptError s_entry_%u(void *state,\n"
-      "    const LDKTypedEvent *event, LDKCompiledScriptPrint print, "
-      "void *user, const LDKCompiledScriptHost *host, u32 *steps)\n{\n"
-      "  ScriptState *s = state;\n"
-      "  const char *error = NULL;\n"
-      "  (void)error;\n  (void)print;\n  (void)user;\n  (void)host;\n"
-      "  if (!s || !event || strncmp(event->name, \"%s\", sizeof(event->name)) "
-      "||\n"
-      "      event->signature != %uu || event->count != %uu",
-      id, meta->name, meta->signature, meta->parameter_count);
-  for (u32 p = 0; p < meta->parameter_count; ++p)
+  fprintf(file, "static LDKCompiledScriptError s_run_%u(ScriptExecution *ctx);\n", id);
+  if (local)
   {
-    fprintf(file, " ||\n      event->args[%u].type != %uu", p,
-        meta->parameters[p].type);
-    if (meta->parameters[p].type == LDK_FIELD_STRING)
-      fprintf(file, " || !event->args[%u].string", p);
+    fprintf(file,
+        "static LDKCompiledScriptError s_function_%u(ScriptExecution *caller, u32 call_id,\n"
+        "    const LDKFunctionValue *args, LDKFunctionValue *out)\n{\n"
+        "  if (caller->call_depth >= %uu)\n"
+        "    return (LDKCompiledScriptError){call_id, \"local call nesting limit exceeded\"};\n"
+        "  ScriptExecution context = {.state = caller->state, .event = caller->event,\n"
+        "      .print = caller->print, .user = caller->user, .host = caller->host,\n"
+        "      .steps = caller->steps, .local_args = args, .local_out = out,\n"
+        "      .call_depth = caller->call_depth + 1u, .call_key = s_node_key(caller, call_id)};\n"
+        "  context.scratch = calloc(1, sizeof(*context.scratch));\n"
+        "  if (!context.scratch) return (LDKCompiledScriptError){call_id, \"cannot allocate local call frame\"};\n"
+        "  LDKCompiledScriptError result = s_run_%u(&context);\n"
+        "  free(context.scratch);\n"
+        "  if (result.message == s_local_return) return (LDKCompiledScriptError){0};\n"
+        "  if (!result.message) return (LDKCompiledScriptError){call_id, \"local function did not return\"};\n"
+        "  return result;\n}\n\n",
+        entry->function_id, LDKI_SCRIPT_NESTING_LIMIT, id);
   }
-  if (!strcmp(meta->name, LDK_EVENT_SCENE_UPDATE_NAME) ||
-      !strcmp(meta->name, LDK_EVENT_SCENE_UI_NAME))
-    fputs(
-        " ||\n      !isfinite(event->args[0].f32) || event->args[0].f32 < 0.0f",
-        file);
-  fprintf(file,
-      ")\n    return (LDKCompiledScriptError){%uu, "
-      "\"invalid script state or event\"};\n",
-      id);
-  fputs("  ScriptExecution context = {.state = s, .event = event, .print = "
-        "print, .user = user, .host = host, .steps = steps};\n"
-        "  ScriptExecution *ctx = &context; (void)ctx;\n",
-      file);
-  if (!s_execute(e, i, 1u, 0u))
-    return false;
+  else
+  {
+    fprintf(file,
+        "static LDKCompiledScriptError s_entry_%u(void *state,\n"
+        "    const LDKTypedEvent *event, LDKCompiledScriptPrint print, "
+        "void *user, const LDKCompiledScriptHost *host, u32 *steps)\n{\n"
+        "  ScriptState *s = state;\n"
+        "  if (!s || !event || strncmp(event->name, \"%s\", sizeof(event->name)) ||\n"
+        "      event->signature != %uu || event->count != %uu",
+        id, meta->name, meta->signature, meta->parameter_count);
+    for (u32 p = 0; p < meta->parameter_count; ++p)
+    {
+      fprintf(file, " ||\n      event->args[%u].type != %uu", p,
+          meta->parameters[p].type);
+      if (meta->parameters[p].type == LDK_FIELD_STRING)
+        fprintf(file, " || !event->args[%u].string", p);
+    }
+    if (!strcmp(meta->name, LDK_EVENT_SCENE_UPDATE_NAME) ||
+        !strcmp(meta->name, LDK_EVENT_SCENE_UI_NAME))
+      fputs(" ||\n      !isfinite(event->args[0].f32) || event->args[0].f32 < 0.0f", file);
+    fprintf(file, ")\n    return (LDKCompiledScriptError){%uu, \"invalid script state or event\"};\n", id);
+    fputs("  ScriptExecution context = {.state = s, .event = event, .print = "
+          "print, .user = user, .host = host, .steps = steps};\n", file);
+    if (e->graph->function_count)
+      fprintf(file,
+          "  context.scratch = calloc(1, sizeof(*context.scratch));\n"
+          "  if (!context.scratch) return (LDKCompiledScriptError){%uu, \"cannot allocate script call frame\"};\n",
+          id);
+    else fputs("  context.scratch = &s->scratch;\n", file);
+    fprintf(file, "  LDKCompiledScriptError result = s_run_%u(&context);\n", id);
+    if (e->graph->function_count) fputs("  free(context.scratch);\n", file);
+    fputs("  return result;\n}\n\n", file);
+  }
+  fprintf(file, "static LDKCompiledScriptError s_run_%u(ScriptExecution *ctx)\n{\n", id);
+  fputs("  ScriptState *s = ctx->state;\n"
+        "  const LDKTypedEvent *event = ctx->event;\n"
+        "  LDKCompiledScriptPrint print = ctx->print;\n  void *user = ctx->user;\n"
+        "  const LDKCompiledScriptHost *host = ctx->host;\n  u32 *steps = ctx->steps;\n"
+        "  const char *error = NULL;\n"
+        "  (void)s; (void)event; (void)print; (void)user; (void)host; (void)steps; (void)error;\n", file);
+  if (!s_execute(e, i, 1u, 0u)) return false;
   fputs("  return (LDKCompiledScriptError){0};\n}\n\n", file);
   for (u32 j = 0; j < e->graph->node_count; ++j)
   {
@@ -1003,7 +1110,7 @@ static bool s_generate(ScriptEmitter *e, const char *name)
   fputs("/* Generated by ldk_script_compiler. */\n"
         "#include \"ldk_script_compiled.h\"\n"
         "#include \"ldk_script_operators.h\"\n"
-        "#include <string.h>\n\n",
+        "#include <string.h>\n#include <stdlib.h>\n\n",
       file);
   fprintf(file,
       "static inline bool s_step(u32 *steps)\n"
@@ -1013,6 +1120,15 @@ static bool s_generate(ScriptEmitter *e, const char *name)
   if (!s_state(e))
     return false;
   const LDKPreparedScript *prepared = e->prepared;
+  for (u32 i = 0; i < e->graph->function_count; ++i)
+    fprintf(file, "static LDKCompiledScriptError s_function_%u(ScriptExecution *caller, u32 call_id, const LDKFunctionValue *args, LDKFunctionValue *out);\n",
+        e->graph->functions[i].id);
+  for (u32 i = 0; i < e->graph->node_count; ++i)
+    if (e->graph->nodes[i].kind == LDK_SCRIPT_NODE_LOCAL_ENTRY)
+    {
+      e->steps = 0u;
+      if (!s_entry(e, i)) return false;
+    }
   /* Bound code expansion per handler. Runtime accounts for the actually
    * executed branch and shares the step budget across dispatches. */
   for (u32 j = 0; j < prepared->entry_count; ++j)
@@ -1058,6 +1174,7 @@ static void s_binding(FILE *file, const LDKScript *graph)
   for (u32 i = 0; i < graph->variable_count; ++i)
   {
     const LDKScriptVariable *v = &graph->variables[i];
+    if (v->function_id) continue;
     const char *member = s_type(v->type).member;
     fprintf(file,
         "  case %uu:\n    if (v->type != %uu) return false;\n"

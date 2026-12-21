@@ -689,6 +689,26 @@ if (OPTION_BUILD_TESTS)
     COMMAND $<TARGET_FILE:test_ldk_script_emission>
     DEPENDS test_ldk_script_emission
     VERBATIM)
+  set(local_fixture "${LDK_ROOT_DIR}/src/tests/ldk_script_local_functions.script")
+  set(local_generated "${script_output}/ldk_script_local_functions.c")
+  add_custom_command(OUTPUT "${local_generated}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${script_output}"
+    COMMAND $<TARGET_FILE:ldk_script_compiler>
+      --emit-c "${local_fixture}" "${local_generated}" --name local
+    DEPENDS ldk_script_compiler "${local_fixture}"
+    VERBATIM)
+  add_executable(test_ldk_script_local_functions
+    src/tests/test_ldk_script_local_functions.c "${local_generated}")
+  target_include_directories(test_ldk_script_local_functions PRIVATE
+    "${INCLUDE_DIR}" "${LDK_ROOT_DIR}/src")
+  target_compile_definitions(test_ldk_script_local_functions PRIVATE LDK_MONOLITHIC)
+  target_compile_features(test_ldk_script_local_functions PRIVATE c_std_11)
+  if (UNIX)
+    target_link_libraries(test_ldk_script_local_functions PRIVATE m)
+  endif()
+  add_custom_target(test_script_local_functions ALL
+    COMMAND $<TARGET_FILE:test_ldk_script_local_functions>
+    DEPENDS test_ldk_script_local_functions VERBATIM)
   add_custom_target(test_script_emission_failure ALL
     COMMAND ${CMAKE_COMMAND}
       "-Dcompiler=$<TARGET_FILE:ldk_script_compiler>"

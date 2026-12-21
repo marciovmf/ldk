@@ -311,6 +311,43 @@ bool ldki_script_from_tml_ordered(const char *text, LDKScript *out,
   if (ok)
     ok = ldk_script_reserve(script, nodes->child_count, links->child_count,
         variables ? variables->child_count : 0u);
+  const TMLNode *functions = ok ? tml_node_find_child(doc, root, "functions") : NULL;
+  if (functions)
+  {
+    ok = version >= 13 && ldk_script_reserve_functions(script, functions->child_count);
+    for (u32 i = 0; ok && i < functions->child_count; ++i)
+    {
+      const TMLNode *child = tml_node_child_at(doc, functions, i);
+      LDKScriptFunction *f = &script->functions[script->function_count++];
+      TMLString name;
+      i64 inputs, outputs;
+      ok = s_read_id(doc, child, "id", &f->id) &&
+          ldki_tml_read_string(tml_node_find_entry(doc, child, "name"),
+              sizeof(f->name)-1u, &name) &&
+          tml_node_get_i64(doc, child, "inputs", &inputs) &&
+          inputs >= 0 && inputs <= LDK_FUNCTION_PARAMETER_CAPACITY &&
+          tml_node_get_i64(doc, child, "outputs", &outputs) &&
+          outputs >= 0 && outputs <= LDK_FUNCTION_OUTPUT_CAPACITY;
+      if (!ok) break;
+      snprintf(f->name, sizeof(f->name), "%s", name.data);
+      f->input_count = (u32)inputs;
+      f->output_count = (u32)outputs;
+      for (u32 d = 0; ok && d < 2; ++d)
+        for (u32 p = 0; ok && p < (d ? f->output_count : f->input_count); ++p)
+        {
+          LDKScriptFunctionPort *port = d ? &f->outputs[p] : &f->inputs[p];
+          const char *prefix = d ? "out" : "in";
+          char key[40], type[40], element[40];
+          snprintf(key, sizeof(key), "%s_%u_name", prefix, p);
+          snprintf(type, sizeof(type), "%s_%u_type", prefix, p);
+          snprintf(element, sizeof(element), "%s_%u_element", prefix, p);
+          ok = ldki_tml_read_string(tml_node_find_entry(doc, child, key),
+              sizeof(port->name)-1u, &name) &&
+              s_read_type(doc, child, type, element, version, &port->type);
+          if (ok) snprintf(port->name, sizeof(port->name), "%s", name.data);
+        }
+    }
+  }
   const TMLNode *groups = ok ? tml_node_find_child(doc, root, "editor_groups") : NULL;
   if (groups)
   {
@@ -346,6 +383,8 @@ bool ldki_script_from_tml_ordered(const char *text, LDKScript *out,
       ok = s_read_id(doc, child, "id", &v->id) &&
           s_read_type(doc, child, "type", "element_type", version, &v->type) &&
           ldki_tml_read_string(tml_node_find_entry(doc, child, "name"), sizeof(v->name) - 1u, &name);
+      if (ok && tml_node_find_entry(doc, child, "function_id"))
+        ok = version >= 13 && s_read_id(doc, child, "function_id", &v->function_id);
       if (ok)
       {
         snprintf(v->name, sizeof(v->name), "%s", name.data);
@@ -377,12 +416,22 @@ bool ldki_script_from_tml_ordered(const char *text, LDKScript *out,
     }
     if (ok && tml_node_find_entry(doc, child, "editor_group"))
       ok = s_read_id(doc, child, "editor_group", &n->editor_group);
+    if (ok && tml_node_find_entry(doc, child, "function_id"))
+      ok = version >= 13 && s_read_id(doc, child, "function_id", &n->function_id);
     if (!ok) break;
     u32 k = 0;
     while (k < LDK_SCRIPT_NODE_COUNT && strcmp(kind.data, ldki_script_kind_names[k]) != 0) ++k;
     n->kind = (LDKScriptNodeKind)k;
     ok = k < LDK_SCRIPT_NODE_COUNT && (k != LDK_SCRIPT_NODE_FLOAT ||
         s_read_float(doc, child, "value", &n->value));
+    if (ok && k >= LDK_SCRIPT_NODE_LOCAL_ENTRY && k <= LDK_SCRIPT_NODE_LOCAL_CALL)
+    {
+      if (k == LDK_SCRIPT_NODE_LOCAL_CALL)
+        ok = s_read_id(doc, child, "callee", &n->callee_id);
+      ok = ok && version >= 13 && ldk_script_local_node_configure(n,
+          ldk_script_function_find(script, k == LDK_SCRIPT_NODE_LOCAL_CALL ?
+              n->callee_id : n->function_id));
+    }
     if (ok && k == LDK_SCRIPT_NODE_STRING)
     {
       TMLString string;
@@ -538,12 +587,34 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
   bool ok = fprintf(file, "script:\n  version: %u\n", LDK_SCRIPT_TML_VERSION) >= 0;
   if (ok && script->editor_next_id)
     ok = fprintf(file, "  editor_next_id: %u\n", script->editor_next_id) >= 0;
+  if (ok && script->function_count) ok = fputs("  functions:\n", file) != EOF;
+  for (u32 i = 0; ok && i < script->function_count; ++i)
+  {
+    const LDKScriptFunction *f = &script->functions[i];
+    ok = fprintf(file, "    - id: %u\n      name: ", f->id) >= 0 &&
+        s_write_string(file, builder, f->name) &&
+        fprintf(file, "\n      inputs: %u\n      outputs: %u\n",
+            f->input_count, f->output_count) >= 0;
+    for (u32 d = 0; ok && d < 2; ++d)
+      for (u32 p = 0; ok && p < (d ? f->output_count : f->input_count); ++p)
+      {
+        const LDKScriptFunctionPort *port = d ? &f->outputs[p] : &f->inputs[p];
+        const char *prefix = d ? "out" : "in";
+        char type[40], element[40];
+        snprintf(type, sizeof(type), "%s_%u_type", prefix, p);
+        snprintf(element, sizeof(element), "%s_%u_element", prefix, p);
+        ok = fprintf(file, "      %s_%u_name: ", prefix, p) >= 0 &&
+            s_write_string(file, builder, port->name) && fputc('\n', file) != EOF &&
+            s_write_type(file, type, element, port->type);
+      }
+  }
   if (ok) ok = fputs("  variables:\n", file) != EOF;
   for (u32 i = 0; ok && i < script->variable_count; ++i)
   {
     const LDKScriptVariable *v = &script->variables[i];
-    ok = fprintf(file, "    - id: %u\n", v->id) >= 0 &&
-        s_write_type(file, "type", "element_type", v->type) && fputs("      name: ", file) != EOF &&
+    ok = fprintf(file, "    - id: %u\n", v->id) >= 0;
+    if (ok && v->function_id) ok = fprintf(file, "      function_id: %u\n", v->function_id) >= 0;
+    ok = ok && s_write_type(file, "type", "element_type", v->type) && fputs("      name: ", file) != EOF &&
         s_write_string(file, builder, v->name) && fputs("\n      initial: ", file) != EOF &&
         s_write_literal(file, builder, v->type, v->initial) && fputc('\n', file) != EOF;
   }
@@ -571,6 +642,9 @@ bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptRe
     }
     ok = fprintf(file, "    - id: %u\n      kind: \"%s\"\n      x: %#.9g\n      y: %#.9g\n",
         n->id, ldki_script_kind_names[n->kind], (double)n->x, (double)n->y) >= 0;
+    if (ok && n->function_id) ok = fprintf(file, "      function_id: %u\n", n->function_id) >= 0;
+    if (ok && n->kind == LDK_SCRIPT_NODE_LOCAL_CALL)
+      ok = fprintf(file, "      callee: %u\n", n->callee_id) >= 0;
     if (ok && n->editor_group)
       ok = fprintf(file, "      editor_group: %u\n", n->editor_group) >= 0;
     if (ok && n->kind == LDK_SCRIPT_NODE_FLOAT)

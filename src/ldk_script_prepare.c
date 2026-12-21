@@ -31,7 +31,9 @@ static bool s_prepare_literals(const LDKScript *script,
       else if (!ldk_script_node_input_type(node, p, &type)) continue;
       /* Matrices and dual quaternions were link-only in older scripts. Keep
        * missing, unsplit arguments invalid unless a literal was authored. */
-      u32 pin = callable ? LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + p : ldk_script_variadic_pin(p);
+      u32 pin = callable || node->kind == LDK_SCRIPT_NODE_LOCAL_CALL ||
+          node->kind == LDK_SCRIPT_NODE_LOCAL_RETURN ?
+          LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + p : ldk_script_variadic_pin(p);
       if ((type == LDK_FIELD_MAT2 || type == LDK_FIELD_MAT3 || type == LDK_FIELD_MAT4 ||
           type == LDK_FIELD_QUATDUAL) && !node->literals[p][0] &&
           !ldk_script_node_pin_expanded(node, pin)) continue;

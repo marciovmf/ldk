@@ -21,6 +21,7 @@ const char *const ldki_script_kind_names[] = {
     "Branch", "ForRange", "ForEachEntity", "ForEachComponent", "GetVariable", "SetVariable", "OnEvent", "TriggerEvent",
     "ArrayCreate", "ArrayDestroy", "ArrayIsAlive", "ArrayCount", "ArrayClear", "ArrayAdd", "ArrayInsert", "ArrayRemove", "ArrayGet", "ArraySet", "ArrayForEach",
     "UIWindow", "UIHorizontal", "UIVertical", "UIPanel", "UIScrollview", "UIFont", "UITextColor", "UICombo", "Sequence",
+    "FunctionEntry", "Return", "LocalCall",
 };
 
 typedef char LDKScriptNodeKindCoverage[
@@ -351,11 +352,67 @@ const char *ldk_script_builtin_pin_name(LDKScriptNodeKind kind, u32 pin, bool ou
   return NULL;
 }
 
+const LDKScriptFunction *ldk_script_function_find(
+    const LDKScript *script, u32 id)
+{
+  if (script && id)
+    for (u32 i = 0; i < script->function_count; ++i)
+      if (script->functions[i].id == id) return &script->functions[i];
+  return NULL;
+}
+
+bool ldk_script_local_node_configure(LDKScriptNode *node,
+    const LDKScriptFunction *function)
+{
+  if (!node || !function || !function->id ||
+      function->input_count > LDK_FUNCTION_PARAMETER_CAPACITY ||
+      function->output_count > LDK_FUNCTION_OUTPUT_CAPACITY ||
+      (node->kind == LDK_SCRIPT_NODE_LOCAL_CALL ?
+          node->callee_id != function->id :
+          (node->kind != LDK_SCRIPT_NODE_LOCAL_ENTRY &&
+           node->kind != LDK_SCRIPT_NODE_LOCAL_RETURN) ||
+          node->function_id != function->id)) return false;
+  node->local_input_count = function->input_count;
+  node->local_output_count = function->output_count;
+  memset(node->local_inputs, 0, sizeof(node->local_inputs));
+  memset(node->local_outputs, 0, sizeof(node->local_outputs));
+  for (u32 i = 0; i < function->input_count; ++i)
+    node->local_inputs[i] = function->inputs[i].type;
+  for (u32 i = 0; i < function->output_count; ++i)
+    node->local_outputs[i] = function->outputs[i].type;
+  return true;
+}
+
 static bool s_root_pin_type(const LDKScriptNode *node, u32 pin,
     bool output, LDKTypeRef *type)
 {
   if (!node || !type) return false;
   *type = LDK_FIELD_FLOAT;
+  if (node->kind == LDK_SCRIPT_NODE_LOCAL_ENTRY ||
+      node->kind == LDK_SCRIPT_NODE_LOCAL_RETURN ||
+      node->kind == LDK_SCRIPT_NODE_LOCAL_CALL)
+  {
+    bool entry = node->kind == LDK_SCRIPT_NODE_LOCAL_ENTRY;
+    bool ret = node->kind == LDK_SCRIPT_NODE_LOCAL_RETURN;
+    if (pin == LDK_SCRIPT_PIN_EXEC_IN || pin == LDK_SCRIPT_PIN_EXEC_OUT)
+    {
+      *type = LDK_FIELD_VOID;
+      return output ? !ret && pin == LDK_SCRIPT_PIN_EXEC_OUT :
+          !entry && pin == LDK_SCRIPT_PIN_EXEC_IN;
+    }
+    u32 index = pin - (output ? LDK_SCRIPT_PIN_FUNCTION_RESULT :
+        LDK_SCRIPT_PIN_FUNCTION_ARGUMENT);
+    u32 count = output ? (entry ? node->local_input_count :
+        node->local_output_count) : (ret ? node->local_output_count :
+        node->local_input_count);
+    if ((output && ret) || (!output && entry) ||
+        index >= count || index >= ((output && !entry) || (!output && ret) ?
+        LDK_FUNCTION_OUTPUT_CAPACITY : LDK_FUNCTION_PARAMETER_CAPACITY))
+      return false;
+    *type = (entry || (!output && !ret)) ? node->local_inputs[index] :
+        node->local_outputs[index];
+    return *type != LDK_FIELD_VOID;
+  }
   if (node->kind == LDK_SCRIPT_NODE_SEQUENCE)
   {
     u32 count = node->sequence_count ? node->sequence_count : 2u;
@@ -607,7 +664,9 @@ u32 ldk_script_node_input_index(const LDKScriptNode *node, u32 pin)
     return UINT32_MAX;
   u32 root = ldk_script_pin_root(pin);
   if (node->kind == LDK_SCRIPT_NODE_FUNCTION ||
-      node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
+      node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT ||
+      node->kind == LDK_SCRIPT_NODE_LOCAL_CALL ||
+      node->kind == LDK_SCRIPT_NODE_LOCAL_RETURN)
   {
     u32 index = root - LDK_SCRIPT_PIN_FUNCTION_ARGUMENT;
     return index < LDK_FUNCTION_PARAMETER_CAPACITY ? index : UINT32_MAX;
@@ -913,7 +972,9 @@ bool ldk_script_node_input_type(const LDKScriptNode *node, u32 index,
   if (!node || !type || index >= LDK_FUNCTION_PARAMETER_CAPACITY)
     return false;
   u32 pin = node->kind == LDK_SCRIPT_NODE_FUNCTION ||
-      node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT ?
+      node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT ||
+      node->kind == LDK_SCRIPT_NODE_LOCAL_CALL ||
+      node->kind == LDK_SCRIPT_NODE_LOCAL_RETURN ?
       LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + index : ldk_script_variadic_pin(index);
   return ldk_script_node_pin_type(node, pin, false, type);
 }
@@ -991,6 +1052,8 @@ bool ldki_script_graph_storage_valid(const LDKScript *script)
       script->link_count <= script->link_capacity &&
       script->variable_count <= script->variable_capacity &&
       script->group_count <= script->group_capacity &&
+      script->function_count <= script->function_capacity &&
+      (!script->function_capacity || script->functions) &&
       (!script->group_capacity || script->groups) &&
       (!script->node_capacity || script->nodes) &&
       (!script->link_capacity || script->links) &&
@@ -1048,6 +1111,17 @@ bool ldk_script_reserve_groups(LDKScript *script, u32 groups)
   return true;
 }
 
+bool ldk_script_reserve_functions(LDKScript *script, u32 functions)
+{
+  if (!ldki_script_graph_storage_valid(script)) return false;
+  if (functions <= script->function_capacity) return true;
+  LDKScriptFunction *data = ldki_script_reserve_array(script->functions,
+      &script->function_capacity, functions, sizeof(*data));
+  if (!data) return false;
+  script->functions = data;
+  return true;
+}
+
 void ldk_script_clear(LDKScript *script)
 {
   if (!script) return;
@@ -1055,6 +1129,7 @@ void ldk_script_clear(LDKScript *script)
   free(script->links);
   free(script->variables);
   free(script->groups);
+  free(script->functions);
   *script = (LDKScript){0};
 }
 
@@ -1064,7 +1139,8 @@ bool ldk_script_copy(LDKScript *out, const LDKScript *script)
   if (out == script) return true;
   LDKScript copy = {0};
   if (!ldk_script_reserve(&copy, script->node_count, script->link_count,
-          script->variable_count) || !ldk_script_reserve_groups(&copy, script->group_count))
+          script->variable_count) || !ldk_script_reserve_groups(&copy, script->group_count) ||
+      !ldk_script_reserve_functions(&copy, script->function_count))
   {
     ldk_script_clear(&copy);
     return false;
@@ -1073,6 +1149,9 @@ bool ldk_script_copy(LDKScript *out, const LDKScript *script)
   copy.link_count = script->link_count;
   copy.variable_count = script->variable_count;
   copy.group_count = script->group_count;
+  copy.function_count = script->function_count;
+  if (copy.function_count) memcpy(copy.functions, script->functions,
+      (size_t)copy.function_count * sizeof(*copy.functions));
   copy.editor_next_id = script->editor_next_id;
   if (copy.group_count) memcpy(copy.groups, script->groups, (size_t)copy.group_count * sizeof(*copy.groups));
   if (copy.node_count) memcpy(copy.nodes, script->nodes, (size_t)copy.node_count * sizeof(*copy.nodes));

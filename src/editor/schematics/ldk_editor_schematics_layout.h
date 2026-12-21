@@ -199,14 +199,15 @@ static bool s_editor_schematics_auto_layout(LDKEditorSchematics *graph, bool ver
   bool subset = false;
   if (graph->view.box_selection)
     for (u32 i = 0; i < count; ++i)
-      subset |= graph->nodes[i].selected;
+      subset |= graph->nodes[i].selected && graph->definitions[i].function_id == graph->active_function;
   float origin_p = INFINITY, origin_c = INFINITY;
   u32 active_count = 0, edge_count = 0;
   for (u32 i = 0; i < count; ++i)
   {
     SSchematicsLayoutNode *n = &nodes[i];
     const LDKUIGraphNode *view = &graph->nodes[i];
-    n->active = !subset || view->selected;
+    n->active = graph->definitions[i].function_id == graph->active_function &&
+        (!subset || view->selected);
     n->group_id = view->group_id;
     n->unit = i;
     n->sequence = graph->definitions[i].kind == LDK_SCRIPT_NODE_SEQUENCE;
@@ -250,7 +251,7 @@ static bool s_editor_schematics_auto_layout(LDKEditorSchematics *graph, bool ver
     for (u32 i = 0; i < count; ++i)
     {
       SSchematicsLayoutNode *n = &nodes[i];
-      if (!n->group_id || n->unit != i) continue;
+      if (!n->active || !n->group_id || n->unit != i) continue;
       bool complete = true;
       for (u32 j = 0; j < count; ++j)
         if (nodes[j].group_id == n->group_id && nodes[j].active != n->active)
@@ -543,7 +544,8 @@ static bool s_editor_schematics_auto_layout(LDKEditorSchematics *graph, bool ver
         if (!nodes[i].active) continue;
         for (u32 j = 0; j < count; ++j)
         {
-          if (nodes[j].active || nodes[j].unit != j) continue;
+          if (graph->definitions[j].function_id != graph->active_function ||
+              nodes[j].active || nodes[j].unit != j) continue;
           if (s_editor_schematics_layout_overlap(nodes[i].p, nodes[i].dp, nodes[j].p, nodes[j].dp) &&
               s_editor_schematics_layout_overlap(nodes[i].c + shift, nodes[i].dc, nodes[j].c, nodes[j].dc))
           {

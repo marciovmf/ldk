@@ -98,6 +98,13 @@ typedef struct LDKEditorSchematics
   LDKUIGraphNode *nodes;
   LDKScriptNode *definitions;
   LDKScriptGroup *groups;
+  LDKScriptFunction *functions;
+  u32 function_count, function_capacity, active_function;
+  u32 function_menu_id;
+  u32 function_rename_id;
+  char function_rename[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
+  u32 function_extract_node, function_extract_group;
+  bool function_extract_selection;
   u32 group_count, group_capacity;
   LDKUIGraphPin (*function_pins)[S_SCHEMATICS_FUNCTION_PIN_CAPACITY];
   char (*function_labels)[S_SCHEMATICS_FUNCTION_PIN_CAPACITY][160];
@@ -149,6 +156,9 @@ static float s_graph_variable_type_width = 100.0f;
 #define S_SCHEMATICS_PIN_POPUP_ID 0x47525049u
 #define S_SCHEMATICS_VARIABLE_POPUP_ID 0x47525641u
 #define S_SCHEMATICS_VARIABLE_CREATE_POPUP_ID 0x47525642u
+#define S_SCHEMATICS_FUNCTION_CREATE_POPUP_ID 0x47524643u
+#define S_SCHEMATICS_FUNCTION_NODE_POPUP_ID 0x4752464Eu
+#define S_SCHEMATICS_FUNCTION_RENAME_POPUP_ID 0x47524652u
 
 /* Presentation arrays are owned by the editor. Grow them together so that
  * allocation failure cannot leave parallel arrays with different capacities.
@@ -166,12 +176,48 @@ static void s_editor_schematics_release_capture(LDKEditorSchematics *graph)
   }
 }
 
+static LDKScriptFunction *s_editor_schematics_local_find(LDKEditorSchematics *graph, u32 id)
+{
+  for (u32 i = 0; i < graph->function_count; ++i)
+    if (graph->functions[i].id == id) return &graph->functions[i];
+  return NULL;
+}
+
+static bool s_editor_schematics_reserve_functions(LDKEditorSchematics *graph, u32 count)
+{
+  LDKScript storage = {.functions = graph->functions, .function_count = graph->function_count,
+      .function_capacity = graph->function_capacity};
+  if (!ldk_script_reserve_functions(&storage, count)) return false;
+  graph->functions = storage.functions;
+  graph->function_capacity = storage.function_capacity;
+  return true;
+}
+
+static void s_editor_schematics_scope_set(LDKEditorSchematics *graph, u32 id)
+{
+  if (graph->active_function == id) return;
+  s_editor_schematics_release_capture(graph);
+  graph->active_function = id;
+  graph->view = (LDKUIGraphState){.zoom = 1.0f, .fit_requested = true};
+  graph->quick_add = (LDKEditorSchematicsQuickAdd){0};
+  graph->pin_menu = (LDKUIGraphPinRef){0};
+  graph->variable_menu_id = 0;
+  graph->function_menu_id = 0;
+  graph->function_rename_id = 0;
+  graph->function_extract_node = graph->function_extract_group = 0;
+  graph->function_extract_selection = false;
+  graph->configure_node = 0;
+  if (graph->editor) ldk_ui_close_all_popups(&graph->editor->ui);
+  for (u32 i = 0; i < graph->node_count; ++i) graph->nodes[i].selected = false;
+}
+
 static void s_editor_schematics_clear(LDKEditorSchematics *graph)
 {
   s_editor_schematics_release_capture(graph);
   free(graph->nodes);
   free(graph->definitions);
   free(graph->groups);
+  free(graph->functions);
   free(graph->function_pins);
   free(graph->function_labels);
   free(graph->links);
@@ -376,7 +422,7 @@ static bool s_editor_schematics_add(LDKEditorSchematics *graph,
       .position = position, .width = 180.0f,
       .vertical_execution = !graph->horizontal_execution};
   graph->values[index][0] = 0;
-  graph->definitions[index] = (LDKScriptNode){.kind = kind};
+  graph->definitions[index] = (LDKScriptNode){.kind = kind, .function_id = graph->active_function};
   if (ldk_script_node_is_collection(kind))
     graph->definitions[index].variable_type = LDK_TYPE_COLLECTION_OF(LDK_FIELD_FLOAT);
   if (kind == LDK_SCRIPT_NODE_UI_WINDOW)
@@ -843,6 +889,33 @@ static void s_editor_schematics_functions_refresh(LDKEditorSchematics *graph)
       }
       continue;
     }
+    if (definition->kind == LDK_SCRIPT_NODE_LOCAL_ENTRY ||
+        definition->kind == LDK_SCRIPT_NODE_LOCAL_RETURN ||
+        definition->kind == LDK_SCRIPT_NODE_LOCAL_CALL)
+    {
+      bool entry = definition->kind == LDK_SCRIPT_NODE_LOCAL_ENTRY;
+      bool ret = definition->kind == LDK_SCRIPT_NODE_LOCAL_RETURN;
+      LDKScriptFunction *f = s_editor_schematics_local_find(graph,
+          entry || ret ? definition->function_id : definition->callee_id);
+      node->title = entry ? "Function Entry" : ret ? "Return" : f ? f->name : "Missing function";
+      node->width = 320.0f;
+      node->pin_count = 0;
+      node->pins = graph->expanded_pins;
+      if (!f) continue;
+      if (!entry) s_editor_schematics_function_pin(graph, i, LDK_SCRIPT_PIN_EXEC_IN, "", LDK_FIELD_VOID, false);
+      if (!ret) s_editor_schematics_function_pin(graph, i, LDK_SCRIPT_PIN_EXEC_OUT, "", LDK_FIELD_VOID, true);
+      if (!ret)
+        for (u32 p = 0; p < f->input_count; ++p)
+          s_editor_schematics_function_pin(graph, i,
+              (entry ? LDK_SCRIPT_PIN_FUNCTION_RESULT : LDK_SCRIPT_PIN_FUNCTION_ARGUMENT) + p,
+              f->inputs[p].name, f->inputs[p].type, entry);
+      if (!entry)
+        for (u32 p = 0; p < f->output_count; ++p)
+          s_editor_schematics_function_pin(graph, i,
+              (ret ? LDK_SCRIPT_PIN_FUNCTION_ARGUMENT : LDK_SCRIPT_PIN_FUNCTION_RESULT) + p,
+              f->outputs[p].name, f->outputs[p].type, !ret);
+      continue;
+    }
     if (definition->kind == LDK_SCRIPT_NODE_ON_EVENT ||
         definition->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
     {
@@ -1019,6 +1092,7 @@ static bool s_editor_schematics_can_connect(
     return false;
   const LDKScriptNode *source = &graph->definitions[s_editor_schematics_index(graph, from.node)];
   const LDKScriptNode *target = &graph->definitions[s_editor_schematics_index(graph, to.node)];
+  if (source->function_id != target->function_id) return false;
   if (!ldk_script_node_pin_visible(source, from.pin, true) ||
       !ldk_script_node_pin_visible(target, to.pin, false) ||
       ldk_script_node_pin_expanded(source, from.pin) || ldk_script_node_pin_expanded(target, to.pin)) return false;
@@ -1439,6 +1513,7 @@ static void s_editor_schematics_configure_builtin(LDKUIContext *ui, LDKUIId id,
     u32 count = 0, selected = 0;
     for (u32 v = 0; v < graph->variable_count; ++v)
     {
+      if (graph->variables[v].function_id && graph->variables[v].function_id != node->function_id) continue;
       candidate.variable_id = graph->variables[v].id;
       candidate.variable_type = graph->variables[v].type;
       if (!s_editor_schematics_configuration_compatible(graph, index, &candidate)) continue;
@@ -1843,6 +1918,7 @@ static void s_editor_schematics_pin_popup(LDKEditorSchematics *graph, LDKUIConte
   LDKUIGraphPinRef ref = graph->pin_menu;
   u32 i = s_editor_schematics_index(graph, ref.node);
   LDKTypeRef type;
+  u32 declaration = 0;
   if (i < graph->node_count && !readonly &&
       s_editor_schematics_pin_type(graph, ref, graph->pin_menu_output, &type) &&
       ldk_script_node_pin_visible(&graph->definitions[i], ref.pin, graph->pin_menu_output) &&
@@ -1861,9 +1937,64 @@ static void s_editor_schematics_pin_popup(LDKEditorSchematics *graph, LDKUIConte
     }
     ldk_ui_end_disabled(ui);
     if (connected) ldk_ui_label(ui, "Disconnect pins first.");
+    if (node->kind == LDK_SCRIPT_NODE_LOCAL_CALL &&
+        s_editor_schematics_local_find(graph, node->callee_id) &&
+        ldk_ui_button(ui, "Go to declaration"))
+    {
+      declaration = node->callee_id;
+      ldk_ui_close_current_popup(ui);
+    }
   }
   else ldk_ui_close_current_popup(ui);
   ldk_ui_end_popup(ui);
+  if (declaration) s_editor_schematics_scope_set(graph, declaration);
+}
+
+static bool s_editor_schematics_selection_to_function(
+    LDKEditorSchematics *graph);
+
+static void s_editor_schematics_function_node_popup(LDKEditorSchematics *graph,
+    LDKUIContext *ui, LDKUIGraphResult result)
+{
+  LDKTypeRef type;
+  bool pin_menu = result.context_pin.node && !graph->readonly &&
+      s_editor_schematics_pin_type(graph, result.context_pin,
+          result.context_output, &type) && ldk_script_type_member_count(type);
+  if ((result.context_node || result.context_group) && !pin_menu)
+  {
+    u32 i = s_editor_schematics_index(graph, result.context_node);
+    graph->function_menu_id = 0;
+    graph->function_extract_node = result.context_node;
+    graph->function_extract_group = result.context_group;
+    graph->function_extract_selection = false;
+    if (i < graph->node_count)
+    {
+      if (graph->definitions[i].kind == LDK_SCRIPT_NODE_LOCAL_CALL)
+        graph->function_menu_id = graph->definitions[i].callee_id;
+      graph->function_extract_selection = graph->view.box_selection &&
+          graph->nodes[i].selected;
+    }
+    if (!graph->readonly || graph->function_menu_id)
+    {
+      LDKPoint cursor = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
+      ldk_ui_close_all_popups(ui);
+      ldk_ui_open_popup_at(ui, S_SCHEMATICS_FUNCTION_NODE_POPUP_ID,
+          (LDKUIPoint){(float)cursor.x, (float)cursor.y});
+    }
+  }
+  if (!ldk_ui_begin_popup(ui, S_SCHEMATICS_FUNCTION_NODE_POPUP_ID)) return;
+  u32 target = 0;
+  bool extract = false;
+  if (s_editor_schematics_local_find(graph, graph->function_menu_id))
+    if (ldk_ui_button_flat(ui, "Go to declaration"))
+      target = graph->function_menu_id;
+  if (!graph->readonly)
+    extract = ldk_ui_button_flat(ui, "To function");
+  if (target || extract || (graph->readonly && !graph->function_menu_id))
+    ldk_ui_close_current_popup(ui);
+  ldk_ui_end_popup(ui);
+  if (target) s_editor_schematics_scope_set(graph, target);
+  if (extract) s_editor_schematics_selection_to_function(graph);
 }
 
 static void s_editor_schematics_link_remove(LDKEditorSchematics *graph, u32 i)
@@ -1900,6 +2031,118 @@ static void s_editor_schematics_groups_prune(LDKEditorSchematics *graph)
   }
 }
 
+static bool s_editor_schematics_extract_contains(
+    const LDKEditorSchematics *graph, u32 index)
+{
+  if (graph->definitions[index].function_id != graph->active_function)
+    return false;
+  if (graph->function_extract_group)
+    return graph->nodes[index].group_id == graph->function_extract_group;
+  return graph->function_extract_selection ? graph->nodes[index].selected :
+      graph->nodes[index].id == graph->function_extract_node;
+}
+
+/* Move existing nodes to a new graph. Crossing links are intentionally
+ * disconnected; the user defines the function signature and execution flow. */
+static bool s_editor_schematics_selection_to_function(
+    LDKEditorSchematics *graph)
+{
+  u32 count = 0;
+  LDKUIPoint min = {0}, max = {0};
+  for (u32 i = 0; i < graph->node_count; ++i)
+  {
+    if (!s_editor_schematics_extract_contains(graph, i)) continue;
+    const LDKScriptNode *node = &graph->definitions[i];
+    if (node->kind == LDK_SCRIPT_NODE_SCENE_START ||
+        node->kind == LDK_SCRIPT_NODE_ON_EVENT ||
+        node->kind == LDK_SCRIPT_NODE_LOCAL_ENTRY ||
+        node->kind == LDK_SCRIPT_NODE_LOCAL_RETURN)
+    {
+      ldki_editor_log_warning(graph->editor,
+          "Event handlers, Function Entry and Return cannot be moved.");
+      return false;
+    }
+    if (node->kind == LDK_SCRIPT_NODE_VARIABLE_GET ||
+        node->kind == LDK_SCRIPT_NODE_VARIABLE_SET)
+    {
+      for (u32 v = 0; v < graph->variable_count; ++v)
+        if (graph->variables[v].id == node->variable_id &&
+            graph->variables[v].function_id)
+        {
+          ldki_editor_log_warning(graph->editor,
+              "Nodes referencing function-local variables cannot be moved.");
+          return false;
+        }
+    }
+    LDKUIPoint pos = graph->nodes[i].position;
+    if (!count) min = max = pos;
+    min.x = fminf(min.x, pos.x);
+    min.y = fminf(min.y, pos.y);
+    max.x = fmaxf(max.x, pos.x + graph->nodes[i].width);
+    ++count;
+  }
+  if (!count || graph->next_id >= UINT32_MAX - 5u ||
+      graph->node_count > UINT32_MAX - 3u ||
+      graph->link_count == UINT32_MAX ||
+      graph->function_count == UINT32_MAX ||
+      !s_editor_schematics_reserve_functions(graph, graph->function_count + 1u) ||
+      !s_editor_schematics_reserve_nodes(graph, graph->node_count + 3u) ||
+      !s_editor_schematics_reserve_links(graph, graph->link_count + 1u))
+    return false;
+
+  u32 old_scope = graph->active_function;
+  u32 old_count = graph->node_count;
+  LDKScriptFunction *f = &graph->functions[graph->function_count++];
+  *f = (LDKScriptFunction){.id = ++graph->next_id};
+  for (u32 n = f->id;; ++n)
+  {
+    snprintf(f->name, sizeof(f->name), "Function%u", n);
+    bool unique = true;
+    for (u32 j = 0; j + 1u < graph->function_count; ++j)
+      if (!strcmp(graph->functions[j].name, f->name)) unique = false;
+    if (unique) break;
+  }
+
+  /* Disconnect links crossing the extraction boundary before changing scope. */
+  for (u32 i = graph->link_count; i > 0; --i)
+  {
+    LDKUIGraphLink *link = &graph->links[i - 1u];
+    u32 a = s_editor_schematics_index(graph, link->from.node);
+    u32 b = s_editor_schematics_index(graph, link->to.node);
+    bool from = a < old_count && s_editor_schematics_extract_contains(graph, a);
+    bool to = b < old_count && s_editor_schematics_extract_contains(graph, b);
+    if (from != to) s_editor_schematics_link_remove(graph, i - 1u);
+  }
+  for (u32 i = 0; i < old_count; ++i)
+  {
+    if (!s_editor_schematics_extract_contains(graph, i)) continue;
+    graph->definitions[i].function_id = f->id;
+    graph->nodes[i].group_id = 0;
+  }
+  s_editor_schematics_groups_prune(graph);
+
+  /* All storage and IDs were reserved before mutating the graph. */
+  graph->active_function = f->id;
+  s_editor_schematics_add(graph, LDK_SCRIPT_NODE_LOCAL_ENTRY,
+      (LDKUIPoint){min.x - 400.0f, min.y});
+  s_editor_schematics_add(graph, LDK_SCRIPT_NODE_LOCAL_RETURN,
+      (LDKUIPoint){max.x + 80.0f, min.y});
+  ldk_script_local_node_configure(&graph->definitions[old_count], f);
+  ldk_script_local_node_configure(&graph->definitions[old_count + 1u], f);
+  s_editor_schematics_append_link(graph,
+      (LDKUIGraphPinRef){graph->nodes[old_count].id, LDK_SCRIPT_PIN_EXEC_OUT},
+      (LDKUIGraphPinRef){graph->nodes[old_count + 1u].id, LDK_SCRIPT_PIN_EXEC_IN});
+
+  graph->active_function = old_scope;
+  s_editor_schematics_add(graph, LDK_SCRIPT_NODE_LOCAL_CALL, min);
+  LDKScriptNode *call = &graph->definitions[old_count + 2u];
+  call->callee_id = f->id;
+  ldk_script_local_node_configure(call, f);
+  graph->dirty = true;
+  s_editor_schematics_scope_set(graph, f->id);
+  return true;
+}
+
 static bool s_editor_schematics_group_selection(LDKEditorSchematics *graph)
 {
   if (!graph->view.box_selection) return false;
@@ -1931,7 +2174,8 @@ static void s_editor_schematics_delete(LDKEditorSchematics *graph)
     u32 node_id = graph->nodes[index].id;
     bool selected = graph->view.box_selection ? graph->nodes[index].selected :
         graph->view.selected_node == node_id;
-    if (!selected) continue;
+    if (!selected || graph->definitions[index].kind == LDK_SCRIPT_NODE_LOCAL_ENTRY ||
+        graph->definitions[index].kind == LDK_SCRIPT_NODE_LOCAL_RETURN) continue;
     for (u32 i = graph->link_count; i > 0; --i)
     {
       LDKUIGraphLink *link = &graph->links[i - 1u];
@@ -2023,12 +2267,16 @@ static bool s_editor_schematics_discard(LDKEditorContext *editor)
 static bool s_editor_schematics_export(const LDKEditorSchematics *graph, LDKScript *script)
 {
   if (!ldk_script_reserve(script, graph->node_count, graph->link_count, graph->variable_count) ||
-      !ldk_script_reserve_groups(script, graph->group_count))
+      !ldk_script_reserve_groups(script, graph->group_count) ||
+      !ldk_script_reserve_functions(script, graph->function_count))
     return false;
   script->node_count = graph->node_count;
   script->link_count = graph->link_count;
   script->variable_count = graph->variable_count;
   script->group_count = graph->group_count;
+  script->function_count = graph->function_count;
+  if (graph->function_count)
+    memcpy(script->functions, graph->functions, (size_t)graph->function_count * sizeof(*script->functions));
   script->editor_next_id = graph->next_id;
   if (graph->group_count)
     memcpy(script->groups, graph->groups, (size_t)graph->group_count * sizeof(*script->groups));
@@ -2089,7 +2337,8 @@ static bool s_editor_schematics_import(LDKEditorSchematics *graph,
   if (!s_editor_schematics_reserve_nodes(graph, script->node_count) ||
       !s_editor_schematics_reserve_links(graph, script->link_count) ||
       !s_editor_schematics_reserve_variables(graph, script->variable_count) ||
-      !s_editor_schematics_reserve_groups(graph, script->group_count))
+      !s_editor_schematics_reserve_groups(graph, script->group_count) ||
+      !s_editor_schematics_reserve_functions(graph, script->function_count))
   {
     s_editor_schematics_clear(graph);
     return false;
@@ -2098,6 +2347,11 @@ static bool s_editor_schematics_import(LDKEditorSchematics *graph,
   graph->view.zoom = 1.0f;
   graph->path = path;
   u32 max_id = 0;
+  graph->function_count = script->function_count;
+  if (script->function_count)
+    memcpy(graph->functions, script->functions, (size_t)script->function_count * sizeof(*graph->functions));
+  for (u32 i = 0; i < graph->function_count; ++i)
+    if (graph->functions[i].id > max_id) max_id = graph->functions[i].id;
   graph->group_count = script->group_count;
   if (script->group_count)
     memcpy(graph->groups, script->groups, (size_t)script->group_count * sizeof(*graph->groups));
@@ -2419,7 +2673,8 @@ static bool s_editor_schematics_variable_name_available(const LDKEditorSchematic
   if (!name || !name[0] || strlen(name) >= LDK_SCRIPT_VARIABLE_NAME_CAPACITY)
     return false;
   for (u32 i = 0; i < graph->variable_count; ++i)
-    if (!strcmp(graph->variables[i].name, name)) return false;
+    if (graph->variables[i].function_id == graph->active_function &&
+        !strcmp(graph->variables[i].name, name)) return false;
   return true;
 }
 
@@ -2458,7 +2713,7 @@ static bool s_editor_schematics_variable_add(LDKEditorSchematics *graph,
     return false;
   }
   LDKScriptVariable *v = &graph->variables[graph->variable_count];
-  *v = (LDKScriptVariable){.id = ++graph->next_id, .type = type};
+  *v = (LDKScriptVariable){.id = ++graph->next_id, .type = type, .function_id = graph->active_function};
   snprintf(v->name, sizeof(v->name), "%s", name);
   const char *fallback = ldk_script_literal_default(type);
   snprintf(v->initial, sizeof(v->initial), "%s", fallback ? fallback : "");
@@ -2494,6 +2749,7 @@ static bool s_editor_schematics_entity_getter(LDKEditorContext *editor,
   for (u32 i = 0; i < graph->variable_count; ++i)
   {
     const LDKScriptVariable *v = &graph->variables[i];
+    if (v->function_id) continue;
     const LDKSceneScriptValue *value = ldk_scene_script_value_get(index, v->id);
     if (v->type == LDK_FIELD_ENTITY && value && value->type == LDK_FIELD_ENTITY &&
         ldki_editor_entity_equal(value->entity, entity)) { variable_id = v->id; break; }
@@ -2505,9 +2761,13 @@ static bool s_editor_schematics_entity_getter(LDKEditorContext *editor,
     char name[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
     const char *entity_name = ldk_ecs_entity_name_get(entity);
     snprintf(name, sizeof(name), "%s", entity_name && *entity_name ? entity_name : "Entity");
+    u32 active = graph->active_function;
+    graph->active_function = 0;
     if (!s_editor_schematics_variable_name_available(graph, name))
       s_editor_schematics_variable_default_name(graph, name, sizeof(name));
-    if (!s_editor_schematics_variable_add(graph, LDK_FIELD_ENTITY, name)) return false;
+    bool added = s_editor_schematics_variable_add(graph, LDK_FIELD_ENTITY, name);
+    graph->active_function = active;
+    if (!added) return false;
     variable_id = graph->variables[graph->variable_count - 1u].id;
     LDKSceneScriptValue value = {.script_index = index, .variable_id = variable_id,
         .type = LDK_FIELD_ENTITY, .entity = entity};
@@ -2691,6 +2951,7 @@ bool ldki_editor_schematics_scene_inspect(LDKEditorContext *editor, const char *
   for (u32 i = 0; i < count; ++i)
   {
     const LDKScriptVariable *v = &vars[i];
+    if (v->function_id) continue;
     ldk_ui_push_id_u32(ui, v->id);
     ldk_ui_label(ui, v->name);
     const LDKSceneScriptValue *stored = ldk_scene_script_value_get(index, v->id);
@@ -2785,6 +3046,7 @@ static void s_editor_schematics_variables_show(LDKEditorContext *editor,
   for (u32 i = 0; i < graph->variable_count;)
   {
     LDKScriptVariable *v = &graph->variables[i];
+    if (v->function_id && v->function_id != graph->active_function) { ++i; continue; }
     ldk_ui_push_id_u32(ui, v->id);
     char title[LDK_SCRIPT_VARIABLE_NAME_CAPACITY + 64u];
     snprintf(title, sizeof(title), "%s (%s)", v->name,
@@ -2850,7 +3112,7 @@ static void s_editor_schematics_variables_show(LDKEditorContext *editor,
 
       ldk_ui_begin_disabled(ui, readonly);
       ldk_ui_set_next_width(ui, ldk_ui_px(value_width));
-      if (scene_index != UINT32_MAX && !edit_defaults)
+      if (scene_index != UINT32_MAX && !edit_defaults && !v->function_id)
       {
         (void)s_editor_schematics_scene_variable_value(editor, graph, scene_index, v,
             readonly || !s_editor_schematics_scene_can_edit(editor));
@@ -2907,7 +3169,10 @@ static void s_editor_schematics_events_show(LDKEditorSchematics *graph, LDKUICon
       ldk_ui_push_id_u32(ui, id);
       if (ldk_ui_tree_node_ex(ui, title, (LDKUIIcon){0}, false, 1, flags) &
           LDK_UI_TREE_NODE_RESULT_CLICKED)
+      {
+        s_editor_schematics_scope_set(graph, 0);
         graph->view.focus_node_requested = id;
+      }
       ldk_ui_pop_id(ui);
     }
   }
@@ -2986,6 +3251,7 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
     u32 group_matches = 0;
     for (u32 k = 0; k < LDK_SCRIPT_NODE_COUNT; ++k)
     {
+      if (graph->active_function && (k == LDK_SCRIPT_NODE_ON_EVENT || k == LDK_SCRIPT_NODE_SCENE_START)) continue;
       const char *name = s_editor_schematics_builtin_label((LDKScriptNodeKind)k);
       if (name && !strcmp(category, s_editor_schematics_builtin_category((LDKScriptNodeKind)k)) &&
           (category_match || s_editor_schematics_filter_matches(name, filter))) ++group_matches;
@@ -2998,6 +3264,7 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
       ldk_ui_begin_disabled(ui, readonly || graph->next_id >= UINT32_MAX - 1u);
       for (u32 k = 0; k < LDK_SCRIPT_NODE_COUNT; ++k)
       {
+        if (graph->active_function && (k == LDK_SCRIPT_NODE_ON_EVENT || k == LDK_SCRIPT_NODE_SCENE_START)) continue;
         const char *name = s_editor_schematics_builtin_label((LDKScriptNodeKind)k);
         if (!name || strcmp(category, s_editor_schematics_builtin_category((LDKScriptNodeKind)k)) ||
             (!category_match && !s_editor_schematics_filter_matches(name, filter))) continue;
@@ -3017,13 +3284,16 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
               break;
             }
           }
-        ldk_ui_begin_disabled(ui, (variable && !graph->variable_count) ||
+        u32 v = 0;
+        while (v < graph->variable_count && graph->variables[v].function_id &&
+            graph->variables[v].function_id != graph->active_function) ++v;
+        ldk_ui_begin_disabled(ui, (variable && v == graph->variable_count) ||
             (event_node && !event));
         if (ldk_ui_tree_node_ex(ui, name, (LDKUIIcon){0}, false, 1,
                 LDK_UI_TREE_NODE_LEAF) & LDK_UI_TREE_NODE_RESULT_CLICKED)
         {
-          if (variable && graph->variable_count)
-            s_editor_schematics_spawn_variable(graph, &graph->variables[0], k == LDK_SCRIPT_NODE_VARIABLE_SET);
+          if (variable && v < graph->variable_count)
+            s_editor_schematics_spawn_variable(graph, &graph->variables[v], k == LDK_SCRIPT_NODE_VARIABLE_SET);
           else if (event_node)
           {
             if (event && s_editor_schematics_spawn(graph, (LDKScriptNodeKind)k))
@@ -3042,6 +3312,27 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
     }
     ldk_ui_pop_id(ui);
   }
+  ldk_ui_pop_id(ui);
+  ldk_ui_push_id_cstr(ui, "local_functions");
+  if (graph->function_count && s_editor_schematics_group_open(catalog, ui, "Local Functions", filter[0] != 0))
+    for (u32 i = 0; i < graph->function_count; ++i)
+    {
+      LDKScriptFunction *f = &graph->functions[i];
+      if (!s_editor_schematics_filter_matches(f->name, filter)) continue;
+      ++matches;
+      ldk_ui_push_id_u32(ui, f->id);
+      ldk_ui_begin_disabled(ui, readonly || f->id == graph->active_function);
+      if (ldk_ui_tree_node_ex(ui, f->name, (LDKUIIcon){0}, false, 1, LDK_UI_TREE_NODE_LEAF) &
+          LDK_UI_TREE_NODE_RESULT_CLICKED)
+        if (s_editor_schematics_spawn(graph, LDK_SCRIPT_NODE_LOCAL_CALL))
+        {
+          LDKScriptNode *n = &graph->definitions[graph->node_count - 1u];
+          n->callee_id = f->id;
+          ldk_script_local_node_configure(n, f);
+        }
+      ldk_ui_end_disabled(ui);
+      ldk_ui_pop_id(ui);
+    }
   ldk_ui_pop_id(ui);
   ldk_ui_push_id_cstr(ui, "native_functions");
   /* Group matching callables once rather than repeatedly scanning the full
@@ -3390,6 +3681,460 @@ void ldki_editor_schematics_library_show(LDKEditorContext *editor)
   s_editor_schematics_library_show(editor, &s_schematics);
 }
 
+/* A function input is a result pin on Entry and an argument on Call.
+ * An output is an argument on Return and a result on Call. */
+static bool s_editor_schematics_local_port_side(const LDKScriptNode *node,
+    u32 function, bool output, bool *source)
+{
+  if (node->kind == LDK_SCRIPT_NODE_LOCAL_CALL &&
+      node->callee_id == function)
+  {
+    *source = output;
+    return true;
+  }
+  if (node->function_id == function &&
+      node->kind == (output ? LDK_SCRIPT_NODE_LOCAL_RETURN :
+                              LDK_SCRIPT_NODE_LOCAL_ENTRY))
+  {
+    *source = !output;
+    return true;
+  }
+  return false;
+}
+
+static bool s_editor_schematics_local_port_linked(
+    LDKEditorSchematics *graph, const LDKScriptFunction *f, bool output, u32 p)
+{
+  for (u32 i = 0; i < graph->node_count; ++i)
+  {
+    bool source;
+    if (!s_editor_schematics_local_port_side(&graph->definitions[i], f->id,
+        output, &source)) continue;
+    u32 root = (source ? LDK_SCRIPT_PIN_FUNCTION_RESULT :
+        LDK_SCRIPT_PIN_FUNCTION_ARGUMENT) + p;
+    for (u32 l = 0; l < graph->link_count; ++l)
+    {
+      LDKUIGraphPinRef ref = source ? graph->links[l].from : graph->links[l].to;
+      if (ref.node == graph->nodes[i].id &&
+          ldk_script_pin_root(ref.pin) == root) return true;
+    }
+  }
+  return false;
+}
+
+/* Parameter indices are encoded in pin IDs. Move links (including split
+ * children), split masks and input literals together when removing a port. */
+static void s_editor_schematics_local_port_update(LDKEditorSchematics *graph,
+    LDKScriptFunction *f, bool output, u32 p, bool remove, LDKTypeRef type)
+{
+  u32 *count = output ? &f->output_count : &f->input_count;
+  LDKScriptFunctionPort *ports = output ? f->outputs : f->inputs;
+  if (p >= *count) return;
+  for (u32 i = 0; i < graph->node_count; ++i)
+  {
+    LDKScriptNode *n = &graph->definitions[i];
+    bool source;
+    if (!s_editor_schematics_local_port_side(n, f->id, output, &source))
+      continue;
+    u32 base = source ? LDK_SCRIPT_PIN_FUNCTION_RESULT :
+        LDK_SCRIPT_PIN_FUNCTION_ARGUMENT;
+    u32 root = base + p;
+    for (u32 l = graph->link_count; l > 0; --l)
+    {
+      LDKUIGraphLink *link = &graph->links[l - 1u];
+      LDKUIGraphPinRef *ref = source ? &link->from : &link->to;
+      if (ref->node != graph->nodes[i].id) continue;
+      u32 pin = ldk_script_pin_root(ref->pin);
+      if (pin == root)
+      {
+        if (graph->view.selected_link == link->id)
+          graph->view.selected_link = 0;
+        s_editor_schematics_link_remove(graph, l - 1u);
+      }
+      else if (remove && pin > root && pin < base + *count)
+        --ref->pin; /* Preserve the encoded child path. */
+    }
+    if (remove)
+    {
+      u32 tail = *count - p - 1u;
+      memmove(&n->split_pins[root], &n->split_pins[root + 1u], tail);
+      n->split_pins[base + *count - 1u] = 0;
+      if (!source)
+      {
+        memmove(&n->literals[p], &n->literals[p + 1u],
+            tail * sizeof(n->literals[0]));
+        n->literals[*count - 1u][0] = 0;
+      }
+    }
+    else
+    {
+      n->split_pins[root] = 0;
+      if (!source) n->literals[p][0] = 0;
+    }
+  }
+  if (remove)
+  {
+    --*count;
+    memmove(&ports[p], &ports[p + 1u], (*count - p) * sizeof(*ports));
+    memset(&ports[*count], 0, sizeof(*ports));
+  }
+  else ports[p].type = type;
+  for (u32 i = 0; i < graph->node_count; ++i)
+    ldk_script_local_node_configure(&graph->definitions[i], f);
+  graph->value_input.id = 0;
+  graph->pin_menu = (LDKUIGraphPinRef){0};
+  graph->pending_from = graph->pending_to = (LDKUIGraphPinRef){0};
+  graph->entity_drop_pending = false;
+  graph->configure_node = 0;
+  graph->dirty = true;
+}
+
+static bool s_editor_schematics_local_port_name_available(
+    const LDKScriptFunctionPort *ports, u32 count, u32 index, const char *name)
+{
+  if (!name[0]) return false;
+  for (u32 i = 0; i < count; ++i)
+    if (i != index && !strcmp(ports[i].name, name)) return false;
+  return true;
+}
+
+static void s_editor_schematics_local_function_remove(LDKEditorSchematics *graph, u32 index)
+{
+  u32 id = graph->functions[index].id;
+  s_editor_schematics_scope_set(graph, 0);
+  for (u32 n = graph->node_count; n > 0; --n)
+  {
+    u32 i = n - 1u;
+    LDKScriptNode *node = &graph->definitions[i];
+    if (node->function_id != id &&
+        !(node->kind == LDK_SCRIPT_NODE_LOCAL_CALL && node->callee_id == id)) continue;
+    u32 node_id = graph->nodes[i].id;
+    for (u32 l = graph->link_count; l > 0; --l)
+      if (graph->links[l - 1u].from.node == node_id || graph->links[l - 1u].to.node == node_id)
+        s_editor_schematics_link_remove(graph, l - 1u);
+    --graph->node_count;
+    memmove(&graph->nodes[i], &graph->nodes[i + 1u], (graph->node_count - i) * sizeof(*graph->nodes));
+    memmove(&graph->definitions[i], &graph->definitions[i + 1u], (graph->node_count - i) * sizeof(*graph->definitions));
+    memmove(&graph->values[i], &graph->values[i + 1u], (graph->node_count - i) * sizeof(*graph->values));
+  }
+  for (u32 v = graph->variable_count; v > 0; --v)
+    if (graph->variables[v - 1u].function_id == id)
+      s_editor_schematics_variable_remove(graph, v - 1u);
+  --graph->function_count;
+  memmove(&graph->functions[index], &graph->functions[index + 1u],
+      (graph->function_count - index) * sizeof(*graph->functions));
+  graph->view.selected_node = graph->view.selected_link = 0;
+  graph->view.box_selection = false;
+  graph->value_input.id = 0;
+  s_editor_schematics_groups_prune(graph);
+  graph->dirty = true;
+}
+
+static void s_editor_schematics_local_ports_show(LDKEditorContext *editor,
+    LDKEditorSchematics *graph, LDKUIContext *ui, LDKScriptFunction *f,
+    bool output, bool readonly)
+{
+  static bool expanded[2] = {true, true};
+  static char draft[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
+  static LDKUIId draft_id;
+  static u32 draft_function, draft_port;
+  static bool draft_output;
+  u32 k = output ? 1u : 0u;
+  u32 *count = output ? &f->output_count : &f->input_count;
+  u32 capacity = output ? LDK_FUNCTION_OUTPUT_CAPACITY :
+      LDK_FUNCTION_PARAMETER_CAPACITY;
+  LDKScriptFunctionPort *ports = output ? f->outputs : f->inputs;
+  LDKUIIcon icon = {0};
+  icon.size = ldk_sizef(18.0f, 18.0f);
+  icon.texture = ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
+  icon.color = ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PLUS_BUTTON];
+  ldk_ui_push_id_cstr(ui, output ? "Outputs" : "Inputs");
+  s_editor_schematics_variable_header_begin(ui);
+  expanded[k] = ldk_ui_tree_node(ui, output ? "Outputs" : "Inputs",
+      expanded[k], 0, 0);
+  ldk_ui_begin_disabled(ui, readonly || *count >= capacity);
+  ldk_ui_set_next_size(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT),
+      ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+  if (ldk_ui_icon_button(ui, icon, NULL) && !readonly && *count < capacity)
+  {
+    expanded[k] = true;
+    LDKScriptFunctionPort *port = &ports[*count];
+    *port = (LDKScriptFunctionPort){.type = LDK_FIELD_FLOAT};
+    for (u32 n = 1u;; ++n)
+    {
+      snprintf(port->name, sizeof(port->name), "%s%u",
+          output ? "Output" : "Input", n);
+      if (s_editor_schematics_local_port_name_available(ports, *count,
+          *count, port->name)) break;
+    }
+    ++*count;
+    for (u32 i = 0; i < graph->node_count; ++i)
+      ldk_script_local_node_configure(&graph->definitions[i], f);
+    graph->dirty = true;
+  }
+  ldk_ui_end_disabled(ui);
+  ldk_ui_end_horizontal(ui);
+  if (!expanded[k] || !*count)
+  {
+    ldk_ui_pop_id(ui);
+    return;
+  }
+
+  u32 type_count = ldk_script_variable_type_count();
+  const char **types = x_arena_alloc(ui->frame_arena,
+      type_count * sizeof(*types));
+  if (!types || !type_count)
+  {
+    ldk_ui_pop_id(ui);
+    return;
+  }
+  for (u32 t = 0; t < type_count; ++t)
+    types[t] = s_editor_schematics_type_name(ldk_script_variable_type_get(t));
+
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_DELETE];
+  for (u32 i = 0; i < *count; ++i)
+  {
+    LDKScriptFunctionPort *port = &ports[i];
+    ldk_ui_push_id_u32(ui, i + 1u);
+    float width = ui->current_layout->content_rect.w;
+    float spacing = ui->current_layout->spacing;
+    float indent = fminf(LDK_UI_TREE_NODE_INDENT_WIDTH +
+        LDK_UI_TREE_NODE_CHEVRON_WIDTH, width * 0.1f);
+    float available = fmaxf(0.0f, width - indent -
+        LDK_UI_DEFAULT_CONTROL_HEIGHT - 3.0f * spacing -
+        LDK_UI_DEFAULT_PADDING);
+    float name_width = available * 0.55f;
+    ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+    ldk_ui_begin_horizontal(ui);
+    ldk_ui_set_next_width(ui, ldk_ui_px(indent));
+    ldk_ui_spacer(ui);
+    ldk_ui_begin_disabled(ui, readonly);
+    ldk_ui_set_next_width(ui, ldk_ui_px(name_width));
+    /* Keep an empty or duplicate intermediate edit out of the model. The
+     * widget retains its draft while it owns keyboard focus. */
+    char edited[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
+    bool matching = draft_id && ui->focused_id == draft_id &&
+        ui->input_box_id == draft_id && draft_function == f->id &&
+        draft_port == i && draft_output == output;
+    snprintf(edited, sizeof(edited), "%s", matching ? draft : port->name);
+    u32 result = ldk_ui_input_box(ui, edited, sizeof(edited));
+    LDKUIId id = ui->last_id;
+    if (!readonly && (result & LDK_UI_INPUT_BOX_CHANGED) &&
+        s_editor_schematics_local_port_name_available(ports, *count, i, edited))
+    {
+      snprintf(port->name, sizeof(port->name), "%s", edited);
+      graph->dirty = true;
+    }
+    if (!readonly && ui->focused_id == id && ui->input_box_id == id &&
+        !(result & (LDK_UI_INPUT_BOX_CANCELED | LDK_UI_INPUT_BOX_COMMITTED)))
+    {
+      draft_id = id;
+      draft_function = f->id;
+      draft_port = i;
+      draft_output = output;
+      snprintf(draft, sizeof(draft), "%s", edited);
+    }
+    else if (draft_id == id) draft_id = 0;
+    u32 selected = 0;
+    for (u32 t = 0; t < type_count; ++t)
+      if (ldk_script_variable_type_get(t) == port->type) selected = t;
+    ldk_ui_set_next_width(ui, ldk_ui_px(available - name_width));
+    u32 next = ldk_ui_combo_box(ui, types, type_count, selected);
+    if (!readonly && next < type_count && next != selected &&
+        (!s_editor_schematics_local_port_linked(graph, f, output, i) ||
+         ldk_os_dialog_show_yes_no(editor->window, "Change parameter type?",
+             "Changing this type will remove its connected links. Continue?")))
+      s_editor_schematics_local_port_update(graph, f, output, i, false,
+          ldk_script_variable_type_get(next));
+    ldk_ui_set_next_size(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT),
+        ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+    bool remove = ldk_ui_icon_button(ui, icon, NULL) && !readonly;
+    ldk_ui_end_disabled(ui);
+    ldk_ui_end_horizontal(ui);
+    ldk_ui_pop_id(ui);
+    if (remove && ldk_os_dialog_show_yes_no(editor->window, "Delete parameter?",
+        "Delete this parameter and its connected links?"))
+    {
+      s_editor_schematics_local_port_update(graph, f, output, i, true, 0);
+      draft_id = 0;
+      break;
+    }
+  }
+  ldk_ui_pop_id(ui);
+}
+
+static bool s_editor_schematics_local_name_available(
+    const LDKEditorSchematics *graph, u32 id, const char *name)
+{
+  if (!name[0]) return false;
+  for (u32 i = 0; i < graph->function_count; ++i)
+    if (graph->functions[i].id != id &&
+        !strcmp(graph->functions[i].name, name)) return false;
+  return true;
+}
+
+static void s_editor_schematics_local_rename_popup(
+    LDKEditorSchematics *graph, LDKUIContext *ui, bool readonly)
+{
+  LDKScriptFunction *f = s_editor_schematics_local_find(graph,
+      graph->function_rename_id);
+  if (readonly || !f)
+  {
+    ldk_ui_close_popup(ui, S_SCHEMATICS_FUNCTION_RENAME_POPUP_ID);
+    graph->function_rename_id = 0;
+    return;
+  }
+  if (!ldk_ui_begin_popup(ui, S_SCHEMATICS_FUNCTION_RENAME_POPUP_ID)) return;
+  ldk_ui_push_id_u32(ui, f->id);
+  ldk_ui_label(ui, "Rename");
+  ldk_ui_set_next_width(ui, ldk_ui_px(200.0f));
+  u32 result = ldk_ui_input_box(ui, graph->function_rename,
+      sizeof(graph->function_rename));
+  bool valid = s_editor_schematics_local_name_available(graph, f->id,
+      graph->function_rename);
+  if (valid && (result & LDK_UI_INPUT_BOX_CHANGED))
+  {
+    snprintf(f->name, sizeof(f->name), "%s", graph->function_rename);
+    graph->dirty = true;
+  }
+  if (!valid) ldk_ui_label(ui, "Use a unique, nonempty name.");
+  ldk_ui_pop_id(ui);
+  ldk_ui_end_popup(ui);
+}
+
+static void s_editor_schematics_local_functions_show(LDKEditorContext *editor,
+    LDKEditorSchematics *graph, LDKUIContext *ui, bool readonly)
+{
+  static bool expanded = true;
+  static char name[LDK_SCRIPT_VARIABLE_NAME_CAPACITY] = "Function";
+  LDKUIIcon icon = {0};
+  icon.size = ldk_sizef(18.0f, 18.0f);
+  icon.texture = ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
+  icon.color = ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_PLUS_BUTTON];
+  s_editor_schematics_variable_header_begin(ui);
+  expanded = ldk_ui_tree_node(ui, "Functions", expanded, 0, 0);
+  ldk_ui_begin_disabled(ui, readonly || graph->next_id >= UINT32_MAX - 5u);
+  ldk_ui_set_next_size(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT),
+      ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+  if (ldk_ui_icon_button(ui, icon, NULL))
+  {
+    expanded = true;
+    snprintf(name, sizeof(name), "Function%u", graph->next_id + 1u);
+    ldk_ui_open_popup(ui, S_SCHEMATICS_FUNCTION_CREATE_POPUP_ID);
+  }
+  ldk_ui_end_disabled(ui);
+  ldk_ui_end_horizontal(ui);
+  if (!expanded || readonly) ldk_ui_close_popup(ui, S_SCHEMATICS_FUNCTION_CREATE_POPUP_ID);
+  if (!expanded)
+  {
+    ldk_ui_close_popup(ui, S_SCHEMATICS_FUNCTION_RENAME_POPUP_ID);
+    graph->function_rename_id = 0;
+    return;
+  }
+  u32 created = 0, previous = graph->active_function;
+  if (ldk_ui_begin_popup(ui, S_SCHEMATICS_FUNCTION_CREATE_POPUP_ID))
+  {
+    ldk_ui_label(ui, "Name");
+    ldk_ui_set_next_width(ui, ldk_ui_px(200.0f));
+    ldk_ui_input_box(ui, name, sizeof(name));
+    bool unique = !readonly && name[0] != 0;
+    for (u32 i = 0; i < graph->function_count; ++i)
+      if (!strcmp(graph->functions[i].name, name)) unique = false;
+    ldk_ui_begin_disabled(ui, !unique || graph->next_id >= UINT32_MAX - 5u);
+    if (ldk_ui_button(ui, "Create") && unique &&
+        s_editor_schematics_reserve_functions(graph, graph->function_count + 1u) &&
+        s_editor_schematics_reserve_nodes(graph, graph->node_count + 2u) &&
+        s_editor_schematics_reserve_links(graph, graph->link_count + 1u))
+    {
+      LDKScriptFunction *f = &graph->functions[graph->function_count++];
+      *f = (LDKScriptFunction){.id = ++graph->next_id};
+      snprintf(f->name, sizeof(f->name), "%s", name);
+      ldk_ui_close_current_popup(ui);
+      created = f->id;
+      graph->active_function = f->id;
+      u32 n = graph->node_count;
+      if (s_editor_schematics_add(graph, LDK_SCRIPT_NODE_LOCAL_ENTRY, (LDKUIPoint){0,0}) &&
+          s_editor_schematics_add(graph, LDK_SCRIPT_NODE_LOCAL_RETURN, (LDKUIPoint){400,0}))
+      {
+        ldk_script_local_node_configure(&graph->definitions[n], f);
+        ldk_script_local_node_configure(&graph->definitions[n + 1u], f);
+        s_editor_schematics_append_link(graph,
+            (LDKUIGraphPinRef){graph->nodes[n].id, LDK_SCRIPT_PIN_EXEC_OUT},
+            (LDKUIGraphPinRef){graph->nodes[n+1u].id, LDK_SCRIPT_PIN_EXEC_IN});
+        graph->dirty = true;
+      }
+    }
+    ldk_ui_end_disabled(ui);
+    ldk_ui_end_popup(ui);
+  }
+  if (created)
+  {
+    graph->active_function = previous;
+    s_editor_schematics_scope_set(graph, created);
+  }
+  if (ldk_ui_tree_node_ex(ui, "Main Graph", (LDKUIIcon){0}, false, 1,
+      LDK_UI_TREE_NODE_LEAF | (!graph->active_function ? LDK_UI_TREE_NODE_SELECTED : 0)) &
+      LDK_UI_TREE_NODE_RESULT_CLICKED)
+    s_editor_schematics_scope_set(graph, 0);
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_DELETE];
+  for (u32 i = 0; i < graph->function_count;)
+  {
+    LDKScriptFunction *f = &graph->functions[i];
+    ldk_ui_push_id_u32(ui, f->id);
+    s_editor_schematics_variable_header_begin(ui);
+    bool select = (ldk_ui_tree_node_ex(ui, f->name, (LDKUIIcon){0}, false, 1,
+        LDK_UI_TREE_NODE_LEAF | (graph->active_function == f->id ? LDK_UI_TREE_NODE_SELECTED : 0)) &
+        LDK_UI_TREE_NODE_RESULT_CLICKED) != 0;
+    if (!readonly && ui->mouse && ui->current_window &&
+        ui->hovered_window_id == ui->current_window->id &&
+        ldk_os_mouse_button_down((LDKMouseState *)ui->mouse,
+            LDK_MOUSE_BUTTON_RIGHT))
+    {
+      LDKPoint cursor = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
+      LDKUIRect rect = ldk_ui_last_bounding_rect(ui);
+      if (ldk_rectf_contains(&rect, (float)cursor.x, (float)cursor.y) &&
+          ldk_rectf_contains(&ui->clip_rect, (float)cursor.x, (float)cursor.y))
+      {
+        graph->function_rename_id = f->id;
+        snprintf(graph->function_rename, sizeof(graph->function_rename),
+            "%s", f->name);
+        ldk_ui_close_all_popups(ui);
+        ldk_ui_open_popup_at(ui, S_SCHEMATICS_FUNCTION_RENAME_POPUP_ID,
+            (LDKUIPoint){(float)cursor.x, (float)cursor.y});
+      }
+    }
+    ldk_ui_begin_disabled(ui, readonly);
+    ldk_ui_set_next_size(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT),
+        ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+    bool remove = ldk_ui_icon_button(ui, icon, NULL) && !readonly;
+    ldk_ui_end_disabled(ui);
+    ldk_ui_end_horizontal(ui);
+    ldk_ui_pop_id(ui);
+    if (remove && ldk_os_dialog_show_yes_no(editor->window, "Delete function?",
+        "Delete this function, its local variables and all calls to it? Connected links will also be removed."))
+    {
+      s_editor_schematics_local_function_remove(graph, i);
+      continue;
+    }
+    if (select) s_editor_schematics_scope_set(graph, f->id);
+    ++i;
+  }
+  s_editor_schematics_local_rename_popup(graph, ui, readonly);
+  ldk_ui_begin_disabled(ui, readonly);
+  LDKScriptFunction *f = s_editor_schematics_local_find(graph, graph->active_function);
+  if (f)
+  {
+    ldk_ui_push_id_u32(ui, f->id);
+    s_editor_schematics_local_ports_show(editor, graph, ui, f, false, readonly);
+    s_editor_schematics_local_ports_show(editor, graph, ui, f, true, readonly);
+    ldk_ui_pop_id(ui);
+  }
+  ldk_ui_end_disabled(ui);
+  ldk_ui_horizontal_line(ui);
+}
+
 static void s_editor_schematics_sidebar_show(LDKEditorContext *editor,
     LDKEditorSchematics *graph, bool readonly)
 {
@@ -3450,6 +4195,7 @@ static void s_editor_schematics_sidebar_show(LDKEditorContext *editor,
       ldk_ui_horizontal_line(ui);
       break;
     }
+    s_editor_schematics_local_functions_show(editor, graph, ui, readonly);
     s_editor_schematics_variables_show(editor, graph, ui, readonly);
     s_editor_schematics_events_show(graph, ui);
     ldk_ui_end_scrollview(ui);
@@ -3595,22 +4341,55 @@ void ldki_editor_schematics_window_show(LDKEditor *opaque_editor, void *data)
     graph->view.mouse_scale = editor->ui_frame_scale;
     LDKUIGraphGroup *groups = graph->group_count ? x_arena_alloc(ui->frame_arena,
         (size_t)graph->group_count * sizeof(*groups)) : NULL;
+    u32 visible_groups = 0;
     if (groups)
       for (u32 i = 0; i < graph->group_count; ++i)
-        groups[i] = (LDKUIGraphGroup){graph->groups[i].id, graph->groups[i].title,
-            graph->groups[i].description, graph->groups[i].folded};
+        for (u32 n = 0; n < graph->node_count; ++n)
+          if (graph->nodes[n].group_id == graph->groups[i].id &&
+              graph->definitions[n].function_id == graph->active_function)
+          {
+            groups[visible_groups++] = (LDKUIGraphGroup){graph->groups[i].id, graph->groups[i].title,
+                graph->groups[i].description, graph->groups[i].folded};
+            break;
+          }
     graph->view.groups = groups;
-    graph->view.group_count = groups ? graph->group_count : 0;
-    LDKUIGraphResult result = ldk_ui_graph_ex(ui, &graph->view, graph->nodes,
-        graph->node_count, graph->links, graph->link_count, s_editor_schematics_body,
+    graph->view.group_count = visible_groups;
+    LDKUIGraphNode *visible = graph->nodes;
+    LDKUIGraphLink *links = graph->links;
+    u32 node_count = graph->node_count, link_count = graph->link_count;
+    if (graph->function_count)
+    {
+      visible = x_arena_alloc(ui->frame_arena, (size_t)node_count * sizeof(*visible));
+      links = x_arena_alloc(ui->frame_arena, (size_t)link_count * sizeof(*links));
+      node_count = link_count = 0;
+      if (visible)
+        for (u32 i = 0; i < graph->node_count; ++i)
+          if (graph->definitions[i].function_id == graph->active_function) visible[node_count++] = graph->nodes[i];
+      if (links && visible)
+        for (u32 i = 0; i < graph->link_count; ++i)
+        {
+          u32 from = s_editor_schematics_index(graph, graph->links[i].from.node);
+          if (from < graph->node_count && graph->definitions[from].function_id == graph->active_function)
+            links[link_count++] = graph->links[i];
+        }
+    }
+    LDKUIGraphResult result = ldk_ui_graph_ex(ui, &graph->view, visible,
+        node_count, links, link_count, s_editor_schematics_body,
         s_editor_schematics_pin_widget, s_editor_schematics_can_connect, graph);
+    if (graph->function_count && visible)
+      for (u32 i = 0; i < node_count; ++i)
+      {
+        u32 index = s_editor_schematics_index(graph, visible[i].id);
+        if (index < graph->node_count) graph->nodes[index] = visible[i];
+      }
     LDKUIRect canvas_rect = ui->last_rect;
     LDKUIId canvas_id = ui->last_id;
     s_editor_schematics_apply_configuration(graph);
     if (result.group_changed && groups)
     {
       for (u32 i = 0; i < graph->group_count; ++i)
-        graph->groups[i].folded = groups[i].folded;
+        for (u32 j = 0; j < visible_groups; ++j)
+          if (graph->groups[i].id == groups[j].id) graph->groups[i].folded = groups[j].folded;
       graph->dirty = true;
     }
     graph->view.groups = NULL;
@@ -3641,6 +4420,7 @@ void ldki_editor_schematics_window_show(LDKEditor *opaque_editor, void *data)
     ldk_ui_end_disabled(ui);
     s_editor_schematics_connection_popup(graph, ui, readonly);
     s_editor_schematics_pin_popup(graph, ui, result, readonly);
+    s_editor_schematics_function_node_popup(graph, ui, result);
     /* Mutate the graph only after the pin widgets have finished rendering. */
     if (graph->entity_drop_pending)
     {

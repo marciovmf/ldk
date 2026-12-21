@@ -4,6 +4,44 @@
 
 static bool s_controller_active;
 static u32 s_controller_calls[64];
+static u32 s_controller_keys[64];
+static bool s_controller_key_valid[64];
+
+/* The controller has one call site per local function. Match the emitted
+ * contextual host keys to the original node IDs used by the mock. */
+static bool s_controller_keys_prepare(const LDKScript *graph)
+{
+  memset(s_controller_key_valid, 0, sizeof(s_controller_key_valid));
+  for (u32 i = 0; i < graph->node_count; ++i)
+  {
+    const LDKScriptNode *node = &graph->nodes[i];
+    if (node->kind != LDK_SCRIPT_NODE_FUNCTION) continue;
+    if (node->id >= sizeof(s_controller_keys) / sizeof(s_controller_keys[0]))
+      return false;
+    u32 key = node->id;
+    if (node->function_id)
+    {
+      u32 call_id = 0;
+      for (u32 j = 0; j < graph->node_count; ++j)
+      {
+        const LDKScriptNode *call = &graph->nodes[j];
+        if (call->kind != LDK_SCRIPT_NODE_LOCAL_CALL ||
+            call->callee_id != node->function_id) continue;
+        if (call_id || call->function_id) return false;
+        call_id = call->id;
+      }
+      if (!call_id) return false;
+      key = ((call_id * 16777619u) ^ node->id) * 16777619u;
+      if (!key) key = 1u;
+    }
+    for (u32 j = 0; j < sizeof(s_controller_keys) / sizeof(s_controller_keys[0]); ++j)
+      if (s_controller_key_valid[j] && s_controller_keys[j] == key)
+        return false;
+    s_controller_keys[node->id] = key;
+    s_controller_key_valid[node->id] = true;
+  }
+  return true;
+}
 
 /* The offline catalog has schemas but no engine function pointers. Exercise
  * the emitted control flow, argument packing and result pins with a mock host.
@@ -11,6 +49,11 @@ static u32 s_controller_calls[64];
 static const char *s_controller_invoke(u32 id, const char *name, u32 signature,
     const LDKFunctionValue *args, LDKFunctionValue *results)
 {
+  u32 original = 0;
+  for (; original < sizeof(s_controller_keys) / sizeof(s_controller_keys[0]); ++original)
+    if (s_controller_key_valid[original] && s_controller_keys[original] == id)
+      break;
+  id = original;
   const LDKFunctionMeta *meta = ldki_script_lookup(name);
   if (!meta || meta->event || meta->signature != signature ||
       id >= sizeof(s_controller_calls) / sizeof(s_controller_calls[0]))
@@ -90,10 +133,11 @@ static const char *s_controller_invoke(u32 id, const char *name, u32 signature,
   return NULL;
 }
 
-static bool s_controller(const LDKScriptUnit *unit)
+static bool s_controller(const LDKScriptUnit *unit, const LDKScript *graph)
 {
   const LDKCompiledScript *code = unit->native;
-  if (!code || code->entry_count != 2u || !unit->bind)
+  if (!code || code->entry_count != 2u || !unit->bind ||
+      !s_controller_keys_prepare(graph))
     return false;
   void *state = malloc(code->state_size);
   if (!state)
@@ -111,7 +155,11 @@ static bool s_controller(const LDKScriptUnit *unit)
     if (!strcmp(entry->name, LDK_EVENT_SCENE_START_NAME))
     {
       memset(s_controller_calls, 0, sizeof(s_controller_calls));
-      ok = !entry->run(state, &event, NULL, NULL, &host, NULL).message;
+      LDKCompiledScriptError error =
+          entry->run(state, &event, NULL, NULL, &host, NULL);
+      if (error.message)
+        fprintf(stderr, "Controller start node %u: %s\n", error.node_id, error.message);
+      ok = !error.message;
       for (u32 id = 3; ok && id <= 12; ++id)
         ok = s_controller_calls[id] == 1;
     }
@@ -357,7 +405,7 @@ static bool s_check(const LDKScriptUnit *unit)
   if (ok)
     ok = unit->native && unit->bind && unit->native->initialize && unit->native->read;
   if (ok && strstr(unit->path, "/third_person_controller.script"))
-    ok = s_controller(unit);
+    ok = s_controller(unit, &graph);
   if (ok && !strcmp(unit->path, "src/tests/ldk_script_scopes.script"))
     ok = s_check_scopes(unit);
   if (ok && !strcmp(unit->path, "src/tests/ldk_script_emission.script"))

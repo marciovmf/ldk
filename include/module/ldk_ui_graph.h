@@ -131,6 +131,8 @@ extern "C"
     bool execution_conflict; /* Occupied execution output; no link requested. */
     LDKUIGraphPinRef context_pin; /* Right-clicked row, including a group. */
     bool context_output;
+    u32 context_group; /* Right-clicked group background or header. */
+    u32 context_node; /* Right-clicked node body or header. */
   } LDKUIGraphResult;
 
   /** Draw existing explicit-rectangle UI widgets inside the node body.

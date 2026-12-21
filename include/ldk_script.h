@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define LDK_SCRIPT_TML_VERSION 12u
+#define LDK_SCRIPT_TML_VERSION 13u
 #define LDK_SCRIPT_VARIABLE_NAME_CAPACITY 64u
 #define LDK_SCRIPT_LITERAL_CAPACITY 288u
 #define LDK_SCRIPT_SPLIT_PIN_CAPACITY 128u
@@ -108,6 +108,9 @@ typedef enum LDKScriptNodeKind
   LDK_SCRIPT_NODE_UI_TEXT_COLOR,
   LDK_SCRIPT_NODE_UI_COMBO,
   LDK_SCRIPT_NODE_SEQUENCE,
+  LDK_SCRIPT_NODE_LOCAL_ENTRY,
+  LDK_SCRIPT_NODE_LOCAL_RETURN,
+  LDK_SCRIPT_NODE_LOCAL_CALL,
   LDK_SCRIPT_NODE_COUNT
 } LDKScriptNodeKind;
 
@@ -131,6 +134,21 @@ typedef enum LDKScriptPin
   LDK_SCRIPT_PIN_SEQUENCE_FIRST = 128
 } LDKScriptPin;
 
+typedef struct LDKScriptFunctionPort
+{
+  char name[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
+  LDKTypeRef type;
+} LDKScriptFunctionPort;
+
+typedef struct LDKScriptFunction
+{
+  u32 id;
+  char name[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
+  u32 input_count, output_count;
+  LDKScriptFunctionPort inputs[LDK_FUNCTION_PARAMETER_CAPACITY];
+  LDKScriptFunctionPort outputs[LDK_FUNCTION_OUTPUT_CAPACITY];
+} LDKScriptFunction;
+
 typedef struct LDKScriptNode
 {
   u32 id;
@@ -145,6 +163,13 @@ typedef struct LDKScriptNode
   LDKTypeRef variable_type; /* Also configured collection type on Array nodes. */
   u32 input_count; /* zero means the original binary signature */
   u32 sequence_count; /* Zero means two ordered execution outputs. */
+  u32 function_id; /* Owner layer: zero is the main graph. */
+  u32 callee_id; /* LocalCall only. */
+  /* Derived from the function declaration, not serialized. Allows existing
+   * context-free pin APIs to handle local nodes without a global catalog. */
+  u32 local_input_count, local_output_count;
+  LDKTypeRef local_inputs[LDK_FUNCTION_PARAMETER_CAPACITY];
+  LDKTypeRef local_outputs[LDK_FUNCTION_OUTPUT_CAPACITY];
   u32 editor_group; /* Optional presentation-only group ID. */
   u8 split_pins[LDK_SCRIPT_SPLIT_PIN_CAPACITY]; /* Root bit 0, child bits 1..4. */
 } LDKScriptNode;
@@ -161,6 +186,7 @@ typedef struct LDKScriptVariable
   u32 id;
   LDKTypeRef type;
   char name[LDK_SCRIPT_VARIABLE_NAME_CAPACITY];
+  u32 function_id; /* Private persistent variable; zero is script scope. */
   char initial[LDK_FUNCTION_STRING_CAPACITY]; /* Empty for Entity; bound by the scene. */
 } LDKScriptVariable;
 
@@ -183,6 +209,8 @@ typedef struct LDKScript
   u32 node_capacity, link_capacity, variable_capacity;
   LDKScriptGroup *groups;
   u32 group_count, group_capacity;
+  LDKScriptFunction *functions;
+  u32 function_count, function_capacity;
   u32 editor_next_id; /* High-water mark; optional in existing script files. */
 } LDKScript;
 
@@ -921,6 +949,12 @@ LDK_API bool ldk_script_particle_clear(LDKEntity entity);
  * index, not by address. On failure the graph still owns all allocated storage. */
 LDK_API bool ldk_script_reserve(LDKScript *script, u32 nodes, u32 links, u32 variables);
 LDK_API bool ldk_script_reserve_groups(LDKScript *script, u32 groups);
+LDK_API bool ldk_script_reserve_functions(LDKScript *script, u32 functions);
+LDK_API const LDKScriptFunction *ldk_script_function_find(
+    const LDKScript *script, u32 id);
+/* Update the derived pin types after loading or editing a declaration. */
+LDK_API bool ldk_script_local_node_configure(LDKScriptNode *node,
+    const LDKScriptFunction *function);
 /** Free owned storage and zero the graph. */
 LDK_API void ldk_script_clear(LDKScript *script);
 /** Replace a zero-initialized or owned destination with an independent copy.

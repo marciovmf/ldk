@@ -39,6 +39,86 @@ static bool s_validate_acyclic(const LDKScript *script, LDKScriptResult *result,
   return count == script->node_count || ldki_script_error(result, "Script contains a cycle.");
 }
 
+static bool s_validate_functions(const LDKScript *script,
+    LDKScriptResult *result)
+{
+  for (u32 i = 0; i < script->function_count; ++i)
+  {
+    const LDKScriptFunction *f = &script->functions[i];
+    if (!f->id || f->id == UINT32_MAX || !f->name[0] ||
+        !memchr(f->name, 0, sizeof(f->name)) ||
+        f->input_count > LDK_FUNCTION_PARAMETER_CAPACITY ||
+        f->output_count > LDK_FUNCTION_OUTPUT_CAPACITY)
+      return ldki_script_error(result, "Invalid local function declaration.");
+    for (u32 j = 0; j < i; ++j)
+      if (script->functions[j].id == f->id ||
+          !strcmp(script->functions[j].name, f->name))
+        return ldki_script_error(result, "Duplicate local function.");
+    for (u32 d = 0; d < 2; ++d)
+    {
+      const LDKScriptFunctionPort *ports = d ? f->outputs : f->inputs;
+      u32 count = d ? f->output_count : f->input_count;
+      for (u32 p = 0; p < count; ++p)
+      {
+        if (!ports[p].name[0] ||
+            !memchr(ports[p].name, 0, sizeof(ports[p].name)) ||
+            !ldki_script_variable_type_supported(ports[p].type))
+          return ldki_script_error(result, "Invalid local function port.");
+        for (u32 q = 0; q < p; ++q)
+          if (!strcmp(ports[p].name, ports[q].name))
+            return ldki_script_error(result, "Duplicate local function port.");
+      }
+    }
+    u32 entries = 0, returns = 0;
+    for (u32 n = 0; n < script->node_count; ++n)
+      if (script->nodes[n].function_id == f->id)
+      {
+        entries += script->nodes[n].kind == LDK_SCRIPT_NODE_LOCAL_ENTRY;
+        returns += script->nodes[n].kind == LDK_SCRIPT_NODE_LOCAL_RETURN;
+      }
+    if (entries != 1 || returns != 1)
+      return ldki_script_error(result, "Local function needs one Entry and one Return.");
+  }
+  return true;
+}
+
+/* Static call dependencies must be acyclic independently of graph links. */
+static bool s_validate_calls(const LDKScript *script, LDKScriptResult *result)
+{
+  u32 count = script->function_count;
+  if (!count) return true;
+  u32 *degree = calloc(count, sizeof(*degree));
+  u32 *queue = calloc(count, sizeof(*queue));
+  if (!degree || !queue)
+  {
+    free(degree); free(queue);
+    return ldki_script_error(result, "Cannot allocate local call validation.");
+  }
+  for (u32 n = 0; n < script->node_count; ++n)
+  {
+    const LDKScriptNode *node = &script->nodes[n];
+    if (node->kind == LDK_SCRIPT_NODE_LOCAL_CALL && node->function_id)
+      ++degree[ldk_script_function_find(script, node->callee_id) - script->functions];
+  }
+  u32 pending = 0;
+  for (u32 i = 0; i < count; ++i)
+    if (!degree[i]) queue[pending++] = i;
+  for (u32 i = 0; i < pending; ++i)
+    for (u32 n = 0; n < script->node_count; ++n)
+    {
+      const LDKScriptNode *node = &script->nodes[n];
+      if (node->kind == LDK_SCRIPT_NODE_LOCAL_CALL &&
+          node->function_id == script->functions[queue[i]].id)
+      {
+        u32 target = (u32)(ldk_script_function_find(script, node->callee_id) -
+            script->functions);
+        if (!--degree[target]) queue[pending++] = target;
+      }
+    }
+  free(degree); free(queue);
+  return pending == count || ldki_script_error(result, "Recursive local function calls are not supported.");
+}
+
 bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
 {
   return ldki_script_validate_ordered(script, result, NULL);
@@ -51,6 +131,7 @@ bool ldki_script_validate_ordered(const LDKScript *script,
   if (result) result->error[0] = 0;
   if (!ldki_script_graph_storage_valid(script))
     return ldki_script_error(result, "Invalid script graph storage.");
+  if (!s_validate_functions(script, result)) return false;
   for (u32 i = 0; i < script->group_count; ++i)
   {
     const LDKScriptGroup *g = &script->groups[i];
@@ -68,8 +149,11 @@ bool ldki_script_validate_ordered(const LDKScript *script,
         !memchr(v->name, 0, sizeof(v->name)) ||
         ldki_script_variable_index(script, v->id) != i || !ldki_script_variable_initial(v, &initial))
       return ldki_script_error(result, "Invalid script variable or initial value.");
+    if (v->function_id && !ldk_script_function_find(script, v->function_id))
+      return ldki_script_error(result, "Missing variable function scope.");
     for (u32 j = 0; j < i; ++j)
-      if (!strcmp(v->name, script->variables[j].name))
+      if (v->function_id == script->variables[j].function_id &&
+          !strcmp(v->name, script->variables[j].name))
         return ldki_script_error(result, "Duplicate script variable name.");
   }
   for (u32 i = 0; i < script->node_count; ++i)
@@ -79,6 +163,25 @@ bool ldki_script_validate_ordered(const LDKScript *script,
         !isfinite(n->x) || !isfinite(n->y) || !isfinite(n->value) ||
         ldki_script_node_index(script, n->id) != i)
       return ldki_script_error(result, "Invalid or duplicate script node.");
+    bool local = n->kind == LDK_SCRIPT_NODE_LOCAL_ENTRY ||
+        n->kind == LDK_SCRIPT_NODE_LOCAL_RETURN || n->kind == LDK_SCRIPT_NODE_LOCAL_CALL;
+    if (n->function_id && !ldk_script_function_find(script, n->function_id))
+      return ldki_script_error(result, "Missing node function scope.");
+    if (n->function_id && (n->kind == LDK_SCRIPT_NODE_ON_EVENT ||
+        n->kind == LDK_SCRIPT_NODE_SCENE_START))
+      return ldki_script_error(result, "Event handlers belong to the main graph.");
+    if (local)
+    {
+      const LDKScriptFunction *f = ldk_script_function_find(script,
+          n->kind == LDK_SCRIPT_NODE_LOCAL_CALL ? n->callee_id : n->function_id);
+      LDKScriptNode copy = *n;
+      if (!ldk_script_local_node_configure(&copy, f) ||
+          copy.local_input_count != n->local_input_count ||
+          copy.local_output_count != n->local_output_count ||
+          memcmp(copy.local_inputs, n->local_inputs, sizeof(copy.local_inputs)) ||
+          memcmp(copy.local_outputs, n->local_outputs, sizeof(copy.local_outputs)))
+        return ldki_script_error(result, "Invalid local function reference or pin signature.");
+    }
     if (n->editor_group)
     {
       u32 g = 0;
@@ -88,7 +191,8 @@ bool ldki_script_validate_ordered(const LDKScript *script,
     if (n->kind == LDK_SCRIPT_NODE_VARIABLE_GET || n->kind == LDK_SCRIPT_NODE_VARIABLE_SET)
     {
       u32 v = ldki_script_variable_index(script, n->variable_id);
-      if (v == script->variable_count || n->variable_type != script->variables[v].type)
+      if (v == script->variable_count || n->variable_type != script->variables[v].type ||
+          (script->variables[v].function_id && script->variables[v].function_id != n->function_id))
         return ldki_script_error(result, "Missing variable or changed variable type.");
     }
     if (ldk_script_node_is_collection(n->kind) && !ldki_script_collection_type_valid(n->variable_type))
@@ -137,6 +241,7 @@ bool ldki_script_validate_ordered(const LDKScript *script,
     LDKTypeRef from_type, to_type;
     if (!l->id || l->id == UINT32_MAX || a == script->node_count ||
         b == script->node_count || a == b ||
+        script->nodes[a].function_id != script->nodes[b].function_id ||
         !ldk_script_node_pin_type(&script->nodes[a], l->from_pin, true, &from_type) ||
         !ldk_script_node_pin_type(&script->nodes[b], l->to_pin, false, &to_type) ||
         !ldk_script_node_pin_visible(&script->nodes[a], l->from_pin, true) ||
@@ -155,5 +260,5 @@ bool ldki_script_validate_ordered(const LDKScript *script,
         return ldki_script_error(result, "Execution output has multiple connections. Use Sequence.");
     }
   }
-  return s_validate_acyclic(script, result, order);
+  return s_validate_calls(script, result) && s_validate_acyclic(script, result, order);
 }

@@ -18,6 +18,7 @@ typedef struct LDKEditorSchematics
   LDKScriptNode *definitions;
   LDKUIGraphLink *links;
   u32 node_count, link_count;
+  u32 active_function;
   bool dirty;
 } LDKEditorSchematics;
 
@@ -171,6 +172,44 @@ static int s_test_subset(bool vertical)
 
 static int test_subset_vertical(void) { return s_test_subset(true); }
 static int test_subset_horizontal(void) { return s_test_subset(false); }
+
+static int test_layout_function_scope(void)
+{
+  LDKUIGraphNode nodes[4];
+  LDKScriptNode definitions[4];
+  LDKUIGraphLink links[] = {s_test_link(1, 2, true),
+      s_test_link(3, 4, true)};
+  LDKEditorSchematics graph = {.nodes = nodes, .definitions = definitions,
+      .links = links, .node_count = 4u, .link_count = 2u};
+  for (u32 i = 0; i < 4u; ++i)
+    s_test_node(&graph, i, true, 0, 0, 300.0f);
+  definitions[2].function_id = definitions[3].function_id = 10u;
+
+  /* A selection from a hidden canvas must not restrict the main graph. */
+  graph.view.box_selection = true;
+  nodes[2].selected = true;
+  ASSERT_TRUE(s_editor_schematics_auto_layout(&graph, true));
+  ASSERT_TRUE(nodes[0].position.y < nodes[1].position.y);
+  ASSERT_TRUE(nodes[0].vertical_execution && nodes[1].vertical_execution);
+  for (u32 i = 2; i < 4u; ++i)
+  {
+    ASSERT_TRUE(s_test_same_position(nodes[i].position, (LDKUIPoint){0}));
+    ASSERT_TRUE(!nodes[i].vertical_execution);
+  }
+
+  LDKUIPoint main_positions[] = {nodes[0].position, nodes[1].position};
+  graph.active_function = 10u;
+  nodes[3].selected = true;
+  ASSERT_TRUE(s_editor_schematics_auto_layout(&graph, false));
+  ASSERT_TRUE(nodes[2].position.x < nodes[3].position.x);
+  ASSERT_TRUE(!s_test_overlap(&nodes[2], &nodes[3]));
+  for (u32 i = 0; i < 2u; ++i)
+  {
+    ASSERT_TRUE(s_test_same_position(nodes[i].position, main_positions[i]));
+    ASSERT_TRUE(nodes[i].vertical_execution);
+  }
+  return 0;
+}
 
 static int test_layout_vertical_branches(void)
 {
@@ -554,6 +593,7 @@ int main(void)
       X_TEST(test_layout_horizontal),
       X_TEST(test_subset_vertical),
       X_TEST(test_subset_horizontal),
+      X_TEST(test_layout_function_scope),
       X_TEST(test_layout_vertical_branches),
       X_TEST(test_layout_vertical_trees),
       X_TEST(test_layout_vertical_sequence),

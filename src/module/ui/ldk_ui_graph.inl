@@ -1035,10 +1035,25 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
     if (over && state->interaction == LDK_UI_GRAPH_IDLE && !ctx->active_id &&
         ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_RIGHT))
     {
+      result.context_node = s_ui_graph_node_at(nodes, node_count, state, canvas, cursor);
       result.context_pin = s_ui_graph_pin_at_ex(nodes, node_count, state, canvas, cursor, true);
       const LDKUIGraphPin *pin = s_ui_graph_pin_find(nodes, node_count,
           result.context_pin, state, canvas, NULL, NULL);
       if (pin) result.context_output = pin->output;
+      if (!result.context_node && !result.context_pin.node)
+      {
+        for (u32 g = state->group_count; g > 0; --g)
+        {
+          LDKUIGraphGroup *group = &state->groups[g - 1u];
+          LDKUIRect rect;
+          if (s_ui_graph_group_rect(group, nodes, node_count, state, canvas,
+              &rect) && s_ui_rect_contains(&rect, cursor.x, cursor.y))
+          {
+            result.context_group = group->id;
+            break;
+          }
+        }
+      }
     }
     bool left_down = ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_LEFT);
     u64 now = ldk_os_time_ticks_get();
