@@ -128,7 +128,10 @@ LDKEditorUIRowSlotAction ldk_editor_ui_row_slot_texture_atlas(LDKEditorContext *
     const char *label, u32 group_depth, const LDKAssetInfo *info,
     bool readonly, bool has_value, XFSPath *path, const LDKEditorUIUndoProperty *undo_property);
 
-/* Shared direct reference widget; click navigates, drop assigns, right click clears. */
+/* Shared clear icon for both layout-based and explicit reference widgets. */
+LDKUIIcon ldki_editor_reference_clear_icon(LDKEditorContext *editor);
+
+/* Shared direct reference widget; click navigates, drop assigns, X clears. */
 bool ldki_editor_entity_reference_field(LDKEditorContext *editor, LDKEntity *entity,
     bool readonly, bool allow_clear);
 void ldki_editor_undo_frame_end(LDKEditorContext *editor);

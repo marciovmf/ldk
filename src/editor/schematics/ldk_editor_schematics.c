@@ -1557,14 +1557,49 @@ static bool s_editor_schematics_entity_payload(const XSmallstr *payload, LDKEnti
       !ldk_entity_internal_flags_has(ldk_ecs_entity_registry_get(), *entity, LDK_ENTITY_INTERNAL_EDITOR);
 }
 
-static bool s_editor_schematics_entity_field(LDKEditorContext *editor,
-    char *buffer, u32 capacity, LDKUIId id, LDKUIRect rect, bool readonly)
+/* Reserve a separate hit rectangle for X so drops and selection only affect
+ * the value button. Inline graph widgets use explicit screen rectangles. */
+static bool s_editor_schematics_reference_button(LDKEditorContext *editor,
+    LDKUIId id, const char *label, LDKUIRect *rect, bool readonly,
+    bool has_value, bool *clear)
 {
-  (void)capacity;
+  LDKUIContext *ui = &editor->ui;
+  LDKUIRect clear_rect = *rect;
+  float width = fminf(rect->h, rect->w * 0.4f);
+  float spacing = fminf(4.0f, rect->w - width);
+  clear_rect.x += rect->w - width;
+  clear_rect.w = width;
+  rect->w -= width + spacing;
+
+  LDKUIRect clip = ui->clip_rect;
+  ui->clip_rect = ldk_rectf_intersect(&clip, rect);
+  bool clicked = ldk_ui_widget_button(ui, id, label, *rect);
+  ui->clip_rect = ldk_rectf_intersect(&clip, &clear_rect);
+  LDKUIIcon icon = ldki_editor_reference_clear_icon(editor);
+  float icon_size = fminf(icon.size.w, fminf(clear_rect.w, clear_rect.h));
+  icon.size = ldk_sizef(icon_size, icon_size);
+  ldk_ui_begin_disabled(ui, readonly || !has_value);
+  *clear = ldk_ui_widget_icon_button(ui,
+      s_editor_schematics_value_id(id, 1u), icon, NULL, clear_rect) &&
+      !readonly && has_value;
+  ldk_ui_end_disabled(ui);
+  ui->clip_rect = clip;
+  return clicked;
+}
+
+static bool s_editor_schematics_entity_field(LDKEditorContext *editor,
+    char *buffer, LDKUIId id, LDKUIRect *rect, bool readonly)
+{
   LDKUIContext *ui = &editor->ui;
   const char *label = buffer[0] ? buffer : "Connect Entity variable";
-  bool clicked = id ? ldk_ui_widget_button(ui, id, label, rect) : ldk_ui_button(ui, label);
-  if (!id) rect = ldk_ui_last_bounding_rect(ui);
+  bool clear = false;
+  bool clicked = s_editor_schematics_reference_button(editor, id, label, rect,
+      readonly, buffer[0] != 0, &clear);
+  if (clear)
+  {
+    buffer[0] = 0;
+    return true;
+  }
   /* Existing explicit name literals are readable but no longer authored by dropping a scene entity. */
   if (clicked && buffer[0])
   {
@@ -1575,7 +1610,7 @@ static bool s_editor_schematics_entity_field(LDKEditorContext *editor,
       ui->hovered_window_id != ui->current_window->id) return false;
   LDKPoint point = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
   if (buffer[0] && ldk_os_mouse_button_down((LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_RIGHT) &&
-      ldk_rectf_contains(&rect, (float)point.x, (float)point.y) &&
+      ldk_rectf_contains(rect, (float)point.x, (float)point.y) &&
       ldk_rectf_contains(&ui->clip_rect, (float)point.x, (float)point.y))
   { buffer[0] = 0; return true; }
   return false;
@@ -1622,10 +1657,18 @@ static bool s_editor_schematics_asset_pin(LDKEditorContext *editor, LDKTypeRef t
   LDKAssetPath path = {0};
   const char *label = !buffer[0] ? "Select asset" :
       source && ldk_asset_source_reference_resolve(source, buffer, &path) ? path.buf : "Missing asset";
-  bool clicked = ldk_ui_widget_button(ui, id, label, rect);
+  bool clear = false;
+  bool clicked = s_editor_schematics_reference_button(editor, id, label, &rect,
+      readonly, buffer[0] != 0, &clear);
   LDKUIId popup = id ^ 0x41535354u;
   if (!popup) popup = 1u;
   if (readonly) { ldk_ui_close_popup(ui, popup); return false; }
+  if (clear)
+  {
+    ldk_ui_close_popup(ui, popup);
+    buffer[0] = 0;
+    return true;
+  }
   XSmallstr payload;
   u32 payload_type;
   if (s_editor_schematics_drop(ui, rect, &payload_type, &payload) &&
@@ -1711,7 +1754,8 @@ static void s_editor_schematics_pin_widget(LDKUIContext *ui, LDKUIId id,
   }
   if (type == LDK_FIELD_ENTITY)
   {
-    if (s_editor_schematics_entity_field(graph->editor, buffer, capacity, id, rect, readonly)) graph->dirty = true;
+    if (s_editor_schematics_entity_field(graph->editor, buffer, id, &rect, readonly))
+      graph->dirty = true;
     u32 payload_type;
     XSmallstr payload;
     LDKEntity entity = x_handle_null();

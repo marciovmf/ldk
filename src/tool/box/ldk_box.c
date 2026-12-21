@@ -1095,7 +1095,8 @@ static void s_usage(const char *program)
   printf("      [--registry <project.ldk>] --package <file.box> <rules> "
          "[--package <file.box> <rules> ...]\n");
   printf("  %s list <package.box>\n", program);
-  printf("  %s manifest --input <game.ini> --package <file.box> [--package <file.box> ...]\n", program);
+  printf("  %s manifest --input <game.ini> [--registry <project.ldk>] "
+         "--package <file.box> [--package <file.box> ...]\n", program);
   printf("  %s extract <package.box> <entry> <destination>\n", program);
   printf("  %s extract-all <package.box> <destination-directory>\n", program);
 }
@@ -1195,6 +1196,9 @@ static const char *s_path_basename(const char *path)
 static int s_manifest(int argc, char **argv)
 {
   const char *input = NULL;
+  const char *registry_path = NULL;
+  XIni registry_ini = {0};
+  BoxRegistry registry = {0};
   const char **packages = NULL;
   u32 package_count = 0;
   u32 package_capacity = 0;
@@ -1211,6 +1215,11 @@ static int s_manifest(int argc, char **argv)
     if (strcmp(argv[i], "--input") == 0 && i + 1 < argc)
     {
       input = argv[++i];
+    }
+    else if (strcmp(argv[i], "--registry") == 0 && i + 1 < argc &&
+        !registry_path)
+    {
+      registry_path = argv[++i];
     }
     else if (strcmp(argv[i], "--package") == 0 && i + 1 < argc)
     {
@@ -1268,6 +1277,29 @@ static int s_manifest(int argc, char **argv)
     goto done;
   }
   ini_loaded = true;
+
+  /* Some registered paths (notably compiled scripts) deliberately have no
+   * package entry. Preserve their identities in the runtime registry. */
+  if (registry_path)
+  {
+    if (!x_ini_load_file(registry_path, &registry_ini, &ini_error) ||
+        !s_registry_build(&registry_ini, &registry))
+    {
+      fprintf(stderr, "Invalid or conflicting [assets] registry in '%s'.\n",
+          registry_path);
+      goto done;
+    }
+    x_ini_remove_section(&ini, "assets");
+    for (u32 i = 0; i < registry.count; ++i)
+    {
+      if (!x_ini_set(&ini, "assets", registry.entries[i].guid,
+              registry.entries[i].path))
+      {
+        fprintf(stderr, "Failed to update runtime asset registry.\n");
+        goto done;
+      }
+    }
+  }
 
   x_ini_remove_section(&ini, "packages");
 
@@ -1347,6 +1379,8 @@ static int s_manifest(int argc, char **argv)
   result = 0;
 
 done:
+  free(registry.entries);
+  x_ini_free(&registry_ini);
   if (ini_loaded)
   {
     x_ini_free(&ini);
