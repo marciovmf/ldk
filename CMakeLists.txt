@@ -56,7 +56,10 @@ if (MSVC)
       CACHE STRING "MSVC runtime library used by LDK targets" FORCE)
 endif()
 
-find_package(OpenGL REQUIRED)
+option(OPTION_BUILD_SCRIPT_TOOLS_ONLY "Build the standalone script tool without LDK or OpenGL" OFF)
+if (NOT OPTION_BUILD_SCRIPT_TOOLS_ONLY)
+  find_package(OpenGL REQUIRED)
+endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # --- GLOBAL OPTIONS ---------------------------------------------------------
@@ -130,7 +133,9 @@ set(LDK_IMPORT_LIBRARY_NAME
 set(LDK_RUNTREE_DIR "${LDK_ROOT_DIR}/runtree")
 set(INCLUDE_DIR "${LDK_ROOT_DIR}/include")
 
-include("${LDK_ROOT_DIR}/cmake/ldk_packages.cmake")
+if (NOT OPTION_BUILD_SCRIPT_TOOLS_ONLY)
+  include("${LDK_ROOT_DIR}/cmake/ldk_packages.cmake")
+endif()
 
 # --- PRINT OPTIONS ----------------------------------------------------------
 add_custom_target(print_options ALL
@@ -379,6 +384,7 @@ function(ldk_game_build)
   endforeach()
 
   list(REMOVE_DUPLICATES GAME_METADATA_INPUTS)
+  ldk_game_scripts("${GAME_TARGET}" "${GAME_TYPE}" "${GAME_TARGET_OUTPUT_DIR}")
 
   # Native systems are visible to the game's component annotations, but are
   # generated and registered separately by the engine.
@@ -555,6 +561,149 @@ function(ldk_test_build)
 endfunction()
 
 # --- SOURCES ----------------------------------------------------------------
+# Compile the same graph sources with the engine's ABI or the standalone ABI.
+set(LDK_SCRIPT_MODEL_SOURCES
+  ${INCLUDE_DIR}/ldk_script.h       src/ldk_script.c
+  src/ldk_script_internal.h
+  src/ldk_script_operators.h        src/ldk_script_operators.c
+  src/ldk_script_io.c
+  src/ldk_script_validate.c
+  src/ldk_script_schema.h           src/ldk_script_schema.c
+  src/ldk_value_serialization.h     src/ldk_value_serialization.c
+  src/ldk_asset_path.c
+)
+
+set(LDK_COMET_SOURCES
+  src/tool/comet/ldk_comet_common.c
+  src/tool/comet/ldk_comet_inspect.c
+  src/tool/comet/ldk_comet_enum.c
+  src/tool/comet/ldk_comet_fields.c
+  src/tool/comet/ldk_comet_component.c
+  src/tool/comet/ldk_comet_system.c
+  src/tool/comet/ldk_comet_callback.c
+  src/tool/comet/ldk_comet_function.c
+  src/tool/ldk_script_nodes.c
+  src/tool/comet/ldk_comet_parse.c
+  src/tool/comet/ldk_comet_emit.c
+  src/tool/comet/ldk_comet_validate.c
+  src/tool/comet/ldk_comet_generate.c
+)
+
+ldk_collect_headers_from_dir(
+  LDK_ENGINE_COMPONENT_HEADERS "${INCLUDE_DIR}/component")
+ldk_collect_headers_from_dir(
+  LDK_ENGINE_SYSTEM_HEADERS "${INCLUDE_DIR}/system")
+
+set(LDK_ENGINE_METADATA_INPUTS
+  ${LDK_ENGINE_COMPONENT_HEADERS}
+  ${LDK_ENGINE_SYSTEM_HEADERS}
+  ${INCLUDE_DIR}/module/ldk_audio.h
+  ${INCLUDE_DIR}/module/ldk_ecs.h
+  ${INCLUDE_DIR}/module/ldk_scenegraph.h
+  ${INCLUDE_DIR}/module/ldk_asset_manager.h
+  ${INCLUDE_DIR}/ldk_mesh_asset.h
+  ${INCLUDE_DIR}/ldk_material_asset.h
+  ${INCLUDE_DIR}/ldk_skybox_asset.h
+  ${INCLUDE_DIR}/ldk_script.h
+  ${INCLUDE_DIR}/ldk_input_action.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/ldk_script_math.h
+)
+
+# The offline catalog supplies ldki_script_lookup. No game code is compiled.
+add_library(ldk_script_model STATIC EXCLUDE_FROM_ALL
+  ${LDK_SCRIPT_MODEL_SOURCES}
+  src/ldk_script_prepare.c
+  ${LDK_COMET_SOURCES}
+  src/tool/script/ldk_script_stdx.c
+  src/tool/script/ldk_script_catalog.h src/tool/script/ldk_script_catalog.c
+)
+target_include_directories(ldk_script_model PUBLIC "${INCLUDE_DIR}" "${LDK_ROOT_DIR}/src")
+target_compile_definitions(ldk_script_model PUBLIC LDK_MONOLITHIC)
+target_compile_features(ldk_script_model PUBLIC c_std_11)
+if (UNIX)
+  target_link_libraries(ldk_script_model PUBLIC m)
+endif()
+
+add_executable(ldk_script_compiler EXCLUDE_FROM_ALL
+  src/tool/script/ldk_script_main.c
+  src/tool/script/ldk_script_emit.h src/tool/script/ldk_script_emit.c
+  src/ldk_script_compiled.h
+)
+target_link_libraries(ldk_script_compiler PRIVATE ldk_script_model)
+ldk_target_output_dirs(ldk_script_compiler RUNTIME "${LDK_OUTPUT_DIR}")
+if (OPTION_BUILD_SCRIPT_TOOLS_ONLY)
+  set_target_properties(ldk_script_compiler PROPERTIES EXCLUDE_FROM_ALL FALSE)
+endif()
+
+include("${LDK_ROOT_DIR}/cmake/ldk_scripts.cmake")
+cmake_language(DEFER CALL ldk_script_defaults)
+
+# Explicit check for the repository's demo, independent of the selected game.
+if (EXISTS "${LDK_ROOT_DIR}/demo/demo.c")
+  file(GLOB demo_scripts CONFIGURE_DEPENDS
+    "${LDK_ROOT_DIR}/demo/runtree/asset/script/*.script"
+    "${LDK_ROOT_DIR}/demo/runtree/*.script")
+  if (demo_scripts)
+    add_custom_target(ldk_check_demo_scripts
+      COMMAND $<TARGET_FILE:ldk_script_compiler>
+        --engine ${LDK_ENGINE_METADATA_INPUTS}
+        --game "${LDK_ROOT_DIR}/demo/demo.c"
+        --check ${demo_scripts}
+      DEPENDS ldk_script_compiler
+      VERBATIM)
+  endif()
+endif()
+
+if (OPTION_BUILD_TESTS)
+  if (demo_scripts)
+    ldk_script_bundle_test()
+  endif()
+  add_executable(test_ldk_script_model src/tests/test_ldk_script_model.c)
+  target_link_libraries(test_ldk_script_model PRIVATE ldk_script_model)
+  add_custom_target(test_script_model ALL
+    COMMAND $<TARGET_FILE:test_ldk_script_model>
+      "${LDK_ROOT_DIR}/src/tests/comet_fixture.h"
+    DEPENDS test_ldk_script_model
+    VERBATIM)
+
+  set(script_fixture "${LDK_ROOT_DIR}/src/tests/ldk_script_emission.script")
+  set(script_output "${CMAKE_CURRENT_BINARY_DIR}/generated/$<CONFIG>")
+  set(script_generated "${script_output}/ldk_script_emission.c")
+  add_custom_command(OUTPUT "${script_generated}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${script_output}"
+    COMMAND $<TARGET_FILE:ldk_script_compiler>
+      --emit-c "${script_fixture}" "${script_generated}" --name fixture
+    DEPENDS ldk_script_compiler "${script_fixture}"
+    VERBATIM)
+  # Link the generated translation unit without the model or engine.
+  add_executable(test_ldk_script_emission
+    src/tests/test_ldk_script_emission.c "${script_generated}")
+  target_include_directories(test_ldk_script_emission PRIVATE
+    "${INCLUDE_DIR}" "${LDK_ROOT_DIR}/src")
+  target_compile_definitions(test_ldk_script_emission PRIVATE LDK_MONOLITHIC)
+  target_compile_features(test_ldk_script_emission PRIVATE c_std_11)
+  if (UNIX)
+    target_link_libraries(test_ldk_script_emission PRIVATE m)
+  endif()
+  add_custom_target(test_script_emission ALL
+    COMMAND $<TARGET_FILE:test_ldk_script_emission>
+    DEPENDS test_ldk_script_emission
+    VERBATIM)
+  add_custom_target(test_script_emission_failure ALL
+    COMMAND ${CMAKE_COMMAND}
+      "-Dcompiler=$<TARGET_FILE:ldk_script_compiler>"
+      "-Dinputs=${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt"
+      "-Dfixture=${LDK_ROOT_DIR}/src/tests/ldk_script_invalid_entry.script"
+      "-Doutput_dir=${script_output}"
+      -P "${LDK_ROOT_DIR}/cmake/ldk_script_test_failure.cmake"
+    DEPENDS ldk_script_compiler
+    VERBATIM)
+endif()
+
+if (OPTION_BUILD_SCRIPT_TOOLS_ONLY)
+  return()
+endif()
+
 list(APPEND LDK_SOURCE
   # GL specific
   src/ldk_gl.h src/ldk_gl.c
@@ -595,20 +744,14 @@ list(APPEND LDK_SOURCE
   ${INCLUDE_DIR}/ldk_project.h      src/ldk_project.c
   ${INCLUDE_DIR}/ldk_package.h      src/ldk_package.c
   ${INCLUDE_DIR}/ldk_scene.h        src/ldk_scene.c src/ldk_scene_internal.h
-  ${INCLUDE_DIR}/ldk_script.h       src/ldk_script.c
-  src/ldk_script_internal.h
-  src/ldk_script_operators.h        src/ldk_script_operators.c
-  src/ldk_script_io.c
-  src/ldk_script_validate.c
-  src/ldk_script_prepare.c
+  ${LDK_SCRIPT_MODEL_SOURCES}
   src/ldk_script_runtime.h          src/ldk_script_runtime.c
-  src/ldk_script_interpreter.h      src/ldk_script_interpreter.c
+  src/ldk_script_services.c
   src/ldk_script_functions.c
   src/ldk_script_callable.c
   ${INCLUDE_DIR}/ldk_function_arrays.h
   ${INCLUDE_DIR}/ldk_function.h     src/ldk_function.c
   ${INCLUDE_DIR}/ldk_type.h
-  src/ldk_value_serialization.h src/ldk_value_serialization.c
   src/ldk_script_math.h
   ${INCLUDE_DIR}/ldk_scene_systems.h src/ldk_scene_systems.c
   ${INCLUDE_DIR}/ldk_raycast.h      src/ldk_raycast.c
@@ -788,7 +931,7 @@ else()
     ARCHIVE "${LDK_LIBRARY_DIR}"
   )
 
-  add_dependencies(ldk print_options)
+  add_dependencies(ldk print_options ldk_script_compiler)
 endif()
 
 # --- BOX TOOL -----------------------------------------------------------------
@@ -796,6 +939,7 @@ endif()
 add_executable(ldk_box
   src/tool/box/ldk_box.c
   src/ldk_package.c
+  src/ldk_asset_path.c
 )
 ldk_target_defaults(ldk_box)
 target_include_directories(ldk_box PRIVATE ${INCLUDE_DIR})
@@ -809,21 +953,6 @@ ldk_target_output_dirs(ldk_box
 # --- COMET TOOL ---------------------------------------------------------------
 
 # component meta generator tool
-set(LDK_COMET_SOURCES
-  src/tool/comet/ldk_comet_common.c
-  src/tool/comet/ldk_comet_inspect.c
-  src/tool/comet/ldk_comet_enum.c
-  src/tool/comet/ldk_comet_fields.c
-  src/tool/comet/ldk_comet_component.c
-  src/tool/comet/ldk_comet_system.c
-  src/tool/comet/ldk_comet_callback.c
-  src/tool/comet/ldk_comet_function.c
-  src/tool/ldk_script_nodes.c
-  src/tool/comet/ldk_comet_parse.c
-  src/tool/comet/ldk_comet_emit.c
-  src/tool/comet/ldk_comet_validate.c
-  src/tool/comet/ldk_comet_generate.c
-)
 add_executable(comet
   src/tool/comet/ldk_comet_main.c
   ${LDK_COMET_SOURCES}
@@ -843,26 +972,6 @@ if (NOT OPTION_LDK_USE_PREBUILT OR OPTION_BUILD_GAME_LAUNCHER)
     "${LDK_ENGINE_METADATA_DIR}/generated_engine_component_metadata.h")
   set(LDK_ENGINE_METADATA_INCLUDES_HEADER
     "${LDK_ENGINE_METADATA_DIR}/generated_engine_component_metadata_includes.h")
-
-  ldk_collect_headers_from_dir(
-    LDK_ENGINE_COMPONENT_HEADERS "${INCLUDE_DIR}/component")
-  ldk_collect_headers_from_dir(
-    LDK_ENGINE_SYSTEM_HEADERS "${INCLUDE_DIR}/system")
-
-  set(LDK_ENGINE_METADATA_INPUTS
-    ${LDK_ENGINE_COMPONENT_HEADERS}
-    ${LDK_ENGINE_SYSTEM_HEADERS}
-    ${INCLUDE_DIR}/module/ldk_audio.h
-    ${INCLUDE_DIR}/module/ldk_ecs.h
-    ${INCLUDE_DIR}/module/ldk_scenegraph.h
-    ${INCLUDE_DIR}/module/ldk_asset_manager.h
-    ${INCLUDE_DIR}/ldk_mesh_asset.h
-    ${INCLUDE_DIR}/ldk_material_asset.h
-    ${INCLUDE_DIR}/ldk_skybox_asset.h
-    ${INCLUDE_DIR}/ldk_script.h
-    ${INCLUDE_DIR}/ldk_input_action.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/ldk_script_math.h
-  )
 
   set(LDK_ENGINE_METADATA_INPUTS_STAMP
     "${LDK_ENGINE_METADATA_DIR}/generated_engine_component_metadata_inputs.txt")
@@ -1121,7 +1230,7 @@ endif()
 # --- GAME LAUNCHER ----------------------------------------------------------
 if (OPTION_BUILD_GAME_LAUNCHER)
   add_library(ldk_monolithic STATIC ${LDK_SOURCE})
-  add_dependencies(ldk_monolithic print_options ldk_engine_metadata)
+  add_dependencies(ldk_monolithic print_options ldk_engine_metadata ldk_script_compiler)
   ldk_engine_target_defaults(ldk_monolithic)
   target_include_directories(
     ldk_monolithic PRIVATE "${LDK_ENGINE_METADATA_DIR}")
@@ -1257,6 +1366,7 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
     DEPENDS test_ldk_editor_collider_gizmo)
   ldk_test_build(TARGET test_ldk_script SOURCES src/tests/test_ldk_script.c)
   target_compile_definitions(test_ldk_script PRIVATE LDK_EDITOR)
+  ldk_script_runtime_test(test_ldk_script)
   ldk_test_build(TARGET test_ldk_comet SOURCES src/tests/test_ldk_comet.c ${LDK_COMET_SOURCES})
   target_compile_definitions(test_ldk_comet PRIVATE
     LDK_COMET_TEST_FIXTURE=\"${CMAKE_CURRENT_SOURCE_DIR}/src/tests/comet_fixture.h\"

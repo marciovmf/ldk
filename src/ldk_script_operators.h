@@ -5,7 +5,7 @@
 #include <math.h>
 #include <stdint.h>
 
-/* Shared by native script code and the interpreter. Evaluate inputs in pin
+/* Used by generated script code. Evaluate inputs in pin
  * order before calling. A NULL return means that the output is valid. */
 
 #define LDKI_SCRIPT_DIVISION_BY_ZERO "division by zero"

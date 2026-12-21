@@ -6,6 +6,7 @@
 #include <stdx/stdx_array.h>
 #include <stdx/stdx_arena.h>
 #include <stdx/stdx_strbuilder.h>
+#include "ldk_script_compiled.h"
 
 typedef struct LDKScriptSlot
 {
@@ -17,8 +18,7 @@ bool ldki_script_slot_set(LDKScriptSlot *slot, LDKFunctionValue value);
 char *ldki_script_string_alloc(size_t bytes);
 const char *ldki_script_string_copy(const char *text);
 
-/* Instance-owned services used by native calls and graph execution.
- * Native functions have no dependency on interpreter storage. */
+/* Instance-owned services used by compiled scripts. */
 typedef struct LDKScriptMeshBuilder LDKScriptMeshBuilder;
 typedef struct LDKScriptProceduralAsset LDKScriptProceduralAsset;
 typedef struct LDKScriptAudioVoice LDKScriptAudioVoice;
@@ -55,7 +55,6 @@ typedef struct LDKScriptRuntime
 } LDKScriptRuntime;
 
 #define LDKI_SCRIPT_STRING_LIMIT (64u * 1024u * 1024u)
-#define LDKI_SCRIPT_EXECUTION_BUDGET 100000u
 #define LDKI_SCRIPT_COLLECTION_STORAGE_LIMIT (64u * 1024u * 1024u)
 
 LDKScriptRuntime *ldki_script_runtime_current(void);
@@ -74,5 +73,13 @@ LDKScriptCollection *ldki_script_collection_find(const LDKFunctionValue *ref);
 LDKFunctionValue ldki_script_collection_create(LDKTypeRef type);
 void ldki_script_collection_clear(LDKScriptCollection *entry);
 bool ldki_script_collection_destroy(LDKScriptCollection *entry);
+
+/* Built-in operations shared by compiled scripts. The body
+ * callback is synchronous and may mutate the collection or UI state. */
+const char *ldki_script_collection_execute(u32 kind, LDKTypeRef type,
+    const LDKFunctionValue *args, LDKFunctionValue *out);
+LDKCompiledScriptError ldki_script_scope_execute(u32 node_id, u32 kind,
+    LDKTypeRef type, const LDKFunctionValue *args, LDKFunctionValue *out,
+    u32 *steps, LDKCompiledScriptBody body, void *user);
 
 #endif /* LDK_SCRIPT_RUNTIME_H */

@@ -2016,8 +2016,7 @@ static bool s_editor_schematics_export(const LDKEditorSchematics *graph, LDKScri
   return true;
 }
 
-/* Capture only the dirty graph associated with the scene selected for Play.
- * Never change the authoring graph or write the .script asset here. */
+/* A dirty attached graph cannot be executed as compiled C. */
 bool ldki_editor_schematics_prepare_play(LDKEditorContext *editor)
 {
   s_editor_schematics_project_sync(editor);
@@ -2033,24 +2032,8 @@ bool ldki_editor_schematics_prepare_play(LDKEditorContext *editor)
           !strcmp(path.buf, s_schematics.path.buf)) { attached = true; break; }
   if (!attached) return true;
 
-  LDKScript *script = calloc(1, sizeof(*script));
-  if (!script)
-  {
-    ldki_editor_log_error(editor, "Cannot allocate Play script snapshot.");
-    return false;
-  }
-  LDKScriptResult result = {0};
-  bool ok = s_editor_schematics_export(&s_schematics, script);
-  if (!ok)
-    ldki_editor_log_error(editor, "Cannot export graph (invalid literal or allocation failure).");
-  else
-  {
-    ok = ldk_script_play_override_set(path.buf, script, &result);
-    if (!ok) ldki_editor_log_error(editor, result.error);
-  }
-  ldk_script_clear(script);
-  free(script);
-  return ok;
+  ldki_editor_log_error(editor, "Save the modified script and rebuild the game before Play.");
+  return false;
 }
 
 static bool s_editor_schematics_import(LDKEditorSchematics *graph,
@@ -3436,9 +3419,8 @@ static void s_editor_schematics_toolbar_show(LDKEditorContext *editor,
   float width = ui->current_layout->content_rect.w;
   float spacing = LDK_UI_DEFAULT_SPACING;
   float height = LDK_UI_DEFAULT_CONTROL_HEIGHT;
-  bool snapshot = false;
-  bool active = readonly && ldk_script_scene_debug_info(graph->path.buf, &snapshot);
-  const char *status = active ? (snapshot ? " [PLAY: snapshot]" : " [PLAY: saved asset]") :
+  bool active = readonly && ldk_script_scene_is_active(graph->path.buf);
+  const char *status = active ? " [PLAY: compiled]" :
       readonly ? " [Not active]" : "";
   char title[sizeof(graph->path.buf) + 32];
   snprintf(title, sizeof(title), "%s%s%s", graph->path.length ? graph->path.buf : "Untitled.script",
@@ -3563,15 +3545,6 @@ void ldki_editor_schematics_window_show(LDKEditor *opaque_editor, void *data)
     graph->readonly = readonly;
     ldk_ui_begin_disabled(ui, readonly);
     s_editor_schematics_functions_refresh(graph);
-    bool snapshot = false;
-    bool active = readonly && ldk_script_scene_debug_info(graph->path.buf, &snapshot) &&
-        (!graph->dirty || snapshot);
-    for (u32 i = 0; i < graph->node_count; ++i)
-    {
-      LDKScriptDebugState state = active ? ldk_script_scene_debug_node(graph->path.buf, graph->nodes[i].id) : LDK_SCRIPT_DEBUG_NONE;
-      graph->nodes[i].highlight = state == LDK_SCRIPT_DEBUG_ERROR ? ui->theme.colors[LDK_UI_COLOR_ICON_ERROR] :
-          state == LDK_SCRIPT_DEBUG_EXECUTED ? ui->theme.colors[LDK_UI_COLOR_ICON_SUCCESS] : 0;
-    }
     ldk_ui_set_next_height(ui, ldk_ui_px(canvas_height));
     graph->view.window_flow_shortcuts = true;
     graph->view.mouse_window = editor->camera_navigation_captured ? NULL : editor->window;

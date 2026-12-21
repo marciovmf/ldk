@@ -1,5 +1,4 @@
 #include "ldk_script_internal.h"
-#include "ldk_engine_internal.h"
 #include <stdlib.h>
 
 void ldki_script_prepared_clear(LDKPreparedScript *prepared)
@@ -10,6 +9,55 @@ void ldki_script_prepared_clear(LDKPreparedScript *prepared)
   free(prepared->literals);
   free(prepared->entries);
   *prepared = (LDKPreparedScript){0};
+}
+
+static bool s_prepare_literals(const LDKScript *script,
+    LDKPreparedScript *prepared)
+{
+  u32 capacity = 0;
+  for (u32 i = 0; i < script->node_count; ++i)
+  {
+    const LDKScriptNode *node = &script->nodes[i];
+    LDKPreparedScriptNode *resolved = &prepared->nodes[i];
+    bool callable = node->kind == LDK_SCRIPT_NODE_FUNCTION ||
+        node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT;
+    u32 count = callable ? resolved->meta->parameter_count :
+        LDK_FUNCTION_PARAMETER_CAPACITY;
+    for (u32 p = 0; p < count; ++p)
+    {
+      if (resolved->inputs[p]) continue;
+      LDKTypeRef type;
+      if (callable) type = resolved->meta->parameters[p].type;
+      else if (!ldk_script_node_input_type(node, p, &type)) continue;
+      /* Matrices and dual quaternions were link-only in older scripts. Keep
+       * missing, unsplit arguments invalid unless a literal was authored. */
+      u32 pin = callable ? LDK_SCRIPT_PIN_FUNCTION_ARGUMENT + p : ldk_script_variadic_pin(p);
+      if ((type == LDK_FIELD_MAT2 || type == LDK_FIELD_MAT3 || type == LDK_FIELD_MAT4 ||
+          type == LDK_FIELD_QUATDUAL) && !node->literals[p][0] &&
+          !ldk_script_node_pin_expanded(node, pin)) continue;
+      const char *fallback = callable ?
+          ldk_script_function_input_default(resolved->meta, p) : NULL;
+      /* Preserve the error for an unconnected reference without a selection. */
+      if (!fallback && !ldk_script_literal_default(type) &&
+          !(ldki_script_reference_type(type) && node->literals[p][0])) continue;
+      resolved->literal_mask |= 1u << p;
+      const char *literal = node->literals[p];
+      if (fallback && !literal[0]) literal = fallback;
+      if (prepared->literal_count == UINT32_MAX) return false;
+      if (prepared->literal_count == capacity)
+      {
+        u32 next = capacity < 16u ? 16u :
+            capacity > UINT32_MAX / 2u ? UINT32_MAX : capacity * 2u;
+        LDKPreparedScriptLiteral *grown = ldki_script_reserve_array(prepared->literals,
+            &capacity, next, sizeof(*grown));
+        if (!grown) return false;
+        prepared->literals = grown;
+      }
+      prepared->literals[prepared->literal_count++] = (LDKPreparedScriptLiteral){type, literal};
+      resolved->inputs[p] = prepared->literal_count;
+    }
+  }
+  return true;
 }
 
 bool ldki_script_prepare(const LDKScript *script, LDKPreparedScript *prepared)
@@ -32,21 +80,16 @@ bool ldki_script_prepare(const LDKScript *script, LDKPreparedScript *prepared)
     if (node->kind == LDK_SCRIPT_NODE_VARIABLE_GET ||
         node->kind == LDK_SCRIPT_NODE_VARIABLE_SET)
       resolved->variable_index = ldki_script_variable_index(script, node->variable_id);
-    u32 values = 0, arguments = 0;
     switch (node->kind)
     {
     case LDK_SCRIPT_NODE_FUNCTION:
       resolved->meta = ldk_script_node_function(node);
       if (!resolved->meta || resolved->meta->parameter_count > LDK_FUNCTION_PARAMETER_CAPACITY ||
           resolved->meta->output_count >= LDK_FUNCTION_OUTPUT_CAPACITY) return false;
-      values = resolved->meta->output_count + 1u;
-      arguments = resolved->meta->parameter_count;
       break;
     case LDK_SCRIPT_NODE_TRIGGER_EVENT:
       resolved->meta = ldk_script_node_event(node);
       if (!resolved->meta) return false;
-      values = 1u;
-      arguments = resolved->meta->parameter_count;
       break;
     case LDK_SCRIPT_NODE_ON_EVENT:
       resolved->meta = ldk_script_node_event(node);
@@ -58,23 +101,9 @@ bool ldki_script_prepare(const LDKScript *script, LDKPreparedScript *prepared)
       if (!resolved->meta) return false;
       prepared->entries[prepared->entry_count++] = i;
       break;
-    case LDK_SCRIPT_NODE_FOR_RANGE:
-    case LDK_SCRIPT_NODE_FOR_EACH_ENTITY:
-    case LDK_SCRIPT_NODE_FOR_EACH_COMPONENT:
-      values = 1u;
-      break;
     default:
-      if (ldk_script_node_is_collection(node->kind))
-        values = node->kind == LDK_SCRIPT_NODE_ARRAY_GET || node->kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH ? 2u : 1u;
-      else if (ldki_script_operator(node->kind) || ldk_script_node_is_ui(node->kind)) values = 1u;
       break;
     }
-    if (prepared->value_count > SIZE_MAX - values ||
-        prepared->argument_count > SIZE_MAX - arguments) return false;
-    resolved->value_offset = prepared->value_count;
-    resolved->argument_offset = prepared->argument_count;
-    prepared->value_count += values;
-    prepared->argument_count += arguments;
   }
   for (u32 j = 0; j < script->link_count; ++j)
   {
@@ -129,5 +158,5 @@ bool ldki_script_prepare(const LDKScript *script, LDKPreparedScript *prepared)
     LDKPreparedScriptNode *from = &prepared->nodes[link->from];
     prepared->outputs[from->output_start + from->output_count++] = j;
   }
-  return true;
+  return s_prepare_literals(script, prepared);
 }

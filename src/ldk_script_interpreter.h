@@ -5,6 +5,11 @@
 #include "ldk_script_runtime.h"
 #include <module/ldk_eventqueue.h>
 
+typedef struct LDKScriptNodeStorage
+{
+  size_t value_offset, argument_offset;
+} LDKScriptNodeStorage;
+
 /* Pure values are evaluated on demand. Reading an impure output uses the
  * result of a previous execution and never invokes the producer. */
 typedef struct LDKScriptExecution
@@ -12,6 +17,8 @@ typedef struct LDKScriptExecution
   const LDKScript *script;
   LDKScriptResult *result;
   const LDKPreparedScript *prepared;
+  LDKScriptNodeStorage *storage;
+  LDKFunctionValue *literals;
   LDKFunctionValue *values;
   LDKFunctionValue *arguments;
   bool *executed;

@@ -43,7 +43,7 @@ const LDKFunctionMeta *ldk_script_node_function(const LDKScriptNode *node)
 {
   if (!node || node->kind != LDK_SCRIPT_NODE_FUNCTION ||
       !memchr(node->function, 0, sizeof(node->function))) return NULL;
-  const LDKFunctionMeta *meta = ldk_script_callable_find(node->function);
+  const LDKFunctionMeta *meta = ldki_script_lookup(node->function);
   return meta && !meta->event && meta->signature == node->signature ? meta : NULL;
 }
 
@@ -52,8 +52,8 @@ const LDKFunctionMeta *ldk_script_node_event(const LDKScriptNode *node)
   if (!node || (node->kind != LDK_SCRIPT_NODE_ON_EVENT &&
           node->kind != LDK_SCRIPT_NODE_TRIGGER_EVENT) ||
       !memchr(node->function, 0, sizeof(node->function))) return NULL;
-  const LDKFunctionMeta *meta = ldk_event_metadata_find(node->function);
-  return meta && meta->signature == node->signature &&
+  const LDKFunctionMeta *meta = ldki_script_lookup(node->function);
+  return meta && meta->event && meta->signature == node->signature &&
       meta->parameter_count <= LDK_FUNCTION_PARAMETER_CAPACITY &&
       (node->kind != LDK_SCRIPT_NODE_TRIGGER_EVENT || ldk_event_metadata_can_emit(meta)) ? meta : NULL;
 }
@@ -480,7 +480,7 @@ static bool s_root_pin_type(const LDKScriptNode *node, u32 pin,
   }
 }
 
-/* A single member schema shared by the graph editor and native interpreter.
+/* A single member schema shared by the graph editor and native compiler.
  * Offsets are relative to the native value, not to the graph or its pins. */
 typedef struct LDKScriptMember
 {
@@ -1082,9 +1082,6 @@ bool ldk_script_copy(LDKScript *out, const LDKScript *script)
   *out = copy;
   return true;
 }
-
-/* Kahn's algorithm avoids recursion on arbitrarily long graphs. Endpoints
- * have already been validated. Preserve link order for execution elsewhere. */
 
 const char *ldk_script_function_input_default(const LDKFunctionMeta *meta, u32 index)
 {

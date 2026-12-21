@@ -3,7 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool s_validate_acyclic(const LDKScript *script, LDKScriptResult *result)
+/* Keep Kahn's order for tools. Edge order in the graph remains untouched. */
+static bool s_validate_acyclic(const LDKScript *script, LDKScriptResult *result,
+    u32 **order)
 {
   if (!script->node_count) return true;
   u32 *degree = calloc(script->node_count, sizeof(*degree));
@@ -30,12 +32,22 @@ static bool s_validate_acyclic(const LDKScript *script, LDKScriptResult *result)
       }
   }
   free(degree);
-  free(pending);
+  if (order && count == script->node_count)
+    *order = pending;
+  else
+    free(pending);
   return count == script->node_count || ldki_script_error(result, "Script contains a cycle.");
 }
 
 bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
 {
+  return ldki_script_validate_ordered(script, result, NULL);
+}
+
+bool ldki_script_validate_ordered(const LDKScript *script,
+    LDKScriptResult *result, u32 **order)
+{
+  if (order) *order = NULL;
   if (result) result->error[0] = 0;
   if (!ldki_script_graph_storage_valid(script))
     return ldki_script_error(result, "Invalid script graph storage.");
@@ -143,5 +155,5 @@ bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result)
         return ldki_script_error(result, "Execution output has multiple connections. Use Sequence.");
     }
   }
-  return s_validate_acyclic(script, result);
+  return s_validate_acyclic(script, result, order);
 }

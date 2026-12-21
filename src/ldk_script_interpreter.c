@@ -16,14 +16,42 @@ bool ldki_script_interpreter_init(LDKScriptExecution *execution,
   execution->script = script;
   execution->prepared = prepared;
   execution->variables = variables;
-  if (prepared->value_count)
+  if (script->node_count)
   {
-    execution->values = calloc(prepared->value_count, sizeof(*execution->values));
+    execution->storage = calloc(script->node_count, sizeof(*execution->storage));
+    if (!execution->storage) return false;
+  }
+  size_t value_count = 0, argument_count = 0;
+  for (u32 i = 0; i < script->node_count; ++i)
+  {
+    LDKScriptNodeKind kind = script->nodes[i].kind;
+    const LDKFunctionMeta *meta = prepared->nodes[i].meta;
+    u32 values = 0, arguments = 0;
+    if (kind == LDK_SCRIPT_NODE_FUNCTION || kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
+    {
+      values = kind == LDK_SCRIPT_NODE_FUNCTION ? meta->output_count + 1u : 1u;
+      arguments = meta->parameter_count;
+    }
+    else if (ldk_script_node_is_collection(kind))
+      values = kind == LDK_SCRIPT_NODE_ARRAY_GET || kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH ? 2u : 1u;
+    else if (kind == LDK_SCRIPT_NODE_FOR_RANGE || kind == LDK_SCRIPT_NODE_FOR_EACH_ENTITY ||
+        kind == LDK_SCRIPT_NODE_FOR_EACH_COMPONENT || ldki_script_operator(kind) ||
+        ldk_script_node_is_ui(kind))
+      values = 1u;
+    if (value_count > SIZE_MAX - values || argument_count > SIZE_MAX - arguments)
+      return false;
+    execution->storage[i] = (LDKScriptNodeStorage){value_count, argument_count};
+    value_count += values;
+    argument_count += arguments;
+  }
+  if (value_count)
+  {
+    execution->values = calloc(value_count, sizeof(*execution->values));
     if (!execution->values) return false;
   }
-  if (prepared->argument_count)
+  if (argument_count)
   {
-    execution->arguments = calloc(prepared->argument_count, sizeof(*execution->arguments));
+    execution->arguments = calloc(argument_count, sizeof(*execution->arguments));
     if (!execution->arguments) return false;
   }
   if (script->node_count)
@@ -47,6 +75,8 @@ bool ldki_script_interpreter_init(LDKScriptExecution *execution,
 
 void ldki_script_interpreter_clear(LDKScriptExecution *execution)
 {
+  free(execution->storage);
+  free(execution->literals);
   free(execution->values);
   free(execution->arguments);
   free(execution->executed);
@@ -79,7 +109,6 @@ LDKScriptDebugState ldki_script_interpreter_debug_node(
 }
 #endif
 
-#define S_SCRIPT_NESTING_LIMIT 64u
 static bool s_step(LDKScriptExecution *execution, const LDKScriptNode *node);
 static bool s_value(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunctionValue *out);
 static bool s_value_inner(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunctionValue *out);
@@ -98,13 +127,13 @@ static bool s_node_error(LDKScriptExecution *execution, const LDKScriptNode *nod
 
 static LDKFunctionValue *s_values(LDKScriptExecution *execution, u32 index)
 {
-  return execution->values + execution->prepared->nodes[index].value_offset;
+  return execution->values + execution->storage[index].value_offset;
 }
 
 static LDKFunctionValue *s_args(LDKScriptExecution *execution, u32 index)
 {
   return execution->arguments ? execution->arguments +
-      execution->prepared->nodes[index].argument_offset : NULL;
+      execution->storage[index].argument_offset : NULL;
 }
 
 static bool s_input(LDKScriptExecution *execution, const LDKScriptNode *node,
@@ -118,8 +147,9 @@ static bool s_input(LDKScriptExecution *execution, const LDKScriptNode *node,
   u32 input = resolved->inputs[index];
   if (resolved->literal_mask & (1u << index))
   {
-    if (!input) return s_node_error(execution, node, "invalid input literal or unresolved reference");
-    *out = prepared->literals[input - 1u];
+    if (!input || execution->literals[input - 1u].type == LDK_FIELD_VOID)
+      return s_node_error(execution, node, "invalid input literal or unresolved reference");
+    *out = execution->literals[input - 1u];
     if (ldk_script_node_pin_expanded(node, pin))
     {
       for (u32 sub = resolved->sub_inputs[index]; sub; )
@@ -204,7 +234,7 @@ static bool s_operator_value(LDKScriptExecution *execution,
 
 static bool s_value(LDKScriptExecution *execution, u32 i, u32 pin, LDKFunctionValue *out)
 {
-  if (execution->depth >= S_SCRIPT_NESTING_LIMIT)
+  if (execution->depth >= LDKI_SCRIPT_NESTING_LIMIT)
     return s_node_error(execution, &execution->script->nodes[i], "evaluation nesting limit exceeded");
   if (!s_step(execution, &execution->script->nodes[i])) return false;
   ++execution->depth;
@@ -363,270 +393,84 @@ static bool s_step(LDKScriptExecution *execution, const LDKScriptNode *node)
   return true;
 }
 
-static bool s_loop_body(LDKScriptExecution *execution, u32 i, LDKFunctionValue value)
+typedef struct ScriptScopeExecution
 {
-  LDKUIContext *ui = ldki_script_ui_context();
-  if (!s_step(execution, &execution->script->nodes[i])) return false;
-  s_clear_body(execution, i);
-  s_invalidate_evaluated(execution);
-  s_values(execution, i)[0] = value;
-  execution->loop_active[i] = true;
-  u32 pushed = 0;
-  bool ok = true;
-  if (ui)
+  LDKScriptExecution *execution;
+  u32 index;
+  bool loop;
+} ScriptScopeExecution;
+
+static bool s_scope_step(void *user)
+{
+  ScriptScopeExecution *scope = user;
+  return s_step(scope->execution, &scope->execution->script->nodes[scope->index]);
+}
+
+static LDKCompiledScriptError s_scope_body(void *user)
+{
+  ScriptScopeExecution *scope = user;
+  LDKScriptExecution *execution = scope->execution;
+  u32 i = scope->index;
+  if (scope->loop)
   {
-    bool array = execution->script->nodes[i].kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH;
-    bool entity = !array && value.type == LDK_FIELD_ENTITY;
-    u32 key = array ? s_values(execution, i)[1].uint32 :
-        entity ? value.entity.index : (u32)value.int32;
-    u32 keys[] = {execution->script->nodes[i].id, key, entity ? value.entity.version : 0u};
-    for (; pushed < 3u; ++pushed)
-      if (!ldki_script_ui_id_push(ui, keys[pushed])) { ok = false; break; }
-    if (!ok) s_node_error(execution, &execution->script->nodes[i], "cannot allocate loop UI ID scope");
-  }
-  if (ok) ok = s_follow(execution, i, LDK_SCRIPT_PIN_EXEC_BODY);
-  while (pushed) { ldk_ui_pop_id(ui); --pushed; }
-  execution->loop_active[i] = false;
-  return ok;
-}
-
-static bool s_collection_value_valid(LDKScriptCollection *entry, LDKFunctionValue *value)
-{
-  return entry && value->type == LDK_TYPE_ELEMENT(entry->type) && ldki_script_collection_payload(value) &&
-      (value->type != LDK_FIELD_STRING || value->string != NULL);
-}
-
-static LDKFunctionValue s_collection_default(LDKTypeRef element)
-{
-  LDKFunctionValue value = {.type = element};
-  if (element == LDK_FIELD_STRING) value.string = "";
-  if (ldki_script_reference_type(element)) (void)ldki_script_reference_initial(element, "", &value);
-  return value;
-}
-
-static bool s_collection_foreach(LDKScriptExecution *execution, u32 i, LDKScriptCollection *entry)
-{
-  const LDKScriptNode *node = &execution->script->nodes[i];
-  if (!entry) return s_node_error(execution, node, "invalid array reference");
-  const u32 count = x_array_count(entry->values);
-  const size_t stride = entry->stride;
-  const LDKTypeRef element = LDK_TYPE_ELEMENT(entry->type);
-  s_clear_body(execution, i);
-  if (!count) return true;
-  if (count > LDKI_SCRIPT_EXECUTION_BUDGET - *execution->steps)
-    return s_node_error(execution, node, "array iteration exceeds remaining execution budget");
-  /* No borrowed storage survives execution of Body: it may resize or destroy
-   * this very array. Snapshot values, not the objects referenced by handles. */
-  size_t bytes = (size_t)count * stride + entry->string_bytes;
-  LDKScriptRuntime *owner = ldki_script_runtime_current();
-  if (bytes > LDKI_SCRIPT_COLLECTION_STORAGE_LIMIT - owner->collection_snapshot_bytes)
-    return s_node_error(execution, node, "array iteration snapshot budget exceeded");
-  u8 *snapshot = malloc((size_t)count * stride);
-  if (!snapshot) return s_node_error(execution, node, "cannot allocate array iteration snapshot");
-  if (element == LDK_FIELD_STRING)
-  {
-    /* Copy all bytes in one allocation. The loop may destroy its source. */
-    char *text = ldki_script_string_alloc(entry->string_bytes);
-    if (!text)
-    {
-      free(snapshot);
-      return s_node_error(execution, node, "cannot snapshot string array");
-    }
-    const char **items = (const char **)snapshot;
-    for (u32 j = 0; j < count; ++j)
-    {
-      const char *item = *(char **)x_array_get(entry->values, j);
-      size_t length = strlen(item) + 1u;
-      memcpy(text, item, length);
-      items[j] = text;
-      text += length;
-    }
+    s_clear_body(execution, i);
+    s_invalidate_evaluated(execution);
+    execution->loop_active[i] = true;
   }
   else
-    memcpy(snapshot, x_array_data(entry->values), bytes);
-  owner->collection_snapshot_bytes += bytes;
-  bool ok = true;
-  for (u32 j = 0; j < count; ++j)
-  {
-    LDKFunctionValue value = {.type = element};
-    memcpy(ldki_script_collection_payload(&value), snapshot + (size_t)j * stride, stride);
-    s_values(execution, i)[1] = (LDKFunctionValue){.type = LDK_FIELD_U32, .uint32 = j};
-    if (!s_loop_body(execution, i, value)) { ok = false; break; }
-  }
-  free(snapshot);
-  owner->collection_snapshot_bytes -= bytes;
-  s_clear_body(execution, i);
-  return ok;
+    execution->executed[i] = true;
+  bool ok = s_follow(execution, i, LDK_SCRIPT_PIN_EXEC_BODY);
+  if (scope->loop) execution->loop_active[i] = false;
+  return (LDKCompiledScriptError){execution->script->nodes[i].id, ok ? NULL : "scope body failed"};
 }
 
-/* Array elements outlive dispatch. Copy before replacing the old value. */
-static bool s_collection_store(LDKScriptCollection *entry, u32 at,
-    LDKFunctionValue *value, bool replace)
+static bool s_builtin_arguments(LDKScriptExecution *execution,
+    const LDKScriptNode *node, LDKFunctionValue *args)
 {
-  u32 count = entry ? x_array_count(entry->values) : 0u;
-  if (!s_collection_value_valid(entry, value) ||
-      (replace ? at >= count : at > count || count >= entry->limit))
-    return false;
-  void *payload = ldki_script_collection_payload(value);
-  char *copy = NULL, *old = NULL;
-  size_t total = entry->string_bytes;
-  if (value->type == LDK_FIELD_STRING)
+  for (u32 p = 0; p < 4u; ++p)
   {
-    if (replace)
-    {
-      old = *(char **)x_array_get(entry->values, at);
-      total -= strlen(old) + 1u;
-    }
-    size_t bytes = strlen(value->string) + 1u;
-    size_t slots = (size_t)(replace ? count : count + 1u) * entry->stride;
-    if (bytes > LDKI_SCRIPT_COLLECTION_STORAGE_LIMIT - slots - total)
-      return false;
-    copy = malloc(bytes);
-    if (!copy)
-      return false;
-    memcpy(copy, value->string, bytes);
-    payload = &copy;
-    total += bytes;
+    u32 pin = ldk_script_variadic_pin(p);
+    LDKTypeRef type;
+    if (ldk_script_node_pin_type(node, pin, false, &type) &&
+        !s_input(execution, node, pin, &args[p])) return false;
   }
-  if (replace)
-  {
-    memcpy(x_array_get(entry->values, at), payload, entry->stride);
-    free(old);
-  }
-  else if ((at == count ? x_array_add(entry->values, payload) :
-      x_array_insert(entry->values, payload, at)) != XARRAY_OK)
-  {
-    free(copy);
-    return false;
-  }
-  entry->string_bytes = total;
   return true;
 }
 
-static bool s_collection_execute(LDKScriptExecution *execution, u32 i)
+static bool s_builtin_execute(LDKScriptExecution *execution, u32 i)
 {
   const LDKScriptNode *node = &execution->script->nodes[i];
-  LDKFunctionValue *out = s_values(execution, i);
-  if (node->kind == LDK_SCRIPT_NODE_ARRAY_CREATE)
+  LDKFunctionValue args[4] = {0};
+  if (ldk_script_node_is_ui(node->kind) && !ldki_script_ui_context())
+    return s_node_error(execution, node, "Game UI nodes require Scene.UI");
+  if (!s_builtin_arguments(execution, node, args)) return false;
+  bool loop = node->kind == LDK_SCRIPT_NODE_FOR_RANGE ||
+      node->kind == LDK_SCRIPT_NODE_FOR_EACH_ENTITY ||
+      node->kind == LDK_SCRIPT_NODE_FOR_EACH_COMPONENT ||
+      node->kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH;
+  if (loop || ldk_script_node_is_ui(node->kind))
   {
-    out[0] = ldki_script_collection_create(node->variable_type);
-    return out[0].uint64 != 0 || s_node_error(execution, node, "cannot create array");
+    ScriptScopeExecution scope = {execution, i, loop};
+    if (node->kind != LDK_SCRIPT_NODE_UI_COMBO) s_clear_body(execution, i);
+    LDKCompiledScriptError error = ldki_script_scope_execute(node->id,
+        node->kind, node->variable_type, args, s_values(execution, i),
+        execution->steps, s_scope_body, &scope, s_scope_step);
+    if (loop) s_clear_body(execution, i);
+    else execution->executed[i] = !error.message;
+    if (!error.message) return true;
+    if (execution->result && execution->result->error[0]) return false;
+    return s_node_error(execution, node, error.message);
   }
-  LDKFunctionValue ref;
-  if (!s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_A, &ref)) return false;
-  LDKScriptCollection *entry = ref.type == node->variable_type ? ldki_script_collection_find(&ref) : NULL;
-  if (node->kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH) return s_collection_foreach(execution, i, entry);
-  LDKFunctionValue value, index;
-  bool indexed = node->kind == LDK_SCRIPT_NODE_ARRAY_INSERT || node->kind == LDK_SCRIPT_NODE_ARRAY_REMOVE ||
-      node->kind == LDK_SCRIPT_NODE_ARRAY_GET || node->kind == LDK_SCRIPT_NODE_ARRAY_SET;
-  bool writes = node->kind == LDK_SCRIPT_NODE_ARRAY_INSERT || node->kind == LDK_SCRIPT_NODE_ARRAY_SET ||
-      node->kind == LDK_SCRIPT_NODE_ARRAY_ADD;
-  if (indexed && !s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_B, &index)) return false;
-  if (writes && !s_input(execution, node, indexed ? LDK_SCRIPT_PIN_EXTRA_ARGUMENT : LDK_SCRIPT_PIN_FLOAT_B, &value)) return false;
-  u32 count = entry ? x_array_count(entry->values) : 0u;
-  u32 at = indexed ? index.uint32 : count;
-  bool ok = false;
-  switch (node->kind)
-  {
-  case LDK_SCRIPT_NODE_ARRAY_DESTROY: ok = ldki_script_collection_destroy(entry); break;
-  case LDK_SCRIPT_NODE_ARRAY_IS_ALIVE: ok = entry != NULL; break;
-  case LDK_SCRIPT_NODE_ARRAY_COUNT:
-    out[0] = (LDKFunctionValue){.type = LDK_FIELD_U32, .uint32 = count};
-    return true;
-  case LDK_SCRIPT_NODE_ARRAY_CLEAR:
-    if (entry) { ldki_script_collection_clear(entry); ok = true; }
-    break;
-  case LDK_SCRIPT_NODE_ARRAY_ADD: case LDK_SCRIPT_NODE_ARRAY_INSERT:
-    ok = s_collection_store(entry, at, &value, false);
-    break;
-  case LDK_SCRIPT_NODE_ARRAY_REMOVE:
-    if (entry && at < count)
-    {
-      if (LDK_TYPE_ELEMENT(entry->type) == LDK_FIELD_STRING)
-      {
-        char *text = *(char **)x_array_get(entry->values, at);
-        entry->string_bytes -= strlen(text) + 1u;
-        free(text);
-      }
-      x_array_delete_at(entry->values, at);
-      ok = true;
-    }
-    break;
-  case LDK_SCRIPT_NODE_ARRAY_GET:
-    out[0] = s_collection_default(LDK_TYPE_ELEMENT(node->variable_type));
-    ok = entry && at < count;
-    if (ok && out[0].type == LDK_FIELD_STRING)
-    {
-      out[0].string = ldki_script_string_copy(*(char **)x_array_get(entry->values, at));
-      if (!out[0].string)
-        return s_node_error(execution, node, "cannot snapshot array element");
-    }
-    else if (ok)
-      memcpy(ldki_script_collection_payload(&out[0]), x_array_get(entry->values, at), entry->stride);
-    out[1] = (LDKFunctionValue){.type = LDK_FIELD_BOOL, .boolean = ok};
-    return true;
-  case LDK_SCRIPT_NODE_ARRAY_SET:
-    ok = s_collection_store(entry, at, &value, true);
-    break;
-  default: return s_node_error(execution, node, "unknown array operation");
-  }
-  out[0] = (LDKFunctionValue){.type = LDK_FIELD_BOOL, .boolean = ok};
+  const char *error = ldki_script_collection_execute(node->kind,
+      node->variable_type, args, s_values(execution, i));
+  if (error) return s_node_error(execution, node, error);
+  execution->executed[i] = true;
   return true;
-}
-
-static bool s_entity_matches(LDKEntityRegistry *registry, LDKEntity entity,
-    bool filter, u32 component)
-{
-  LDKEntityInfo *info = ldk_entity_info_get(registry, entity);
-  return info && !(info->internal_flags & (LDK_ENTITY_INTERNAL_EDITOR | LDK_ENTITY_INTERNAL_PENDING_DELETE)) &&
-      (!filter || ldk_entity_component_has(registry, entity, component));
-}
-
-static bool s_for_each_entity(LDKScriptExecution *execution, u32 i)
-{
-  const LDKScriptNode *node = &execution->script->nodes[i];
-  bool filter = node->kind == LDK_SCRIPT_NODE_FOR_EACH_COMPONENT;
-  LDKFunctionValue component = {0};
-  if (filter && !s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_A, &component)) return false;
-  LDKEntityRegistry *registry = ldk_ecs_entity_registry_get();
-  if (!registry) return s_node_error(execution, node, "entity registry unavailable");
-  LDKEntity *entities = NULL;
-  u32 count = 0, capacity = 0;
-  bool ok = true;
-  LDKEntityIterator iterator = ldk_entity_iterator_begin(registry);
-  LDKEntity entity;
-  while (ldk_entity_iterator_next(&iterator, &entity))
-  {
-    if (!s_step(execution, node)) { ok = false; break; }
-    if (!s_entity_matches(registry, entity, filter, component.uint32)) continue;
-    if (count == LDKI_SCRIPT_EXECUTION_BUDGET)
-    {
-      ok = s_node_error(execution, node, "entity iteration budget exceeded");
-      break;
-    }
-    if (count == capacity)
-    {
-      u32 next = capacity ? capacity * 2u : 64u;
-      LDKEntity *grown = realloc(entities, (size_t)next * sizeof(*entities));
-      if (!grown) { ok = s_node_error(execution, node, "cannot allocate entity snapshot"); break; }
-      entities = grown;
-      capacity = next;
-    }
-    entities[count++] = entity;
-  }
-  ldk_entity_iterator_end(&iterator);
-  for (u32 j = 0; ok && j < count; ++j)
-  {
-    if (!s_entity_matches(registry, entities[j], filter, component.uint32)) continue;
-    ok = s_loop_body(execution, i, (LDKFunctionValue){.type = LDK_FIELD_ENTITY, .entity = entities[j]});
-  }
-  free(entities);
-  return ok;
 }
 
 static bool s_execute(LDKScriptExecution *execution, u32 i)
 {
-  if (execution->depth >= S_SCRIPT_NESTING_LIMIT)
+  if (execution->depth >= LDKI_SCRIPT_NESTING_LIMIT)
     return s_node_error(execution, &execution->script->nodes[i], "execution nesting limit exceeded");
   ++execution->depth;
   bool ok = true;
@@ -655,158 +499,6 @@ static bool s_execute(LDKScriptExecution *execution, u32 i)
   }
   --execution->depth;
   return ok;
-}
-
-/* Containers own the body and unwind the native UI stack on every exit. */
-static bool s_ui_execute(LDKScriptExecution *execution, u32 i)
-{
-  const LDKScriptNode *node = &execution->script->nodes[i];
-  LDKUIContext *ui = ldki_script_ui_context();
-  if (!ui) return s_node_error(execution, node, "Game UI nodes require Scene.UI");
-  LDKFunctionValue args[4] = {0};
-  const u32 pins[] = {LDK_SCRIPT_PIN_FLOAT_A, LDK_SCRIPT_PIN_FLOAT_B,
-      LDK_SCRIPT_PIN_EXTRA_ARGUMENT, LDK_SCRIPT_PIN_EXTRA_ARGUMENT + 1u};
-  for (u32 p = 0; p < 4u; ++p)
-  {
-    LDKTypeRef type;
-    if (ldki_script_ui_pin_type(node->kind, pins[p], false, &type) &&
-        !s_input(execution, node, pins[p], &args[p])) return false;
-  }
-  if (node->kind == LDK_SCRIPT_NODE_UI_WINDOW && ui->current_window)
-    return s_node_error(execution, node, "nested UI windows are not supported");
-  if ((node->kind == LDK_SCRIPT_NODE_UI_PANEL || node->kind == LDK_SCRIPT_NODE_UI_SCROLLVIEW ||
-      node->kind == LDK_SCRIPT_NODE_UI_COMBO) && !ui->current_layout)
-    return s_node_error(execution, node, "UI item requires an active window or layout");
-  if (!ldki_script_ui_node_push(ui, node->id)) return s_node_error(execution, node, "cannot allocate UI ID scope");
-  u32 layouts = x_array_ldk_ui_layout_count(ui->layout_stack);
-  if (layouts + 4u >= LDK_UI_LAYOUT_STACK_CAPACITY)
-  {
-    ldki_script_ui_node_pop(ui);
-    return s_node_error(execution, node, "UI layout nesting limit exceeded");
-  }
-  u32 windows = x_array_ldk_ui_window_stack_entry_count(ui->window_stack);
-  u32 areas = x_array_ldk_ui_area_stack_entry_count(ui->area_stack);
-  u32 scrolls = x_array_ldk_ui_scrollview_stack_entry_count(ui->scrollview_stack);
-  LDKFontInstance *previous_font = ui->font;
-  rgba32 previous_color = ui->theme.colors[LDK_UI_COLOR_TEXT];
-  bool ok = true, body = true;
-  LDKFunctionValue *out = s_values(execution, i);
-  switch (node->kind)
-  {
-  case LDK_SCRIPT_NODE_UI_WINDOW:
-  {
-    Vec4 rect = args[1].vec4;
-    if (!isfinite(rect.x) || !isfinite(rect.y) || !isfinite(rect.z) || !isfinite(rect.w) ||
-        rect.z <= 0.0f || rect.w <= 0.0f) { ok = false; break; }
-    u32 flags = args[2].boolean ? LDK_UI_WINDOW_TITLE_BAR : LDK_UI_WINDOW_NONE;
-    flags |= args[3].boolean ? LDK_UI_WINDOW_NO_BG : LDK_UI_WINDOW_BORDER;
-    ldk_ui_begin_window_fixed(ui, args[0].string, (LDKUIRect){rect.x, rect.y, rect.z, rect.w}, flags);
-    ok = x_array_ldk_ui_window_stack_entry_count(ui->window_stack) == windows + 1u &&
-        x_array_ldk_ui_layout_count(ui->layout_stack) == layouts + 1u;
-    break;
-  }
-  case LDK_SCRIPT_NODE_UI_HORIZONTAL:
-    ldk_ui_begin_horizontal(ui);
-    ok = x_array_ldk_ui_layout_count(ui->layout_stack) == layouts + 1u;
-    break;
-  case LDK_SCRIPT_NODE_UI_VERTICAL:
-    ldk_ui_begin_vertical(ui);
-    ok = x_array_ldk_ui_layout_count(ui->layout_stack) == layouts + 1u;
-    break;
-  case LDK_SCRIPT_NODE_UI_PANEL:
-    body = ldk_ui_begin_area(ui, args[0].string, args[1].boolean);
-    *out = (LDKFunctionValue){.type = LDK_FIELD_BOOL, .boolean = body};
-    ok = x_array_ldk_ui_area_stack_entry_count(ui->area_stack) == areas + 1u &&
-        (!body || x_array_ldk_ui_layout_count(ui->layout_stack) == layouts + 1u);
-    break;
-  case LDK_SCRIPT_NODE_UI_SCROLLVIEW:
-  {
-    Vec2 p = args[0].vec2;
-    if (!isfinite(p.x) || !isfinite(p.y)) { ok = false; break; }
-    u32 flags = LDK_UI_SCROLL_VERTICAL | LDK_UI_SCROLL_IF_NEEDED;
-    if (args[1].boolean) flags |= LDK_UI_SCROLL_HORIZONTAL;
-    LDKUIPoint next = ldk_ui_begin_scrollview(ui, (LDKUIPoint){p.x, p.y}, flags);
-    *out = (LDKFunctionValue){.type = LDK_FIELD_VEC2, .vec2 = {next.x, next.y}};
-    ok = x_array_ldk_ui_scrollview_stack_entry_count(ui->scrollview_stack) == scrolls + 1u;
-    break;
-  }
-  case LDK_SCRIPT_NODE_UI_FONT:
-  {
-    LDKAssetManager *assets = ldk_module_get(LDK_MODULE_ASSET_MANAGER);
-    LDKAssetFontData *font = assets ? ldk_asset_manager_font_get(assets, args[0].font) : NULL;
-    float height = args[1].f32;
-    if (!font || !font->face || !isfinite(height) || height < 6.0f || height > 96.0f)
-    { ok = false; break; }
-    LDKFontInstance *instance = ldk_ttf_get_instance(font->face, height, NULL);
-    if (!instance) { ok = false; break; }
-    ui->font = instance;
-    break;
-  }
-  case LDK_SCRIPT_NODE_UI_TEXT_COLOR:
-    ui->theme.colors[LDK_UI_COLOR_TEXT] = args[0].uint32;
-    break;
-  case LDK_SCRIPT_NODE_UI_COMBO:
-  {
-    LDKScriptCollection *entry = ldki_script_collection_find(&args[0]);
-    u32 count = entry ? x_array_count(entry->values) : 0u;
-    /* UI list limit is independent of the collection storage limit. */
-    if (!entry || count > 4096u) { ok = false; break; }
-    u32 selected = args[1].uint32;
-    if (count)
-    {
-      const char **items = malloc((size_t)count * sizeof(*items));
-      if (!items) { ok = false; break; }
-      for (u32 j = 0; j < count; ++j) items[j] = *(char **)x_array_get(entry->values, j);
-      if (selected >= count) selected = 0;
-      selected = ldk_ui_combo_box(ui, items, count, selected);
-      free(items);
-    }
-    else selected = UINT32_MAX;
-    *out = (LDKFunctionValue){.type = LDK_FIELD_U32, .uint32 = selected};
-    body = false;
-    break;
-  }
-  default: ok = false; break;
-  }
-  /* A style scope has no layout item of its own. Do not leak its ID override
-   * into the first child's invocation. The ID scope itself remains active. */
-  ui->stable_next_item_id = false;
-  execution->executed[i] = ok;
-  if (node->kind != LDK_SCRIPT_NODE_UI_COMBO) s_clear_body(execution, i);
-  if (ok && body)
-  {
-    ok = s_follow(execution, i, LDK_SCRIPT_PIN_EXEC_BODY);
-    ui->has_next_width = ui->has_next_height = false;
-    ui->has_next_min_size = ui->has_next_weight = false;
-    ui->next_disabled = ui->next_focus = false;
-  }
-  /* End only scopes that were actually opened. A failed Body cannot leave
-   * the parent window or layout unbalanced. */
-  switch (node->kind)
-  {
-  case LDK_SCRIPT_NODE_UI_WINDOW:
-    if (x_array_ldk_ui_window_stack_entry_count(ui->window_stack) > windows) ldk_ui_end_window(ui);
-    break;
-  case LDK_SCRIPT_NODE_UI_HORIZONTAL:
-    if (x_array_ldk_ui_layout_count(ui->layout_stack) > layouts) ldk_ui_end_horizontal(ui);
-    break;
-  case LDK_SCRIPT_NODE_UI_VERTICAL:
-    if (x_array_ldk_ui_layout_count(ui->layout_stack) > layouts) ldk_ui_end_vertical(ui);
-    break;
-  case LDK_SCRIPT_NODE_UI_PANEL:
-    if (x_array_ldk_ui_area_stack_entry_count(ui->area_stack) > areas) ldk_ui_end_area(ui);
-    break;
-  case LDK_SCRIPT_NODE_UI_SCROLLVIEW:
-    if (x_array_ldk_ui_scrollview_stack_entry_count(ui->scrollview_stack) > scrolls) ldk_ui_end_scrollview(ui);
-    break;
-  default: break;
-  }
-  ui->font = previous_font;
-  ui->theme.colors[LDK_UI_COLOR_TEXT] = previous_color;
-  ldki_script_ui_node_pop(ui);
-  if (ok) return true;
-  if (execution->result && execution->result->error[0]) return false;
-  return s_node_error(execution, node, "invalid UI scope arguments or unavailable native UI scope");
 }
 
 static bool s_execute_inner(LDKScriptExecution *execution, u32 i, u32 *next_pin)
@@ -842,30 +534,11 @@ static bool s_execute_inner(LDKScriptExecution *execution, u32 i, u32 *next_pin)
     *next_pin = condition.boolean ? LDK_SCRIPT_PIN_EXEC_OUT : LDK_SCRIPT_PIN_EXEC_FALSE;
     return true;
   }
-  else if (ldk_script_node_is_ui(node->kind))
+  else if (ldk_script_node_is_ui(node->kind) || ldk_script_node_is_collection(node->kind) ||
+      node->kind == LDK_SCRIPT_NODE_FOR_RANGE || node->kind == LDK_SCRIPT_NODE_FOR_EACH_ENTITY ||
+      node->kind == LDK_SCRIPT_NODE_FOR_EACH_COMPONENT)
   {
-    if (!s_ui_execute(execution, i)) return false;
-  }
-  else if (ldk_script_node_is_collection(node->kind))
-  {
-    if (!s_collection_execute(execution, i)) return false;
-    execution->executed[i] = true;
-  }
-  else if (node->kind == LDK_SCRIPT_NODE_FOR_RANGE)
-  {
-    LDKFunctionValue first, end;
-    if (!s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_A, &first) ||
-        !s_input(execution, node, LDK_SCRIPT_PIN_FLOAT_B, &end)) return false;
-    s_clear_body(execution, i);
-    for (i32 index = first.int32; index < end.int32; ++index)
-      if (!s_loop_body(execution, i, (LDKFunctionValue){.type = LDK_FIELD_I32, .int32 = index})) return false;
-    s_clear_body(execution, i);
-  }
-  else if (node->kind == LDK_SCRIPT_NODE_FOR_EACH_ENTITY || node->kind == LDK_SCRIPT_NODE_FOR_EACH_COMPONENT)
-  {
-    s_clear_body(execution, i);
-    if (!s_for_each_entity(execution, i)) return false;
-    s_clear_body(execution, i);
+    if (!s_builtin_execute(execution, i)) return false;
   }
   else if (node->kind == LDK_SCRIPT_NODE_TRIGGER_EVENT)
   {

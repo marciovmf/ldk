@@ -1,5 +1,4 @@
 #include "ldk_script_internal.h"
-#include "ldk_script_operators.h"
 
 /* One entry per intrinsic. Float Add predates the built-in label API and
  * the editor supplies its own labels. Keep both label queries unchanged. */
@@ -68,48 +67,12 @@
   X(U32_TO_FLOAT, u32_to_float, U32, FLOAT, UNARY, "u32 to float") \
   X(U64_TO_FLOAT, u64_to_float, U64, FLOAT, UNARY, "u64 to float")
 
-#define S_MEMBER_FLOAT f32
-#define S_MEMBER_I32 int32
-#define S_MEMBER_U32 uint32
-#define S_MEMBER_U64 uint64
-#define S_MEMBER_ENTITY entity
-#define S_MEMBER_BOOL boolean
-
-/* Only the interpreter needs to unpack LDKFunctionValue. */
-#define S_UNARY(fn, in, result) \
-  (void)b; \
-  return ldki_script_op_##fn(a->S_MEMBER_##in, &out->S_MEMBER_##result)
-#define S_BINARY(fn, in, result) \
-  return ldki_script_op_##fn( \
-      a->S_MEMBER_##in, b->S_MEMBER_##in, &out->S_MEMBER_##result)
-#define S_FOLD S_BINARY
-
-#define S_ADAPTER(kind, fn, in, result, form, label) \
-  static const char *s_##fn(const LDKFunctionValue *a, \
-      const LDKFunctionValue *b, LDKFunctionValue *out) \
-  { \
-    *out = (LDKFunctionValue){.type = LDK_FIELD_##result}; \
-    S_##form(fn, in, result); \
-  }
-S_OPERATORS(S_ADAPTER)
-#undef S_ADAPTER
-
-#undef S_UNARY
-#undef S_BINARY
-#undef S_FOLD
-#undef S_MEMBER_FLOAT
-#undef S_MEMBER_I32
-#undef S_MEMBER_U32
-#undef S_MEMBER_U64
-#undef S_MEMBER_ENTITY
-#undef S_MEMBER_BOOL
-
 #define S_UNARY true, false
 #define S_BINARY false, false
 #define S_FOLD false, true
 #define S_ENTRY(kind, fn, in, result, form, label) \
   [LDK_SCRIPT_NODE_##kind] = {label, LDK_FIELD_##in, LDK_FIELD_##result, \
-      S_##form, "ldki_script_op_" #fn, s_##fn},
+      S_##form, "ldki_script_op_" #fn},
 
 static const LDKScriptOperator s_operators[LDK_SCRIPT_NODE_COUNT] = {
     S_OPERATORS(S_ENTRY)};
@@ -128,7 +91,7 @@ LDK_STATIC_ASSERT((0 S_OPERATORS(S_COUNT)) ==
 
 const LDKScriptOperator *ldki_script_operator(LDKScriptNodeKind kind)
 {
-  if ((u32)kind >= LDK_SCRIPT_NODE_COUNT || !s_operators[kind].apply)
+  if ((u32)kind >= LDK_SCRIPT_NODE_COUNT || !s_operators[kind].function)
     return NULL;
   return &s_operators[kind];
 }

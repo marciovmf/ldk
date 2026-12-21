@@ -1,47 +1,12 @@
 #include <ldk_function.h>
+#include "ldk_script_schema.h"
 #include "ldk_engine_internal.h"
 #include <string.h>
-
-/* Engine-owned receive-only schemas are not C emitters. Keep their stable names
- * and signature hashes in the same catalog as generated declarations. */
-static const LDKFunctionMeta s_lifecycle_events[] = {
-    {.name = LDK_EVENT_SCENE_START_NAME, .signature = 3785029463u,
-        .return_type = LDK_FIELD_VOID, .category = "Events", .event = true},
-    {.name = LDK_EVENT_SCENE_UPDATE_NAME, .signature = 249121864u,
-        .return_type = LDK_FIELD_VOID, .category = "Events", .event = true,
-        .parameter_count = 1u, .parameters = {{"delta_time", LDK_FIELD_FLOAT}}},
-    {.name = LDK_EVENT_SCENE_STOP_NAME, .signature = 2147316065u,
-        .return_type = LDK_FIELD_VOID, .category = "Events", .event = true},
-    {.name = LDK_EVENT_SCENE_UI_NAME, .signature = 2766608113u,
-        .return_type = LDK_FIELD_VOID, .category = "Events", .event = true,
-        .parameter_count = 1u, .parameters = {{"delta_time", LDK_FIELD_FLOAT}}},
-    {.name = LDK_EVENT_TIMER_ELAPSED_NAME, .signature = 2131040957u,
-        .return_type = LDK_FIELD_VOID, .category = "Timers", .event = true,
-        .parameter_count = 2u, .parameters = {{"timer", LDK_FIELD_U64}, {"tag", LDK_FIELD_STRING}}},
-};
-
-static u32 s_lifecycle_count(void)
-{
-  return (u32)(sizeof(s_lifecycle_events) / sizeof(s_lifecycle_events[0]));
-}
-
-const LDKFunctionMeta *ldki_event_lifecycle_metadata_find(const char *name)
-{
-  if (!name) return NULL;
-  for (u32 i = 0; i < s_lifecycle_count(); ++i)
-    if (!strcmp(name, s_lifecycle_events[i].name)) return &s_lifecycle_events[i];
-  return NULL;
-}
-
-bool ldk_event_metadata_can_emit(const LDKFunctionMeta *meta)
-{
-  return meta && meta->event && meta->return_type == LDK_FIELD_BOOL;
-}
 
 u32 ldk_function_metadata_count(void)
 {
   const LDKGame *game = ldki_engine_game_metadata_get();
-  return s_lifecycle_count() + ldk_engine_function_metadata_count() +
+  return ldki_script_lifecycle_count() + ldk_engine_function_metadata_count() +
       (game && game->function_metadata_count ? game->function_metadata_count() : 0u);
 }
 
@@ -54,7 +19,7 @@ const LDKFunctionMeta *ldk_function_metadata_get(u32 index)
   count = game && game->function_metadata_count ? game->function_metadata_count() : 0u;
   if (index < count) return game->function_metadata_get ? game->function_metadata_get(index) : NULL;
   index -= count;
-  return index < s_lifecycle_count() ? &s_lifecycle_events[index] : NULL;
+  return ldki_script_lifecycle_get(index);
 }
 
 const LDKFunctionMeta *ldk_function_metadata_find(const char *name)

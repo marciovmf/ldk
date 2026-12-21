@@ -18,6 +18,12 @@ scene:
           - id: 1082
             type: 10
             entity: 1
+          - id: 300
+            type: 4
+            value: "0, -0.25"
+          - id: 302
+            type: 3
+            value: "10"
   entities:
     - entity: 0
       parent: -1

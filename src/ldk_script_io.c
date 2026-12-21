@@ -1,8 +1,5 @@
 #include "ldk_script_internal.h"
 #include "ldk_value_serialization.h"
-#include "ldk_engine_internal.h"
-#include <ldk.h>
-#include <module/ldk_asset_source.h>
 #include <stdx/stdx_tml.h>
 #include <stdx/stdx_string.h>
 #include <inttypes.h>
@@ -266,6 +263,13 @@ static bool s_migrate_output_only_links(LDKScript *script)
 
 bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *result)
 {
+  return ldki_script_from_tml_ordered(text, out, result, NULL);
+}
+
+bool ldki_script_from_tml_ordered(const char *text, LDKScript *out,
+    LDKScriptResult *result, u32 **order)
+{
+  if (order) *order = NULL;
   if (!text || !out) return ldki_script_error(result, "Invalid script arguments.");
   TMLParseResult parsed = tml_parse(text);
   if (!parsed.ok)
@@ -286,6 +290,7 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
   i64 version;
   bool output_only_splits = false, compound_splits = false;
   bool obsolete_input = false;
+  const LDKScriptNode *unresolved = NULL;
   bool ok = root && doc->root_node_count == 1 &&
       strcmp(root->name.data, "script") == 0 &&
       tml_node_get_i64(doc, root, "version", &version) &&
@@ -401,7 +406,17 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
       ok = tml_node_get_string(doc, child, "function", &function) &&
           strlen(function.data) < sizeof(n->function) &&
           s_read_id(doc, child, "signature", &n->signature);
-      if (ok) snprintf(n->function, sizeof(n->function), "%s", function.data);
+      if (ok)
+      {
+        snprintf(n->function, sizeof(n->function), "%s", function.data);
+        if (k == LDK_SCRIPT_NODE_FUNCTION ? !ldk_script_node_function(n) :
+            !ldk_script_node_event(n))
+        {
+          unresolved = n;
+          ok = false;
+          break;
+        }
+      }
     }
     if (ok && (k == LDK_SCRIPT_NODE_VARIABLE_GET || k == LDK_SCRIPT_NODE_VARIABLE_SET))
     {
@@ -457,12 +472,20 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
   }
   if (builder) x_strbuilder_destroy(builder);
   tml_document_free(parsed.document);
-  if (obsolete_input)
+  if (unresolved)
+  {
+    if (result)
+      snprintf(result->error, sizeof(result->error),
+          "Node %u: unknown or incompatible %s '%s' (signature %u).",
+          unresolved->id, unresolved->kind == LDK_SCRIPT_NODE_FUNCTION ?
+              "function" : "event", unresolved->function, unresolved->signature);
+  }
+  else if (obsolete_input)
     ldki_script_error(result, "Obsolete script input. Use input_N with the zero-based pin index.");
   else if (!ok) ldki_script_error(result, "Invalid script TML structure or version.");
   else if (output_only_splits && (compound_splits || !s_migrate_output_only_links(script)))
     ok = ldki_script_error(result, "Incompatible output-only split pins. Disconnect parent/member conflicts in the previous editor before importing.");
-  else ok = ldk_script_validate(script, result);
+  else ok = ldki_script_validate_ordered(script, result, order);
   if (ok)
   {
     ldk_script_clear(out);
@@ -471,24 +494,6 @@ bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *resu
   }
   ldk_script_clear(script);
   free(script);
-  return ok;
-}
-
-bool ldk_script_load(const char *path, LDKScript *out, LDKScriptResult *result)
-{
-  LDKAssetSource *source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
-  LDKAssetSourceFile file;
-  if (!source || !path || !out || !ldk_asset_source_find(source, path, &file))
-    return ldki_script_error(result, "Script asset not found.");
-  u64 size = ldk_asset_source_file_size(&file);
-  if (size > 1024u * 1024u) return ldki_script_error(result, "Script asset exceeds size limit.");
-  char *text = malloc((size_t)size + 1u);
-  if (!text) return ldki_script_error(result, "Cannot allocate script buffer.");
-  bool ok = ldk_asset_source_file_read(&file, text, size) && !memchr(text, 0, (size_t)size);
-  text[size] = 0;
-  if (ok) ok = ldk_script_from_tml(text, out, result);
-  else ldki_script_error(result, "Cannot read script asset.");
-  free(text);
   return ok;
 }
 

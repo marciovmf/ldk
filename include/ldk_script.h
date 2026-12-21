@@ -930,17 +930,18 @@ LDK_API bool ldk_script_copy(LDKScript *out, const LDKScript *script);
 LDK_API bool ldk_script_validate(const LDKScript *script, LDKScriptResult *result);
 /** Parse TML into a zero-initialized or owned graph. On failure, out is unchanged. */
 LDK_API bool ldk_script_from_tml(const char *text, LDKScript *out, LDKScriptResult *result);
-/** Load through the engine Asset Source, including packaged assets. Out must be zero-initialized or owned. */
-LDK_API bool ldk_script_load(const char *path, LDKScript *out, LDKScriptResult *result);
 #ifdef LDK_EDITOR
+/** Load through the engine Asset Source for editing. Out must be zero-initialized or owned. */
+LDK_API bool ldk_script_load(const char *path, LDKScript *out, LDKScriptResult *result);
 /** Save a validated graph to a loose file. */
 LDK_API bool ldk_script_save_file(const char *path, const LDKScript *script, LDKScriptResult *result);
 #endif
-/** Persistent scene instance. Owns the graph and its current variables.
- * Borrowed metadata must remain valid until instance destruction. */
+/** Persistent instance of compiled C code. The compiled module must remain
+ * loaded until the instance is destroyed. */
 typedef struct LDKScriptInstance LDKScriptInstance;
 struct LDKTypedEvent;
-LDK_API LDKScriptInstance *ldk_script_instance_create(const LDKScript *script,
+struct LDKCompiledScript;
+LDK_API LDKScriptInstance *ldk_script_instance_create(const struct LDKCompiledScript *code,
     LDKScriptResult *result);
 LDK_API void ldk_script_instance_destroy(LDKScriptInstance *instance);
 LDK_API bool ldk_script_instance_start(LDKScriptInstance *instance, LDKScriptResult *result);
@@ -958,31 +959,19 @@ LDK_API bool ldk_script_instance_ui(LDKScriptInstance *instance, struct LDKUICon
 LDK_API bool ldk_script_instance_event(LDKScriptInstance *instance,
     const struct LDKTypedEvent *event, LDKScriptResult *result);
 
-/** Execute all Scene.Start entry points in deterministic graph order. */
-LDK_API bool ldk_script_scene_start(const LDKScript *script, LDKScriptResult *result);
-/** Install a private graph snapshot for a Play session, identified by asset
- * reference. Matching scene starts use this snapshot instead of Asset Source.
- * Call before starting gameplay. The caller retains ownership of script.
- * The snapshot is released on game stop or explicitly by the caller. */
-LDK_API bool ldk_script_play_override_set(const char *reference,
-    const LDKScript *script, LDKScriptResult *result);
-LDK_API void ldk_script_play_override_clear(void);
 /* Set the authoring path for Play Current Scene without transferring scene ownership. */
 LDK_API bool ldk_script_play_scene_path_set(const char *path);
 /** Start the script referenced by the active scene; empty reference is valid. */
 LDK_API bool ldk_script_current_scene_start(void);
 LDK_API void ldk_script_current_scene_stop(void);
+#if defined(LDK_EDITOR) && !defined(LDK_MONOLITHIC)
+/** Set the editor source DLL and the private copy loaded for Play.
+ * Pass two NULL pointers to detach the current project. */
+LDK_API bool ldk_script_editor_module_set(const char *source, const char *copy);
+#endif
 #ifdef LDK_EDITOR
-/** Runtime feedback is read-only and available for the active script asset.
- * State is sticky for errors, and recent execution is measured in ticks. */
-typedef enum LDKScriptDebugState
-{
-  LDK_SCRIPT_DEBUG_NONE,
-  LDK_SCRIPT_DEBUG_EXECUTED,
-  LDK_SCRIPT_DEBUG_ERROR,
-} LDKScriptDebugState;
-LDK_API bool ldk_script_scene_debug_info(const char *reference, bool *from_snapshot);
-LDK_API LDKScriptDebugState ldk_script_scene_debug_node(const char *reference, u32 node_id);
+/** Whether a compiled script asset has an active scene instance. */
+LDK_API bool ldk_script_scene_is_active(const char *reference);
 #endif
 
 #ifdef __cplusplus
