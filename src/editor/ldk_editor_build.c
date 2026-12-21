@@ -17,7 +17,7 @@ static bool s_editor_cmake_version_is_supported(const char *cmake_path)
 
   snprintf(command, sizeof(command), "\"%s\" --version", cmake_path);
 
-  ldk_log_info("Checking CMake version\n%s", command);
+  ldk_log_info("Checking CMake version\n%s\n", command);
   FILE *process = _popen(command, "r");
   if (!process)
     return false;

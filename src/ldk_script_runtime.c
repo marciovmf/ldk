@@ -3,6 +3,7 @@
 #include <ldk_os.h>
 #include <stdx/stdx_filesystem.h>
 #include <stdx/stdx_string.h>
+#include <stdx/stdx_io.h>
 #include "ldk_script_internal.h"
 #include "ldk_engine_internal.h"
 #include <ldk.h>
@@ -948,6 +949,77 @@ static const LDKScriptUnit *s_unit_find(const LDKScriptBundle *bundle,
       if (!strcmp(path, bundle->units[i]->path)) return bundle->units[i];
   return NULL;
 }
+
+#if defined(LDK_EDITOR) && !defined(LDK_MONOLITHIC)
+static bool s_script_file_matches(const char *filename, const LDKScriptUnit *unit)
+{
+  if (!unit || !unit->native || !unit->bind || unit->source_size > 1024u * 1024u)
+    return false;
+  XFile *file = x_io_open(filename, "rb");
+  if (!file) return false;
+  bool ok = x_io_seek(file, 0, SEEK_END) &&
+      x_io_tell(file) == (long)unit->source_size && x_io_seek(file, 0, SEEK_SET);
+  char *text = ok ? malloc((size_t)unit->source_size + 1u) : NULL;
+  if (text)
+  {
+    ok = x_io_read(file, text, unit->source_size) == unit->source_size &&
+        !x_io_error(file) && !memchr(text, 0, unit->source_size);
+    text[unit->source_size] = 0;
+    ok = ok && x_cstr_hash(text) == unit->source_hash;
+  }
+  else ok = false;
+  free(text);
+  x_io_close(file);
+  return ok;
+}
+
+static bool s_script_directory_matches(const LDKScriptBundle *bundle,
+    const XFSPath *directory, const char *relative, u32 depth, u32 *count)
+{
+  if (depth > 48u) return false;
+  XFSDireEntry entry = {0};
+  XFSDireHandle *handle = x_fs_find_first_file(directory->buf, &entry);
+  if (!handle) return x_fs_path_is_directory(directory);
+  bool ok = true;
+  do
+  {
+    if (!strcmp(entry.name, ".") || !strcmp(entry.name, "..")) continue;
+    const char *suffix = strrchr(entry.name, '.');
+    if (!entry.is_directory && (!suffix || strcmp(suffix, ".script"))) continue;
+    XFSPath file = *directory;
+    LDKAssetPath path = {0};
+    int length = snprintf(path.buf, sizeof(path.buf), "%s%s%s", relative,
+        *relative ? "/" : "", entry.name);
+    if (length < 0 || (size_t)length >= sizeof(path.buf) ||
+        !x_fs_path_join(&file, entry.name)) { ok = false; break; }
+    if (entry.is_directory)
+      ok = s_script_directory_matches(bundle, &file, path.buf, depth + 1u, count);
+    else
+    {
+      ok = s_script_file_matches(file.buf, s_unit_find(bundle, path.buf));
+      if (ok) ++*count;
+    }
+    if (!ok) break;
+  } while (x_fs_find_next_file(handle, &entry));
+  x_fs_find_close(handle);
+  return ok;
+}
+
+bool ldk_script_editor_build_required(const char *runtree)
+{
+  if (!runtree || s_scripts_library || s_scene_scripts_busy()) return true;
+  XFSPath root = {0};
+  if (!x_fs_path_set(&root, runtree)) return true;
+  const LDKScriptBundle *bundle = s_bundle_open();
+  if (!bundle) return true;
+  u32 count = 0, expected = 0;
+  while (bundle->units[expected]) ++expected;
+  bool same = s_script_directory_matches(bundle, &root, "", 0u, &count) &&
+      count == expected;
+  s_bundle_close();
+  return !same || s_scripts_library != NULL;
+}
+#endif
 
 static bool s_native_resolve(void *user, u32 variable_id, LDKTypeRef type,
     const char *reference, LDKFunctionValue *out)

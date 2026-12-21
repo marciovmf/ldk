@@ -247,6 +247,12 @@ bool ldki_editor_state_set_play(LDKEditorContext *editor)
     return false;
   }
 
+  if (ldk_script_editor_build_required(editor->project.run_root_path.buf))
+  {
+    return ldki_editor_project_build_request_with_continuation(
+        editor, LDK_EDITOR_PROJECT_BUILD_CONTINUATION_PLAY);
+  }
+
   return ldki_editor_state_enter_play(editor);
 }
 
