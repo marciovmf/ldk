@@ -1,0 +1,81 @@
+script:
+  version: 14
+  functions:
+    - id: 101
+      name: "Nested"
+      import: "guid:11111111111111111111111111111111"
+      import_function: 101
+      inputs: 1
+      outputs: 1
+      in_0_name: "Value"
+      in_0_type: 3
+      out_0_name: "Result"
+      out_0_type: 3
+    - id: 102
+      name: "Forward"
+      import: "guid:22222222222222222222222222222222"
+      import_function: 100
+      inputs: 1
+      outputs: 1
+      in_0_name: "Value"
+      in_0_type: 3
+      out_0_name: "Result"
+      out_0_type: 3
+  nodes:
+    - id: 1
+      kind: "OnEvent"
+      x: 0
+      y: 0
+      function: "Scene.Start"
+      signature: 3785029463
+    - id: 2
+      kind: "LocalCall"
+      x: 0
+      y: 0
+      callee: 101
+      input_0: 3
+    - id: 3
+      kind: "LocalCall"
+      x: 0
+      y: 0
+      callee: 102
+      input_0: 4
+    - id: 4
+      kind: "Add"
+      x: 0
+      y: 0
+    - id: 5
+      kind: "Print"
+      x: 0
+      y: 0
+  links:
+    - id: 1000
+      from_node: 1
+      from_pin: 2
+      to_node: 2
+      to_pin: 1
+    - id: 1001
+      from_node: 2
+      from_pin: 2
+      to_node: 3
+      to_pin: 1
+    - id: 1002
+      from_node: 3
+      from_pin: 2
+      to_node: 5
+      to_pin: 1
+    - id: 1003
+      from_node: 2
+      from_pin: 32
+      to_node: 4
+      to_pin: 3
+    - id: 1004
+      from_node: 3
+      from_pin: 32
+      to_node: 4
+      to_pin: 4
+    - id: 1005
+      from_node: 4
+      from_pin: 5
+      to_node: 5
+      to_pin: 3

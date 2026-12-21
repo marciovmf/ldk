@@ -1131,6 +1131,8 @@ static bool s_editor_profiler_source_viewer_launch(
   desc.working_directory = working_directory.length != 0
                                ? working_directory.buf : NULL;
   desc.new_console = false;
+  ldk_log_info("Opening profiler source viewer\n\"%s\" %s",
+      desc.executable, desc.arguments);
   result = ldk_os_process_launch(&desc);
   if (!result.started)
   {

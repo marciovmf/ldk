@@ -1,0 +1,106 @@
+script:
+  version: 14
+  functions:
+    - id: 100
+      name: "Forward"
+      public: 1
+      inputs: 1
+      outputs: 1
+      in_0_name: "Value"
+      in_0_type: 3
+      out_0_name: "Result"
+      out_0_type: 3
+    - id: 101
+      name: "Nested"
+      import: "guid:11111111111111111111111111111111"
+      import_function: 101
+      inputs: 1
+      outputs: 1
+      in_0_name: "Value"
+      in_0_type: 3
+      out_0_name: "Result"
+      out_0_type: 3
+    - id: 103
+      name: "ForwardNotify"
+      public: 1
+      inputs: 1
+      outputs: 0
+      in_0_name: "Entity"
+      in_0_type: 10
+    - id: 104
+      name: "Notify"
+      import: "guid:11111111111111111111111111111111"
+      import_function: 102
+      inputs: 1
+      outputs: 0
+      in_0_name: "Entity"
+      in_0_type: 10
+  nodes:
+    - id: 1
+      kind: "FunctionEntry"
+      x: 0
+      y: 0
+      function_id: 100
+    - id: 2
+      kind: "LocalCall"
+      x: 0
+      y: 0
+      function_id: 100
+      callee: 101
+    - id: 3
+      kind: "Return"
+      x: 0
+      y: 0
+      function_id: 100
+    - id: 10
+      kind: "FunctionEntry"
+      x: 0
+      y: 0
+      function_id: 103
+    - id: 11
+      kind: "LocalCall"
+      x: 0
+      y: 0
+      function_id: 103
+      callee: 104
+    - id: 12
+      kind: "Return"
+      x: 0
+      y: 0
+      function_id: 103
+  links:
+    - id: 1000
+      from_node: 1
+      from_pin: 2
+      to_node: 2
+      to_pin: 1
+    - id: 1001
+      from_node: 1
+      from_pin: 32
+      to_node: 2
+      to_pin: 16
+    - id: 1002
+      from_node: 2
+      from_pin: 2
+      to_node: 3
+      to_pin: 1
+    - id: 1003
+      from_node: 2
+      from_pin: 32
+      to_node: 3
+      to_pin: 16
+    - id: 1004
+      from_node: 10
+      from_pin: 2
+      to_node: 11
+      to_pin: 1
+    - id: 1005
+      from_node: 10
+      from_pin: 32
+      to_node: 11
+      to_pin: 16
+    - id: 1006
+      from_node: 11
+      from_pin: 2
+      to_node: 12
+      to_pin: 1

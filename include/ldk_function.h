@@ -7,6 +7,7 @@
 
 #include <ldk_common.h>
 #include <ldk_type.h>
+#include <ldk_function_arrays.h>
 #include <ldk_asset.h>
 #include <module/ldk_entity.h>
 #include <stdx/stdx_math.h>
@@ -17,8 +18,8 @@ extern "C" {
 
 #define LDK_FUNCTION_PARAMETER_CAPACITY 16u
 #define LDK_FUNCTION_OUTPUT_CAPACITY 5u /* return (even void) + up to four out parameters */
-#define LDK_FUNCTION_ARRAY_CAPACITY 8u
 #define LDK_FUNCTION_NAME_CAPACITY 128u
+/* Fixed authoring buffers only. Runtime strings are borrowed pointers. */
 #define LDK_FUNCTION_STRING_CAPACITY (LDK_ASSET_PATH_MAX_LENGTH + 1u)
 
 typedef struct LDKFunctionFloatArray
@@ -54,6 +55,10 @@ typedef struct LDKFunctionValue
     Mat4 mat4;
     LDKFunctionFloatArray float_array;
     LDKFunctionQuatArray quat_array;
+#define X(type, kind, member, array) \
+    struct { u32 count; type values[LDK_FUNCTION_ARRAY_CAPACITY]; } array;
+    LDK_FUNCTION_EXTRA_ARRAY_TYPES(X)
+#undef X
     LDKAssetPrefab prefab;
     LDKAssetFont font;
     LDKAssetTextureAtlas atlas;
@@ -63,7 +68,7 @@ typedef struct LDKFunctionValue
     LDKAssetMesh mesh;
     LDKAssetMaterial material;
     LDKAssetSkybox skybox;
-    char string[LDK_FUNCTION_STRING_CAPACITY];
+    const char *string; /* Immutable, NUL-terminated. Copy to retain. */
   };
 } LDKFunctionValue;
 

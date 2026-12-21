@@ -100,9 +100,20 @@ bool ldk_event_queue_push_typed(LDKEventQueue *queue, const char *name,
       !signature || count > LDK_FUNCTION_PARAMETER_CAPACITY || (count && !args) ||
       ldki_event_lifecycle_metadata_find(name))
     return false;
+  /* Store text after the fixed payload so discard and delivery share one free. */
+  size_t lengths[LDK_FUNCTION_PARAMETER_CAPACITY] = {0};
+  size_t bytes = sizeof(LDKTypedEvent);
   for (u32 i = 0; i < count; ++i)
-    if (args[i].type == LDK_FIELD_STRING &&
-        !memchr(args[i].string, 0, sizeof(args[i].string))) return false;
+  {
+    if (args[i].type != LDK_FIELD_STRING)
+      continue;
+    if (!args[i].string)
+      return false;
+    lengths[i] = strlen(args[i].string) + 1u;
+    if (lengths[i] > SIZE_MAX - bytes)
+      return false;
+    bytes += lengths[i];
+  }
   if (queue->typed_pending_limit && queue->typed_pending >= queue->typed_pending_limit)
   {
     if (!queue->typed_overload_reported)
@@ -110,12 +121,22 @@ bool ldk_event_queue_push_typed(LDKEventQueue *queue, const char *name,
     queue->typed_overload_reported = true;
     return false;
   }
-  LDKTypedEvent *payload = calloc(1, sizeof(*payload));
+  LDKTypedEvent *payload = calloc(1, bytes);
   if (!payload) return false;
   memcpy(payload->name, name, strlen(name) + 1u);
   payload->signature = signature;
   payload->count = count;
-  if (count) memcpy(payload->args, args, count * sizeof(*args));
+  char *text = (char *)(payload + 1);
+  for (u32 i = 0; i < count; ++i)
+  {
+    payload->args[i] = args[i];
+    if (lengths[i])
+    {
+      memcpy(text, args[i].string, lengths[i]);
+      payload->args[i].string = text;
+      text += lengths[i];
+    }
+  }
   LDKEvent event = {.type = LDK_EVENT_TYPE_CUSTOM};
   event.custom_event.type = LDK_CUSTOM_EVENT_TYPED;
   event.custom_event.tag = signature;

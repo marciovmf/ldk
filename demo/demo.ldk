@@ -85,6 +85,7 @@ game.box=
 1a5082e9ec724a59b30074c66c6a9245=assets/skybox/sky_03/pz.png
 1ae2b520b0fa4bd882bb874d100fdaab=assets/skybox/sky_06/px.png
 1aed0426531d4457a2351fa368022cee=prefab/crosshair.prefab
+20d3f0b2df3f44b7b9595ffae5261625=scene/script_testbed.scene
 2145af731bbe47f89da2d841c3874867=assets/skybox/sky_04/px.png
 21823f5ca1f7494ebad68173e7d3e86d=assets/skybox/sky_02/ny.png
 219388b29be44b1d9ee0ed58c31306b1=asset/megaman.anim

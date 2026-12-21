@@ -212,6 +212,13 @@ function(ldk_game_packages_target_add
       list(GET _package_names ${_index} _package_name)
       list(GET _package_rules ${_index} _package_rule_encoded)
       string(SUBSTRING "${_package_rule_encoded}" 1 -1 _package_rule)
+      # Launcher scripts are already linked into game_static. Keep their GUIDs
+      # in game.ini but never include the source graphs in generated packages.
+      if (_package_rule STREQUAL "")
+        set(_package_rule "!**/*.script")
+      else()
+        string(APPEND _package_rule "|!**/*.script")
+      endif()
       list(APPEND _box_args
         --package "${_package_name}" "${_package_rule}"
       )
@@ -265,6 +272,7 @@ function(ldk_game_packages_target_add
       COMMAND $<TARGET_FILE:ldk_box>
         manifest
         --input "${ROOT_DIR}/game.ini"
+        --registry "${PROJECT_FILE}"
         ${_manifest_args}
       COMMAND_EXPAND_LISTS
       VERBATIM
@@ -278,6 +286,7 @@ function(ldk_game_packages_target_add
       COMMAND $<TARGET_FILE:ldk_box>
         manifest
         --input "${ROOT_DIR}/game.ini"
+        --registry "${PROJECT_FILE}"
         ${_manifest_args}
       COMMAND_EXPAND_LISTS
       VERBATIM

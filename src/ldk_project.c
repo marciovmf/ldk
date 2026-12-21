@@ -544,7 +544,7 @@ static bool s_project_process_succeeded(LDKOSProcessResult result)
 
 static LDKOSProcess *s_project_process_start(const LDKProject *project,
     const LDKProjectBuildDesc *desc, XStrBuilder *arguments,
-    LDKOSProcessResult *out_result)
+    const char *reason, LDKOSProcessResult *out_result)
 {
   LDKOSProcessDesc process_desc = {0};
   LDKOSProcess *process;
@@ -560,8 +560,8 @@ static LDKOSProcess *s_project_process_start(const LDKProject *project,
   process_desc.working_directory = x_fs_path_cstr(&project->project_root_path);
   process_desc.new_console = desc->new_console;
 
-  printf("%s %s\n", process_desc.executable, process_desc.arguments);
-
+  ldk_log_info("%s\n\"%s\" %s", reason, process_desc.executable,
+      process_desc.arguments);
   process = ldk_os_process_start(&process_desc, out_result);
   x_strbuilder_destroy(arguments);
   return process;
@@ -1209,6 +1209,8 @@ bool ldk_project_generate_game_module(
   process_desc.working_directory = x_fs_path_cstr(&project->project_root_path);
   process_desc.new_console = desc->new_console;
 
+  ldk_log_info("Configuring game module\n\"%s\" %s",
+      process_desc.executable, process_desc.arguments);
   process_result = ldk_os_process_run(&process_desc);
   x_strbuilder_destroy(arguments);
   return s_project_process_succeeded(process_result);
@@ -1246,6 +1248,8 @@ bool ldk_project_build_game_module(
   process_desc.working_directory = x_fs_path_cstr(&project->project_root_path);
   process_desc.new_console = desc->new_console;
 
+  ldk_log_info("Building game module and visual scripts\n\"%s\" %s",
+      process_desc.executable, process_desc.arguments);
   process_result = ldk_os_process_run(&process_desc);
   x_strbuilder_destroy(arguments);
 
@@ -1314,7 +1318,8 @@ LDKOSProcess *ldk_project_generate_game_module_start(
       desc->ldk_root_path,
       x_fs_path_cstr(&project->project_root_path));
 
-  return s_project_process_start(project, desc, arguments, out_result);
+  return s_project_process_start(project, desc, arguments,
+      "Configuring game module", out_result);
 }
 
 LDKOSProcess *ldk_project_build_game_module_start(
@@ -1341,7 +1346,8 @@ LDKOSProcess *ldk_project_build_game_module_start(
       "--build \"%s\" --config \"%s\" --target game",
       x_fs_path_cstr(&project->cmake_root_path), config);
 
-  return s_project_process_start(project, desc, arguments, out_result);
+  return s_project_process_start(project, desc, arguments,
+      "Building game module and visual scripts", out_result);
 }
 
 LDKOSProcess *ldk_project_clean_game_module_start(
@@ -1368,7 +1374,8 @@ LDKOSProcess *ldk_project_clean_game_module_start(
       "--build \"%s\" --config \"%s\" --target clean",
       x_fs_path_cstr(&project->cmake_root_path), config);
 
-  return s_project_process_start(project, desc, arguments, out_result);
+  return s_project_process_start(project, desc, arguments,
+      "Cleaning game module", out_result);
 }
 
 static bool s_project_launcher_cmake_root_path_get(
@@ -1469,6 +1476,8 @@ bool ldk_project_generate_game_launcher(
   process_desc.working_directory = x_fs_path_cstr(&project->project_root_path);
   process_desc.new_console = desc->new_console;
 
+  ldk_log_info("Configuring game launcher\n\"%s\" %s",
+      process_desc.executable, process_desc.arguments);
   process_result = ldk_os_process_run(&process_desc);
   x_strbuilder_destroy(arguments);
   return s_project_process_succeeded(process_result);
@@ -1509,6 +1518,8 @@ bool ldk_project_build_game_launcher(
   process_desc.working_directory = x_fs_path_cstr(&project->project_root_path);
   process_desc.new_console = desc->new_console;
 
+  ldk_log_info("Building game launcher and visual scripts\n\"%s\" %s",
+      process_desc.executable, process_desc.arguments);
   process_result = ldk_os_process_run(&process_desc);
   x_strbuilder_destroy(arguments);
 
@@ -1579,7 +1590,8 @@ LDKOSProcess *ldk_project_generate_game_launcher_start(
       s_project_build_config(desc->config),
       x_fs_path_cstr(&project->project_root_path));
 
-  return s_project_process_start(project, desc, arguments, out_result);
+  return s_project_process_start(project, desc, arguments,
+      "Configuring game launcher", out_result);
 }
 
 LDKOSProcess *ldk_project_build_game_launcher_start(
@@ -1609,7 +1621,8 @@ LDKOSProcess *ldk_project_build_game_launcher_start(
       "--build \"%s\" --config \"%s\" --target ldk_launcher",
       x_fs_path_cstr(&launcher_cmake_root), config);
 
-  return s_project_process_start(project, desc, arguments, out_result);
+  return s_project_process_start(project, desc, arguments,
+      "Building game launcher and visual scripts", out_result);
 }
 
 #endif // LDK_EDITOR

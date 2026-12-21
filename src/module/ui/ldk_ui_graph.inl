@@ -566,8 +566,8 @@ static void s_ui_graph_cancel(LDKUIContext *ctx, LDKUIGraphState *state)
   state->drag_pin = (LDKUIGraphPinRef){0};
 }
 
-static void s_ui_graph_text(LDKUIContext *ctx, const char *text, LDKUIRect rect,
-    float zoom, bool right, LDKUIRect clip)
+static void s_ui_graph_text_color(LDKUIContext *ctx, const char *text, LDKUIRect rect,
+    float zoom, bool right, LDKUIRect clip, rgba32 color)
 {
   if (!text || !ctx->font)
     return;
@@ -580,13 +580,20 @@ static void s_ui_graph_text(LDKUIContext *ctx, const char *text, LDKUIRect rect,
   // Reuse normal text rendering and scale only the emitted glyph geometry.
   XArray_ldk_ui_vertex *vertices = s_ui_target_vertices(ctx);
   u32 first = x_array_ldk_ui_vertex_count(vertices);
-  s_ui_render_text(ctx, text, x, y, ctx->theme.colors[LDK_UI_COLOR_TEXT], clip);
+  s_ui_render_text(ctx, text, x, y, color, clip);
   for (u32 i = first; i < x_array_ldk_ui_vertex_count(vertices); ++i)
   {
     LDKUIVertex *v = x_array_ldk_ui_vertex_get(vertices, i);
     v->x = x + (v->x - x) * zoom;
     v->y = y + (v->y - y) * zoom;
   }
+}
+
+static void s_ui_graph_text(LDKUIContext *ctx, const char *text, LDKUIRect rect,
+    float zoom, bool right, LDKUIRect clip)
+{
+  s_ui_graph_text_color(ctx, text, rect, zoom, right, clip,
+      ctx->theme.colors[LDK_UI_COLOR_TEXT]);
 }
 
 static void s_ui_graph_draw_node(LDKUIContext *ctx, LDKUIId id,
@@ -608,16 +615,15 @@ static void s_ui_graph_draw_node(LDKUIContext *ctx, LDKUIId id,
   if (!disabled)
     s_ui_add_hit_candidate(ctx, id, bounds, visible);
   s_ui_render_quad(ctx, rect, ctx->theme.colors[LDK_UI_COLOR_CONTROL_BG], clip, 0);
-  s_ui_render_quad(ctx, header, ctx->theme.colors[LDK_UI_COLOR_TITLE_BAR], clip, 0);
+  s_ui_render_quad(ctx, header, node->highlight ? node->highlight :
+      ctx->theme.colors[LDK_UI_COLOR_TITLE_BAR], clip, 0);
   bool selected = s_ui_graph_selected(state, node);
   s_ui_render_border(ctx, rect, fminf(selected ? 2.0f : 1.0f, fminf(rect.w, rect.h)*0.5f),
       ctx->theme.colors[selected ? LDK_UI_COLOR_FOCUS : LDK_UI_COLOR_CONTROL_BORDER], clip);
-  if (node->highlight)
-    s_ui_render_quad(ctx, (LDKUIRect){header.x, header.y, header.w, fminf(header.h, s_ui_maxf(2.0f, 3.0f * z))},
-        node->highlight, clip, 0);
   if (z < S_GRAPH_DETAIL_ZOOM) return;
-  s_ui_graph_text(ctx, node->title, (LDKUIRect){header.x + S_GRAPH_PAD * z,
-      header.y, header.w - S_GRAPH_PAD * 2.0f * z, header.h}, z, false, clip);
+  s_ui_graph_text_color(ctx, node->title, (LDKUIRect){header.x + S_GRAPH_PAD * z,
+      header.y, header.w - S_GRAPH_PAD * 2.0f * z, header.h}, z, false, clip,
+      node->highlight ? 0xFFFFFFFFu : ctx->theme.colors[LDK_UI_COLOR_TEXT]);
   for (u32 p = 0; p < node->pin_count; ++p)
   {
     const LDKUIGraphPin *pin = &node->pins[p];
@@ -1035,10 +1041,25 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
     if (over && state->interaction == LDK_UI_GRAPH_IDLE && !ctx->active_id &&
         ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_RIGHT))
     {
+      result.context_node = s_ui_graph_node_at(nodes, node_count, state, canvas, cursor);
       result.context_pin = s_ui_graph_pin_at_ex(nodes, node_count, state, canvas, cursor, true);
       const LDKUIGraphPin *pin = s_ui_graph_pin_find(nodes, node_count,
           result.context_pin, state, canvas, NULL, NULL);
       if (pin) result.context_output = pin->output;
+      if (!result.context_node && !result.context_pin.node)
+      {
+        for (u32 g = state->group_count; g > 0; --g)
+        {
+          LDKUIGraphGroup *group = &state->groups[g - 1u];
+          LDKUIRect rect;
+          if (s_ui_graph_group_rect(group, nodes, node_count, state, canvas,
+              &rect) && s_ui_rect_contains(&rect, cursor.x, cursor.y))
+          {
+            result.context_group = group->id;
+            break;
+          }
+        }
+      }
     }
     bool left_down = ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_LEFT);
     u64 now = ldk_os_time_ticks_get();
@@ -1348,6 +1369,16 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
     state->branch_last_click_ticks = 0;
     state->link_click_ticks = 0;
     state->focus_ticks = 0;
+    /* Read-only graphs still allow the host to inspect node declarations. */
+    if (mouse && disabled && !popup && state->inspect_disabled &&
+        !ctx->active_id && ldk_os_mouse_button_down(mouse, LDK_MOUSE_BUTTON_RIGHT))
+    {
+      LDKPoint point = ldk_os_mouse_cursor(mouse);
+      cursor = (LDKUIPoint){(float)point.x, (float)point.y};
+      if (s_ui_rect_contains(&clip, cursor.x, cursor.y) &&
+          (!ctx->current_window || ctx->hovered_window_id == ctx->current_window->id))
+        result.context_node = s_ui_graph_node_at(nodes, node_count, state, canvas, cursor);
+    }
   }
 
   s_ui_render_quad(ctx, canvas, s_ui_graph_canvas_color(ctx), clip, 0);

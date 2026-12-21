@@ -1531,6 +1531,10 @@ bool ldk_game_instance_unload(void)
     return false;
   }
 
+#if defined(LDK_EDITOR) && !defined(LDK_MONOLITHIC)
+  if (!ldk_script_editor_module_set(NULL, NULL))
+    return false;
+#endif
   lib = e->game.lib;
 
   if (!s_ecs_reinitialize(e))
@@ -1633,7 +1637,7 @@ bool ldk_game_instance_start(void)
     ldk_system_registry_pause(&e->ecs.system);
     ldk_scene_manager_pending_clear(&e->scene_manager);
     ldk_event_queue_broadcast_typed(&e->event_queue, false);
-    ldk_script_play_override_clear();
+    ldk_script_play_scene_path_set(NULL);
     e->game_stop_requested = false;
     return false;
   }
@@ -1695,7 +1699,7 @@ bool ldk_game_instance_stop(void)
   e->game_step_requested = false;
   ldk_scene_manager_pending_clear(&e->scene_manager);
   ldk_script_current_scene_stop();
-  ldk_script_play_override_clear();
+  ldk_script_play_scene_path_set(NULL);
   ldk_event_queue_broadcast_typed(&e->event_queue, false);
 
   if (e->game_started)
@@ -3025,6 +3029,7 @@ void ldk_engine_terminate(void)
 
   ldki_script_property_catalog_clear();
   s_terminate_all_modules(e);
+  ldk_script_strings_clear();
 
   memset(e, 0, sizeof(*e));
   g_engine_initialized = false;

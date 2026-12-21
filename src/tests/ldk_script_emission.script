@@ -1,0 +1,186 @@
+script:
+  version: 12
+  variables:
+    - id: 70
+      type: 3
+      name: "total"
+      initial: 1
+    - id: 71
+      type: 17
+      name: "text"
+      initial: "before"
+  nodes:
+    - id: 1
+      kind: "OnEvent"
+      x: 0
+      y: 0
+      function: "Scene.Start"
+      signature: 3785029463
+    - id: 2
+      kind: "SetVariable"
+      x: 640
+      y: 0
+      variable: 70
+      variable_type: 3
+    - id: 3
+      kind: "Add"
+      x: 340
+      y: 125
+      input_count: 3
+      input_2: 3
+    - id: 4
+      kind: "Float"
+      x: 0
+      y: 190
+      value: 2
+    - id: 5
+      kind: "Print"
+      x: 920
+      y: 0
+    - id: 6
+      kind: "SetVariable"
+      x: 1200
+      y: 0
+      variable: 71
+      variable_type: 17
+    - id: 7
+      kind: "String"
+      x: 905
+      y: 150
+      value: "A\"B\\C?9"
+    - id: 8
+      kind: "GetVariable"
+      x: 590
+      y: 230
+      variable: 70
+      variable_type: 3
+    - id: 9
+      kind: "OnEvent"
+      x: 0
+      y: 440
+      function: "Scene.Update"
+      signature: 249121864
+    - id: 10
+      kind: "Divide"
+      x: 270
+      y: 570
+      input_0: 2
+    - id: 11
+      kind: "Add"
+      x: 600
+      y: 550
+    - id: 12
+      kind: "SetVariable"
+      x: 940
+      y: 440
+      variable: 70
+      variable_type: 3
+    - id: 13
+      kind: "Print"
+      x: 1200
+      y: 440
+    - id: 14
+      kind: "OnEvent"
+      x: 0
+      y: 860
+      function: "Scene.Stop"
+      signature: 2147316065
+    - id: 15
+      kind: "Negate"
+      x: 820
+      y: 995
+    - id: 16
+      kind: "Print"
+      x: 1180
+      y: 860
+  links:
+    - id: 1001
+      from_node: 1
+      from_pin: 2
+      to_node: 2
+      to_pin: 1
+    - id: 1002
+      from_node: 4
+      from_pin: 5
+      to_node: 3
+      to_pin: 3
+    - id: 1003
+      from_node: 4
+      from_pin: 5
+      to_node: 3
+      to_pin: 4
+    - id: 1004
+      from_node: 3
+      from_pin: 5
+      to_node: 2
+      to_pin: 3
+    - id: 1005
+      from_node: 2
+      from_pin: 2
+      to_node: 5
+      to_pin: 1
+    - id: 1006
+      from_node: 8
+      from_pin: 5
+      to_node: 5
+      to_pin: 3
+    - id: 1007
+      from_node: 5
+      from_pin: 2
+      to_node: 6
+      to_pin: 1
+    - id: 1008
+      from_node: 7
+      from_pin: 6
+      to_node: 6
+      to_pin: 3
+    - id: 1009
+      from_node: 9
+      from_pin: 2
+      to_node: 12
+      to_pin: 1
+    - id: 1010
+      from_node: 9
+      from_pin: 96
+      to_node: 10
+      to_pin: 4
+    - id: 1011
+      from_node: 10
+      from_pin: 5
+      to_node: 11
+      to_pin: 4
+    - id: 1012
+      from_node: 8
+      from_pin: 5
+      to_node: 11
+      to_pin: 3
+    - id: 1013
+      from_node: 11
+      from_pin: 5
+      to_node: 12
+      to_pin: 3
+    - id: 1014
+      from_node: 12
+      from_pin: 2
+      to_node: 13
+      to_pin: 1
+    - id: 1015
+      from_node: 8
+      from_pin: 5
+      to_node: 13
+      to_pin: 3
+    - id: 1016
+      from_node: 14
+      from_pin: 2
+      to_node: 16
+      to_pin: 1
+    - id: 1017
+      from_node: 8
+      from_pin: 5
+      to_node: 15
+      to_pin: 3
+    - id: 1018
+      from_node: 15
+      from_pin: 5
+      to_node: 16
+      to_pin: 3

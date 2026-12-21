@@ -1,6 +1,29 @@
 script:
-  version: 10
-  editor_next_id: 1091
+  version: 14
+  editor_next_id: 1151
+  functions:
+    - id: 1092
+      name: "Configure Input"
+      inputs: 0
+      outputs: 0
+    - id: 1100
+      name: "Read Look Input"
+      inputs: 0
+      outputs: 0
+    - id: 1108
+      name: "Update Camera Orbit"
+      inputs: 0
+      outputs: 0
+    - id: 1116
+      name: "Move and Rotate Character"
+      inputs: 1
+      outputs: 0
+      in_0_name: "Delta Time"
+      in_0_type: 3
+    - id: 1127
+      name: "Update Mouse Capture"
+      inputs: 0
+      outputs: 0
   variables:
     - id: 300
       type: 4
@@ -54,218 +77,239 @@ script:
   nodes:
     - id: 1
       kind: "OnEvent"
-      x: 419.947632
-      y: -101.739914
-      editor_group: 200
+      x: -199.059647
+      y: -4.86418915
       function: "Scene.Start"
       signature: 3785029463
     - id: 2
       kind: "Sequence"
-      x: 424.256714
-      y: 54.1169357
+      x: 1278.83765
+      y: -1580.57263
+      function_id: 1092
       editor_group: 200
       sequence_count: 3
     - id: 3
       kind: "Function"
-      x: 939.947510
-      y: -101.739914
+      x: 969.798096
+      y: -1423.98376
+      function_id: 1092
       editor_group: 200
       function: "ldk_script_input_action_define_axis2d"
       signature: 2446406243
+      input_0: "TPC.Move"
       input_1: false
-      input_string: "TPC.Move"
     - id: 4
       kind: "Function"
-      x: 939.947510
-      y: 68.2601089
+      x: 969.798096
+      y: -1253.98389
+      function_id: 1092
       editor_group: 200
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
+      input_0: "TPC.Move"
       input_1: "LDK_KEYCODE_W"
       input_2: 0.00000000, 1.00000000
-      input_string: "TPC.Move"
     - id: 5
       kind: "Function"
-      x: 939.947510
-      y: 258.260132
+      x: 969.798096
+      y: -1063.98364
+      function_id: 1092
       editor_group: 200
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
+      input_0: "TPC.Move"
       input_1: "LDK_KEYCODE_S"
       input_2: 0.00000000, -1.00000000
-      input_string: "TPC.Move"
     - id: 6
       kind: "Function"
-      x: 939.947510
-      y: 448.260132
+      x: 969.798096
+      y: -873.983337
+      function_id: 1092
       editor_group: 200
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
+      input_0: "TPC.Move"
       input_1: "LDK_KEYCODE_A"
       input_2: -1.00000000, 0.00000000
-      input_string: "TPC.Move"
     - id: 7
       kind: "Function"
-      x: 939.947510
-      y: 638.260132
+      x: 969.798096
+      y: -683.983032
+      function_id: 1092
       editor_group: 200
       function: "ldk_script_input_action_bind_key"
       signature: 1548891487
+      input_0: "TPC.Move"
       input_1: "LDK_KEYCODE_D"
       input_2: 1.00000000, 0.00000000
-      input_string: "TPC.Move"
     - id: 8
       kind: "Function"
-      x: 939.947510
-      y: 848.260132
+      x: 969.798096
+      y: -473.983154
+      function_id: 1092
       editor_group: 200
       function: "ldk_script_input_action_bind_joystick_stick"
       signature: 207300345
+      input_0: "TPC.Move"
       input_1: 0
       input_2: false
       input_3: 1.00000000, 1.00000000
       input_4: 0.200000003
-      input_string: "TPC.Move"
     - id: 9
       kind: "Function"
-      x: 1479.57178
-      y: -100.657578
+      x: 1509.42285
+      y: -1422.90149
+      function_id: 1092
       editor_group: 200
       function: "ldk_script_input_action_define_axis2d"
       signature: 2446406243
+      input_0: "TPC.LookMouse"
       input_1: true
-      input_string: "TPC.LookMouse"
     - id: 10
       kind: "Function"
-      x: 1479.56934
-      y: 74.1897125
+      x: 1509.42041
+      y: -1248.05420
+      function_id: 1092
       editor_group: 200
       function: "ldk_script_input_action_bind_mouse_delta"
       signature: 3439268734
+      input_0: "TPC.LookMouse"
       input_1: -0.00200000009, -0.00200000009
-      input_string: "TPC.LookMouse"
     - id: 11
       kind: "Function"
-      x: 2002.95752
-      y: -100.657578
+      x: 2032.80957
+      y: -1422.90149
+      function_id: 1092
       editor_group: 200
       function: "ldk_script_input_action_define_axis2d"
       signature: 2446406243
+      input_0: "TPC.LookStick"
       input_1: true
-      input_string: "TPC.LookStick"
     - id: 12
       kind: "Function"
-      x: 2010.53247
-      y: 73.1073608
+      x: 2040.38452
+      y: -1249.13660
+      function_id: 1092
       editor_group: 200
       function: "ldk_script_input_action_bind_joystick_stick"
       signature: 207300345
+      input_0: "TPC.LookStick"
       input_1: 0
       input_2: true
       input_3: -2.00000000, 2.00000000
       input_4: 0.200000003
-      input_string: "TPC.LookStick"
     - id: 13
       kind: "OnEvent"
-      x: 4074.20337
-      y: -350.135620
-      editor_group: 201
+      x: 808.940369
+      y: -4.86418915
       function: "Scene.Update"
       signature: 249121864
     - id: 14
       kind: "Sequence"
-      x: 4065.68457
-      y: -157.131302
-      editor_group: 201
+      x: 808.940369
+      y: 157.135803
       sequence_count: 4
     - id: 15
       kind: "Function"
-      x: 3575.03662
-      y: 31.4787464
+      x: 3656.43188
+      y: -958.880188
+      function_id: 1100
       editor_group: 201
       function: "ldk_input_action_axis2d_get"
       signature: 2733411976
-      input_string: "TPC.LookStick"
+      input_0: "TPC.LookStick"
     - id: 16
       kind: "SetVariable"
-      x: 3580.07837
-      y: 167.477112
+      x: 3661.47314
+      y: -822.881775
+      function_id: 1100
       editor_group: 201
       variable: 301
       variable_type: 4
     - id: 17
       kind: "Function"
-      x: 3577.60571
-      y: 325.560944
+      x: 3662.49878
+      y: -663.048889
+      function_id: 1100
       editor_group: 201
       function: "ldk_input_mouse_capture_is_active"
       signature: 3283729410
     - id: 18
       kind: "Branch"
-      x: 3567.95874
-      y: 463.611450
+      x: 3663.34595
+      y: -526.747498
+      function_id: 1100
       editor_group: 201
     - id: 19
       kind: "Function"
-      x: 3542.49878
-      y: 651.514526
+      x: 3660.62329
+      y: -379.946899
+      function_id: 1100
       editor_group: 201
       function: "ldk_input_action_axis2d_get"
       signature: 2733411976
-      input_string: "TPC.LookMouse"
+      input_0: "TPC.LookMouse"
     - id: 20
       kind: "GetVariable"
-      x: 5026.89014
-      y: 545.227417
+      x: 4125.48779
+      y: -580.246033
+      function_id: 1100
       editor_group: 201
       variable: 301
       variable_type: 4
     - id: 21
       kind: "Function"
-      x: 5041.87305
-      y: 680.033691
+      x: 4517.04150
+      y: -255.038803
+      function_id: 1100
       editor_group: 201
       function: "vec2_add"
       signature: 2757883149
     - id: 22
       kind: "SetVariable"
-      x: 3551.03516
-      y: 858.831055
+      x: 3654.33130
+      y: -100.803955
+      function_id: 1100
       editor_group: 201
       variable: 301
       variable_type: 4
     - id: 23
       kind: "GetVariable"
-      x: 576.008728
-      y: 2290.23267
+      x: -262.192841
+      y: 2328.26099
+      function_id: 1108
       editor_group: 202
       variable: 300
       variable_type: 4
     - id: 24
       kind: "GetVariable"
-      x: 576.008728
-      y: 2415.23267
+      x: -269.813599
+      y: 2595.59399
+      function_id: 1108
       editor_group: 202
       variable: 301
       variable_type: 4
     - id: 25
       kind: "Function"
-      x: 932.008362
-      y: 2342.73267
+      x: 145.745270
+      y: 2453.73657
+      function_id: 1108
       editor_group: 202
       function: "vec2_add"
       signature: 2757883149
       split_32: 1
     - id: 26
       kind: "Modulo"
-      x: 1416.55762
-      y: 2241.96753
+      x: 723.818848
+      y: 2372.15039
+      function_id: 1108
       editor_group: 202
       input_1: 6.28318548
     - id: 27
       kind: "Function"
-      x: 1428.00879
-      y: 2417.73267
+      x: 742.108765
+      y: 2567.19946
+      function_id: 1108
       editor_group: 202
       function: "float_clamp"
       signature: 1238704497
@@ -273,8 +317,9 @@ script:
       input_2: 0.872664630
     - id: 28
       kind: "SetVariable"
-      x: 1821.07324
-      y: 1976.67358
+      x: 1270.27368
+      y: 2229.63477
+      function_id: 1108
       editor_group: 202
       variable: 300
       variable_type: 4
@@ -282,53 +327,60 @@ script:
       input_0: 0.00000000, 0.00000000
     - id: 30
       kind: "Function"
-      x: 2844.96631
-      y: 2001.01111
+      x: 1267.24414
+      y: 2729.46704
+      function_id: 1108
       editor_group: 202
       function: "ldk_spring_arm_set_orbit"
       signature: 705990975
     - id: 31
       kind: "GetVariable"
-      x: 2264.23755
-      y: 2187.45581
+      x: 567.449646
+      y: 2881.15259
+      function_id: 1108
       editor_group: 202
       variable: 300
       variable_type: 4
       split_5: 1
     - id: 32
       kind: "Function"
-      x: 5431.59863
-      y: 1756.57056
+      x: 4364.36035
+      y: 2167.37476
+      function_id: 1116
       editor_group: 203
       function: "ldk_input_action_axis2d_get"
       signature: 2733411976
       split_32: 1
-      input_string: "TPC.Move"
+      input_0: "TPC.Move"
     - id: 33
       kind: "Negate"
-      x: 6537.55664
-      y: 2113.36011
+      x: 4947.14404
+      y: 2635.58325
+      function_id: 1116
       editor_group: 203
     - id: 34
       kind: "GetVariable"
-      x: 6548.92139
-      y: 1543.83020
+      x: 4511.14062
+      y: 2623.36816
+      function_id: 1116
       editor_group: 203
       variable: 300
       variable_type: 4
       split_5: 1
     - id: 35
       kind: "Function"
-      x: 6317.47070
-      y: 1709.53235
+      x: 4933.19287
+      y: 2761.72461
+      function_id: 1116
       editor_group: 203
       function: "quat_axis_angle"
       signature: 665036573
       input_0: 0.00000000, 1.00000000, 0.00000000
     - id: 36
       kind: "Function"
-      x: 6910.54883
-      y: 1900.95361
+      x: 5617.26025
+      y: 2525.00635
+      function_id: 1116
       editor_group: 203
       function: "quat_mul_vec3"
       signature: 4098947776
@@ -336,84 +388,97 @@ script:
       input_1: 0.00000000, 0.00000000, 0.00000000
     - id: 37
       kind: "Function"
-      x: 4286.39307
-      y: 1966.29016
+      x: 5600.86035
+      y: 2762.98315
+      function_id: 1116
       editor_group: 203
       function: "vec3_len2"
       signature: 3286628851
     - id: 38
       kind: "FloatGreater"
-      x: 4947.08057
-      y: 1946.42542
+      x: 5576.08301
+      y: 2905.46948
+      function_id: 1116
       editor_group: 203
       input_1: 9.99999997e-07
     - id: 39
       kind: "Branch"
-      x: 5452.58447
-      y: 1955.75720
+      x: 5284.47217
+      y: 2177.72266
+      function_id: 1116
       editor_group: 203
     - id: 43
       kind: "GetVariable"
-      x: 7951.64941
-      y: 2090.50537
+      x: 6914.47119
+      y: 2761.13232
+      function_id: 1116
       editor_group: 203
       variable: 302
       variable_type: 3
     - id: 44
       kind: "Multiply"
-      x: 7898.91650
-      y: 2214.44067
+      x: 7411.97656
+      y: 2845.47778
+      function_id: 1116
       editor_group: 203
     - id: 45
       kind: "Function"
-      x: 7704.32129
-      y: 2375.72168
+      x: 7988.07861
+      y: 2714.42334
+      function_id: 1116
       editor_group: 203
       function: "vec3_mul"
       signature: 3899542388
     - id: 47
       kind: "Function"
-      x: 5415.89307
-      y: 2520.00000
+      x: 6010.51758
+      y: 2190.78540
+      function_id: 1116
       editor_group: 203
       function: "ldk_character_controller_move"
       signature: 2800194078
     - id: 48
       kind: "Function"
-      x: 5534.84766
-      y: 3507.76880
+      x: 7173.10010
+      y: 3688.56665
+      function_id: 1116
       editor_group: 204
       function: "ldk_script_world_rotation_get"
       signature: 3044037
     - id: 49
       kind: "Branch"
-      x: 5539.40332
-      y: 3661.62939
+      x: 7177.65576
+      y: 3842.42896
+      function_id: 1116
       editor_group: 204
     - id: 50
       kind: "Function"
-      x: 5547.24268
-      y: 3986.32935
+      x: 7974.41260
+      y: 3526.20972
+      function_id: 1116
       editor_group: 204
       function: "quat_from_to"
       signature: 2003336858
       input_0: 0.00000000, 0.00000000, -1.00000000
     - id: 51
       kind: "GetVariable"
-      x: 6060.64111
-      y: 4406.11816
+      x: 8029.97705
+      y: 4119.43457
+      function_id: 1116
       editor_group: 204
       variable: 303
       variable_type: 3
     - id: 52
       kind: "Multiply"
-      x: 6063.69678
-      y: 4257.64111
+      x: 8715.32031
+      y: 4122.42578
+      function_id: 1116
       editor_group: 204
     - id: 53
       kind: "Function"
-      x: 6056.91455
-      y: 4112.42090
+      x: 8705.06836
+      y: 3966.57983
+      function_id: 1116
       editor_group: 204
       function: "float_clamp"
       signature: 1238704497
@@ -421,78 +486,188 @@ script:
       input_2: 1.00000000
     - id: 54
       kind: "Function"
-      x: 6385.83887
-      y: 3578.33325
+      x: 8668.86719
+      y: 3724.67505
+      function_id: 1116
       editor_group: 204
       function: "quat_slerp"
       signature: 463442568
     - id: 55
       kind: "Function"
-      x: 5546.62842
-      y: 3831.65161
+      x: 7188.61084
+      y: 4095.49780
+      function_id: 1116
       editor_group: 204
       function: "ldk_script_world_rotation_set"
       signature: 2520658543
     - id: 56
       kind: "Function"
-      x: 6087.63721
-      y: 580.187500
+      x: 7320.31445
+      y: 2113.87134
+      function_id: 1127
       editor_group: 205
       function: "ldk_script_key_down"
       signature: 2969272597
-      input_string: "LDK_KEYCODE_ESCAPE"
+      input_0: "LDK_KEYCODE_ESCAPE"
     - id: 57
       kind: "Branch"
-      x: 6092.26074
-      y: 711.843628
+      x: 7324.93848
+      y: 2245.52710
+      function_id: 1127
       editor_group: 205
     - id: 58
       kind: "Function"
-      x: 6091.87207
-      y: 845.635010
+      x: 7324.54980
+      y: 2379.31909
+      function_id: 1127
       editor_group: 205
       function: "ldk_input_mouse_capture_set"
       signature: 1229321907
       input_0: false
     - id: 59
       kind: "Function"
-      x: 6540.21387
-      y: 851.390625
+      x: 7772.89258
+      y: 2385.07471
+      function_id: 1127
       editor_group: 205
       function: "ldk_script_mouse_down"
       signature: 203883110
-      input_string: "LDK_MOUSE_BUTTON_LEFT"
+      input_0: "LDK_MOUSE_BUTTON_LEFT"
     - id: 60
       kind: "Branch"
-      x: 6541.05176
-      y: 990.655457
+      x: 7773.73047
+      y: 2524.33911
+      function_id: 1127
       editor_group: 205
     - id: 61
       kind: "Function"
-      x: 6541.17334
-      y: 1127.12463
+      x: 7773.85156
+      y: 2660.80859
+      function_id: 1127
       editor_group: 205
       function: "ldk_input_mouse_capture_set"
       signature: 1229321907
       input_0: true
     - id: 1083
       kind: "GetVariable"
-      x: 2253.16284
-      y: 2064.09302
+      x: 742.845520
+      y: 2710.72925
+      function_id: 1108
       variable: 1082
       variable_type: 10
     - id: 1087
       kind: "GetVariable"
-      x: 3495.88818
-      y: 3178.36353
+      x: 6241.04541
+      y: 2318.62305
+      function_id: 1116
       variable: 1086
       variable_type: 10
+    - id: 1093
+      kind: "FunctionEntry"
+      x: 1791.01294
+      y: -2070.89062
+      function_id: 1092
+    - id: 1094
+      kind: "Sequence"
+      x: 1787.00000
+      y: -1926.00000
+      function_id: 1092
+      sequence_count: 2
+    - id: 1095
+      kind: "Return"
+      x: 2744.10791
+      y: -1630.22363
+      function_id: 1092
+    - id: 1099
+      kind: "LocalCall"
+      x: -199.059647
+      y: 132.135803
+      callee: 1092
+    - id: 1101
+      kind: "FunctionEntry"
+      x: 3663.50098
+      y: -1445.50195
+      function_id: 1100
+    - id: 1102
+      kind: "Sequence"
+      x: 3669.00000
+      y: -1339.00000
+      function_id: 1100
+      sequence_count: 2
+    - id: 1103
+      kind: "Return"
+      x: 3920.90088
+      y: -1162.17212
+      function_id: 1100
+    - id: 1107
+      kind: "LocalCall"
+      x: 232.940369
+      y: 495.735779
+      callee: 1100
+    - id: 1109
+      kind: "FunctionEntry"
+      x: 1570.18958
+      y: 1811.15723
+      function_id: 1108
+    - id: 1110
+      kind: "Sequence"
+      x: 1572.00000
+      y: 1982.92554
+      function_id: 1108
+      sequence_count: 2
+    - id: 1111
+      kind: "Return"
+      x: 1915.53625
+      y: 2156.50513
+      function_id: 1108
+    - id: 1115
+      kind: "LocalCall"
+      x: 620.142517
+      y: 477.323090
+      callee: 1108
+    - id: 1117
+      kind: "FunctionEntry"
+      x: 6709.14062
+      y: 1161.46838
+      function_id: 1116
+    - id: 1118
+      kind: "Sequence"
+      x: 6709.14062
+      y: 1293.46838
+      function_id: 1116
+      sequence_count: 2
+    - id: 1119
+      kind: "Return"
+      x: 9463.14062
+      y: 2394.36816
+      function_id: 1116
+    - id: 1123
+      kind: "LocalCall"
+      x: 973.808777
+      y: 456.834991
+      callee: 1116
+    - id: 1128
+      kind: "FunctionEntry"
+      x: 7315.38574
+      y: 1625.08118
+      function_id: 1127
+    - id: 1129
+      kind: "Sequence"
+      x: 7319.00000
+      y: 1756.00000
+      function_id: 1127
+      sequence_count: 2
+    - id: 1130
+      kind: "Return"
+      x: 7569.54980
+      y: 1937.48267
+      function_id: 1127
+    - id: 1134
+      kind: "LocalCall"
+      x: 1345.41357
+      y: 495.735748
+      callee: 1127
   links:
-    - id: 1000
-      from_node: 1
-      from_pin: 2
-      to_node: 2
-      to_pin: 1
     - id: 1001
       from_node: 2
       from_pin: 128
@@ -547,11 +722,6 @@ script:
       from_node: 13
       from_pin: 2
       to_node: 14
-      to_pin: 1
-    - id: 1012
-      from_node: 14
-      from_pin: 128
-      to_node: 15
       to_pin: 1
     - id: 1013
       from_node: 15
@@ -623,11 +793,6 @@ script:
       from_pin: 544
       to_node: 27
       to_pin: 16
-    - id: 1027
-      from_node: 14
-      from_pin: 129
-      to_node: 28
-      to_pin: 1
     - id: 1028
       from_node: 26
       from_pin: 5
@@ -648,11 +813,6 @@ script:
       from_pin: 517
       to_node: 30
       to_pin: 18
-    - id: 1035
-      from_node: 14
-      from_pin: 130
-      to_node: 32
-      to_pin: 1
     - id: 1036
       from_node: 32
       from_pin: 544
@@ -708,11 +868,6 @@ script:
       from_pin: 5
       to_node: 44
       to_pin: 3
-    - id: 1051
-      from_node: 13
-      from_pin: 96
-      to_node: 44
-      to_pin: 4
     - id: 1052
       from_node: 36
       from_pin: 32
@@ -748,11 +903,6 @@ script:
       from_pin: 5
       to_node: 52
       to_pin: 3
-    - id: 1065
-      from_node: 13
-      from_pin: 96
-      to_node: 52
-      to_pin: 4
     - id: 1066
       from_node: 52
       from_pin: 5
@@ -783,11 +933,6 @@ script:
       from_pin: 32
       to_node: 55
       to_pin: 17
-    - id: 1073
-      from_node: 14
-      from_pin: 131
-      to_node: 56
-      to_pin: 1
     - id: 1074
       from_node: 56
       from_pin: 2
@@ -853,3 +998,118 @@ script:
       from_pin: 5
       to_node: 55
       to_pin: 16
+    - id: 1096
+      from_node: 1093
+      from_pin: 2
+      to_node: 1094
+      to_pin: 1
+    - id: 1097
+      from_node: 1094
+      from_pin: 128
+      to_node: 2
+      to_pin: 1
+    - id: 1098
+      from_node: 1094
+      from_pin: 129
+      to_node: 1095
+      to_pin: 1
+    - id: 1104
+      from_node: 1101
+      from_pin: 2
+      to_node: 1102
+      to_pin: 1
+    - id: 1105
+      from_node: 1102
+      from_pin: 128
+      to_node: 15
+      to_pin: 1
+    - id: 1106
+      from_node: 1102
+      from_pin: 129
+      to_node: 1103
+      to_pin: 1
+    - id: 1112
+      from_node: 1109
+      from_pin: 2
+      to_node: 1110
+      to_pin: 1
+    - id: 1113
+      from_node: 1110
+      from_pin: 128
+      to_node: 28
+      to_pin: 1
+    - id: 1114
+      from_node: 1110
+      from_pin: 129
+      to_node: 1111
+      to_pin: 1
+    - id: 1120
+      from_node: 1117
+      from_pin: 2
+      to_node: 1118
+      to_pin: 1
+    - id: 1121
+      from_node: 1118
+      from_pin: 128
+      to_node: 32
+      to_pin: 1
+    - id: 1122
+      from_node: 1118
+      from_pin: 129
+      to_node: 1119
+      to_pin: 1
+    - id: 1124
+      from_node: 1117
+      from_pin: 32
+      to_node: 44
+      to_pin: 4
+    - id: 1125
+      from_node: 1117
+      from_pin: 32
+      to_node: 52
+      to_pin: 4
+    - id: 1126
+      from_node: 13
+      from_pin: 96
+      to_node: 1123
+      to_pin: 16
+    - id: 1131
+      from_node: 1128
+      from_pin: 2
+      to_node: 1129
+      to_pin: 1
+    - id: 1132
+      from_node: 1129
+      from_pin: 128
+      to_node: 56
+      to_pin: 1
+    - id: 1133
+      from_node: 1129
+      from_pin: 129
+      to_node: 1130
+      to_pin: 1
+    - id: 1135
+      from_node: 1
+      from_pin: 2
+      to_node: 1099
+      to_pin: 1
+    - id: 1136
+      from_node: 14
+      from_pin: 128
+      to_node: 1107
+      to_pin: 1
+    - id: 1137
+      from_node: 14
+      from_pin: 129
+      to_node: 1115
+      to_pin: 1
+    - id: 1138
+      from_node: 14
+      from_pin: 130
+      to_node: 1123
+      to_pin: 1
+    - id: 1139
+      from_node: 14
+      from_pin: 131
+      to_node: 1134
+      to_pin: 1

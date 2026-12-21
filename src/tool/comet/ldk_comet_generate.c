@@ -1,100 +1,86 @@
 #include "ldk_comet_internal.h"
 
-bool ldk_meta_generate_header_with_external_systems(
-    const char **input_files, u32 input_file_count, const char *output_header_path,
-    const char **external_files, u32 external_file_count)
+void ldk_meta_catalog_clear(LDKMetaState *state)
 {
-  LDKMetaState state;
-  LDKMetaState external = {0};
-  u32 i = 0;
-  bool ok = true;
+  free(state->structures);
+  free(state->components);
+  free(state->fields);
+  free(state->groups);
+  free(state->systems);
+  free(state->enums);
+  free(state->editor_callbacks);
+  free(state->functions);
+  free(state->arrays);
+  memset(state, 0, sizeof(*state));
+}
 
-  memset(&state, 0, sizeof(state));
-
-  if (!input_files || input_file_count == 0u || !output_header_path)
+bool ldk_meta_catalog_read(LDKMetaState *state, const char **files, u32 count,
+    const LDKMetaState *external)
+{
+  if (!state || (count && !files) || state == external)
+    return false;
+  state->external = external;
+  /* Discover types before binding prototypes, regardless of file order. */
+  for (u32 pass = 0; pass < 2; ++pass)
   {
+    for (u32 i = 0; i < count; ++i)
+    {
+      bool ok = pass ? ldk_meta_parse_file(state, files[i]) :
+                       ldk_meta_parse_types(state, files[i]);
+      state->source_text = NULL;
+      if (!ok)
+      {
+        ldk_meta_print_error(state, files[i]);
+        return false;
+      }
+    }
+  }
+  if (!ldk_meta_validate_functions(state, external))
+  {
+    ldk_meta_print_error(state, NULL);
     return false;
   }
+  return true;
+}
 
-  /* Discover enum types before fields, independent of input order. */
-  for (i = 0; i < input_file_count; ++i)
+bool ldk_meta_catalog_validate(LDKMetaState *state, const char **files, u32 count)
+{
+  bool ok = true;
+  if (!state || (count && !files)) return false;
+  if (ok && !ldk_meta_resolve_array_structs(state, files, count))
   {
-    if (!ldk_meta_parse_enums(&state, input_files[i]))
-    {
-      ldk_meta_print_error(&state, input_files[i]);
-      ok = false;
-      break;
-    }
-  }
-
-  for (i = 0; ok && i < input_file_count; i++)
-  {
-    if (!ldk_meta_parse_file(&state, input_files[i]))
-    {
-      ldk_meta_print_error(&state, input_files[i]);
-      ok = false;
-      break;
-    }
-  }
-
-  if (ok && !ldk_meta_resolve_array_structs(&state, input_files, input_file_count))
-  {
-    ldk_meta_print_error(&state, NULL);
+    ldk_meta_print_error(state, NULL);
     ok = false;
   }
 
-  if (ok && !ldk_meta_check_collisions(&state))
+  if (ok && !ldk_meta_check_collisions(state))
   {
-    ldk_meta_print_error(&state, NULL);
+    ldk_meta_print_error(state, NULL);
     ok = false;
   }
 
-  /* Parse native declarations in a separate catalog: they must not be
-   * emitted again in the game-generated metadata. */
-  for (u32 j = 0; ok && j < external_file_count; ++j)
+  if (ok && !ldk_meta_resolve_component_systems(state, state->external))
   {
-    if (!ldk_meta_parse_enums(&external, external_files[j]))
-    {
-      ldk_meta_print_error(&external, external_files[j]);
-      ok = false;
-    }
-  }
-  for (u32 j = 0; ok && j < external_file_count; ++j)
-  {
-    if (!ldk_meta_parse_file(&external, external_files[j]))
-    {
-      ldk_meta_print_error(&external, external_files[j]);
-      ok = false;
-    }
-  }
-  if (ok && !ldk_meta_resolve_component_systems(&state, &external))
-  {
-    ldk_meta_print_error(&state, NULL);
+    ldk_meta_print_error(state, NULL);
     ok = false;
   }
 
-  if (ok && !ldk_meta_validate_functions(&state, &external))
+  if (ok && !ldk_meta_validate_editor_callbacks(state))
   {
-    ldk_meta_print_error(&state, NULL);
-    ok = false;
-  }
-
-  if (ok && !ldk_meta_validate_editor_callbacks(&state))
-  {
-    ldk_meta_print_error(&state, NULL);
+    ldk_meta_print_error(state, NULL);
     ok = false;
   }
 
   if (ok)
   {
-    for (u32 j = 0; j < state.field_count; ++j)
+    for (u32 j = 0; j < state->field_count; ++j)
     {
-      const LDKMetaField *field = &state.fields[j];
+      const LDKMetaField *field = &state->fields[j];
       if (!field->element_type[0] || !field->array_limit[0]) continue;
       bool found = false;
-      for (u32 k = 0; k < state.field_count; ++k)
+      for (u32 k = 0; k < state->field_count; ++k)
       {
-        const LDKMetaField *candidate = &state.fields[k];
+        const LDKMetaField *candidate = &state->fields[k];
         if (strcmp(candidate->component_name, field->component_name) == 0 &&
             strcmp(candidate->field_name, field->array_limit) == 0 &&
             strcmp(candidate->field_kind, "LDK_FIELD_U32") == 0)
@@ -105,22 +91,45 @@ bool ldk_meta_generate_header_with_external_systems(
       }
       if (!found)
       {
-        snprintf(state.error, sizeof(state.error),
+        snprintf(state->error, sizeof(state->error),
             "%s.%s: limit_field must reference a reflected u32 field (%s)",
             field->component_name, field->field_name, field->array_limit);
-        ldk_meta_error_location(&state, field->source_path, field->source_line);
+        ldk_meta_error_location(state, field->source_path, field->source_line);
         ok = false;
         break;
       }
     }
-    if (!ok) ldk_meta_print_error(&state, NULL);
+    if (!ok) ldk_meta_print_error(state, NULL);
   }
 
-  if (ok && !ldk_meta_validate_atlas_region_fields(&state))
+  if (ok && !ldk_meta_validate_atlas_region_fields(state))
   {
-    ldk_meta_print_error(&state, NULL);
+    ldk_meta_print_error(state, NULL);
     ok = false;
   }
+
+  return ok;
+}
+
+bool ldk_meta_generate_header_with_external_systems(
+    const char **input_files, u32 input_file_count, const char *output_header_path,
+    const char **external_files, u32 external_file_count)
+{
+  LDKMetaState state;
+  LDKMetaState external = {0};
+  bool ok = true;
+
+  memset(&state, 0, sizeof(state));
+
+  if (!input_files || input_file_count == 0u || !output_header_path)
+  {
+    return false;
+  }
+
+  ok = ldk_meta_catalog_read(&external, external_files, external_file_count, NULL)
+      && ldk_meta_catalog_read(&state, input_files, input_file_count, &external);
+
+  if (ok) ok = ldk_meta_catalog_validate(&state, input_files, input_file_count);
 
   // print components found
   for (u32 i = 0; i < state.component_count; i++)
@@ -145,22 +154,8 @@ bool ldk_meta_generate_header_with_external_systems(
     ok = false;
   }
 
-  free(state.structures);
-  free(state.components);
-  free(state.fields);
-  free(state.groups);
-  free(state.systems);
-  free(state.enums);
-  free(state.editor_callbacks);
-  free(state.functions);
-  free(external.structures);
-  free(external.components);
-  free(external.fields);
-  free(external.groups);
-  free(external.systems);
-  free(external.enums);
-  free(external.editor_callbacks);
-  free(external.functions);
+  ldk_meta_catalog_clear(&state);
+  ldk_meta_catalog_clear(&external);
 
   return ok;
 }

@@ -43,7 +43,7 @@ extern "C"
     const LDKUIGraphPin *pins;
     u32 pin_count;
     bool body_before_pins; /* Optional configuration area above the pins. */
-    rgba32 highlight; /* Optional header accent. Zero means no highlight. */
+    rgba32 highlight; /* Optional header background. Zero uses the theme. */
     bool selected; /* Transient membership in the box selection. */
     bool vertical_execution; /* Execution inputs at top, outputs at bottom. */
     u32 group_id; /* Optional presentation-only membership. */
@@ -119,6 +119,7 @@ extern "C"
     LDKUIGraphGroup *groups; /* Borrowed for the duration of a draw. */
     u32 group_count;
     u32 selected_group;
+    bool inspect_disabled; /* Allow context-node inspection when read-only. */
   } LDKUIGraphState;
 
   typedef struct LDKUIGraphResult
@@ -131,6 +132,8 @@ extern "C"
     bool execution_conflict; /* Occupied execution output; no link requested. */
     LDKUIGraphPinRef context_pin; /* Right-clicked row, including a group. */
     bool context_output;
+    u32 context_group; /* Right-clicked group background or header. */
+    u32 context_node; /* Right-clicked node body or header. */
   } LDKUIGraphResult;
 
   /** Draw existing explicit-rectangle UI widgets inside the node body.

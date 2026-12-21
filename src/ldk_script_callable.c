@@ -1,9 +1,10 @@
 /* Property callables use the same pin and execution model as native functions,
  * but are bound to existing Comet fields, not generated C entry points. */
-#include <ldk_script.h>
+#include "ldk_script_internal.h"
 #include <component/ldk_transform.h>
 #include <ldk.h>
 #include "ldk_engine_internal.h"
+#include "ldk_script_runtime.h"
 #include <string.h>
 #include <ldk_property.h>
 #include <ldk_scene.h>
@@ -14,60 +15,18 @@
 #include <stdlib.h>
 #include <limits.h>
 
-typedef struct LDKScriptPropertyCallable
-{
-  LDKFunctionMeta meta;
-  char name[LDK_FUNCTION_NAME_CAPACITY];
-  char category[64];
-  const LDKComponentFieldMeta *field;
-  const char *owner;
-  u32 component_type;
-  u64 system_id;
-  LDKFieldType asset_type;
-  bool setter;
-  bool conversion;
-} LDKScriptPropertyCallable;
-
-static LDKScriptPropertyCallable *s_property_catalog;
-static u32 s_property_catalog_count;
-static u32 s_property_catalog_capacity;
+static LDKScriptPropertyCatalog s_properties;
 static bool s_property_catalog_ready;
 
 void ldki_script_property_catalog_clear(void)
 {
-  free(s_property_catalog);
-  s_property_catalog = NULL;
-  s_property_catalog_count = 0;
-  s_property_catalog_capacity = 0;
+  ldki_script_property_clear(&s_properties);
   s_property_catalog_ready = false;
 }
 
-static u32 s_property_signature(const char *name, LDKFieldType type, const char *enum_name)
+const LDKFunctionMeta *ldki_script_lookup(const char *name)
 {
-  u32 hash = 2166136261u;
-  for (const char *p = name; *p; ++p) hash = (hash ^ (u8)*p) * 16777619u;
-  hash = (hash ^ (u32)type) * 16777619u;
-  if (enum_name)
-    for (const char *p = enum_name; *p; ++p) hash = (hash ^ (u8)*p) * 16777619u;
-  return hash ? hash : 1u;
-}
-
-static bool s_property_catalog_append(const LDKScriptPropertyCallable *entry)
-{
-  for (u32 i = 0; i < s_property_catalog_count; ++i)
-    if (!strcmp(s_property_catalog[i].name, entry->name)) return true;
-  if (s_property_catalog_count == s_property_catalog_capacity)
-  {
-    if (s_property_catalog_capacity > UINT32_MAX / 2u) return false;
-    u32 capacity = s_property_catalog_capacity ? s_property_catalog_capacity * 2u : 64u;
-    if ((size_t)capacity > SIZE_MAX / sizeof(*s_property_catalog)) return false;
-    void *memory = realloc(s_property_catalog, (size_t)capacity * sizeof(*s_property_catalog));
-    if (!memory) return false;
-    s_property_catalog = memory;
-    s_property_catalog_capacity = capacity;
-  }
-  s_property_catalog[s_property_catalog_count++] = *entry;
-  return true;
+  return ldk_script_callable_find(name);
 }
 
 static bool s_property_catalog_fields(const char *name, const LDKComponentFieldMeta *fields,
@@ -79,36 +38,13 @@ static bool s_property_catalog_fields(const char *name, const LDKComponentFieldM
     const LDKComponentFieldMeta *field = &fields[i];
     if (!field->name || !ldk_property_field_accessible(field, false)) continue;
     bool writable = ldk_property_field_accessible(field, true);
-    /* Do not expose internal Transform flags or array capacity controls. */
-    if (component_type == LDK_COMPONENT_TYPE_TRANSFORM && !strcmp(field->name, "flags")) writable = false;
     for (u32 j = 0; j < count; ++j)
       if (fields[j].array_meta && fields[j].array_meta->limit_field &&
           !strcmp(fields[j].array_meta->limit_field, field->name)) writable = false;
-    LDKTypeRef type = field->type == LDK_FIELD_ENUM ? LDK_FIELD_STRING : field->type;
-    for (u32 set = 0; set <= (u32)writable; ++set)
-    {
-      LDKScriptPropertyCallable entry = {0};
-      int n = snprintf(entry.name, sizeof(entry.name), "%s %s.%s (%s)",
-          set ? "Set" : "Get", name, field->name, component_type ? "Component" : "System");
-      int c = snprintf(entry.category, sizeof(entry.category), "%s: %s",
-          component_type ? "Component" : "System", name);
-      if (n < 0 || (size_t)n >= sizeof(entry.name) || c < 0 || (size_t)c >= sizeof(entry.category)) continue;
-      entry.field = field;
-      entry.owner = name;
-      entry.component_type = component_type;
-      entry.system_id = system_id;
-      entry.setter = set != 0;
-      entry.meta.signature = s_property_signature(entry.name, field->type,
-          field->enum_meta ? field->enum_meta->name : NULL);
-      entry.meta.return_type = set ? LDK_FIELD_BOOL : type;
-      /* Reads observe mutable state, so they also have execution pins. */
-      if (component_type)
-        entry.meta.parameters[entry.meta.parameter_count++] = (LDKFunctionParameter){"Entity", LDK_FIELD_ENTITY};
-      if (set)
-        entry.meta.parameters[entry.meta.parameter_count++] = (LDKFunctionParameter){
-            field->type == LDK_FIELD_ENUM ? "Enum name" : "Value", type};
-      if (!s_property_catalog_append(&entry)) return false;
-    }
+    if (!ldki_script_property_add(&s_properties, name, component_type, system_id,
+            field->name, field->type, field->enum_meta ? field->enum_meta->name : NULL,
+            writable, field))
+      return false;
   }
   return true;
 }
@@ -149,32 +85,7 @@ static bool s_property_catalog_build(void)
       if (!s_property_catalog_fields(meta->name, meta->fields, meta->field_count, 0, meta->id)) goto fail;
     }
   }
-  static const struct { LDKFieldType type; const char *name; } assets[] = {
-      {LDK_FIELD_ASSET_PREFAB, "Prefab"}, {LDK_FIELD_ASSET_FONT, "Font"},
-      {LDK_FIELD_ASSET_IMAGE, "Image"}, {LDK_FIELD_ASSET_TEXTURE_ATLAS, "TextureAtlas"},
-      {LDK_FIELD_ASSET_AUDIO, "Audio"}, {LDK_FIELD_ASSET_KEYFRAME_ANIMATION, "KeyframeAnimation"},
-      {LDK_FIELD_ASSET_MESH, "Mesh"}, {LDK_FIELD_ASSET_MATERIAL, "Material"},
-      {LDK_FIELD_ASSET_SKYBOX, "Skybox"}};
-  for (u32 i = 0; i < sizeof(assets) / sizeof(assets[0]); ++i)
-  {
-    LDKScriptPropertyCallable entry = {0};
-    snprintf(entry.name, sizeof(entry.name), "%s to String (Asset Path)", assets[i].name);
-    snprintf(entry.category, sizeof(entry.category), "Conversions");
-    entry.conversion = true;
-    entry.asset_type = assets[i].type;
-    entry.meta.signature = s_property_signature(entry.name, entry.asset_type, NULL);
-    entry.meta.return_type = LDK_FIELD_BOOL;
-    entry.meta.parameter_count = 1;
-    entry.meta.parameters[0] = (LDKFunctionParameter){"Asset", entry.asset_type};
-    entry.meta.output_count = 1;
-    entry.meta.outputs[0] = (LDKFunctionParameter){"Path", LDK_FIELD_STRING};
-    if (!s_property_catalog_append(&entry)) goto fail;
-  }
-  for (u32 i = 0; i < s_property_catalog_count; ++i)
-  {
-    s_property_catalog[i].meta.name = s_property_catalog[i].name;
-    s_property_catalog[i].meta.category = s_property_catalog[i].category;
-  }
+  if (!ldki_script_property_finish(&s_properties)) goto fail;
   s_property_catalog_ready = true;
   return true;
 fail:
@@ -184,31 +95,31 @@ fail:
 
 u32 ldk_script_callable_count(void)
 {
-  return ldk_function_metadata_count() + (s_property_catalog_build() ? s_property_catalog_count : 0);
+  return ldk_function_metadata_count() + (s_property_catalog_build() ? s_properties.count : 0);
 }
 
 const LDKFunctionMeta *ldk_script_callable_get(u32 index)
 {
   u32 count = ldk_function_metadata_count();
   if (index < count) return ldk_function_metadata_get(index);
-  return s_property_catalog_build() && index - count < s_property_catalog_count ?
-      &s_property_catalog[index - count].meta : NULL;
+  return s_property_catalog_build() && index - count < s_properties.count ?
+      &s_properties.items[index - count].meta : NULL;
 }
 
 const LDKFunctionMeta *ldk_script_callable_find(const char *name)
 {
   const LDKFunctionMeta *native = ldk_function_metadata_find(name);
   if (native || !name || !s_property_catalog_build()) return native;
-  for (u32 i = 0; i < s_property_catalog_count; ++i)
-    if (!strcmp(s_property_catalog[i].name, name)) return &s_property_catalog[i].meta;
+  for (u32 i = 0; i < s_properties.count; ++i)
+    if (!strcmp(s_properties.items[i].name, name)) return &s_properties.items[i].meta;
   return NULL;
 }
 
 static const LDKScriptPropertyCallable *s_callable_entry(const LDKFunctionMeta *meta)
 {
   if (!meta || meta->invoke || !s_property_catalog_build()) return NULL;
-  for (u32 i = 0; i < s_property_catalog_count; ++i)
-    if (&s_property_catalog[i].meta == meta) return &s_property_catalog[i];
+  for (u32 i = 0; i < s_properties.count; ++i)
+    if (&s_properties.items[i].meta == meta) return &s_properties.items[i];
   return NULL;
 }
 
@@ -306,9 +217,7 @@ static bool s_property_to_result(const LDKComponentFieldMeta *field,
       const LDKEnumOption *option = &field->enum_meta->options[i];
       if (option->value == in->integer)
       {
-        size_t n = strlen(option->name);
-        if (n >= sizeof(out->string)) return false;
-        memcpy(out->string, option->name, n + 1u);
+        out->string = option->name;
         return true;
       }
     }
@@ -325,8 +234,10 @@ static bool s_property_to_result(const LDKComponentFieldMeta *field,
   case LDK_FIELD_MAT4: out->mat4 = in->matrix; break;
   case LDK_FIELD_ENTITY: out->entity = in->handle; break;
   case LDK_FIELD_STRING:
-    if (in->string.length >= sizeof(out->string)) return false;
-    memcpy(out->string, in->string.buf, in->string.length + 1u); break;
+    if (in->string.length >= sizeof(in->string.buf) || in->string.buf[in->string.length])
+      return false;
+    out->string = ldki_script_string_copy(in->string.buf);
+    return out->string != NULL;
   case LDK_FIELD_ASSET_PREFAB: out->prefab.h = in->handle; break;
   case LDK_FIELD_ASSET_FONT: out->font.h = in->handle; break;
   case LDK_FIELD_ASSET_IMAGE: out->image.h = in->handle; break;
@@ -349,12 +260,12 @@ bool ldki_script_callable_invoke(const LDKFunctionMeta *meta, const LDKFunctionV
     return ldk_function_invoke_outputs(meta, args, meta->parameter_count, out, LDK_FUNCTION_OUTPUT_CAPACITY);
   if (!s_property_catalog_build()) return false;
   const LDKScriptPropertyCallable *entry = NULL;
-  for (u32 i = 0; i < s_property_catalog_count; ++i)
-    if (&s_property_catalog[i].meta == meta) { entry = &s_property_catalog[i]; break; }
+  for (u32 i = 0; i < s_properties.count; ++i)
+    if (&s_properties.items[i].meta == meta) { entry = &s_properties.items[i]; break; }
   if (!entry || (meta->parameter_count && !args)) return false;
   for (u32 i = 0; i < meta->parameter_count; ++i)
     if (args[i].type != meta->parameters[i].type ||
-        (args[i].type == LDK_FIELD_STRING && !memchr(args[i].string, 0, sizeof(args[i].string)))) return false;
+        (args[i].type == LDK_FIELD_STRING && !args[i].string)) return false;
   if (entry->conversion)
   {
     LDKHandle handle;
@@ -363,12 +274,13 @@ bool ldki_script_callable_invoke(const LDKFunctionMeta *meta, const LDKFunctionV
     const LDKAssetInfo *info = assets && !x_handle_is_null(handle) ?
         ldk_asset_get_info_const(assets, (LDKAssetHandle){handle}) : NULL;
     out[0] = (LDKFunctionValue){.type = LDK_FIELD_BOOL};
-    out[1] = (LDKFunctionValue){.type = LDK_FIELD_STRING};
+    out[1] = (LDKFunctionValue){.type = LDK_FIELD_STRING, .string = ""};
     if (info && info->type == ldk_property_asset_type(entry->asset_type) &&
-        info->asset_path.length && info->asset_path.length < sizeof(out[1].string) &&
+        info->asset_path.length && info->asset_path.length < sizeof(info->asset_path.buf) &&
         info->asset_path.buf[info->asset_path.length] == 0)
     {
-      memcpy(out[1].string, info->asset_path.buf, info->asset_path.length + 1u);
+      out[1].string = ldki_script_string_copy(info->asset_path.buf);
+      if (!out[1].string) return false;
       out[0].boolean = true;
     }
     return true;
@@ -479,9 +391,9 @@ const LDKEnumMeta *ldk_script_callable_input_enum(const LDKFunctionMeta *meta, u
     }
   }
   if (meta->invoke || !s_property_catalog_build()) return NULL;
-  for (u32 i = 0; i < s_property_catalog_count; ++i)
+  for (u32 i = 0; i < s_properties.count; ++i)
   {
-    const LDKScriptPropertyCallable *entry = &s_property_catalog[i];
+    const LDKScriptPropertyCallable *entry = &s_properties.items[i];
     if (&entry->meta == meta && entry->setter && entry->field &&
         entry->field->type == LDK_FIELD_ENUM && parameter == (entry->component_type ? 1u : 0u))
       return entry->field->enum_meta;

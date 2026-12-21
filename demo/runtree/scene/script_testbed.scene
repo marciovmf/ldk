@@ -4,6 +4,7 @@ scene:
     ambient_sky_color: 3302817791
     ambient_ground_color: 2020360447
     ambient_intensity: 0.800000012
+    environment_intensity: 1.00000000
     fog_enabled: false
     fog_color: 2965690623
     fog_density: 0.00999999978
@@ -13,10 +14,21 @@ scene:
       - path: "guid:89848c49fd5c4302a9c90299b67fd9dc"
       - path: "guid:97baf30821824a45b74c2ec557fa0507"
       - path: "guid:e3a2e52f92ec4fa6b38d87db482adabd"
+        variables:
+          - id: 1013
+            type: 10
+            entity: 1
+          - id: 1014
+            type: 10
+            entity: 2
+          - id: 1015
+            type: 10
+            entity: 0
   entities:
     - entity: 0
       parent: -1
       flags: 0
+      layer: 0
       name: "Testbed Camera"
       name_hash: "0xaa45591975460ec3"
       components:
@@ -34,12 +46,14 @@ scene:
             near_plane: 0.100000001
             far_plane: 100.000000
             enabled: true
+            layer_mask: 65535
             background_mode: 1
             background_color: 269686271
             skybox_asset: -1
     - entity: 1
       parent: -1
       flags: 0
+      layer: 0
       name: "Testbed Mesh"
       name_hash: "0x65682da07fd40109"
       components:
@@ -62,6 +76,7 @@ scene:
     - entity: 2
       parent: -1
       flags: 0
+      layer: 0
       name: "Testbed Controller"
       name_hash: "0xb31642d88299d224"
       components:
@@ -84,6 +99,7 @@ scene:
     - entity: 3
       parent: -1
       flags: 0
+      layer: 0
       name: "Testbed Light"
       name_hash: "0x8449eb67689149a8"
       components:
@@ -101,6 +117,7 @@ scene:
     - entity: 4
       parent: -1
       flags: 0
+      layer: 0
       name: "Testbed Animation"
       name_hash: "0x028c9b88bb25fc32"
       components:

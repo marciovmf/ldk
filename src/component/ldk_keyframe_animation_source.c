@@ -22,12 +22,7 @@ static void s_keyframe_source_event(LDKEntity root, const LDKKeyframeEvent *even
   if (event->type == LDK_KEYFRAME_EVENT_INTEGER)
     (void)ldk_animation_event_integer(root, event->time, event->number);
   else if (event->type == LDK_KEYFRAME_EVENT_STRING && event->text)
-  {
-    if (strlen(event->text) < LDK_FUNCTION_STRING_CAPACITY)
-      (void)ldk_animation_event_string(root, event->time, event->text);
-    else
-      ldk_log_warning("[Animation] String marker exceeds the typed event payload capacity.\n");
-  }
+    (void)ldk_animation_event_string(root, event->time, event->text);
   if (s_keyframe_source_event_handler)
     s_keyframe_source_event_handler(root, event, s_keyframe_source_event_user);
 }

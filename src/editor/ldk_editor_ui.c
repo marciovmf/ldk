@@ -14,6 +14,11 @@
 #include <string.h>
 #include <module/ldk_rhi.h>
 
+#define S_EDITOR_REFERENCE_CLEAR_WIDTH 28.0f
+
+static bool s_editor_ui_asset_clear_button(LDKEditorContext *editor,
+    bool readonly, bool has_value);
+
 bool ldki_editor_entity_reference_field(LDKEditorContext *editor, LDKEntity *entity,
     bool readonly, bool allow_clear)
 {
@@ -22,10 +27,42 @@ bool ldki_editor_entity_reference_field(LDKEditorContext *editor, LDKEntity *ent
   const char *name = alive ? ldk_ecs_entity_name_get(*entity) : NULL;
   const char *label = alive ? (name && *name ? name : "Unnamed entity") :
       x_handle_is_null(*entity) ? "Drop entity here" : "Invalid entity";
+  LDKUIRect clip = ui->clip_rect;
+  if (allow_clear)
+  {
+    ldk_ui_begin_horizontal(ui);
+    /* Reserve the X even for long names without making the row's current
+     * allocated width its minimum width on the next layout pass. */
+    LDKUILayout *layout = ui->current_layout;
+    layout->has_requested_size_override = true;
+    layout->requested_size_override = ldk_sizef(
+        LDK_UI_DEFAULT_CONTROL_WIDTH + S_EDITOR_REFERENCE_CLEAR_WIDTH +
+            layout->spacing,
+        LDK_UI_DEFAULT_CONTROL_HEIGHT);
+    LDKUIRect field = layout->content_rect;
+    field.w = fmaxf(0.0f, field.w - S_EDITOR_REFERENCE_CLEAR_WIDTH -
+        layout->spacing);
+    ldk_ui_set_next_width(ui, ldk_ui_px(field.w));
+    ui->clip_rect = ldk_rectf_intersect(&clip, &field);
+  }
   bool clicked = ldk_ui_button(ui, label);
-  LDKUIRect rect = ldk_ui_last_bounding_rect(ui);
+  LDKUIRect rect = ldk_rectf_intersect(
+      &ui->last_bounding_rect, &ui->clip_rect);
+  ui->clip_rect = clip;
   LDKUIId popup = ui->last_id ^ 0x454e5459u;
   if (!popup) popup = 1u;
+  if (allow_clear)
+  {
+    bool clear = s_editor_ui_asset_clear_button(
+        editor, readonly, !x_handle_is_null(*entity));
+    ldk_ui_end_horizontal(ui);
+    if (clear)
+    {
+      ldk_ui_close_popup(ui, popup);
+      *entity = x_handle_null();
+      return true;
+    }
+  }
   LDKMouseState *mouse = (LDKMouseState *)ui->mouse;
   LDKPoint point = mouse ? ldk_os_mouse_cursor(mouse) : (LDKPoint){0};
   bool hovered = mouse && ui->current_window && ui->hovered_window_id == ui->current_window->id &&
@@ -677,22 +714,27 @@ static const char *s_editor_asset_info_path(const LDKAssetInfo *info,
       ? "(missing asset)" : info->asset_path.buf;
 }
 
-static bool s_editor_ui_asset_clear_button(LDKEditorContext *editor,
-    bool readonly, bool has_value)
+LDKUIIcon ldki_editor_reference_clear_icon(LDKEditorContext *editor)
 {
-  LDKUIContext *ui = &editor->ui;
   LDKUIIcon icon = {0};
   icon.texture =
       ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_CANCEL_BUTTON];
   icon.size = ldk_sizef(16.0f, 16.0f);
   icon.color_role = LDK_UI_ICON_COLOR_DEFAULT;
+  return icon;
+}
 
-  ldk_ui_set_next_width(ui, ldk_ui_px(28.0f));
+static bool s_editor_ui_asset_clear_button(LDKEditorContext *editor,
+    bool readonly, bool has_value)
+{
+  LDKUIContext *ui = &editor->ui;
+  LDKUIIcon icon = ldki_editor_reference_clear_icon(editor);
+  ldk_ui_set_next_width(ui, ldk_ui_px(S_EDITOR_REFERENCE_CLEAR_WIDTH));
   ldk_ui_begin_disabled(ui, readonly || !has_value);
   bool clear = ldk_ui_icon_button(ui, icon, NULL);
   ldk_ui_end_disabled(ui);
-  return clear;
+  return clear && !readonly && has_value;
 }
 
 /* File Explorer drag payloads distinguish physical files from package

@@ -287,3 +287,74 @@ bool ldk_meta_push_group(LDKMetaState *state, const LDKMetaGroup *group)
   return true;
 }
 
+bool ldk_meta_token(const char **cursor, char token[128])
+{
+  const char *p = *cursor;
+  size_t n = 0;
+  for (;;)
+  {
+    while (isspace((unsigned char)*p))
+    {
+      ++p;
+    }
+    if (p[0] == '/' && p[1] == '/')
+    {
+      while (*p && *p != '\n')
+      {
+        ++p;
+      }
+      continue;
+    }
+    if (p[0] == '/' && p[1] == '*')
+    {
+      const char *end = strstr(p + 2, "*/");
+      if (!end)
+      {
+        return false;
+      }
+      p = end + 2;
+      continue;
+    }
+    break;
+  }
+  if (!*p)
+  {
+    return false;
+  }
+  if (*p == '\'' || *p == '"')
+  {
+    char quote = *p++;
+    while (*p && *p != quote)
+    {
+      if (*p == '\\' && p[1])
+      {
+        ++p;
+      }
+      ++p;
+    }
+    if (!*p)
+    {
+      return false;
+    }
+    ++p;
+    token[n++] = quote;
+  }
+  else if (ldk_meta_is_ident_char(*p))
+  {
+    while (ldk_meta_is_ident_char(*p))
+    {
+      if (n + 1 >= 128)
+      {
+        return false;
+      }
+      token[n++] = *p++;
+    }
+  }
+  else
+  {
+    token[n++] = *p++;
+  }
+  token[n] = 0;
+  *cursor = p;
+  return true;
+}

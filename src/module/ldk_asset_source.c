@@ -29,31 +29,6 @@ static void s_asset_source_revision_increment(LDKAssetSource *source)
   source->revision = source->revision == UINT64_MAX ? 1 : source->revision + 1;
 }
 
-bool ldk_asset_reference_is_guid(const char *reference)
-{
-  if (!reference || strncmp(reference, "guid:", 5) != 0 ||
-      strlen(reference) != LDK_ASSET_REFERENCE_LENGTH)
-    return false;
-  for (u32 i = 5; i < LDK_ASSET_REFERENCE_LENGTH; ++i)
-    if (!isxdigit((unsigned char)reference[i])) return false;
-  return true;
-}
-
-bool ldk_asset_path_set(LDKAssetPath *out_path, const char *path)
-{
-  if (!out_path || (!ldk_package_path_is_valid(path) &&
-                      !ldk_asset_reference_is_guid(path)))
-  {
-    return false;
-  }
-
-  size_t length = strlen(path);
-  memcpy(out_path->buf, path, length + 1);
-  out_path->length = length;
-  return true;
-}
-
-
 static bool s_asset_source_absolute_path(const XFSPath *path, XFSPath *out)
 {
   if (!path || !path->length) return false;

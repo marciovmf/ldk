@@ -60,10 +60,10 @@ bool ldk_meta_parse_file(LDKMetaState* state, const char* path)
   }
 
   cursor = text;
-  while ((cursor = strstr(cursor, "//@function")) != NULL)
+  while ((cursor = strstr(cursor, "//@node")) != NULL)
   {
     const char *marker = cursor;
-    cursor += strlen("//@function");
+    cursor += strlen("//@node");
     if (*cursor && !isspace((unsigned char)*cursor)) continue;
     ldk_meta_error_location(state, path, ldk_meta_line_at(text, marker));
     if (!ldk_meta_parse_function_at(state, marker))

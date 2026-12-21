@@ -197,13 +197,13 @@ bool ldki_editor_state_enter_play(LDKEditorContext *editor)
   }
 
   /* The selected scene is now known (current scene or catalog entry).
-   * A dirty graph for that asset takes precedence over its saved version. */
-  ldk_script_play_override_clear();
+   * Require saved and compiled scripts for the selected scene. */
+  ldk_script_play_scene_path_set(NULL);
   if (!ldki_editor_schematics_prepare_play(editor) ||
       !ldk_script_play_scene_path_set(editor->project.play_current_scene ?
           editor->current_scene_path.buf : NULL) || !ldk_game_instance_start())
   {
-    ldk_script_play_override_clear();
+    ldk_script_play_scene_path_set(NULL);
     ldk_scene_systems_stop_missing(&ecs->system, NULL);
     s_editor_play_scene_restore(editor);
     return false;
@@ -245,6 +245,12 @@ bool ldki_editor_state_set_play(LDKEditorContext *editor)
   {
     ldki_editor_log_error(editor, "Failed to load the game module.");
     return false;
+  }
+
+  if (ldk_script_editor_build_required(editor->project.run_root_path.buf))
+  {
+    return ldki_editor_project_build_request_with_continuation(
+        editor, LDK_EDITOR_PROJECT_BUILD_CONTINUATION_PLAY);
   }
 
   return ldki_editor_state_enter_play(editor);

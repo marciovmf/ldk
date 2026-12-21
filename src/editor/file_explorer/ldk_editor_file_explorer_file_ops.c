@@ -196,6 +196,8 @@ static bool s_project_explorer_association_launch(LDKEditorContext *editor,
   process_desc.working_directory =
       working_directory.length != 0 ? working_directory.buf : ".";
   process_desc.new_console = false;
+  ldk_log_info("Opening file with associated program\n\"%s\" %s",
+      process_desc.executable, process_desc.arguments);
   result = ldk_os_process_launch(&process_desc);
 
   if (!result.started)

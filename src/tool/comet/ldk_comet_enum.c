@@ -1,79 +1,5 @@
 #include "ldk_comet_internal.h"
 
-/* Reflected enums use C identifiers as persistent names. Initializer
- * expressions are left to the C compiler, never evaluated by Comet. */
-static bool ldk_meta_enum_token(const char **cursor, char token[128])
-{
-  const char *p = *cursor;
-  size_t n = 0;
-  for (;;)
-  {
-    while (isspace((unsigned char)*p))
-    {
-      ++p;
-    }
-    if (p[0] == '/' && p[1] == '/')
-    {
-      while (*p && *p != '\n')
-      {
-        ++p;
-      }
-      continue;
-    }
-    if (p[0] == '/' && p[1] == '*')
-    {
-      const char *end = strstr(p + 2, "*/");
-      if (!end)
-      {
-        return false;
-      }
-      p = end + 2;
-      continue;
-    }
-    break;
-  }
-  if (!*p)
-  {
-    return false;
-  }
-  if (*p == '\'' || *p == '"')
-  {
-    char quote = *p++;
-    while (*p && *p != quote)
-    {
-      if (*p == '\\' && p[1])
-      {
-        ++p;
-      }
-      ++p;
-    }
-    if (!*p)
-    {
-      return false;
-    }
-    ++p;
-    token[n++] = quote;
-  }
-  else if (ldk_meta_is_ident_char(*p))
-  {
-    while (ldk_meta_is_ident_char(*p))
-    {
-      if (n + 1 >= 128)
-      {
-        return false;
-      }
-      token[n++] = *p++;
-    }
-  }
-  else
-  {
-    token[n++] = *p++;
-  }
-  token[n] = 0;
-  *cursor = p;
-  return true;
-}
-
 LDKMetaEnum *ldk_meta_enum_find(LDKMetaState *state, const char *type)
 {
   for (u32 i = 0; i < state->enum_count; ++i)
@@ -86,7 +12,7 @@ LDKMetaEnum *ldk_meta_enum_find(LDKMetaState *state, const char *type)
   return NULL;
 }
 
-bool ldk_meta_parse_enums(LDKMetaState *state, const char *path)
+bool ldk_meta_parse_types(LDKMetaState *state, const char *path)
 {
   char *text;
   size_t size;
@@ -98,6 +24,13 @@ bool ldk_meta_parse_enums(LDKMetaState *state, const char *path)
   }
   state->source_path = path;
   state->source_text = text;
+  if (!ldk_meta_parse_arrays(state, text))
+  {
+    free(text);
+    state->source_text = NULL;
+    return false;
+  }
+  /* Enum initializer expressions are evaluated by the C compiler. */
   const char *marker = text;
   bool ok = true;
   while ((marker = strstr(marker, "//@enum")) != NULL)
@@ -111,20 +44,20 @@ bool ldk_meta_parse_enums(LDKMetaState *state, const char *path)
     const char *p = strchr(marker, '\n');
     char token[128];
     LDKMetaEnum item = {0};
-    if (!p || !ldk_meta_enum_token(&p, token) || strcmp(token, "typedef") ||
-        !ldk_meta_enum_token(&p, token) || strcmp(token, "enum") ||
-        !ldk_meta_enum_token(&p, token))
+    if (!p || !ldk_meta_token(&p, token) || strcmp(token, "typedef") ||
+        !ldk_meta_token(&p, token) || strcmp(token, "enum") ||
+        !ldk_meta_token(&p, token))
     {
       goto invalid;
     }
     if (strcmp(token, "{") != 0)
     {
-      if (!ldk_meta_enum_token(&p, token) || strcmp(token, "{"))
+      if (!ldk_meta_token(&p, token) || strcmp(token, "{"))
       {
         goto invalid;
       }
     }
-    if (!ldk_meta_enum_token(&p, token))
+    if (!ldk_meta_token(&p, token))
     {
       goto invalid;
     }
@@ -136,7 +69,7 @@ bool ldk_meta_parse_enums(LDKMetaState *state, const char *path)
         goto invalid;
       }
       snprintf(item.items[item.count++], 128, "%s", token);
-      if (!ldk_meta_enum_token(&p, token))
+      if (!ldk_meta_token(&p, token))
       {
         goto invalid;
       }
@@ -146,7 +79,7 @@ bool ldk_meta_parse_enums(LDKMetaState *state, const char *path)
         bool expression = false;
         for (;;)
         {
-          if (!ldk_meta_enum_token(&p, token) || !strcmp(token, "#"))
+          if (!ldk_meta_token(&p, token) || !strcmp(token, "#"))
           {
             goto invalid;
           }
@@ -177,18 +110,18 @@ bool ldk_meta_parse_enums(LDKMetaState *state, const char *path)
       {
         break;
       }
-      if (strcmp(token, ",") || !ldk_meta_enum_token(&p, token))
+      if (strcmp(token, ",") || !ldk_meta_token(&p, token))
       {
         goto invalid;
       }
     }
-    if (!item.count || !ldk_meta_enum_token(&p, token) ||
+    if (!item.count || !ldk_meta_token(&p, token) ||
         !(isalpha((unsigned char)token[0]) || token[0] == '_'))
     {
       goto invalid;
     }
     snprintf(item.name, sizeof(item.name), "%s", token);
-    if (!ldk_meta_enum_token(&p, token) || strcmp(token, ";"))
+    if (!ldk_meta_token(&p, token) || strcmp(token, ";"))
     {
       goto invalid;
     }

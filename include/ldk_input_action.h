@@ -55,15 +55,15 @@ typedef struct
 LDK_API bool ldk_input_action_define(const char *name, LDKInputActionType type,
     bool delta);
 LDK_API bool ldk_input_action_bind(const char *name, LDKInputBinding binding);
-//@function category=Input string=action
+//@node category=Input
 LDK_API bool ldk_input_action_digital_get(const char *action);
-//@function category=Input string=action
+//@node category=Input
 LDK_API bool ldk_input_action_down(const char *action);
-//@function category=Input string=action
+//@node category=Input
 LDK_API bool ldk_input_action_up(const char *action);
-//@function category=Input string=action
+//@node category=Input
 LDK_API float ldk_input_action_axis_get(const char *action);
-//@function category=Input string=action
+//@node category=Input
 LDK_API Vec2 ldk_input_action_axis2d_get(const char *action);
 
 #ifdef __cplusplus

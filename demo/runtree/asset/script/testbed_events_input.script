@@ -1,5 +1,5 @@
 script:
-  version: 9
+  version: 12
   variables:
     - id: 1000
       type: 17
@@ -90,7 +90,7 @@ script:
       y: 137.000000
       variable: 1000
       variable_type: 17
-      input_string: "PASS: Scene.Start"
+      input_0: "PASS: Scene.Start"
     - id: 3
       kind: "OnEvent"
       x: 3240.00000
@@ -103,7 +103,7 @@ script:
       y: 162.000000
       input_1: 644.000000, 8.00000000, 306.000000, 696.000000
       input_2: true
-      input_string: "03  Events and input"
+      input_0: "03  Events and input"
     - id: 5
       kind: "GetVariable"
       x: 3330.00000
@@ -133,7 +133,7 @@ script:
       y: 1902.29993
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Timer (1 second)"
+      input_0: "Timer (1 second)"
     - id: 10
       kind: "Branch"
       x: 4932.00000
@@ -170,7 +170,7 @@ script:
       signature: 3472629589
       input_0: 1.00000000
       input_1: false
-      input_string: "LDK_TESTBED_TIMER"
+      input_2: "LDK_TESTBED_TIMER"
     - id: 16
       kind: "SetVariable"
       x: 4932.00000
@@ -192,14 +192,14 @@ script:
       y: 3171.99976
       variable: 1001
       variable_type: 17
-      input_string: "PENDING"
+      input_0: "PENDING"
     - id: 20
       kind: "SetVariable"
       x: 5124.00000
       y: 3171.99976
       variable: 1001
       variable_type: 17
-      input_string: "FAIL: start"
+      input_0: "FAIL: start"
     - id: 21
       kind: "UIHorizontal"
       x: 2394.00000
@@ -217,7 +217,7 @@ script:
       y: 2471.30005
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Cross-script event"
+      input_0: "Cross-script event"
     - id: 24
       kind: "Branch"
       x: 2958.00000
@@ -281,7 +281,7 @@ script:
       y: 3602.30005
       function: "ldk_animation_event_string"
       signature: 2655937909
-      input_string: "LDK_TESTBED_PING"
+      input_2: "LDK_TESTBED_PING"
     - id: 35
       kind: "Branch"
       x: 2958.00000
@@ -292,14 +292,14 @@ script:
       y: 4143.70020
       variable: 1003
       variable_type: 17
-      input_string: "PENDING"
+      input_0: "PENDING"
     - id: 37
       kind: "SetVariable"
       x: 3432.00000
       y: 4143.70020
       variable: 1003
       variable_type: 17
-      input_string: "FAIL: queue"
+      input_0: "FAIL: queue"
     - id: 38
       kind: "Function"
       x: 2676.00000
@@ -308,7 +308,7 @@ script:
       signature: 3472629589
       input_0: 2.00000000
       input_1: false
-      input_string: "LDK_TESTBED_ACK_TIMEOUT"
+      input_2: "LDK_TESTBED_ACK_TIMEOUT"
     - id: 39
       kind: "SetVariable"
       x: 2676.00000
@@ -330,14 +330,14 @@ script:
       y: 5042.40039
       variable: 1003
       variable_type: 17
-      input_string: "PENDING"
+      input_0: "PENDING"
     - id: 43
       kind: "SetVariable"
       x: 2868.00000
       y: 5042.40039
       variable: 1003
       variable_type: 17
-      input_string: "FAIL: timeout"
+      input_0: "FAIL: timeout"
     - id: 44
       kind: "OnEvent"
       x: 7086.00000
@@ -375,7 +375,7 @@ script:
       y: 1023.59998
       variable: 1001
       variable_type: 17
-      input_string: "PASS"
+      input_0: "PASS"
     - id: 51
       kind: "GetVariable"
       x: 7368.00000
@@ -424,7 +424,7 @@ script:
       y: 1778.59998
       variable: 1003
       variable_type: 17
-      input_string: "FAIL: no ACK"
+      input_0: "FAIL: no ACK"
     - id: 60
       kind: "OnEvent"
       x: 8764.00000
@@ -505,7 +505,7 @@ script:
       y: 1398.00000
       variable: 1003
       variable_type: 17
-      input_string: "PASS: ACK"
+      input_0: "PASS: ACK"
     - id: 75
       kind: "OnEvent"
       x: 10028.0000
@@ -518,7 +518,7 @@ script:
       y: 162.000000
       function: "ldk_script_key_is_pressed"
       signature: 3631722894
-      input_string: "LDK_KEYCODE_SPACE"
+      input_0: "LDK_KEYCODE_SPACE"
     - id: 77
       kind: "Branch"
       x: 10028.0000
@@ -529,14 +529,14 @@ script:
       y: 524.700012
       variable: 1007
       variable_type: 17
-      input_string: "HELD"
+      input_0: "HELD"
     - id: 79
       kind: "SetVariable"
       x: 10220.0000
       y: 524.700012
       variable: 1007
       variable_type: 17
-      input_string: "RELEASED"
+      input_0: "RELEASED"
     - id: 80
       kind: "OnEvent"
       x: 10832.0000
@@ -549,7 +549,7 @@ script:
       y: 162.000000
       function: "ldk_script_key_down"
       signature: 2969272597
-      input_string: "LDK_KEYCODE_SPACE"
+      input_0: "LDK_KEYCODE_SPACE"
     - id: 82
       kind: "Branch"
       x: 10832.0000
@@ -560,7 +560,7 @@ script:
       y: 426.000000
       variable: 1006
       variable_type: 17
-      input_string: "PASS: DOWN"
+      input_0: "PASS: DOWN"
     - id: 84
       kind: "OnEvent"
       x: 11444.0000
@@ -573,7 +573,7 @@ script:
       y: 162.000000
       function: "ldk_script_key_up"
       signature: 1736879202
-      input_string: "LDK_KEYCODE_SPACE"
+      input_0: "LDK_KEYCODE_SPACE"
     - id: 86
       kind: "Branch"
       x: 11444.0000
@@ -584,7 +584,7 @@ script:
       y: 426.000000
       variable: 1006
       variable_type: 17
-      input_string: "PASS: UP"
+      input_0: "PASS: UP"
     - id: 88
       kind: "OnEvent"
       x: 13838.0000
@@ -625,21 +625,21 @@ script:
       y: 1449.19995
       variable: 1010
       variable_type: 17
-      input_string: "CONNECTED"
+      input_0: "CONNECTED"
     - id: 95
       kind: "SetVariable"
       x: 15440.0000
       y: 1449.19995
       variable: 1010
       variable_type: 17
-      input_string: "NO PAD IN SLOT"
+      input_0: "NO PAD IN SLOT"
     - id: 96
       kind: "SetVariable"
       x: 15440.0000
       y: 1611.19995
       variable: 1012
       variable_type: 17
-      input_string: "RELEASED"
+      input_0: "RELEASED"
     - id: 97
       kind: "SetVariable"
       x: 15440.0000
@@ -666,7 +666,7 @@ script:
       y: 2378.69995
       function: "ldk_script_joystick_button_is_pressed"
       signature: 978052467
-      input_string: "LDK_JOYSTICK_BUTTON_A"
+      input_1: "LDK_JOYSTICK_BUTTON_A"
     - id: 101
       kind: "Branch"
       x: 12428.0000
@@ -677,14 +677,14 @@ script:
       y: 2766.39990
       variable: 1012
       variable_type: 17
-      input_string: "HELD"
+      input_0: "HELD"
     - id: 103
       kind: "SetVariable"
       x: 12620.0000
       y: 2766.39990
       variable: 1012
       variable_type: 17
-      input_string: "RELEASED"
+      input_0: "RELEASED"
     - id: 104
       kind: "GetVariable"
       x: 13274.0000
@@ -697,7 +697,7 @@ script:
       y: 2378.69995
       function: "ldk_script_joystick_button_down"
       signature: 1950013292
-      input_string: "LDK_JOYSTICK_BUTTON_A"
+      input_1: "LDK_JOYSTICK_BUTTON_A"
     - id: 106
       kind: "Branch"
       x: 13184.0000
@@ -708,7 +708,7 @@ script:
       y: 2667.69995
       variable: 1011
       variable_type: 17
-      input_string: "PASS: DOWN"
+      input_0: "PASS: DOWN"
     - id: 108
       kind: "GetVariable"
       x: 13838.0000
@@ -721,7 +721,7 @@ script:
       y: 2378.69995
       function: "ldk_script_joystick_button_up"
       signature: 3432116303
-      input_string: "LDK_JOYSTICK_BUTTON_A"
+      input_1: "LDK_JOYSTICK_BUTTON_A"
     - id: 110
       kind: "Branch"
       x: 13748.0000
@@ -732,7 +732,7 @@ script:
       y: 2667.69995
       variable: 1011
       variable_type: 17
-      input_string: "PASS: UP"
+      input_0: "PASS: UP"
     - id: 112
       kind: "GetVariable"
       x: 14402.0000
@@ -745,7 +745,7 @@ script:
       y: 2378.69995
       function: "ldk_script_joystick_axis_get"
       signature: 2817168458
-      input_string: "LDK_JOYSTICK_AXIS_LX"
+      input_1: "LDK_JOYSTICK_AXIS_LX"
     - id: 114
       kind: "SetVariable"
       x: 14312.0000
@@ -764,7 +764,7 @@ script:
       y: 2378.69995
       function: "ldk_script_joystick_axis_get"
       signature: 2817168458
-      input_string: "LDK_JOYSTICK_AXIS_LY"
+      input_1: "LDK_JOYSTICK_AXIS_LY"
     - id: 117
       kind: "SetVariable"
       x: 14876.0000
@@ -789,7 +789,7 @@ script:
       y: 2043.19995
       function: "ldk_script_string_format"
       signature: 3289390463
-      input_string: "SPACE: {0} | {1}"
+      input_0: "SPACE: {0} | {1}"
     - id: 121
       kind: "Function"
       x: 1266.00000
@@ -813,7 +813,7 @@ script:
       y: 2771.19995
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_string: "Next pad slot"
+      input_0: "Next pad slot"
     - id: 125
       kind: "Branch"
       x: 1740.00000
@@ -846,7 +846,7 @@ script:
       y: 3658.19995
       variable: 1011
       variable_type: 17
-      input_string: "READY"
+      input_0: "READY"
     - id: 131
       kind: "GetVariable"
       x: 703.905762
@@ -887,7 +887,7 @@ script:
       y: 2908.97461
       function: "ldk_script_string_format"
       signature: 3289390463
-      input_string: "Pads: {0} | Slot: {1}"
+      input_0: "Pads: {0} | Slot: {1}"
     - id: 138
       kind: "Function"
       x: 1044.76367
@@ -924,7 +924,7 @@ script:
       y: 3637.68970
       function: "ldk_script_string_format"
       signature: 3289390463
-      input_string: "A: {0} | {1}"
+      input_0: "A: {0} | {1}"
     - id: 144
       kind: "Function"
       x: 1030.34595
@@ -963,7 +963,7 @@ script:
       y: 4220.69092
       function: "ldk_script_string_format"
       signature: 3289390463
-      input_string: "LX: {0}   LY: {1}"
+      input_0: "LX: {0}   LY: {1}"
     - id: 150
       kind: "Function"
       x: 1030.34595
@@ -989,7 +989,7 @@ script:
       y: 5284.69092
       function: "ldk_script_string_format"
       signature: 3289390463
-      input_string: "Slider / progress: {0}"
+      input_0: "Slider / progress: {0}"
     - id: 154
       kind: "Function"
       x: 1030.34595
@@ -1080,7 +1080,7 @@ script:
       y: 7117.39111
       variable: 1017
       variable_type: 17
-      input_string: "PASS: committed"
+      input_0: "PASS: committed"
     - id: 169
       kind: "Branch"
       x: 1222.34607
@@ -1091,7 +1091,7 @@ script:
       y: 7249.39111
       variable: 1017
       variable_type: 17
-      input_string: "PASS: changed"
+      input_0: "PASS: changed"
     - id: 2191
       kind: "Sequence"
       x: 5214.00000

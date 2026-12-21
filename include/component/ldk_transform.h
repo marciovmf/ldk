@@ -68,7 +68,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API bool ldk_transform_set_local_position(
       LDKEntity entity, Vec3 position);
   /**
@@ -78,7 +78,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API bool ldk_transform_set_local_rotation(
       LDKEntity entity, Quat rotation);
   /**
@@ -88,7 +88,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API bool ldk_transform_set_local_scale(LDKEntity entity, Vec3 scale);
   /**
    * @brief Get transform local position.
@@ -97,7 +97,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
-  //@function out
+  //@node output=out_position
   LDK_API bool ldk_transform_get_local_position(
       LDKEntity entity, Vec3 *out_position);
   /**
@@ -107,7 +107,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
-  //@function out
+  //@node output=out_rotation
   LDK_API bool ldk_transform_get_local_rotation(
       LDKEntity entity, Quat *out_rotation);
   /**
@@ -117,7 +117,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
-  //@function out
+  //@node output=out_scale
   LDK_API bool ldk_transform_get_local_scale(LDKEntity entity, Vec3 *out_scale);
   /**
    * @brief Get transform world matrix.
@@ -126,7 +126,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
-  //@function out
+  //@node output=out_world_matrix
   LDK_API bool ldk_transform_get_world_matrix(
       LDKEntity entity, Mat4 *out_world_matrix);
   /**
@@ -136,7 +136,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API bool ldk_transform_set_parent(
       LDKEntity child_entity, LDKEntity parent_entity);
   /**
@@ -145,7 +145,7 @@ extern "C"
    * @return The requested value.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API LDKEntity ldk_transform_get_parent(LDKEntity entity);
   /**
    * @brief Mark an entity transform dirty so its world state can be recalculated.
@@ -153,7 +153,7 @@ extern "C"
    * @return True if the operation succeeds; false otherwise.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API bool ldk_transform_mark_dirty(LDKEntity entity);
 
   /** @brief Get world position. @group ldk.component.transform */
@@ -173,7 +173,7 @@ extern "C"
    * @return True on success; false otherwise.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API bool ldk_transform_translate_by(LDKEntity entity, Vec3 displacement, bool local_space);
 
   /**
@@ -181,7 +181,7 @@ extern "C"
    * @return True on success; false otherwise.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API bool ldk_transform_rotate_by(LDKEntity entity, Quat rotation, bool local_space);
 
   /**
@@ -189,7 +189,7 @@ extern "C"
    * @return True on success; false otherwise.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API bool ldk_transform_scale_by(LDKEntity entity, Vec3 scale);
 
   /**
@@ -197,7 +197,7 @@ extern "C"
    * @return True on success; false otherwise.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API bool ldk_transform_rotate_around(LDKEntity entity, Vec3 pivot, Quat rotation);
 
   /**
@@ -208,7 +208,7 @@ extern "C"
    * @return True on success; false otherwise.
    * @group ldk.component.transform
    */
-  //@function out
+  //@node output=out_point
   LDK_API bool ldk_transform_transform_point(LDKEntity entity, Vec3 point, Vec3 *out_point);
 
   /**
@@ -219,7 +219,7 @@ extern "C"
    * @return True on success; false otherwise.
    * @group ldk.component.transform
    */
-  //@function out
+  //@node output=out_point
   LDK_API bool ldk_transform_inverse_transform_point(LDKEntity entity, Vec3 point, Vec3 *out_point);
 
   /**
@@ -230,7 +230,7 @@ extern "C"
    * @return True on success; false otherwise.
    * @group ldk.component.transform
    */
-  //@function out
+  //@node output=out_vector
   LDK_API bool ldk_transform_transform_vector(LDKEntity entity, Vec3 vector, Vec3 *out_vector);
 
   /**
@@ -241,7 +241,7 @@ extern "C"
    * @return True on success; false otherwise.
    * @group ldk.component.transform
    */
-  //@function out
+  //@node output=out_vector
   LDK_API bool ldk_transform_inverse_transform_vector(LDKEntity entity, Vec3 vector, Vec3 *out_vector);
 
   /**
@@ -252,7 +252,7 @@ extern "C"
    * @return True on success; false otherwise.
    * @group ldk.component.transform
    */
-  //@function out
+  //@node output=out_direction
   LDK_API bool ldk_transform_transform_direction(LDKEntity entity, Vec3 direction, Vec3 *out_direction);
 
   /**
@@ -263,21 +263,21 @@ extern "C"
    * @return True on success; false otherwise.
    * @group ldk.component.transform
    */
-  //@function out
+  //@node output=out_direction
   LDK_API bool ldk_transform_inverse_transform_direction(LDKEntity entity, Vec3 direction, Vec3 *out_direction);
 
   /**
    * @brief Orient local +Z toward a world-space direction. Rejects degenerate directions or up vectors.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API bool ldk_transform_look_to(LDKEntity entity, Vec3 direction, Vec3 up);
 
   /**
    * @brief Orient local +Z toward a world-space target.
    * @group ldk.component.transform
    */
-  //@function
+  //@node
   LDK_API bool ldk_transform_look_at(LDKEntity entity, Vec3 target, Vec3 up);
 
 #ifdef LDK_ENGINE
