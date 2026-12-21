@@ -1535,7 +1535,8 @@ static int test_script_type_migration(void)
   };
   LDKScript *graph = s_fixture_create();
   LDKScript *loaded = s_fixture_create();
-  ASSERT_TRUE(graph && loaded);
+  LDKScript *combined = s_fixture_create();
+  ASSERT_TRUE(graph && loaded && combined);
   LDKScriptResult result;
   ASSERT_EQ(LDK_FIELD_BOOL, 0);
   ASSERT_EQ(LDK_FIELD_U64, 21);
@@ -1576,7 +1577,18 @@ static int test_script_type_migration(void)
     ASSERT_TRUE(ldk_script_from_tml(text, loaded, &result));
     ASSERT_EQ(loaded->variables[0].type, legacy[i].type);
     ASSERT_EQ(loaded->nodes[0].variable_type, legacy[i].type);
-    ASSERT_TRUE(s_test_scene_start(loaded, &result));
+    ASSERT_TRUE(ldk_script_validate(loaded, &result));
+    /* Keep the per-type migration checks, but compile all migrated types
+     * together. Each declaration and GetVariable node has a unique ID. */
+    combined->variables[i] = loaded->variables[0];
+    combined->variables[i].id = 2u * i + 1u;
+    snprintf(combined->variables[i].name, sizeof(combined->variables[i].name),
+        "value_%u", i);
+    combined->nodes[i] = loaded->nodes[0];
+    combined->nodes[i].id = 2u * i + 2u;
+    combined->nodes[i].variable_id = combined->variables[i].id;
+    ++combined->variable_count;
+    ++combined->node_count;
     if (ldk_script_literal_default(legacy[i].type))
     {
       LDKFunctionValue before, after;
@@ -1594,6 +1606,8 @@ static int test_script_type_migration(void)
       }
     }
   }
+  ASSERT_TRUE(s_test_scene_start(combined, &result));
+  s_fixture_destroy(combined);
   s_fixture_destroy(loaded);
   s_fixture_destroy(graph);
   return 0;
@@ -3485,7 +3499,10 @@ static int test_script_collection_scope(void)
   s_array_test_link(graph, 7, LDK_SCRIPT_PIN_FLOAT_OUT, 8, LDK_SCRIPT_PIN_FLOAT_A);
   LDKScriptResult result = {0};
   LDKScriptInstance *a = s_test_instance_create(graph, &result);
+  u32 builds = s_test_build_count, emissions = s_test_emission_count;
   LDKScriptInstance *b = s_test_instance_create(graph, &result);
+  ASSERT_EQ(s_test_build_count, builds);
+  ASSERT_EQ(s_test_emission_count, emissions);
   ASSERT_TRUE(a && b);
   ASSERT_TRUE(ldk_script_instance_start(a, &result));
   ASSERT_TRUE(ldk_script_instance_start(b, &result));
