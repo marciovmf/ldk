@@ -2,6 +2,7 @@
 #define LDK_TOOL_COMET_INTERNAL_H
 
 #include <ldk_common.h>
+#include <ldk_type.h>
 #include <ldk_function_arrays.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -247,6 +248,7 @@ typedef struct LDKMetaTypeInfo
   const char *kind;
   const char *widget; /* NULL if not supported as a serialized field. */
   const char *member; /* NULL if no native invocation adapter exists. */
+  LDKTypeRef type; /* The same identity as the emitted C expression. */
 } LDKMetaTypeInfo;
 const LDKMetaTypeInfo *ldk_meta_type_find(const char *name);
 bool ldk_meta_kind_from_type(const char* type_name, char* out_kind, size_t out_size, char* out_widget, size_t out_widget_size);
@@ -267,6 +269,7 @@ void ldki_script_write_invoker(FILE *out, const LDKMetaState *state,
  * Clear on success or failure. No runtime, DLL or output file is required. */
 bool ldk_meta_catalog_read(LDKMetaState *state, const char **files, u32 count,
     const LDKMetaState *external);
+bool ldk_meta_catalog_validate(LDKMetaState *state, const char **files, u32 count);
 void ldk_meta_catalog_clear(LDKMetaState *state);
 
 bool ldk_meta_parse_arrays(LDKMetaState *state, const char *text);

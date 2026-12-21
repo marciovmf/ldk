@@ -193,7 +193,8 @@ the element identity. Dynamic collections are separate.
 
 #### Tool catalog and rebuilds
 
-Tools can read the catalog with `ldk_meta_catalog_read` and release it with
+Tools read declarations with `ldk_meta_catalog_read`, resolve and validate
+them with `ldk_meta_catalog_validate`, and release the catalog with
 `ldk_meta_catalog_clear`. Type discovery precedes function binding.
 `LDKMetaFunction` retains the annotation, return type and native parameters
 in C order, including qualifiers, hidden parameters and pin mappings.
@@ -296,8 +297,8 @@ the registered system ID. Only supported reflected fields are exposed; hidden
 fields have no metadata, and readonly/runtime fields have no setter. Enum
 properties use symbolic String values with the reflected choices. Component
 writes respect registered property writers. Generic aggregate/array property
-access is not supported. These nodes are runtime-generated callables, not
-additional functions emitted by Comet.
+access is not supported. The runtime and offline catalog build these callables from the same
+property descriptors.
 
 A scene script is instantiated when the scene starts, with its variables
 initialized once. All entry points share these runtime values, including
@@ -313,8 +314,8 @@ zero-initialize it, use `ldk_script_reserve` before adding entries, use
 only on success. A runtime instance owns its copy and resolves metadata,
 variable indices and link adjacency at creation. Its execution storage is reused
 between entry points and sized by the actual graph. Metadata must remain valid
-until instances are destroyed. The prepared graph is not a bytecode VM; the
-serialized format remains version 7.
+until instances are destroyed. The offline script model uses the same prepared graph.
+The current file format is TML version 12. See `src/tool/script/README.md`.
 
 ## Inspector options
 
@@ -417,7 +418,7 @@ outputs; Trigger Event has corresponding inputs. Connect the execution pins
 as well as the data pins. Event parameters are only available during the
 matching OnEvent execution. Success is available only after Trigger Event
 executes. The node combo and pins are derived from metadata; adding an event
-requires no Schematics or interpreter changes. A signature change may require
+requires no Schematics or compiler changes. A signature change may require
 reconfiguring the affected nodes. A graph may contain several entry points
 for the same event.
 
@@ -465,7 +466,7 @@ The same event metadata catalog includes three receive-only events:
 | --- | --- | --- |
 | `Scene.Start` | None | Once when the scene script instance starts, after variable initialization and scene-system initialization. |
 | `Scene.Update` | `delta_time` (float, seconds) | Once per eligible simulation tick, after queued typed events are delivered and before gameplay systems and game update. Not during ordinary PAUSE; STEP executes it once. |
-| `Scene.Stop` | None | Once when the active scene script instance is stopped, before its variables and graph are released and before old scene systems are stopped and before the old ECS scene is cleared. |
+| `Scene.Stop` | None | Once when the active scene script instance is stopped, before its compiled instance state is released and before old scene systems are stopped and before the old ECS scene is cleared. |
 
 These are engine-owned lifecycle hooks, not generated C emitters. Their
 metadata has `event=true` and `return_type=LDK_FIELD_VOID`; generated custom
@@ -473,7 +474,7 @@ events have a Bool return type. `ldk_event_metadata_can_emit` distinguishes
 emittable events from receive-only hooks. They appear in OnEvent but not in
 Trigger Event, and the public typed emission/queue APIs reject their reserved
 names. The engine executes these hooks at its existing lifecycle boundaries,
-using the same OnEvent interpreter dispatch. They are not delivered to native
+by dispatching the compiled OnEvent handlers. They are not delivered to native
 custom-event queue handlers. C game code keeps its existing lifecycle APIs.
 Custom events emitted from a lifecycle handler still use the deferred queue;
 notifications emitted during Scene.Stop are discarded on teardown.

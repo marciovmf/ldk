@@ -43,6 +43,74 @@ bool ldk_meta_catalog_read(LDKMetaState *state, const char **files, u32 count,
   return true;
 }
 
+bool ldk_meta_catalog_validate(LDKMetaState *state, const char **files, u32 count)
+{
+  bool ok = true;
+  if (!state || (count && !files)) return false;
+  if (ok && !ldk_meta_resolve_array_structs(state, files, count))
+  {
+    ldk_meta_print_error(state, NULL);
+    ok = false;
+  }
+
+  if (ok && !ldk_meta_check_collisions(state))
+  {
+    ldk_meta_print_error(state, NULL);
+    ok = false;
+  }
+
+  if (ok && !ldk_meta_resolve_component_systems(state, state->external))
+  {
+    ldk_meta_print_error(state, NULL);
+    ok = false;
+  }
+
+  if (ok && !ldk_meta_validate_editor_callbacks(state))
+  {
+    ldk_meta_print_error(state, NULL);
+    ok = false;
+  }
+
+  if (ok)
+  {
+    for (u32 j = 0; j < state->field_count; ++j)
+    {
+      const LDKMetaField *field = &state->fields[j];
+      if (!field->element_type[0] || !field->array_limit[0]) continue;
+      bool found = false;
+      for (u32 k = 0; k < state->field_count; ++k)
+      {
+        const LDKMetaField *candidate = &state->fields[k];
+        if (strcmp(candidate->component_name, field->component_name) == 0 &&
+            strcmp(candidate->field_name, field->array_limit) == 0 &&
+            strcmp(candidate->field_kind, "LDK_FIELD_U32") == 0)
+        {
+          found = true;
+          break;
+        }
+      }
+      if (!found)
+      {
+        snprintf(state->error, sizeof(state->error),
+            "%s.%s: limit_field must reference a reflected u32 field (%s)",
+            field->component_name, field->field_name, field->array_limit);
+        ldk_meta_error_location(state, field->source_path, field->source_line);
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) ldk_meta_print_error(state, NULL);
+  }
+
+  if (ok && !ldk_meta_validate_atlas_region_fields(state))
+  {
+    ldk_meta_print_error(state, NULL);
+    ok = false;
+  }
+
+  return ok;
+}
+
 bool ldk_meta_generate_header_with_external_systems(
     const char **input_files, u32 input_file_count, const char *output_header_path,
     const char **external_files, u32 external_file_count)
@@ -61,66 +129,7 @@ bool ldk_meta_generate_header_with_external_systems(
   ok = ldk_meta_catalog_read(&external, external_files, external_file_count, NULL)
       && ldk_meta_catalog_read(&state, input_files, input_file_count, &external);
 
-  if (ok && !ldk_meta_resolve_array_structs(&state, input_files, input_file_count))
-  {
-    ldk_meta_print_error(&state, NULL);
-    ok = false;
-  }
-
-  if (ok && !ldk_meta_check_collisions(&state))
-  {
-    ldk_meta_print_error(&state, NULL);
-    ok = false;
-  }
-
-  if (ok && !ldk_meta_resolve_component_systems(&state, &external))
-  {
-    ldk_meta_print_error(&state, NULL);
-    ok = false;
-  }
-
-  if (ok && !ldk_meta_validate_editor_callbacks(&state))
-  {
-    ldk_meta_print_error(&state, NULL);
-    ok = false;
-  }
-
-  if (ok)
-  {
-    for (u32 j = 0; j < state.field_count; ++j)
-    {
-      const LDKMetaField *field = &state.fields[j];
-      if (!field->element_type[0] || !field->array_limit[0]) continue;
-      bool found = false;
-      for (u32 k = 0; k < state.field_count; ++k)
-      {
-        const LDKMetaField *candidate = &state.fields[k];
-        if (strcmp(candidate->component_name, field->component_name) == 0 &&
-            strcmp(candidate->field_name, field->array_limit) == 0 &&
-            strcmp(candidate->field_kind, "LDK_FIELD_U32") == 0)
-        {
-          found = true;
-          break;
-        }
-      }
-      if (!found)
-      {
-        snprintf(state.error, sizeof(state.error),
-            "%s.%s: limit_field must reference a reflected u32 field (%s)",
-            field->component_name, field->field_name, field->array_limit);
-        ldk_meta_error_location(&state, field->source_path, field->source_line);
-        ok = false;
-        break;
-      }
-    }
-    if (!ok) ldk_meta_print_error(&state, NULL);
-  }
-
-  if (ok && !ldk_meta_validate_atlas_region_fields(&state))
-  {
-    ldk_meta_print_error(&state, NULL);
-    ok = false;
-  }
+  if (ok) ok = ldk_meta_catalog_validate(&state, input_files, input_file_count);
 
   // print components found
   for (u32 i = 0; i < state.component_count; i++)
