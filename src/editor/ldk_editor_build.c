@@ -17,6 +17,7 @@ static bool s_editor_cmake_version_is_supported(const char *cmake_path)
 
   snprintf(command, sizeof(command), "\"%s\" --version", cmake_path);
 
+  ldk_log_info("Checking CMake version\n%s", command);
   FILE *process = _popen(command, "r");
   if (!process)
     return false;
@@ -388,6 +389,8 @@ static bool s_editor_project_build_stage_start(LDKEditorContext *editor)
     process_desc.working_directory =
         x_fs_path_cstr(&build->project.project_root_path);
     process_desc.new_console = false;
+    ldk_log_info("Packaging game\n\"%s\" %s",
+        process_desc.executable, process_desc.arguments);
     build->process = ldk_os_process_start(&process_desc, &process_result);
     break;
   }

@@ -44,6 +44,10 @@ function(ldk_script_sources target root inputs)
     string(APPEND index "LDK_SCRIPT_UNIT(${name})\n")
     add_custom_command(OUTPUT "${output}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${dir}"
+      COMMAND ${CMAKE_COMMAND} -E echo
+        "Compiling visual script: ${asset}"
+      COMMAND ${CMAKE_COMMAND} -E echo
+        "\"$<TARGET_FILE:ldk_script_compiler>\" --inputs \"${inputs}\" --emit-c \"${root}/${asset}\" \"${output}\" --asset \"${asset}\" --name \"${name}\""
       COMMAND $<TARGET_FILE:ldk_script_compiler> --inputs "${inputs}"
         --emit-c "${root}/${asset}" "${output}" --asset "${asset}"
         --name "${name}"
