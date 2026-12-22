@@ -7,10 +7,12 @@ project_build_config=RelWithDebInfo
 project_cmake_arch=
 
 [graphics]
-resolution_width=1280
-resolution_height=720
+resolution_width=640
+resolution_height=360
 shadow_map_resolution=2048
 shadow_distance=15
+presentation_filter=nearest
+presentation_mode=expand
 
 [general]
 asset_root=assets

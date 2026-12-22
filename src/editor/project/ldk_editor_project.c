@@ -365,6 +365,20 @@ bool ldki_editor_project_load(
     goto fail;
   }
 
+  if (!ldk_engine_presentation_filter_set(editor->project.presentation_filter))
+  {
+    s_editor_project_load_error(editor, project_file_path, "render settings",
+        "invalid presentation filter");
+    goto fail;
+  }
+
+  if (!ldk_engine_presentation_mode_set(editor->project.presentation_mode))
+  {
+    s_editor_project_load_error(editor, project_file_path, "render settings",
+        "invalid presentation mode");
+    goto fail;
+  }
+
   if (!ldk_engine_shadow_settings_set(editor->project.shadow_map_resolution,
           editor->project.shadow_distance))
   {
@@ -558,6 +572,16 @@ bool ldki_editor_project_settings_apply(
   {
     ldki_editor_log_warning(
         editor, "Project saved, but target resolution could not be applied.");
+  }
+  if (!ldk_engine_presentation_filter_set(editor->project.presentation_filter))
+  {
+    ldki_editor_log_warning(editor,
+        "Project saved, but presentation filter could not be applied.");
+  }
+  if (!ldk_engine_presentation_mode_set(editor->project.presentation_mode))
+  {
+    ldki_editor_log_warning(editor,
+        "Project saved, but presentation mode could not be applied.");
   }
 
   if (!build_config_changed)

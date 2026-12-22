@@ -405,6 +405,8 @@ static void s_project_append_project_file_text(
       "[graphics]\n"
       "resolution_width = 1280\n"
       "resolution_height = 720\n"
+      "presentation_filter = \"linear\"\n"
+      "presentation_mode = \"pillarbox\"\n"
       "shadow_map_resolution = 2048\n"
       "shadow_distance = 60.0\n"
       "\n"
@@ -747,6 +749,14 @@ bool ldk_project_load(LDKProject *project, const char *project_file_path)
       x_ini_get_i32(&ini, "graphics", "resolution_width", 1024);
   project->project_resolution_height =
       x_ini_get_i32(&ini, "graphics", "resolution_height", 760);
+  project->presentation_filter =
+      strcmp(x_ini_get(&ini, "graphics", "presentation_filter", "linear"),
+          "nearest") == 0 ? LDK_PRESENTATION_FILTER_NEAREST
+                          : LDK_PRESENTATION_FILTER_LINEAR;
+  project->presentation_mode =
+      strcmp(x_ini_get(&ini, "graphics", "presentation_mode", "pillarbox"),
+          "expand") == 0 ? LDK_PRESENTATION_MODE_EXPAND
+                         : LDK_PRESENTATION_MODE_PILLARBOX;
   project->shadow_map_resolution =
       (u32)x_ini_get_i32(&ini, "graphics", "shadow_map_resolution", 2048);
   project->shadow_distance =
@@ -803,7 +813,11 @@ bool ldk_project_save(LDKProject *project)
       s_string_is_empty(project->build_config.buf) ||
       s_string_is_empty(project->cmake_generator.buf) ||
       project->project_resolution_width <= 0 ||
-      project->project_resolution_height <= 0)
+      project->project_resolution_height <= 0 ||
+      (project->presentation_filter != LDK_PRESENTATION_FILTER_LINEAR &&
+          project->presentation_filter != LDK_PRESENTATION_FILTER_NEAREST) ||
+      (project->presentation_mode != LDK_PRESENTATION_MODE_PILLARBOX &&
+          project->presentation_mode != LDK_PRESENTATION_MODE_EXPAND))
   {
     return false;
   }
@@ -826,6 +840,12 @@ bool ldk_project_save(LDKProject *project)
            project->project_resolution_width) &&
        x_ini_set_i32(&ini, "graphics", "resolution_height",
            project->project_resolution_height) &&
+       x_ini_set(&ini, "graphics", "presentation_filter",
+           project->presentation_filter == LDK_PRESENTATION_FILTER_NEAREST
+               ? "nearest" : "linear") &&
+       x_ini_set(&ini, "graphics", "presentation_mode",
+           project->presentation_mode == LDK_PRESENTATION_MODE_EXPAND
+               ? "expand" : "pillarbox") &&
        x_ini_set(&ini, "display", "title", project->game_name.buf) &&
        x_ini_set(&ini, "display", "icon_path", project->icon_path.buf) &&
        x_ini_write_file(project->project_file_path.buf, &ini, &error);

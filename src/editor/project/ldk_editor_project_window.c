@@ -55,6 +55,8 @@ typedef struct LDKEditorProjectSettingsDraft
   char build_config[X_SMALLSTR_MAX_LENGTH];
   char cmake_generator[X_SMALLSTR_MAX_LENGTH];
   char cmake_arch[X_SMALLSTR_MAX_LENGTH];
+  u32 presentation_filter_index;
+  u32 presentation_mode_index;
   u32 build_type_index;
   u32 generator_index;
 } LDKEditorProjectSettingsDraft;
@@ -84,6 +86,9 @@ static void s_editor_project_settings_draft_reset(
       editor->project.cmake_generator.buf);
   snprintf(draft->cmake_arch, sizeof(draft->cmake_arch), "%s",
       editor->project.cmake_arch.buf);
+  draft->presentation_filter_index =
+      (u32)editor->project.presentation_filter;
+  draft->presentation_mode_index = (u32)editor->project.presentation_mode;
   draft->build_type_index =
       ldki_editor_project_build_type_index_get(draft->build_config);
   draft->generator_index =
@@ -336,6 +341,29 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
     result |= s_editor_project_input_row_typed(editor, "Target height",
         draft.resolution_height, (u32)sizeof(draft.resolution_height),
         LDK_UI_INPUT_TYPE_INTEGER);
+
+    static const char *const modes[] = {"Pillarbox", "Expand"};
+    s_editor_project_row_begin(editor, "Presentation Mode");
+    u32 mode_index = ldk_ui_combo_box(ui, modes, 2u,
+        draft.presentation_mode_index);
+    ldk_ui_end_horizontal(ui);
+    if (mode_index < 2u && mode_index != draft.presentation_mode_index)
+    {
+      draft.presentation_mode_index = mode_index;
+      draft.dirty = true;
+    }
+
+    static const char *const filters[] = {"Linear", "Nearest"};
+    s_editor_project_row_begin(editor, "Presentation Filter");
+    u32 filter_index = ldk_ui_combo_box(ui, filters, 2u,
+        draft.presentation_filter_index);
+    ldk_ui_end_horizontal(ui);
+    if (filter_index < 2u && filter_index != draft.presentation_filter_index)
+    {
+      draft.presentation_filter_index = filter_index;
+      draft.dirty = true;
+    }
+
     ldk_ui_end_disabled(ui);
     if ((result & LDK_UI_INPUT_BOX_CHANGED) != 0)
     {
@@ -447,6 +475,10 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
       x_fs_path_set(&updated.icon_path, draft.icon_path);
       updated.project_resolution_width = resolution_width;
       updated.project_resolution_height = resolution_height;
+      updated.presentation_filter =
+          (LDKPresentationFilter)draft.presentation_filter_index;
+      updated.presentation_mode =
+          (LDKPresentationMode)draft.presentation_mode_index;
 
       if (!ldki_editor_project_settings_apply(editor, &updated))
       {

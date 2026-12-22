@@ -323,6 +323,7 @@ static void s_editor_update(LDKEditorContext *editor, i32 window_width,
   }
   ldki_editor_dock_switcher_filter_input(editor, &kbd_state, &mouse_state);
   ldk_input_game_view_clear();
+  ldk_engine_editor_presentation_area_set(0.0f, 0.0f, 0.0f, 0.0f);
   ldki_editor_gizmo_begin_ui_frame(editor);
 
   LDK_PROFILE_BEGIN("Editor UI Begin Frame");

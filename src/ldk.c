@@ -59,6 +59,9 @@ struct LDKRoot
   LDKSceneManager scene_manager;
   LDKECS ecs;
   LDKConfig config;
+#ifdef LDK_EDITOR
+  LDKUIRect editor_presentation_area;
+#endif
   LDKEventQueue event_queue;
   bool typed_backlog_reported;
   LDKGame game;
@@ -209,7 +212,6 @@ static void s_environment_sync(LDKRoot *e, const LDKSceneProperties *properties)
 static LDKRoot g_engine;
 static bool g_engine_initialized = false;
 
-#ifdef LDK_EDITOR
 typedef struct LDKInputGameView
 {
   float x;
@@ -221,6 +223,7 @@ typedef struct LDKInputGameView
   bool valid;
 } LDKInputGameView;
 
+#ifdef LDK_EDITOR
 static LDKInputGameView g_input_game_view;
 #endif
 
@@ -685,6 +688,42 @@ static void s_game_mouse_capture_update(LDKRoot *e, Vec2 *mouse_delta)
   }
 }
 
+/* Match the renderer's aspect-fit rectangle, including rounding of the
+ * expanded internal extent. Coordinates are physical client pixels. */
+static LDKInputGameView s_presentation_input_view(LDKRoot *e, LDKUIRect area)
+{
+  LDKInputGameView view = {0};
+  if (area.w <= 0.0f || area.h <= 0.0f ||
+      !e->renderer.game_width || !e->renderer.game_height)
+    return view;
+
+  float aspect = (float)e->renderer.game_width / (float)e->renderer.game_height;
+  view.x = area.x;
+  view.y = area.y;
+  view.width = area.w;
+  view.height = area.h;
+  if (area.w / area.h > aspect)
+  {
+    view.width = area.h * aspect;
+    view.x += (area.w - view.width) * 0.5f;
+  }
+  else
+  {
+    view.height = area.w / aspect;
+    view.y += (area.h - view.height) * 0.5f;
+  }
+  view.game_width = e->renderer.game_width;
+  view.game_height = e->renderer.game_height;
+  view.valid = true;
+  return view;
+}
+
+static LDKUIRect s_window_presentation_area(LDKRoot *e)
+{
+  LDKSize size = ldk_os_window_client_area_size_get(e->window);
+  return (LDKUIRect){0.0f, 0.0f, (float)size.w, (float)size.h};
+}
+
 Vec2 ldki_input_game_view_size(void)
 {
   if (!g_engine_initialized) return (Vec2){0};
@@ -694,6 +733,9 @@ Vec2 ldki_input_game_view_size(void)
   return (Vec2){(float)view->game_width, (float)view->game_height};
 #else
   if (!g_engine.window) return (Vec2){0};
+  if (g_engine.config.presentation_mode == LDK_PRESENTATION_MODE_EXPAND)
+    return (Vec2){(float)g_engine.renderer.game_width,
+        (float)g_engine.renderer.game_height};
   LDKSize size = ldk_os_window_client_area_size_get(g_engine.window);
   return (Vec2){(float)size.w, (float)size.h};
 #endif
@@ -717,7 +759,16 @@ void ldk_input_mouse_state_get(LDKMouseState *out_state)
   }
 
 #ifdef LDK_EDITOR
-  LDKInputGameView *view = &g_input_game_view;
+  const LDKInputGameView *view = &g_input_game_view;
+#else
+  /* Keep the legacy standalone input contract for Pillarbox. Expand uses
+   * framebuffer coordinates, matching game UI and screen-ray helpers. */
+  if (e->config.presentation_mode != LDK_PRESENTATION_MODE_EXPAND)
+    return;
+  LDKInputGameView window_view =
+      s_presentation_input_view(e, s_window_presentation_area(e));
+  const LDKInputGameView *view = &window_view;
+#endif
   if (!view->valid || view->width <= 0.0f || view->height <= 0.0f ||
       view->game_width == 0 || view->game_height == 0)
   {
@@ -745,7 +796,6 @@ void ldk_input_mouse_state_get(LDKMouseState *out_state)
   out_state->cursor.x = (i32)(local_x * (float)view->game_width / view->width);
   out_state->cursor.y =
       (i32)(local_y * (float)view->game_height / view->height);
-#endif
 }
 
 bool ldk_input_mouse_button_is_pressed(
@@ -820,6 +870,16 @@ bool ldk_input_game_ui_has_text_focus(void)
   return e->game_started && (e->game.ui || ldki_script_current_scene_has_ui()) &&
       e->game_ui_initialized && e->game_ui_input_focused &&
       e->game_ui.input_box_id != 0 && e->game_ui.focused_id == e->game_ui.input_box_id;
+}
+
+void ldk_engine_editor_presentation_area_set(
+    float x, float y, float width, float height)
+{
+  g_engine.editor_presentation_area = (LDKUIRect){0};
+  if (isfinite(x) && isfinite(y) && isfinite(width) && isfinite(height) &&
+      width >= 1.0f && height >= 1.0f &&
+      width < (float)INT32_MAX && height < (float)INT32_MAX)
+    g_engine.editor_presentation_area = (LDKUIRect){x, y, width, height};
 }
 
 void ldk_input_game_view_clear(void)
@@ -1257,6 +1317,14 @@ bool ldk_engine_config_from_ini(
       x_ini_get_i32(ini, "graphics", "resolution_width", 400);
   out_config->resolution_height =
       x_ini_get_i32(ini, "graphics", "resolution_height", 400);
+  out_config->presentation_filter =
+      strcmp(x_ini_get(ini, "graphics", "presentation_filter", "linear"),
+          "nearest") == 0 ? LDK_PRESENTATION_FILTER_NEAREST
+                          : LDK_PRESENTATION_FILTER_LINEAR;
+  out_config->presentation_mode =
+      strcmp(x_ini_get(ini, "graphics", "presentation_mode", "pillarbox"),
+          "expand") == 0 ? LDK_PRESENTATION_MODE_EXPAND
+                         : LDK_PRESENTATION_MODE_PILLARBOX;
   out_config->shadow_map_resolution =
       (u32)x_ini_get_i32(ini, "graphics", "shadow_map_resolution", 2048);
   out_config->shadow_distance =
@@ -2011,6 +2079,9 @@ bool ldk_engine_initialize_with_config(const LDKConfig *config)
   }
 
   X_ASSERT(config != NULL);
+  if (config->presentation_mode != LDK_PRESENTATION_MODE_PILLARBOX &&
+      config->presentation_mode != LDK_PRESENTATION_MODE_EXPAND)
+    return false;
 
   memset(e, 0, sizeof(*e));
   e->config = *config;
@@ -2094,6 +2165,7 @@ bool ldk_engine_initialize_with_config(const LDKConfig *config)
       config->initial_ui_vertex_capacity;
   renderer_config.game_width = (u32)config->resolution_width;
   renderer_config.game_height = (u32)config->resolution_height;
+  renderer_config.presentation_filter = config->presentation_filter;
   renderer_config.shadow_map_resolution = config->shadow_map_resolution;
   renderer_config.shadow_distance = config->shadow_distance;
 #ifdef LDK_EDITOR
@@ -2158,6 +2230,55 @@ bool ldk_engine_render_resolution_set(i32 width, i32 height)
   return true;
 }
 
+bool ldk_engine_presentation_filter_set(LDKPresentationFilter filter)
+{
+  if (!g_engine_initialized ||
+      !ldk_renderer_presentation_filter_set(&g_engine.renderer, filter))
+  {
+    return false;
+  }
+  g_engine.config.presentation_filter = filter;
+  return true;
+}
+
+bool ldk_engine_presentation_mode_set(LDKPresentationMode mode)
+{
+  if (!g_engine_initialized ||
+      (mode != LDK_PRESENTATION_MODE_PILLARBOX &&
+          mode != LDK_PRESENTATION_MODE_EXPAND))
+    return false;
+  g_engine.config.presentation_mode = mode;
+  return true;
+}
+
+bool ldk_presentation_extent_calculate(LDKPresentationMode mode,
+    u32 reference_width, u32 reference_height, u32 area_width, u32 area_height,
+    u32 *out_width, u32 *out_height)
+{
+  if (!out_width || !out_height || !reference_width || !reference_height ||
+      reference_width > INT32_MAX || reference_height > INT32_MAX ||
+      (mode != LDK_PRESENTATION_MODE_PILLARBOX &&
+          mode != LDK_PRESENTATION_MODE_EXPAND))
+    return false;
+
+  u64 width = reference_width;
+  u64 height = reference_height;
+  if (mode == LDK_PRESENTATION_MODE_EXPAND && area_width && area_height)
+  {
+    u64 horizontal = (u64)reference_height * area_width;
+    u64 vertical = (u64)reference_width * area_height;
+    if (horizontal > vertical)
+      width = (horizontal + area_height / 2u) / area_height;
+    else if (vertical > horizontal)
+      height = (vertical + area_width / 2u) / area_width;
+  }
+  if (width > INT32_MAX || height > INT32_MAX)
+    return false;
+  *out_width = (u32)width;
+  *out_height = (u32)height;
+  return true;
+}
+
 void ldk_engine_stop(i32 exit_code)
 {
   LDKRoot *e = &g_engine;
@@ -2168,15 +2289,25 @@ void ldk_engine_stop(i32 exit_code)
 
 static bool s_engine_render_resolution_apply(LDKRoot *e)
 {
-  u32 width = (u32)e->config.resolution_width;
-  u32 height = (u32)e->config.resolution_height;
+  LDKUIRect area = s_window_presentation_area(e);
+#ifdef LDK_EDITOR
+  if (!e->renderer.present_game)
+    area = e->editor_presentation_area;
+#endif
+  u32 width, height;
+  if (!ldk_presentation_extent_calculate(e->config.presentation_mode,
+          (u32)e->config.resolution_width, (u32)e->config.resolution_height,
+          area.w > 0.0f ? (u32)area.w : 0u,
+          area.h > 0.0f ? (u32)area.h : 0u, &width, &height))
+    return false;
 
-  if (e->renderer.game_width == width && e->renderer.game_height == height)
-  {
-    return true;
-  }
-
-  return ldk_renderer_game_resolution_set(&e->renderer, width, height);
+  if (!ldk_renderer_game_resolution_set(&e->renderer, width, height))
+    return false;
+#ifdef LDK_EDITOR
+  if (e->config.presentation_mode == LDK_PRESENTATION_MODE_EXPAND)
+    g_input_game_view = s_presentation_input_view(e, area);
+#endif
+  return true;
 }
 
 static bool s_typed_dispatch_continue(void *user)
@@ -2201,12 +2332,6 @@ void ldk_engine_frame(void)
 
   ldk_audio_update(&e->audio);
 
-  if (!s_engine_render_resolution_apply(e))
-  {
-    ldk_log_error("Failed to apply render resolution %dx%d.\n",
-        e->config.resolution_width, e->config.resolution_height);
-  }
-
   if (g_signal_requested_stop)
   {
     g_signal_requested_stop = 0;
@@ -2215,6 +2340,11 @@ void ldk_engine_frame(void)
 
   e->game_ui_text_input.codepoint_count = 0;
   ldk_os_events_pump();
+  if (!s_engine_render_resolution_apply(e))
+  {
+    ldk_log_error("Failed to apply render resolution %dx%d.\n",
+        e->config.resolution_width, e->config.resolution_height);
+  }
 #ifdef LDK_EDITOR
   LDKMouseState game_mouse, raw_mouse;
   ldk_os_mouse_state_get(&raw_mouse);
@@ -2423,6 +2553,11 @@ void ldk_engine_frame(void)
 
   s_broadcast_frame_event(
       LDK_FRAME_EVENT_SUBMIT_BEFORE, current_ticks, delta_time);
+#ifdef LDK_EDITOR
+  /* Exclusive play can alter the presentation destination during UPDATE_AFTER. */
+  if (e->config.presentation_mode == LDK_PRESENTATION_MODE_EXPAND)
+    (void)s_engine_render_resolution_apply(e);
+#endif
   { // Submit scene
 
     // Collect scene data from game

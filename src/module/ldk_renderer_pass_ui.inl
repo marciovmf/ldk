@@ -110,7 +110,18 @@ static bool s_renderer_ui_pass_create_sampler(LDKRendererUIPass* renderer)
   ldk_rhi_sampler_desc_defaults(&desc);
 
   renderer->sampler = ldk_rhi_sampler_create(renderer->rhi, &desc);
-  return renderer->sampler != LDK_RHI_INVALID_RESOURCE;
+  if (renderer->sampler == LDK_RHI_INVALID_RESOURCE)
+  {
+    return false;
+  }
+
+  // The final game framebuffer has only one mip level.
+  desc.min_filter = LDK_RHI_FILTER_NEAREST;
+  desc.mag_filter = LDK_RHI_FILTER_NEAREST;
+  desc.mip_filter = LDK_RHI_FILTER_NONE;
+  renderer->presentation_nearest_sampler =
+      ldk_rhi_sampler_create(renderer->rhi, &desc);
+  return renderer->presentation_nearest_sampler != LDK_RHI_INVALID_RESOURCE;
 }
 
 static bool s_renderer_ui_pass_buffer_creates(LDKRendererUIPass* renderer)
@@ -287,6 +298,7 @@ static void s_renderer_ui_pass_terminate(LDKRendererUIPass* renderer)
     ldk_rhi_buffer_destroy(renderer->rhi, renderer->params_buffer);
     ldk_rhi_buffer_destroy(renderer->rhi, renderer->index_buffer);
     ldk_rhi_buffer_destroy(renderer->rhi, renderer->vertex_buffer);
+    ldk_rhi_sampler_destroy(renderer->rhi, renderer->presentation_nearest_sampler);
     ldk_rhi_sampler_destroy(renderer->rhi, renderer->sampler);
     ldk_rhi_texture_destroy(renderer->rhi, renderer->white_texture);
     ldk_rhi_pipeline_destroy(renderer->rhi, renderer->pipeline);
@@ -508,6 +520,13 @@ static void s_renderer_ui_pass_to_target(LDKRenderer* owner,
   ldk_rhi_index_buffer_bind(renderer->rhi, renderer->index_buffer, 0,
       LDK_RHI_INDEX_TYPE_UINT32);
 
+  // The editor's Game panel presents the same game output as the dedicated
+  // window pass. Only that texture, when drawn to the window, gets the
+  // presentation filter (never textures drawn into the game's own UI target).
+  LDKRHITexture game_texture = target == LDK_RHI_INVALID_RESOURCE
+      ? (LDKRHITexture)ldk_renderer_game_texture_get(owner)
+      : LDK_RHI_INVALID_RESOURCE;
+
   for (u32 i = 0; i < render_data->command_count; i++)
   {
     const LDKUIDrawCmd* cmd = &render_data->commands[i];
@@ -517,11 +536,20 @@ static void s_renderer_ui_pass_to_target(LDKRenderer* owner,
       texture = renderer->white_texture;
     }
 
-    LDKRHISampler sampler =
-        ldki_renderer_texture_sampler_from_rhi_texture(owner, texture);
-    if (sampler == LDK_RHI_INVALID_RESOURCE)
+    LDKRHISampler sampler;
+    if (present || (game_texture != LDK_RHI_INVALID_RESOURCE &&
+                       texture == game_texture))
     {
-      sampler = renderer->sampler;
+      sampler = owner->presentation_filter == LDK_PRESENTATION_FILTER_NEAREST
+          ? renderer->presentation_nearest_sampler : renderer->sampler;
+    }
+    else
+    {
+      sampler = ldki_renderer_texture_sampler_from_rhi_texture(owner, texture);
+      if (sampler == LDK_RHI_INVALID_RESOURCE)
+      {
+        sampler = renderer->sampler;
+      }
     }
 
     LDKRHIBindings bindings =

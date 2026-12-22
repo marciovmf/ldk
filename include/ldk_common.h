@@ -91,4 +91,18 @@ typedef u32 rgba32;
 /** @group ldk */
 typedef void *LDKWindow;
 
+/** @group ldk.engine */
+typedef enum LDKPresentationFilter
+{
+  LDK_PRESENTATION_FILTER_LINEAR = 0,
+  LDK_PRESENTATION_FILTER_NEAREST,
+} LDKPresentationFilter;
+
+/** @group ldk.engine */
+typedef enum LDKPresentationMode
+{
+  LDK_PRESENTATION_MODE_PILLARBOX = 0,
+  LDK_PRESENTATION_MODE_EXPAND,
+} LDKPresentationMode;
+
 #endif // LDK_COMMON_H

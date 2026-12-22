@@ -359,6 +359,7 @@ extern "C" {
     // Zero selects the default (2048 texels, 60 world units).
     u32 shadow_map_resolution;
     float shadow_distance;
+    LDKPresentationFilter presentation_filter;
   } LDKRendererConfig;
 
   /** @group ldk.module.renderer */
@@ -479,6 +480,7 @@ extern "C" {
     LDKRHIBuffer params_buffer;
     LDKRHITexture white_texture;
     LDKRHISampler sampler;
+    LDKRHISampler presentation_nearest_sampler;
     LDKRendererBindingsCacheEntry* bindings_cache;
     u32 bindings_cache_count;
     u32 bindings_cache_capacity;
@@ -1022,6 +1024,7 @@ extern "C" {
     u32 game_width;
     u32 game_height;
     bool present_game;
+    LDKPresentationFilter presentation_filter;
 
     // Render views
     LDKRendererView* views;
@@ -1334,6 +1337,14 @@ extern "C" {
       LDKRenderer* renderer,
       u32 width,
       u32 height);
+
+  /**
+   * @brief Set the game framebuffer presentation filter without recreating
+   * render targets or modifying material/UI texture samplers.
+   * @group ldk.module.renderer
+   */
+  LDK_API bool ldk_renderer_presentation_filter_set(
+      LDKRenderer* renderer, LDKPresentationFilter filter);
 
   /**
    * @brief Terminate the renderer and release renderer-owned resources.

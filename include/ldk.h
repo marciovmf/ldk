@@ -93,6 +93,8 @@ extern "C"
     i32 initial_ui_vertex_capacity;
     i32 ui_font_size;
     bool fullscreen;
+    LDKPresentationFilter presentation_filter;
+    LDKPresentationMode presentation_mode;
   } LDKConfig;
 
   /**
@@ -127,6 +129,23 @@ extern "C"
    * @group ldk.engine
    */
   LDK_API bool ldk_engine_render_resolution_set(i32 width, i32 height);
+  /**
+   * @brief Set filtering when presenting the game framebuffer to the window.
+   * @return True if the filter was accepted.
+   * @group ldk.engine
+   */
+  LDK_API bool ldk_engine_presentation_filter_set(LDKPresentationFilter filter);
+  /** @brief Set presentation sizing policy, retaining the reference resolution.
+   * @group ldk.engine
+   */
+  LDK_API bool ldk_engine_presentation_mode_set(LDKPresentationMode mode);
+  /** @brief Calculate the effective internal resolution for a presentation area.
+   * A zero-sized area retains the reference resolution.
+   * @group ldk.engine
+   */
+  LDK_API bool ldk_presentation_extent_calculate(LDKPresentationMode mode,
+      u32 reference_width, u32 reference_height, u32 area_width, u32 area_height,
+      u32 *out_width, u32 *out_height);
   /**
    * @brief Set shadow map resolution and shadow distance.
    * @param resolution Resolution setting.
@@ -281,6 +300,10 @@ extern "C"
    * @group ldk.input
    */
   LDK_API void ldk_input_game_view_clear(void);
+  /* Full physical client-space Game panel rectangle, before aspect fitting.
+   * Used on the next frame before camera submission and target allocation. */
+  LDK_API void ldk_engine_editor_presentation_area_set(
+      float x, float y, float width, float height);
   LDK_API bool ldk_input_game_ui_has_text_focus(void);
 #endif
 

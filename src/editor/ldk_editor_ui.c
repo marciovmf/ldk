@@ -1044,6 +1044,14 @@ bool ldki_editor_view_texture_show(LDKEditorContext *editor,
     return false;
   }
 
+  // Record the full Game panel, not the letterboxed image. The engine
+  // consumes its physical dimensions before target creation next frame.
+  ldk_engine_editor_presentation_area_set(
+      content_rect.x * editor->ui_frame_scale,
+      content_rect.y * editor->ui_frame_scale,
+      content_rect.w * editor->ui_frame_scale,
+      content_rect.h * editor->ui_frame_scale);
+
   rgba32 panel_bg = ui->theme.colors[LDK_UI_COLOR_PANEL_BG];
   ui->theme.colors[LDK_UI_COLOR_PANEL_BG] = 0x000000FFu;
   ldk_ui_widget_panel(ui, panel_id, content_rect);

@@ -10,18 +10,17 @@ scene:
     fog_color: 3755991039
     fog_density: 0.00999999978
     fog_start: 3.00000000
-    scripts:
-      - path: "guid:d03ab81bb3d742308b2101a7f64bf1d1"
   entities:
     - entity: 0
-      parent: 2
+      parent: -1
       flags: 0
+      layer: 0
       name: "MainCamera"
       name_hash: "0x5134b2c6ef0d2a47"
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: 0.00000000, 10.0000000, 10.0000000
+            local_position: -10.4723206, 8.77962875, 10.2251234
             local_scale: 1.00000000, 1.00000000, 1.00000000
             local_rotation: -0.422618300, 0.00000000, 0.00000000, 0.906307817
         - type: 4294967293 # LDKCamera
@@ -33,6 +32,7 @@ scene:
             near_plane: 0.100000001
             far_plane: 1000.00000
             enabled: true
+            layer_mask: 65535
             background_mode: 1
             background_color: 2880154623
             skybox_asset: -1
@@ -46,13 +46,13 @@ scene:
             bloom_radius: 0.500000000
             bloom_soft_knee: 0.500000000
             blur_enabled: true
-            blur_mode: 1
+            blur_mode: 0
             dof_focus_distance: 23.9531898
             dof_focus_range: 14.4691172
             dof_near_transition: 7.73930645
             dof_far_transition: 34.9202843
-            blur_strength: 0.518694401
-            blur_focus_size: 0.250000000
+            blur_strength: 0.228571430
+            blur_focus_size: 0.584127009
             blur_focus_feather: 0.150000006
             blur_inverted: false
             blur_order: 0
@@ -110,9 +110,24 @@ scene:
             volume: 1.00000000
             loop: true
             play_on_start: true
+        - type: 4294967275 # LDKSpringArmComponent
+          fields:
+            target: 2
+            pivot_offset: 0.00000000, 0.610000014, 0.00000000
+            length: 6.91397142
+            rotation: -0.422618300, 0.00000000, 0.00000000, 0.906307817
+            inherit_target_rotation: false
+            position_damping: 10.0000000
+            rotation_damping: 0.00000000
+            collision_enabled: true
+            collision_radius: 0.200000003
+            collision_layer_mask: 65535
+            collision_margin: 0.0500000007
+            collision_recovery_speed: 10.0000000
     - entity: 1
       parent: -1
       flags: 0
+      layer: 0
       name: "DirectionalLight"
       name_hash: "0x3786b481b1f9c661"
       components:
@@ -130,25 +145,15 @@ scene:
     - entity: 2
       parent: -1
       flags: 0
-      name: "Capsule"
-      name_hash: "0xe61afc6bb8a571cc"
+      layer: 0
+      name: "Player"
+      name_hash: "0x333dc56ddffd8ea0"
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: -10.4723206, 3.36211061, 5.78090858
+            local_position: -10.4723206, 2.87321901, 5.78090858
             local_scale: 0.488891602, 0.488891602, 0.488891602
-            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
-        - type: 4294967292 # LDKMeshSource
-          fields:
-            source_asset: "builtin:mesh/capsule"
-            mesh_index: 0
-            casts_shadows: true
-            billboard: false
-            material_type: 4
-            material_color: 0xffe300ff
-            material_specular: 0
-            material_shininess: 32
-            material_emission: 0
+            local_rotation: 0.00000000, 1.00000000, 0.00000000, 0.00000000
         - type: 2637462986 # TFTFPlayerCharacterComponent
           fields:
             speed: 4.00000000
@@ -164,6 +169,13 @@ scene:
             thorns_density_min: 5.00000000
             thorns_cut_density_scale: 0.750000000
             cut_distance: 1.00000000
+            decoration_reach: 1.50000000
+            decoration_half_width: 0.349999994
+            decoration_debug: false
+            decoration_collision: true
+            collision_radius: 0.250000000
+            tree_collision_radius: 0.300000012
+            boulder_collision_radius: 0.600000024
             deep_water_speed_scale: 1.00000000
             shallow_water_speed_scale: 1.00000000
             shore_speed_scale: 1.00000000
@@ -171,17 +183,69 @@ scene:
             grass_speed_scale: 1.00000000
             forest_speed_scale: 1.00000000
             mountain_speed_scale: 1.00000000
-        - type: 4294967281 # LDKTerrainFollowerComponent
+        - type: 4294967274 # LDKCollider
           fields:
-            height_offset: 0.481540263
+            shape: 3
+            center: 0.00000000, 1.25000000, 0.00000000
+            half_extents: 0.500000000, 0.500000000, 0.500000000
+            radius: 0.500000000
+            height: 2.50000000
+            mesh_asset: -1
+            mesh_index: 0
+        - type: 4294967273 # LDKCharacterMovement
+          fields:
+            speed: 4.00000000
+            acceleration: 18.0000000
+            collision_layer_mask: 65535
+            collision_margin: 0.00999999978
+            max_step_height: 0.300000012
+            blocker_decorations:
+              - layer_name: "trees"
+                radius: 0.300000012
+                height: 3.00000000
+                response: 0
+              - layer_name: "boulders"
+                radius: 0.600000024
+                height: 2.00000000
+                response: 0
+            use_gravity: true
+            gravity_scale: 1.00000000
+            terminal_velocity: 50.0000000
+            ground_detection_distance: 0.0500000007
+            snap_to_ground: true
+            ground_snap_distance: 0.200000003
+            max_slope_angle: 25.0000000
+            slide_on_steep_slopes: true
+        - type: 4294967267 # LDKCharacterController
+          fields:
+            move_action: "LDK.Character.Move"
+            jump_action: "LDK.Character.Jump"
+            jump_speed: 5.00000000
         - type: 4294967283 # LDKGrassInteractComponent
           fields:
             enabled: true
             radius: 0.300000012
             strength: 30.0000000
+        - type: 4294967272 # LDKCreatureComponent
+          fields:
+            action_speed_multiplier: 1.00000000
+            dash_distance_multiplier: 1.00000000
+            base_action: 0
+            movement_speed: 0.349999994
+            body_height: 1.45000005
+            authored_body_height: 1.45000005
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.150000006
+            step_height: 0.0900000036
+            stride_length: 0.319999993
+            step_speed_multiplier: 1.39999998
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.550000012
     - entity: 3
       parent: -1
       flags: 0
+      layer: 0
       name: "Cube"
       name_hash: "0x76ed629cae245060"
       components:
@@ -201,9 +265,19 @@ scene:
             material_specular: 0
             material_shininess: 32
             material_emission: 0
+        - type: 4294967274 # LDKCollider
+          fields:
+            shape: 2
+            center: 0.00000000, 0.00000000, 0.00000000
+            half_extents: 0.500000000, 0.500000000, 0.500000000
+            radius: 0.500000000
+            height: 2.00000000
+            mesh_asset: -1
+            mesh_index: 0
     - entity: 4
       parent: -1
       flags: 0
+      layer: 0
       name: "BulbPlantEnemy"
       name_hash: "0x18fd054d1e0d1c45"
       components:
@@ -229,9 +303,19 @@ scene:
             activation_range: 12.0000000
             cooldown: 1.50000000
             burst_offset: 0.00000000, 0.500000000, 0.00000000
+        - type: 4294967274 # LDKCollider
+          fields:
+            shape: 2
+            center: 0.00000000, 0.00000000, 0.00000000
+            half_extents: 0.500000000, 0.500000000, 0.500000000
+            radius: 0.500000000
+            height: 2.00000000
+            mesh_asset: -1
+            mesh_index: 0
     - entity: 5
       parent: -1
       flags: 0
+      layer: 0
       name: "Cube"
       name_hash: "0x76ed629cae245060"
       components:
@@ -251,9 +335,19 @@ scene:
             material_specular: 0
             material_shininess: 32
             material_emission: 0
+        - type: 4294967274 # LDKCollider
+          fields:
+            shape: 2
+            center: 0.00000000, 0.00000000, 0.00000000
+            half_extents: 0.500000000, 0.500000000, 0.500000000
+            radius: 0.500000000
+            height: 2.00000000
+            mesh_asset: -1
+            mesh_index: 0
     - entity: 6
       parent: -1
       flags: 0
+      layer: 0
       name: "Cube"
       name_hash: "0x76ed629cae245060"
       components:
@@ -273,9 +367,19 @@ scene:
             material_specular: 0
             material_shininess: 32
             material_emission: 0
+        - type: 4294967274 # LDKCollider
+          fields:
+            shape: 2
+            center: 0.00000000, 0.00000000, 0.00000000
+            half_extents: 0.500000000, 0.500000000, 0.500000000
+            radius: 0.500000000
+            height: 2.00000000
+            mesh_asset: -1
+            mesh_index: 0
     - entity: 7
       parent: -1
       flags: 0
+      layer: 0
       name: "Cube"
       name_hash: "0x76ed629cae245060"
       components:
@@ -295,9 +399,19 @@ scene:
             material_specular: 0
             material_shininess: 32
             material_emission: 0
+        - type: 4294967274 # LDKCollider
+          fields:
+            shape: 2
+            center: 0.00000000, 0.00000000, 0.00000000
+            half_extents: 0.500000000, 0.500000000, 0.500000000
+            radius: 0.500000000
+            height: 2.00000000
+            mesh_asset: -1
+            mesh_index: 0
     - entity: 8
       parent: -1
       flags: 0
+      layer: 0
       name: "Cube"
       name_hash: "0x76ed629cae245060"
       components:
@@ -317,9 +431,19 @@ scene:
             material_specular: 0
             material_shininess: 32
             material_emission: 0
+        - type: 4294967274 # LDKCollider
+          fields:
+            shape: 2
+            center: 0.00000000, 0.00000000, 0.00000000
+            half_extents: 0.500000000, 0.500000000, 0.500000000
+            radius: 0.500000000
+            height: 2.00000000
+            mesh_asset: -1
+            mesh_index: 0
     - entity: 9
       parent: -1
       flags: 0
+      layer: 0
       name: "Cube"
       name_hash: "0x76ed629cae245060"
       components:
@@ -339,31 +463,19 @@ scene:
             material_specular: 0
             material_shininess: 32
             material_emission: 0
-    - entity: 10
-      parent: 2
-      flags: 0
-      name: "Cone"
-      name_hash: "0x3657fc9d1acde46a"
-      components:
-        - type: 4294967294 # LDKTransform
+        - type: 4294967274 # LDKCollider
           fields:
-            local_position: -0.0396633148, 0.905480862, 0.110360146
-            local_scale: 1.60865593, 0.682360709, 1.60865593
-            local_rotation: 0.0979011878, 0.581737399, 0.152661175, 0.792900681
-        - type: 4294967292 # LDKMeshSource
-          fields:
-            source_asset: "builtin:mesh/cone"
+            shape: 2
+            center: 0.00000000, 0.00000000, 0.00000000
+            half_extents: 0.500000000, 0.500000000, 0.500000000
+            radius: 0.500000000
+            height: 2.00000000
+            mesh_asset: -1
             mesh_index: 0
-            casts_shadows: true
-            billboard: false
-            material_type: 4
-            material_color: 0xffe300ff
-            material_specular: 0
-            material_shininess: 32
-            material_emission: 0
-    - entity: 11
+    - entity: 10
       parent: -1
       flags: 0
+      layer: 0
       name: "Terrain"
       name_hash: "0x6a63c902245f5e0e"
       components:
@@ -733,6 +845,208 @@ scene:
             mesh_sample_step: 1
             cull: true
             casts_shadows: true
+    - entity: 11
+      parent: 2
+      flags: 0
+      layer: 0
+      name: "Body"
+      name_hash: "0xf7dbe8a7c839a675"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 0.00000000, 1.64999998, 0.00000000
+            local_scale: 0.649999976, 0.850000024, 0.449999988
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+    - entity: 12
+      parent: 2
+      flags: 0
+      layer: 0
+      name: "Head"
+      name_hash: "0x351c13d86108cce3"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 0.00000000, 2.25000000, 0.00000000
+            local_scale: 0.479999989, 0.479999989, 0.479999989
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292 # LDKMeshSource
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            billboard: false
+            material_type: 4
+            material_color: 0xffffffff
+            material_specular: 0
+            material_shininess: 32
+            material_emission: 0
+    - entity: 13
+      parent: 2
+      flags: 0
+      layer: 0
+      name: "Left leg"
+      name_hash: "0x045c8c1c8217bc8c"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: -0.230000004, 1.29999995, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967271 # LDKCreatureLimbComponent
+          fields:
+            ground_contact: true
+            gait_group: 0
+            rest_target: -0.319999993, 0.00000000, 0.0500000007
+            bend_hint: 0.00000000, 0.00000000, 1.00000000
+            step_threshold: 0.00000000
+            step_height: 0.00000000
+            swing_amplitude: 0.00000000
+            first_length: 0.769401610
+            second_length: 0.769401610
+            first_base_width: 0.100000001
+            first_tip_width: 0.100000001
+            second_base_width: 0.100000001
+            second_tip_width: 0.0649999976
+            geometry_mode: 1
+            base_radius: 0.00000000
+            tip_radius: 0.00000000
+            radial_segments: 8
+            longitudinal_segments: 8
+            start_cap: 0
+            end_cap: 0
+            start_cap_depth: 0.00000000
+            end_cap_depth: 0.00000000
+            color: 1922799103
+            preview_target_enabled: false
+            preview_target: 0.00000000, 0.00000000, 0.00000000
+    - entity: 14
+      parent: 2
+      flags: 0
+      layer: 0
+      name: "Left arm"
+      name_hash: "0xa627d31c4d0a28ea"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: -0.242155313, 1.89999998, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967271 # LDKCreatureLimbComponent
+          fields:
+            ground_contact: false
+            gait_group: 1
+            rest_target: -0.649999976, 1.14999998, 0.100000001
+            bend_hint: 0.00000000, 0.00000000, -1.00000000
+            step_threshold: 0.00000000
+            step_height: 0.00000000
+            swing_amplitude: 0.219999999
+            first_length: 0.466585189
+            second_length: 0.466585189
+            first_base_width: 0.100000001
+            first_tip_width: 0.100000001
+            second_base_width: 0.100000001
+            second_tip_width: 0.0649999976
+            geometry_mode: 1
+            base_radius: 0.00000000
+            tip_radius: 0.00000000
+            radial_segments: 8
+            longitudinal_segments: 8
+            start_cap: 0
+            end_cap: 0
+            start_cap_depth: 0.00000000
+            end_cap_depth: 0.00000000
+            color: 1922799103
+            preview_target_enabled: false
+            preview_target: 0.00000000, 0.00000000, 0.00000000
+    - entity: 15
+      parent: 2
+      flags: 0
+      layer: 0
+      name: "Right leg"
+      name_hash: "0x6a30ba8eea0999b9"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 0.230000004, 1.29999995, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967271 # LDKCreatureLimbComponent
+          fields:
+            ground_contact: true
+            gait_group: 1
+            rest_target: 0.319999993, 0.00000000, 0.0500000007
+            bend_hint: 0.00000000, 0.00000000, 1.00000000
+            step_threshold: 0.00000000
+            step_height: 0.00000000
+            swing_amplitude: 0.00000000
+            first_length: 0.769401610
+            second_length: 0.769401610
+            first_base_width: 0.100000001
+            first_tip_width: 0.100000001
+            second_base_width: 0.100000001
+            second_tip_width: 0.0649999976
+            geometry_mode: 1
+            base_radius: 0.00000000
+            tip_radius: 0.00000000
+            radial_segments: 8
+            longitudinal_segments: 8
+            start_cap: 0
+            end_cap: 0
+            start_cap_depth: 0.00000000
+            end_cap_depth: 0.00000000
+            color: 1922799103
+            preview_target_enabled: false
+            preview_target: 0.00000000, 0.00000000, 0.00000000
+    - entity: 16
+      parent: 2
+      flags: 0
+      layer: 0
+      name: "Right arm"
+      name_hash: "0xc857a38f1f0b418f"
+      components:
+        - type: 4294967294 # LDKTransform
+          fields:
+            local_position: 0.221228600, 1.89999998, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967271 # LDKCreatureLimbComponent
+          fields:
+            ground_contact: false
+            gait_group: 0
+            rest_target: 0.649999976, 1.14999998, 0.100000001
+            bend_hint: 0.00000000, 0.00000000, -1.00000000
+            step_threshold: 0.00000000
+            step_height: 0.00000000
+            swing_amplitude: 0.219999999
+            first_length: 0.466585189
+            second_length: 0.466585189
+            first_base_width: 0.100000001
+            first_tip_width: 0.100000001
+            second_base_width: 0.100000001
+            second_tip_width: 0.0649999976
+            geometry_mode: 1
+            base_radius: 0.00000000
+            tip_radius: 0.00000000
+            radial_segments: 8
+            longitudinal_segments: 8
+            start_cap: 0
+            end_cap: 0
+            start_cap_depth: 0.00000000
+            end_cap_depth: 0.00000000
+            color: 1922799103
+            preview_target_enabled: false
+            preview_target: 0.00000000, 0.00000000, 0.00000000
   systems:
     - id: "0x0da6bbd10b0612d1"
       data:
@@ -743,19 +1057,19 @@ scene:
         wind_direction_degrees: 34.0074921
         wind_force: 1.00000000
         wind_speed: 0.214152709
-        color_noise_texture: -1
-        color_noise_scale: 0.0199999996
+        color_noise_texture: "guid:8863044ac8f24ca0b584624d154d9429"
+        color_noise_scale: 0.0399999991
         color_stop_1_position: 0.176957831
         color_stop_2_position: 0.856174707
-        color_stop_0_color: 3401742847
-        color_stop_1_color: 2797234943
+        color_stop_0_color: 1189358591
+        color_stop_1_color: 255
         color_stop_2_color: 1890277119
         color_stop_3_color: 1115506943
-        specular: 0.00000000
+        specular: 0.326283991
         shininess: 1.00000000
         emission: 0.0783132613
         casts_shadows: false
-        unlit: false
+        unlit: true
         lod_start_distance: 25.0000000
         lod_end_distance: 30.0000000
         lod_min_density: 0.300000012
@@ -1009,9 +1323,6 @@ scene:
         elevation: 0.100000001
         forward_offset: 4.00000000
         material: "guid:0ddbdd95522b426990307fbd0c622849"
-    - id: "0x05047ea6f003fb8f"
-      data:
-        aim_marker_prefab: "guid:1aed0426531d4457a2351fa368022cee"
     - id: "0xea9d0015f4bf0348"
       data:
         projectile_mesh: -1
@@ -1144,4 +1455,13 @@ scene:
         caustics_speed: 0.200000003
         caustics_depth: 1.00000000
         chunks_per_draw: 4
-    - id: "0xb9ce38dc680ce4e0"
+    - id: "0xcce2491f20f70b10"
+    - id: "0x1ce5a3b21e22b2c9"
+      data:
+        terrain_entity: 10
+    - id: "0xa9fcee9329a569ce"
+    - id: "0x05047ea6f003fb8f"
+      data:
+        aim_marker_prefab: -1
+    - id: "0xdaeee23e62fde222"
+      data:

@@ -29,16 +29,20 @@ void ldki_editor_game_only_update(LDKEditorContext *editor)
     ldki_editor_camera_navigation_stop(editor);
     editor->game_only_previous_present_game = editor->renderer->present_game;
     editor->game_only_previous_camera_enabled = camera && camera->enabled;
-    editor->game_only_previous_width = editor->renderer->game_width;
-    editor->game_only_previous_height = editor->renderer->game_height;
+    const LDKConfig *config = ldk_engine_config_get();
+    editor->game_only_previous_width = (u32)config->resolution_width;
+    editor->game_only_previous_height = (u32)config->resolution_height;
     editor->text_input_state.codepoint_count = 0;
   }
   else if (!active && editor->game_only_active)
   {
     editor->renderer->present_game = editor->game_only_previous_present_game;
-    (void)ldk_engine_render_resolution_set(
-        (i32)editor->game_only_previous_width,
-        (i32)editor->game_only_previous_height);
+    if (ldk_engine_config_get()->presentation_mode == LDK_PRESENTATION_MODE_PILLARBOX)
+    {
+      (void)ldk_engine_render_resolution_set(
+          (i32)editor->game_only_previous_width,
+          (i32)editor->game_only_previous_height);
+    }
     if (camera)
     {
       camera->enabled = editor->game_only_previous_camera_enabled;
@@ -54,8 +58,10 @@ void ldki_editor_game_only_update(LDKEditorContext *editor)
     {
       camera->enabled = false;
     }
-    if (size.w > 0 && size.h > 0)
+    if (size.w > 0 && size.h > 0 &&
+        ldk_engine_config_get()->presentation_mode == LDK_PRESENTATION_MODE_PILLARBOX)
     {
+      // Preserve the editor's legacy native-resolution exclusive mode.
       (void)ldk_engine_render_resolution_set(size.w, size.h);
       ldk_input_game_view_set(0.0f, 0.0f, (float)size.w, (float)size.h,
           editor->renderer->game_width, editor->renderer->game_height);

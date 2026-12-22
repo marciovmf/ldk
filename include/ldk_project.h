@@ -70,6 +70,8 @@ extern "C"
     i32 project_resolution_height;
     u32 shadow_map_resolution;
     float shadow_distance;
+    LDKPresentationFilter presentation_filter;
+    LDKPresentationMode presentation_mode;
   } LDKProject;
 
   /* Optional main-thread observer for project manifest load errors.

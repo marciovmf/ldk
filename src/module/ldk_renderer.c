@@ -1668,7 +1668,9 @@ bool ldk_renderer_initialize(
     LDKRenderer* renderer, LDKRendererConfig const* config)
 {
   if (renderer == NULL || config == NULL || config->rhi == NULL ||
-      config->game_width == 0 || config->game_height == 0)
+      config->game_width == 0 || config->game_height == 0 ||
+      (config->presentation_filter != LDK_PRESENTATION_FILTER_LINEAR &&
+          config->presentation_filter != LDK_PRESENTATION_FILTER_NEAREST))
   {
     return false;
   }
@@ -1678,6 +1680,7 @@ bool ldk_renderer_initialize(
   renderer->game_width = config->game_width;
   renderer->game_height = config->game_height;
   renderer->present_game = config->present_game;
+  renderer->presentation_filter = config->presentation_filter;
   renderer->ambient_light.sky_color = 0xc4dcffffu;
   renderer->ambient_light.ground_color = 0x786c60ffu;
   renderer->ambient_light.intensity = 0.3f;
@@ -1795,6 +1798,19 @@ bool ldk_renderer_game_resolution_set(
 
   renderer->game_width = width;
   renderer->game_height = height;
+  return true;
+}
+
+bool ldk_renderer_presentation_filter_set(
+    LDKRenderer* renderer, LDKPresentationFilter filter)
+{
+  if (renderer == NULL || !renderer->is_initialized ||
+      (filter != LDK_PRESENTATION_FILTER_LINEAR &&
+          filter != LDK_PRESENTATION_FILTER_NEAREST))
+  {
+    return false;
+  }
+  renderer->presentation_filter = filter;
   return true;
 }
 
