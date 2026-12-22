@@ -4,6 +4,11 @@
 #include "../component/tftf_player_character.h"
 
 #include <component/ldk_camera.h>
+#include <component/ldk_character_controller.h>
+#include <component/ldk_character_movement.h>
+#include <component/ldk_creature.h>
+#include <component/ldk_spring_arm.h>
+#include <ldk_input_action.h>
 #include <component/ldk_terrain_follower.h>
 #include <component/ldk_terrain_component.h>
 #include <component/ldk_transform.h>
@@ -45,8 +50,13 @@ static bool s_player_camera_search(LDKEntity entity, void *user)
   }
 
   parent = ldk_transform_get_parent(entity);
-  if (parent.index == search->player.index &&
-      parent.version == search->player.version)
+  const LDKSpringArmComponent *arm = ldk_ecs_component_get_const(
+      entity, LDK_COMPONENT_TYPE_SPRING_ARM);
+  if ((parent.index == search->player.index &&
+       parent.version == search->player.version) ||
+      (arm && ldk_ecs_component_is_enabled(entity, LDK_COMPONENT_TYPE_SPRING_ARM) &&
+       arm->target.index == search->player.index &&
+       arm->target.version == search->player.version))
   {
     search->camera = entity;
     return false;
@@ -264,7 +274,9 @@ static void s_player_cut_vegetation(LDKEntity entity,
   }
 
   distance = s_finite_non_negative(player->cut_distance, 1.0f);
-  forward = mat4_mul_dir(world, vec3_make(0.0f, 0.0f, -1.0f));
+  float forward_z = ldk_ecs_component_is_enabled(entity,
+      LDK_COMPONENT_TYPE_CREATURE) ? 1.0f : -1.0f;
+  forward = mat4_mul_dir(world, vec3_make(0.0f, 0.0f, forward_z));
   forward.y = 0.0f;
   if (distance <= 0.0f || vec3_len2(forward) <= STDXM_EPS * STDXM_EPS)
   {
@@ -645,6 +657,13 @@ int tftf_player_character_system_initialize(void *data)
   }
 
   s_tree_test_clear();
+  if (!ldk_input_action_define("TFTF.Camera.Orbit", LDK_INPUT_ACTION_AXIS2D,
+          true) ||
+      !ldk_input_action_bind("TFTF.Camera.Orbit", (LDKInputBinding){
+          .type = LDK_INPUT_BINDING_MOUSE_DELTA, .scale = {1.0f, 1.0f}}))
+  {
+    ldk_log_warning("TFTF: could not register mouse orbit action.");
+  }
   system->aim_marker_entity = x_handle_null();
   system->aim_marker_bound_prefab = ldk_asset_prefab_null();
   system->aim_marker_created = false;
@@ -1057,7 +1076,9 @@ static void s_player_decoration_target_update(LDKEntity entity,
   {
     return;
   }
-  Vec3 forward = mat4_mul_dir(world, vec3_make(0.0f, 0.0f, -1.0f));
+  float forward_z = ldk_ecs_component_is_enabled(entity,
+      LDK_COMPONENT_TYPE_CREATURE) ? 1.0f : -1.0f;
+  Vec3 forward = mat4_mul_dir(world, vec3_make(0.0f, 0.0f, forward_z));
   forward.y = 0.0f;
   if (vec3_len2(forward) <= STDXM_EPS * STDXM_EPS)
   {
@@ -1226,6 +1247,79 @@ static void s_player_character_update(LDKEntity entity,
   (void)ldk_transform_set_local_position(entity, position);
 }
 
+/* The LDK controller submits world X/Z input in PRE_UPDATE. This gameplay
+ * adapter remaps it to camera-relative input and applies terrain modifiers
+ * before CharacterMovement integrates the frame in POST_UPDATE. It never
+ * writes the player's position or integrates velocity. */
+static void s_player_character_movement_update(LDKEntity entity,
+    LDKEntity camera, TFTFPlayerCharacterComponent *player, bool orbit,
+    bool cut_grass)
+{
+  LDKCharacterMovement *movement = ldk_ecs_component_get(
+      entity, LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT);
+  if (!movement) return;
+
+  Quat heading = quat_id();
+  LDKSpringArmComponent *arm = ldk_ecs_component_get(
+      camera, LDK_COMPONENT_TYPE_SPRING_ARM);
+  if (arm && ldk_ecs_component_is_enabled(camera, LDK_COMPONENT_TYPE_SPRING_ARM))
+  {
+    Vec3 back = quat_mul_vec3(arm->rotation, vec3_make(0, 0, 1));
+    float yaw = atan2f(back.x, back.z);
+    float pitch = atan2f(-back.y, hypotf(back.x, back.z));
+    if (orbit)
+    {
+      Vec2 delta = ldk_input_action_axis2d_get("TFTF.Camera.Orbit");
+      /* 120 authored degrees/s corresponds to 0.2 degrees per mouse pixel
+       * at the reference sensitivity. Mouse deltas already include timing. */
+      float sensitivity = deg_to_rad(
+          s_finite_non_negative(player->camera_orbit_speed, 120.0f) / 600.0f);
+      yaw = remainderf(yaw - delta.x * sensitivity, 2.0f * STDXM_PI);
+      pitch = float_clamp(pitch - delta.y * sensitivity,
+          deg_to_rad(-75.0f), deg_to_rad(-20.0f));
+      (void)ldk_spring_arm_set_orbit(camera, yaw, pitch);
+    }
+    player->camera_yaw = yaw;
+    heading = quat_axis_angle(vec3_make(0, 1, 0), yaw);
+  }
+
+  /* Preserve the controller's bindings and analog magnitude. Only modify
+   * its directional command, so the authored LDK speed/acceleration remain
+   * the base settings and no temporary speed leaks into the next frame. */
+  if (ldk_ecs_component_is_enabled(entity, LDK_COMPONENT_TYPE_CHARACTER_CONTROLLER))
+  {
+    const LDKCharacterController *controller = ldk_ecs_component_get_const(
+        entity, LDK_COMPONENT_TYPE_CHARACTER_CONTROLLER);
+    if (controller && controller->move_action.buf[0])
+    {
+      Vec2 axis = ldk_input_action_axis2d_get(controller->move_action.buf);
+      Vec3 direction = quat_mul_vec3(heading, vec3_make(axis.x, 0, axis.y));
+      float scale = float_clamp(s_environment_speed_scale(entity, player), 0.0f, 1.0f);
+      (void)ldk_character_movement_set_direction(entity, vec3_mul(direction, scale));
+      if (vec3_len2(direction) > STDXM_EPS * STDXM_EPS)
+      {
+        if (ldk_ecs_component_is_enabled(entity, LDK_COMPONENT_TYPE_CREATURE))
+        {
+          /* A creature faces +Z. Align with camera forward while moving so
+           * W/S/A/D can express forward/backward/lateral locomotion. */
+          Quat facing = quat_mul(heading,
+              quat_axis_angle(vec3_make(0, 1, 0), STDXM_PI));
+          (void)ldk_transform_set_local_rotation(entity, facing);
+        }
+        else
+        {
+          (void)s_player_face_direction(entity, direction);
+        }
+      }
+    }
+  }
+
+  player->velocity = movement->velocity;
+  s_player_decoration_target_update(entity, player);
+  /* J is vegetation-only: never trigger the legacy temporary tree-removal test. */
+  if (cut_grass) s_player_cut_vegetation(entity, player);
+}
+
 void tftf_player_character_system_update(
     void *data, const LDKEntityGroup *group, float dt)
 {
@@ -1280,6 +1374,13 @@ void tftf_player_character_system_update(
 
     if (!player)
     {
+      continue;
+    }
+
+    if (ldk_ecs_component_is_enabled(entity, LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT))
+    {
+      s_player_character_movement_update(entity, camera, player, aiming,
+          ldk_input_keyboard_key_down(&keyboard, LDK_KEYCODE_J));
       continue;
     }
 

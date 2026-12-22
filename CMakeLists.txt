@@ -888,6 +888,8 @@ list(APPEND LDK_SOURCE
   src/component/ldk_terrain_follower.c
   ${INCLUDE_DIR}/component/ldk_spring_arm.h src/component/ldk_spring_arm.c
   ${INCLUDE_DIR}/component/ldk_collider.h src/component/ldk_collider.c
+  ${INCLUDE_DIR}/component/ldk_character_movement.h
+  src/component/ldk_character_movement.c
   ${INCLUDE_DIR}/component/ldk_character_controller.h
   src/component/ldk_character_controller.c
   ${INCLUDE_DIR}/component/ldk_terrain_component.h
@@ -897,6 +899,8 @@ list(APPEND LDK_SOURCE
   ${INCLUDE_DIR}/system/ldk_terrain_follower_system.h
   src/system/ldk_terrain_follower_system.c
   ${INCLUDE_DIR}/system/ldk_spring_arm_system.h src/system/ldk_spring_arm_system.c
+  ${INCLUDE_DIR}/system/ldk_character_movement_system.h
+  src/system/ldk_character_movement_system.c
   ${INCLUDE_DIR}/system/ldk_character_controller_system.h
   src/system/ldk_character_controller_system.c
   ${INCLUDE_DIR}/system/ldk_grass_system.h
@@ -1388,7 +1392,9 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
   ldk_test_build(TARGET test_module_system SOURCES src/tests/test_ldk_system.c)
   # Standalone action evaluator test: supplies synthetic platform snapshots.
   add_executable(test_ldk_input_action
-    src/tests/test_ldk_input_action.c src/ldk_input_action.c)
+    src/tests/test_ldk_input_action.c src/ldk_input_action.c
+    src/component/ldk_character_controller.c
+    src/system/ldk_character_controller_system.c)
   ldk_target_defaults(test_ldk_input_action)
   target_compile_definitions(test_ldk_input_action PRIVATE LDK_ENGINE)
   target_include_directories(test_ldk_input_action PRIVATE ${INCLUDE_DIR})
@@ -1424,8 +1430,8 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
   add_executable(test_ldk_spatial_query
     src/tests/test_ldk_spatial_query.c src/ldk_raycast.c
     src/ldk_spatial_query.c src/component/ldk_collider.c
-    src/component/ldk_character_controller.c
-    src/system/ldk_character_controller_system.c)
+    src/component/ldk_character_movement.c
+    src/system/ldk_character_movement_system.c)
   ldk_target_defaults(test_ldk_spatial_query)
   target_compile_definitions(test_ldk_spatial_query PRIVATE LDK_ENGINE LDK_MONOLITHIC)
   target_include_directories(test_ldk_spatial_query PRIVATE ${INCLUDE_DIR})

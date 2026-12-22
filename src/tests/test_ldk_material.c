@@ -14,6 +14,7 @@
 
 #define X_IMPL_TEST
 #include <stdx/stdx_test.h>
+#include <ldk.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -1086,6 +1087,8 @@ typedef struct TestRendererInstancingBackend
   u32 shadow_cutout_bindings_count;
   LDKRHIBindingsDesc shadow_cutout_bindings;
   u32 shadow_material_update_count;
+  LDKRHIBindings last_bound_bindings;
+  LDKRHIBindings previous_bound_bindings;
   float shadow_alpha;
   float shadow_alpha_cutoff;
 } TestRendererInstancingBackend;
@@ -1176,8 +1179,9 @@ static void s_test_renderer_instancing_pipeline_bind(
 static void s_test_renderer_instancing_bindings_bind(
     void *user, LDKRHIBindings bindings)
 {
-  (void)user;
-  (void)bindings;
+  TestRendererInstancingBackend *backend = user;
+  backend->previous_bound_bindings = backend->last_bound_bindings;
+  backend->last_bound_bindings = bindings;
 }
 
 static void s_test_renderer_instancing_vertex_buffer_bind_at(void *user,
@@ -1349,6 +1353,157 @@ static void s_test_renderer_instancing_cleanup(
 {
   ldk_renderer_terminate(renderer);
   ldk_rhi_terminate(rhi);
+}
+
+static int test_renderer_presentation_extent(void)
+{
+  const struct {u32 w, h, expected_w, expected_h;} cases[] = {
+      {1920, 1080, 960, 540},
+      {2560, 1440, 960, 540},
+      {3440, 1440, 1290, 540},
+      {5120, 1440, 1920, 540},
+      {1280, 1024, 960, 768},
+      {540, 960, 960, 1707},
+      {0, 0, 960, 540},
+      {3840, 2160, 960, 540},
+  };
+  u32 w, h;
+  for (u32 i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+  {
+    ASSERT_TRUE(ldk_presentation_extent_calculate(LDK_PRESENTATION_MODE_EXPAND,
+        960, 540, cases[i].w, cases[i].h, &w, &h));
+    ASSERT_EQ(w, cases[i].expected_w);
+    ASSERT_EQ(h, cases[i].expected_h);
+    ASSERT_TRUE(ldk_presentation_extent_calculate(LDK_PRESENTATION_MODE_PILLARBOX,
+        960, 540, cases[i].w, cases[i].h, &w, &h));
+    ASSERT_EQ(w, 960u);
+    ASSERT_EQ(h, 540u);
+  }
+  ASSERT_FALSE(ldk_presentation_extent_calculate(LDK_PRESENTATION_MODE_EXPAND,
+      0, 540, 3440, 1440, &w, &h));
+  ASSERT_FALSE(ldk_presentation_extent_calculate(LDK_PRESENTATION_MODE_EXPAND,
+      960, 540, UINT32_MAX, 1, &w, &h));
+  ASSERT_FALSE(ldk_presentation_extent_calculate((LDKPresentationMode)42,
+      960, 540, 3440, 1440, &w, &h));
+  return 0;
+}
+
+static int test_renderer_presentation_filter(void)
+{
+  ASSERT_EQ(LDK_PRESENTATION_FILTER_LINEAR, 0);
+  ASSERT_FALSE(ldk_renderer_presentation_filter_set(
+      NULL, LDK_PRESENTATION_FILTER_NEAREST));
+
+  for (u32 direct = 0u; direct < 2u; ++direct)
+  {
+    TestRendererInstancingBackend backend = {0};
+    LDKRHIContext rhi = {0};
+    LDKRenderer renderer = {0};
+    LDKRendererFrameDesc frame = {0};
+    backend.next_resource = 1000;
+    ASSERT_TRUE(s_test_renderer_instancing_setup(
+        &renderer, &rhi, &backend, true, true));
+
+    rhi.functions.bindings_create = s_test_water_bindings_create;
+    LDKRendererUIPass *ui = &renderer.ui_pass;
+    ui->rhi = &rhi;
+    ui->is_initialized = true;
+    ui->params_buffer = 701u;
+    ui->vertex_buffer = 702u;
+    ui->index_buffer = 703u;
+    ui->pipeline = 704u;
+    ui->bindings_layout = 705u;
+    ui->sampler = 706u;
+    ui->presentation_nearest_sampler = 707u;
+    ui->white_texture = 708u;
+    ui->vertex_capacity = 4;
+    ui->index_capacity = 12;
+
+    renderer.present_game = direct != 0u;
+    frame.framebuffer_width = 1280;
+    frame.framebuffer_height = 960;
+    frame.clear_color = 0x000000ffu;
+    frame.clear_color_enabled = true;
+
+    LDKUIVertex vertices[4] = {0};
+    u32 indices[12] = {0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3};
+    // Ordinary window UI first, game texture second in the docked Game panel.
+    LDKUIDrawCmd commands[2] = {0};
+    commands[0].clip_rect = (LDKUIRect){0.0f, 0.0f, 1280.0f, 960.0f};
+    commands[0].index_count = 6;
+    commands[1] = commands[0];
+    commands[1].index_offset = 6;
+    commands[1].texture = ldk_renderer_game_texture_get(&renderer);
+    ASSERT_EQ(commands[1].texture, 501u);
+
+    LDKUIRenderData data = {0};
+    data.vertices = vertices;
+    data.vertex_count = 4;
+    data.indices = indices;
+    data.index_count = 12;
+    data.commands = commands;
+    data.command_count = direct ? 1u : 2u;
+    data.viewport_size = (LDKUISize){1280.0f, 960.0f};
+
+    const LDKPresentationFilter filters[] = {
+        LDK_PRESENTATION_FILTER_LINEAR, LDK_PRESENTATION_FILTER_NEAREST,
+        LDK_PRESENTATION_FILTER_LINEAR};
+    LDKRHIBindings game_bindings[2] = {0};
+    LDKRHIBindings white_bindings = LDK_RHI_INVALID_RESOURCE;
+
+    for (u32 i = 0; i < 3u; ++i)
+    {
+      ASSERT_TRUE(ldk_renderer_presentation_filter_set(&renderer, filters[i]));
+      ASSERT_FALSE(ldk_renderer_presentation_filter_set(
+          &renderer, (LDKPresentationFilter)42));
+      ASSERT_EQ(renderer.presentation_filter, filters[i]);
+
+      Mat4 view = mat4_look_at_rh(vec3_make(0.0f, 0.0f, 5.0f),
+          vec3_make(0.0f, 0.0f, 0.0f), vec3_make(0.0f, 1.0f, 0.0f));
+      Mat4 projection = mat4_perspective_rh_no(
+          STDXM_PI / 3.0f, 640.0f / 480.0f, 0.1f, 100.0f);
+      ASSERT_TRUE(ldk_renderer_submit_view(&renderer, 1, view, projection));
+      ASSERT_TRUE(ldk_renderer_game_view_set(&renderer, 1));
+      ldk_renderer_submit_ui(&renderer, &data);
+      ldk_renderer_render_frame(&renderer, &frame);
+
+      ASSERT_EQ(renderer.game_width, 640u);
+      ASSERT_EQ(renderer.game_height, 480u);
+      ASSERT_EQ(ui->bindings_cache_count, i == 0 ? 2u : 3u);
+
+      LDKRHISampler expected = filters[i] == LDK_PRESENTATION_FILTER_NEAREST
+          ? ui->presentation_nearest_sampler : ui->sampler;
+      LDKRHIBindings selected = LDK_RHI_INVALID_RESOURCE;
+      for (u32 b = 0; b < ui->bindings_cache_count; ++b)
+      {
+        const LDKRendererBindingsCacheEntry *entry = &ui->bindings_cache[b];
+        if (entry->texture == 501u && entry->sampler == expected)
+          selected = entry->bindings;
+        if (entry->texture == ui->white_texture)
+        {
+          ASSERT_EQ(entry->sampler, ui->sampler);
+          if (i == 0)
+            white_bindings = entry->bindings;
+          ASSERT_EQ(entry->bindings, white_bindings);
+        }
+      }
+      ASSERT_NEQ(selected, LDK_RHI_INVALID_RESOURCE);
+      ASSERT_NEQ(white_bindings, LDK_RHI_INVALID_RESOURCE);
+      if (i < 2u)
+        game_bindings[i] = selected;
+      else
+        ASSERT_EQ(selected, game_bindings[0]);
+      // The window UI follows the present pass in direct mode.
+      ASSERT_EQ(backend.last_bound_bindings,
+          direct ? white_bindings : selected);
+      if (direct)
+        ASSERT_EQ(backend.previous_bound_bindings, selected);
+    }
+    ASSERT_NEQ(game_bindings[0], game_bindings[1]);
+    s_test_renderer_instancing_cleanup(&renderer, &rhi);
+  }
+
+  return 0;
 }
 
 static int test_renderer_instancing_batches_color_and_shadow(void)
@@ -1882,6 +2037,8 @@ int main(void)
   STDXTestCase tests[] = {
       X_TEST(test_renderer_hemisphere_ambient),
       X_TEST(test_renderer_fog),
+      X_TEST(test_renderer_presentation_filter),
+      X_TEST(test_renderer_presentation_extent),
       X_TEST(test_independent_texture_settings),
       X_TEST(test_material_types),
       X_TEST(test_material_defaults),

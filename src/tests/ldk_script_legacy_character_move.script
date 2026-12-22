@@ -1,0 +1,23 @@
+script:
+  version: 12
+  nodes:
+    - id: 1
+      kind: "OnEvent"
+      x: 0
+      y: 0
+      function: "Scene.Update"
+      signature: 249121864
+    - id: 47
+      kind: "Function"
+      x: 200
+      y: 0
+      function: "ldk_character_controller_move"
+      signature: 2800194078
+      input_0: "legacy_character"
+      input_1: 1, 0, 0
+  links:
+    - id: 1001
+      from_node: 1
+      from_pin: 2
+      to_node: 47
+      to_pin: 1

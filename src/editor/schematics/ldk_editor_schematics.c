@@ -898,7 +898,7 @@ static rgba32 s_editor_schematics_category_color(const char *category)
     {"Variable Nodes", 0x4C8050FFu}, {"Collections", 0x777D38FFu},
     {"Game UI", 0xA15B68FFu}, {"Local Functions", 0x5260ADFFu},
     {"Imported Functions", 0x937344FFu}, {"Audio", 0x985C3DFFu}, {"Camera", 0x327F9AFFu},
-    {"CharacterController", 0x36866AFFu}, {"Animation", 0x88569BFFu},
+    {"CharacterMovement", 0x36866AFFu}, {"Animation", 0x88569BFFu},
   };
   for (u32 i = 0; i < sizeof(colors) / sizeof(colors[0]); ++i)
     if (!strcmp(category, colors[i].name)) return colors[i].color;

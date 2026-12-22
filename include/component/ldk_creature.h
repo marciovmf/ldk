@@ -16,8 +16,9 @@
 /* Add this to the creature root entity, alongside any manually authored mesh.
  * The root must be unparented; its local transform is the creature's world
  * transform. All distances are in mesh/world units (Y is up).
- * The base action selects a directional MOVE COMMAND; no animation keyframes
- * displace the root. FABRIK locomotion follows the root's ACTUAL travel.
+ * Without CharacterMovement, the base action selects a directional MOVE COMMAND.
+ * With enabled CharacterMovement, it reports the gait selected from actual travel.
+ * No animation keyframes displace the root. FABRIK follows actual travel.
  */
 /* Stable numeric values for serialized scene files. These are locomotion
  * commands, not separate IK solvers or per-creature animation clips.
@@ -48,8 +49,8 @@ typedef struct LDKCreatureComponent {
   //@begin_group "Movement"
   /** Base locomotion command selected in the Comet enum combo.
    * STOP leaves the transform alone and allows future custom actions.
+   * With CharacterMovement enabled this field instead reports the measured gait.
    * The numeric enum values (0..4) are stable for existing saved scenes.
-   * Do not add a second root mover.
    */
   LDKCreatureBaseAction base_action;
   /** Linear speed used by directional locomotion commands (world units/s).
@@ -58,7 +59,8 @@ typedef struct LDKCreatureComponent {
   float movement_speed;
   /** Visual body elevation reference (meters). Changes made during PLAY
    * raise/lower the whole root relative to the initially authored height.
-   * Feet remain on their original ground plane. */
+   * Feet remain on their original ground plane. When CharacterMovement is
+   * enabled the root belongs to the collision controller; no lift is applied. */
   //@inspect slider min=0.2 max=4
   float body_height;
   /** Mesh/anchor assembly height before procedural adjustment. Set this to

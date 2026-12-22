@@ -30,6 +30,7 @@
 #include <component/ldk_post_processing.h>
 #include <component/ldk_spring_arm.h>
 #include <component/ldk_character_controller.h>
+#include <component/ldk_character_movement.h>
 #include <component/ldk_terrain_follower.h>
 #include <component/ldk_creature.h>
 #include <component/ldk_text3d.h>
@@ -425,6 +426,11 @@ u32 ldk_scene_component_meta_runtime_type(const LDKComponentMeta *meta)
     if (strcmp(meta->name, "LDKCreatureSocketComponent") == 0)
     {
       return LDK_COMPONENT_TYPE_CREATURE_SOCKET;
+    }
+
+    if (strcmp(meta->name, "LDKCharacterMovement") == 0)
+    {
+      return LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT;
     }
 
     if (strcmp(meta->name, "LDKCharacterController") == 0)

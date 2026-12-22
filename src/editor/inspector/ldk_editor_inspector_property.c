@@ -13,7 +13,7 @@
 #include <component/ldk_collider.h>
 #include <component/ldk_camera.h>
 #include <component/ldk_spring_arm.h>
-#include <component/ldk_character_controller.h>
+#include <component/ldk_character_movement.h>
 #include <component/ldk_instanced_mesh_source.h>
 #include <component/ldk_keyframe_animation_source.h>
 #include <component/ldk_mesh_source.h>
@@ -1006,8 +1006,8 @@ void ldki_editor_inspector_field_draw(
   bool collision_mask =
       (component_type == LDK_COMPONENT_TYPE_SPRING_ARM &&
           field->offset == offsetof(LDKSpringArmComponent, collision_layer_mask)) ||
-      (component_type == LDK_COMPONENT_TYPE_CHARACTER_CONTROLLER &&
-          field->offset == offsetof(LDKCharacterController, collision_layer_mask));
+      (component_type == LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT &&
+          field->offset == offsetof(LDKCharacterMovement, collision_layer_mask));
   bool camera_mask = component_type == LDK_COMPONENT_TYPE_CAMERA &&
       field->offset == offsetof(LDKCamera, layer_mask);
   if (field->type == LDK_FIELD_U32 && (camera_mask || collision_mask))

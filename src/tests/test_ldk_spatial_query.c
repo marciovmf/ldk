@@ -13,8 +13,9 @@
 #include <ldk.h>
 #include <ldk_mesh_asset.h>
 #include <component/ldk_collider.h>
-#include <component/ldk_character_controller.h>
-#include <system/ldk_character_controller_system.h>
+#include <component/ldk_character_movement.h>
+#include <system/ldk_character_movement_system.h>
+#include <system/ldk_grass_system.h>
 #include <component/ldk_mesh_source.h>
 #include <component/ldk_transform.h>
 #include <module/ldk_ecs.h>
@@ -64,8 +65,23 @@ static LDKMeshSource s_mesh_source;
 static LDKMeshVertex s_vertices[3];
 static u32 s_indices[] = {0, 1, 2};
 static LDKMeshData s_mesh;
-static LDKCharacterController s_controller;
+static LDKCharacterMovement s_controller;
+static LDKCharacterMovementSystem s_movement_system;
+static LDKDecorationHit s_decoration;
+static bool s_has_decoration;
 static XLogger s_controller_logger;
+
+/* The real query is supplied by GrassSystem; synthetic retained instance. */
+u32 ldk_decoration_query_internal(LDKEntity terrain_entity,
+    float x, float z, float radius, LDKDecorationQueryFn fn, void *user, ...)
+{
+  if (!s_has_decoration || terrain_entity.index != s_decoration.terrain_entity.index ||
+      terrain_entity.version != s_decoration.terrain_entity.version ||
+      hypotf(x - s_decoration.position.x, z - s_decoration.position.z) > radius)
+    return 0;
+  fn(&s_decoration, user);
+  return 1;
+}
 static u32 s_shape_errors;
 
 static void s_log(XLogLevel level, const char *message, void *user)
@@ -150,7 +166,7 @@ bool ldk_ecs_component_is_enabled(LDKEntity entity, u32 type)
   return object && ((type == LDK_COMPONENT_TYPE_COLLIDER && object->enabled) ||
       (type == LDK_COMPONENT_TYPE_TERRAIN && object->terrain_enabled) ||
       type == LDK_COMPONENT_TYPE_TRANSFORM ||
-      (type == LDK_COMPONENT_TYPE_CHARACTER_CONTROLLER && object == s_objects));
+      (type == LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT && object == s_objects));
 }
 
 const void *ldk_ecs_component_get_const(LDKEntity entity, u32 type)
@@ -177,7 +193,7 @@ const void *ldk_ecs_component_get_const(LDKEntity entity, u32 type)
 
 void *ldk_ecs_component_get(LDKEntity entity, u32 type)
 {
-  return type == LDK_COMPONENT_TYPE_CHARACTER_CONTROLLER &&
+  return type == LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT &&
       s_find(entity) == s_objects ? &s_controller : NULL;
 }
 
@@ -238,6 +254,13 @@ static void s_setup(void)
     x_array_destroy(s_owners);
     x_array_destroy(s_terrain_owners);
   }
+  if (s_controller.blocker_decorations)
+  {
+    x_array_destroy(s_controller.blocker_decorations);
+    s_controller.blocker_decorations = NULL;
+  }
+  s_movement_system.terrain_entity = x_handle_null();
+  s_has_decoration = false;
   memset(s_terrain, 0, sizeof(s_terrain));
   memset(s_images, 0, sizeof(s_images));
   s_terrain_owners = x_array_create(sizeof(LDKEntity), 4);
@@ -687,7 +710,7 @@ static int test_spatial_contact_targets(void)
 static LDKEntity s_character(float y)
 {
   s_setup();
-  s_controller = ldk_character_controller_make_default();
+  s_controller = ldk_character_movement_make_default();
   TestOwner *owner = s_add(0, mat4_translate((Vec3){0, y, 0}), 0);
   owner->collider.shape = LDK_COLLIDER_SHAPE_CAPSULE;
   owner->collider.center.y = 1;
@@ -712,43 +735,43 @@ static TestOwner *s_floor(void)
 static void s_tick(float dt)
 {
   LDKEntityGroup group = {.entities = &s_objects[0].entity, .count = 1};
-  ldk_character_controller_system_update(NULL, &group, dt);
+  ldk_character_movement_system_update(&s_movement_system, &group, dt);
 }
 
 static int test_controller_commands(void)
 {
   LDKEntity e = s_character(0);
-  LDKComponentDesc desc = ldk_character_controller_component_desc(4);
-  ASSERT_EQ(desc.type, LDK_COMPONENT_TYPE_CHARACTER_CONTROLLER);
+  LDKComponentDesc desc = ldk_character_movement_component_desc(4);
+  ASSERT_EQ(desc.type, LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT);
   ASSERT_EQ(desc.required_component_count, 2u);
   ASSERT_EQ(desc.required_components[1], LDK_COMPONENT_TYPE_COLLIDER);
-  LDKCharacterController copy = s_controller;
+  LDKCharacterMovement copy = s_controller;
   copy.is_grounded = true;
   copy.velocity.x = 9;
   copy.use_gravity = false;
   ASSERT_TRUE(desc.attach(NULL, NULL, e, &s_controller, 0, &copy, NULL));
   ASSERT_FALSE(s_controller.is_grounded || s_controller.use_gravity);
   ASSERT_EQ(s_controller.velocity.x, 0.0f);
-  ASSERT_FALSE(ldk_character_controller_move(e, (Vec3){NAN, 0, 0}));
-  ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){1, 0, 0}));
-  ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){0, 0, 2}));
-  ASSERT_TRUE(ldk_character_controller_set_velocity(e, (Vec3){0, 2, 0}));
+  ASSERT_FALSE(ldk_character_movement_move(e, (Vec3){NAN, 0, 0}));
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){1, 0, 0}));
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){0, 0, 2}));
+  ASSERT_TRUE(ldk_character_movement_set_velocity(e, (Vec3){0, 2, 0}));
   s_tick(0);
   s_tick(0.5f);
-  Vec3 d = ldk_character_controller_get_displacement(e);
+  Vec3 d = ldk_character_movement_get_displacement(e);
   ASSERT_TRUE(s_near(d.x, 1) && s_near(d.y, 1) && s_near(d.z, 2));
   s_tick(0.5f);
-  d = ldk_character_controller_get_displacement(e);
+  d = ldk_character_movement_get_displacement(e);
   ASSERT_TRUE(s_near(d.x, 0) && s_near(d.y, 1) && s_near(d.z, 0));
   s_objects[0].enabled = false;
-  ASSERT_FALSE(ldk_character_controller_move(e, (Vec3){1, 0, 0}));
+  ASSERT_FALSE(ldk_character_movement_move(e, (Vec3){1, 0, 0}));
   s_tick(0.5f);
   ASSERT_EQ(s_objects[0].world.m[13], 2.0f);
   s_objects[0].enabled = true;
   s_objects[0].collider.shape = LDK_COLLIDER_SHAPE_OBB;
   s_shape_errors = 0;
   x_log_listener_set(&s_controller_logger, s_log, NULL);
-  ASSERT_FALSE(ldk_character_controller_move(e, (Vec3){1, 0, 0}));
+  ASSERT_FALSE(ldk_character_movement_move(e, (Vec3){1, 0, 0}));
   s_tick(0.5f);
   s_tick(0.5f);
   x_log_listener_set(&s_controller_logger, NULL, NULL);
@@ -763,32 +786,32 @@ static int test_controller_gravity(void)
   TestOwner *floor = s_floor();
   s_controller.terminal_velocity = 2;
   s_tick(1);
-  ASSERT_FALSE(ldk_character_controller_is_grounded(e));
-  ASSERT_EQ(ldk_character_controller_get_velocity(e).y, -2.0f);
+  ASSERT_FALSE(ldk_character_movement_is_grounded(e));
+  ASSERT_EQ(ldk_character_movement_get_velocity(e).y, -2.0f);
   s_tick(1);
-  ASSERT_TRUE(ldk_character_controller_is_grounded(e));
+  ASSERT_TRUE(ldk_character_movement_is_grounded(e));
   ASSERT_TRUE(s_near(s_objects[0].world.m[13], 0.01f));
-  ASSERT_TRUE(s_near(ldk_character_controller_get_ground_normal(e).y, 1));
-  ASSERT_EQ(ldk_character_controller_get_ground_entity(e).index,
+  ASSERT_TRUE(s_near(ldk_character_movement_get_ground_normal(e).y, 1));
+  ASSERT_EQ(ldk_character_movement_get_ground_entity(e).index,
       floor->entity.index);
-  ASSERT_FALSE(ldk_character_controller_jump(e, -1));
-  ASSERT_TRUE(ldk_character_controller_jump(e, 5));
-  ASSERT_FALSE(ldk_character_controller_jump(e, 5));
-  ASSERT_TRUE(x_handle_is_null(ldk_character_controller_get_ground_entity(e)));
+  ASSERT_FALSE(ldk_character_movement_jump(e, -1));
+  ASSERT_TRUE(ldk_character_movement_jump(e, 5));
+  ASSERT_FALSE(ldk_character_movement_jump(e, 5));
+  ASSERT_TRUE(x_handle_is_null(ldk_character_movement_get_ground_entity(e)));
   s_tick(0.005f);
-  ASSERT_FALSE(ldk_character_controller_is_grounded(e));
+  ASSERT_FALSE(ldk_character_movement_is_grounded(e));
   s_block(2, (Vec3){0, 2.5f, 0}, (Vec3){2, 0.25f, 2});
   s_tick(0.1f);
-  ASSERT_TRUE(ldk_character_controller_is_on_ceiling(e));
+  ASSERT_TRUE(ldk_character_movement_is_on_ceiling(e));
   ASSERT_TRUE(s_near(s_objects[0].world.m[13], 0.24f));
-  ASSERT_EQ(ldk_character_controller_get_velocity(e).y, 0.0f);
+  ASSERT_EQ(ldk_character_movement_get_velocity(e).y, 0.0f);
   s_tick(0.5f);
-  ASSERT_TRUE(ldk_character_controller_is_grounded(e));
-  ASSERT_FALSE(ldk_character_controller_is_on_ceiling(e));
+  ASSERT_TRUE(ldk_character_movement_is_grounded(e));
+  ASSERT_FALSE(ldk_character_movement_is_on_ceiling(e));
   floor->layer = 15;
   s_controller.collision_layer_mask = 1;
   s_tick(0.5f);
-  ASSERT_FALSE(ldk_character_controller_is_grounded(e));
+  ASSERT_FALSE(ldk_character_movement_is_grounded(e));
   ASSERT_TRUE(s_objects[0].world.m[13] < 0);
   return 0;
 }
@@ -798,21 +821,21 @@ static int test_controller_wall_and_snap(void)
   LDKEntity e = s_character(-0.15f);
   TestOwner *floor = s_floor();
   s_block(2, (Vec3){2, 1, 0}, (Vec3){0.05f, 1, 10});
-  ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){4, 0, 2}));
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){4, 0, 2}));
   s_tick(0.1f);
   ASSERT_EQ(s_graph_updates, 1u);
-  ASSERT_TRUE(ldk_character_controller_is_grounded(e));
-  ASSERT_TRUE(ldk_character_controller_is_on_wall(e));
+  ASSERT_TRUE(ldk_character_movement_is_grounded(e));
+  ASSERT_TRUE(ldk_character_movement_is_on_wall(e));
   ASSERT_TRUE(fabsf(s_objects[0].world.m[12] - 1.44f) < 0.01f);
   ASSERT_TRUE(s_near(s_objects[0].world.m[13], 0.01f));
   ASSERT_TRUE(s_near(s_objects[0].world.m[14], 2));
   floor->world.m[14] = -7;
   s_block(3, (Vec3){0, -0.65f, 5}, (Vec3){10, 0.5f, 2});
-  ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){0, 0, 2}));
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){0, 0, 2}));
   s_tick(0.016f);
-  ASSERT_TRUE(ldk_character_controller_is_grounded(e));
+  ASSERT_TRUE(ldk_character_movement_is_grounded(e));
   ASSERT_TRUE(s_near(s_objects[0].world.m[13], -0.14f));
-  ASSERT_FALSE(ldk_character_controller_is_on_wall(e));
+  ASSERT_FALSE(ldk_character_movement_is_on_wall(e));
   return 0;
 }
 
@@ -831,23 +854,23 @@ static int test_controller_ramp(void)
     s_tick(0.1f);
     if (i == 0)
     {
-      ASSERT_TRUE(ldk_character_controller_is_grounded(e));
-      ASSERT_TRUE(s_near(ldk_character_controller_get_slope_angle(e), angle));
+      ASSERT_TRUE(ldk_character_movement_is_grounded(e));
+      ASSERT_TRUE(s_near(ldk_character_movement_get_slope_angle(e), angle));
       ASSERT_TRUE(s_near(s_objects[0].world.m[13], y));
-      ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){0.4f, 0, 0}));
+      ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){0.4f, 0, 0}));
       s_tick(0.1f);
       ASSERT_TRUE(s_objects[0].world.m[13] > y + 0.1f);
-      ASSERT_TRUE(ldk_character_controller_is_grounded(e));
+      ASSERT_TRUE(ldk_character_movement_is_grounded(e));
     }
     else
     {
-      ASSERT_FALSE(ldk_character_controller_is_grounded(e));
+      ASSERT_FALSE(ldk_character_movement_is_grounded(e));
       ASSERT_TRUE(i == 1 ? s_objects[0].world.m[13] < y :
           s_near(s_objects[0].world.m[13], y));
-      ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){1, 0, 0}));
+      ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){1, 0, 0}));
       s_tick(0.1f);
       ASSERT_TRUE(s_objects[0].world.m[13] <= y + 0.001f);
-      ASSERT_FALSE(ldk_character_controller_is_grounded(e));
+      ASSERT_FALSE(ldk_character_movement_is_grounded(e));
     }
   }
   return 0;
@@ -884,19 +907,19 @@ static int test_controller_step(void)
     for (int j = 0; j < frames; ++j)
     {
       Vec3 delta = {1.5f / frames, 0, 0};
-      ASSERT_TRUE(ldk_character_controller_move(e, delta));
+      ASSERT_TRUE(ldk_character_movement_move(e, delta));
       s_tick(0.016f);
     }
     if (cases[i].climb)
     {
       ASSERT_TRUE(s_near(s_objects[0].world.m[12], 1.5f));
       ASSERT_TRUE(s_near(s_objects[0].world.m[13], h + 0.01f));
-      ASSERT_TRUE(ldk_character_controller_is_grounded(e));
+      ASSERT_TRUE(ldk_character_movement_is_grounded(e));
     }
     else
     {
       ASSERT_TRUE(s_objects[0].world.m[12] < 0.6f);
-      ASSERT_TRUE(ldk_character_controller_is_on_wall(e));
+      ASSERT_TRUE(ldk_character_movement_is_on_wall(e));
     }
   }
   return 0;
@@ -914,15 +937,15 @@ static int test_controller_sphere_and_ledge(void)
   s_floor();
   s_block(2, (Vec3){2, 1, 0}, (Vec3){0.05f, 1, 5});
   s_tick(0.5f);
-  ASSERT_TRUE(ldk_character_controller_is_grounded(e));
+  ASSERT_TRUE(ldk_character_movement_is_grounded(e));
   ASSERT_TRUE(s_near(owner->world.m[13], 0.01f));
-  ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){12, 0, 0}));
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){12, 0, 0}));
   s_tick(0.016f);
   ASSERT_TRUE(s_near(owner->world.m[12], 0.94f));
   s_objects[2].enabled = false;
-  ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){12, 0, 0}));
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){12, 0, 0}));
   s_tick(0.1f);
-  ASSERT_FALSE(ldk_character_controller_is_grounded(e));
+  ASSERT_FALSE(ldk_character_movement_is_grounded(e));
   ASSERT_TRUE(owner->world.m[13] < 0);
   return 0;
 }
@@ -934,15 +957,15 @@ static int test_controller_no_snap(void)
   TestOwner *floor = s_floor();
   floor->world.m[12] = -9;
   s_block(2, (Vec3){3, -0.65f, 0}, (Vec3){2, 0.5f, 2});
-  ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){2, 0, 0}));
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){2, 0, 0}));
   s_tick(0.016f);
-  ASSERT_FALSE(ldk_character_controller_is_grounded(e));
+  ASSERT_FALSE(ldk_character_movement_is_grounded(e));
   ASSERT_TRUE(s_objects[0].world.m[13] > -0.01f);
   for (int i = 0; i < 30; ++i)
   {
     s_tick(0.016f);
   }
-  ASSERT_TRUE(ldk_character_controller_is_grounded(e));
+  ASSERT_TRUE(ldk_character_movement_is_grounded(e));
   ASSERT_TRUE(s_near(s_objects[0].world.m[13], -0.14f));
   return 0;
 }
@@ -960,14 +983,14 @@ static int test_controller_mesh_ground(void)
     s_vertices[1].position = (Vec3){0, 0, 10};
     s_vertices[2].position = (Vec3){10, 0, -10};
     s_tick(0.5f);
-    ASSERT_TRUE(ldk_character_controller_is_grounded(e));
-    ASSERT_EQ(ldk_character_controller_get_ground_entity(e).index,
+    ASSERT_TRUE(ldk_character_movement_is_grounded(e));
+    ASSERT_EQ(ldk_character_movement_get_ground_entity(e).index,
         floor->entity.index);
     ASSERT_TRUE(s_near(s_objects[0].world.m[13], 0.01f));
-    ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){1, 0, 0}));
+    ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){1, 0, 0}));
     s_tick(0.016f);
     ASSERT_TRUE(s_near(s_objects[0].world.m[12], 1));
-    ASSERT_TRUE(ldk_character_controller_is_grounded(e));
+    ASSERT_TRUE(ldk_character_movement_is_grounded(e));
   }
   return 0;
 }
@@ -1108,26 +1131,26 @@ static int test_controller_terrain(void)
   LDKEntity e = s_character(1.0f);
   TestOwner *floor = s_add_terrain(1, mat4_identity(), 0);
   s_tick(0.5f);
-  ASSERT_TRUE(ldk_character_controller_is_grounded(e));
-  ASSERT_EQ(ldk_character_controller_get_ground_entity(e).index,
+  ASSERT_TRUE(ldk_character_movement_is_grounded(e));
+  ASSERT_EQ(ldk_character_movement_get_ground_entity(e).index,
       floor->entity.index);
-  ASSERT_TRUE(ldk_character_controller_jump(e, 4));
+  ASSERT_TRUE(ldk_character_movement_jump(e, 4));
   for (int i = 0; i < 80; ++i)
   {
-    ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){0.05f, 0, 0.05f}));
+    ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){0.05f, 0, 0.05f}));
     s_tick(1.0f / 60.0f);
     if (i == 4)
     {
-      ASSERT_FALSE(ldk_character_controller_is_grounded(e));
+      ASSERT_FALSE(ldk_character_movement_is_grounded(e));
     }
   }
-  ASSERT_TRUE(ldk_character_controller_is_grounded(e));
+  ASSERT_TRUE(ldk_character_movement_is_grounded(e));
   ASSERT_TRUE(s_near(s_objects[0].world.m[12], 4));
   ASSERT_TRUE(s_objects[0].world.m[13] >= 0);
   ASSERT_TRUE(s_objects[0].world.m[13] <= s_controller.collision_margin + 0.0001f);
-  ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){6, 0, 0}));
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){6, 0, 0}));
   s_tick(0.1f);
-  ASSERT_FALSE(ldk_character_controller_is_grounded(e));
+  ASSERT_FALSE(ldk_character_movement_is_grounded(e));
   ASSERT_TRUE(s_objects[0].world.m[13] < 0);
   return 0;
 }
@@ -1154,22 +1177,128 @@ static int test_terrain_ramp(void)
   ASSERT_TRUE(s_near(hit.hit.position.x, 0));
   ASSERT_TRUE(s_near(hit.hit.normal.y, 0.8944272f));
   s_tick(0.75f);
-  ASSERT_TRUE(ldk_character_controller_is_grounded(e));
-  ASSERT_TRUE(fabsf(ldk_character_controller_get_slope_angle(e) -
+  ASSERT_TRUE(ldk_character_movement_is_grounded(e));
+  ASSERT_TRUE(fabsf(ldk_character_movement_get_slope_angle(e) -
       26.565f) < 0.1f);
   float old_height = s_objects[0].world.m[13];
   for (int i = 0; i < 20; ++i)
   {
-    ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){0.05f, 0, 0}));
+    ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){0.05f, 0, 0}));
     s_tick(0.016f);
-    ASSERT_TRUE(ldk_character_controller_is_grounded(e));
+    ASSERT_TRUE(ldk_character_movement_is_grounded(e));
   }
   ASSERT_TRUE(s_near(s_objects[0].world.m[12], 1));
   ASSERT_TRUE(fabsf(s_objects[0].world.m[13] - old_height - 0.5f) < 0.02f);
   s_controller.max_slope_angle = 20;
   s_tick(0.2f);
-  ASSERT_FALSE(ldk_character_controller_is_grounded(e));
+  ASSERT_FALSE(ldk_character_movement_is_grounded(e));
   ASSERT_TRUE(s_objects[0].world.m[12] < 1);
+  return 0;
+}
+
+static int test_movement_direction(void)
+{
+  LDKEntity e = s_character(0);
+  s_controller.use_gravity = false;
+  s_controller.speed = 4;
+  s_controller.acceleration = 2;
+  ASSERT_TRUE(ldk_character_movement_set_direction(e, (Vec3){2, 1, 0}));
+  s_tick(0.5f);
+  ASSERT_TRUE(s_near(s_controller.velocity.x, 1));
+  ASSERT_TRUE(s_near(s_controller.actual_displacement.x, 0.5f));
+  ASSERT_TRUE(ldk_character_movement_set_direction(e, (Vec3){1, 0, 0}));
+  s_tick(0.5f);
+  ASSERT_TRUE(s_near(s_controller.velocity.x, 2));
+  s_tick(0.5f);
+  ASSERT_TRUE(s_near(s_controller.velocity.x, 1)); /* release brakes */
+  ASSERT_TRUE(ldk_character_movement_set_velocity(e, (Vec3){0, 2, 3}));
+  s_tick(0.5f);
+  ASSERT_TRUE(s_near(s_controller.velocity.y, 2));
+  ASSERT_TRUE(s_near(s_controller.velocity.z, 3));
+  return 0;
+}
+
+static void s_setup_decoration(void)
+{
+  TestOwner *terrain = s_add_terrain(1, mat4_identity(), 0);
+  s_movement_system.terrain_entity = terrain->entity;
+  LDKTerrain *t = &s_terrain[1].terrain;
+  t->vegetation_layer_count = 1;
+  t->vegetation_layers[0].id = 18;
+  t->vegetation_layers[0].type.kind = LDK_GRASS_LAYER_TREE;
+  memcpy(t->vegetation_layers[0].type.name.buf, "trees", 6);
+  t->vegetation_layers[0].type.name.length = 5;
+  t->vegetation_layers[0].type.scale_min = (Vec3){1,1,1};
+  t->vegetation_layers[0].type.scale_max = (Vec3){1,1,1};
+  s_decoration = (LDKDecorationHit){.terrain_entity = terrain->entity,
+      .layer_id = 18, .position = {2,0,0},
+      .world = mat4_translate((Vec3){2,0,0})};
+  s_has_decoration = true;
+}
+
+static int test_movement_decoration(void)
+{
+  LDKEntity e = s_character(0);
+  s_setup_decoration();
+  ASSERT_TRUE(ldk_character_movement_set_blocker(e, "trees", 0.5f, 1,
+      LDK_CHARACTER_BLOCKER_BLOCK));
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){4,0,0}));
+  s_tick(0.1f);
+  ASSERT_TRUE(s_near(s_objects[0].world.m[12], 0.99f));
+  ASSERT_EQ(s_controller.blocking_decoration_layer_id, 18u);
+  ASSERT_TRUE(s_controller.is_on_wall);
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){-1,0,0}));
+  s_tick(0.1f);
+  ASSERT_TRUE(s_near(s_objects[0].world.m[12], -0.01f));
+
+  /* A bridge above the blocker remains traversable. */
+  e = s_character(3);
+  s_setup_decoration();
+  TestOwner *bridge = s_block(2, (Vec3){1.5f,2.5f,0}, (Vec3){5,0.5f,2});
+  ASSERT_TRUE(ldk_character_movement_set_blocker(e, "trees", 0.5f, 1,
+      LDK_CHARACTER_BLOCKER_SLIDE));
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){4,0,0}));
+  s_tick(0.1f);
+  ASSERT_TRUE(s_near(s_objects[0].world.m[12], 4));
+  ASSERT_EQ(s_controller.ground_entity.index, bridge->entity.index);
+  ASSERT_EQ(s_controller.blocking_decoration_layer_id, 0u);
+
+  e = s_character(0);
+  s_setup_decoration();
+  ASSERT_TRUE(ldk_character_movement_set_blocker(e, "trees", 0.5f, 2,
+      LDK_CHARACTER_BLOCKER_SLIDE));
+  ASSERT_TRUE(ldk_character_movement_move(e, (Vec3){4,0,1.2f}));
+  s_tick(0.1f);
+  ASSERT_TRUE(s_controller.is_on_wall);
+  ASSERT_TRUE(s_objects[0].world.m[14] > 1.2f);
+  ASSERT_TRUE(ldk_character_movement_set_blocker(e, "trees", 0, 0,
+      LDK_CHARACTER_BLOCKER_SLIDE));
+  ASSERT_EQ(x_array_count(s_controller.blocker_decorations), 0u);
+  return 0;
+}
+
+static int test_legacy_character_controller_api(void)
+{
+  LDKEntity e = s_character(0);
+  TestOwner *floor = s_floor();
+  s_tick(0.1f);
+  ASSERT_TRUE(ldk_character_controller_is_grounded(e));
+  ASSERT_EQ(ldk_character_controller_get_ground_entity(e).index,
+      floor->entity.index);
+  ASSERT_TRUE(s_near(ldk_character_controller_get_ground_normal(e).y, 1));
+  ASSERT_TRUE(s_near(ldk_character_controller_get_slope_angle(e), 0));
+  ASSERT_FALSE(ldk_character_controller_is_on_wall(e));
+  ASSERT_FALSE(ldk_character_controller_is_on_ceiling(e));
+  ASSERT_TRUE(ldk_character_controller_set_velocity(e, (Vec3){1,0,0}));
+  ASSERT_TRUE(s_near(ldk_character_controller_get_velocity(e).x, 1));
+  ASSERT_TRUE(ldk_character_controller_move(e, (Vec3){0,0,1}));
+  s_tick(0.1f);
+  Vec3 displacement = ldk_character_controller_get_displacement(e);
+  ASSERT_TRUE(s_near(displacement.x, 0.1f));
+  ASSERT_TRUE(s_near(displacement.z, 1));
+  ASSERT_TRUE(ldk_character_controller_jump(e, 5));
+  ASSERT_FALSE(ldk_character_controller_is_grounded(e));
+  ASSERT_TRUE(s_near(ldk_character_controller_get_velocity(e).y, 5));
   return 0;
 }
 
@@ -1202,6 +1331,9 @@ int main(void)
       X_TEST(test_terrain_grid),
       X_TEST(test_controller_terrain),
       X_TEST(test_terrain_ramp),
+      X_TEST(test_movement_direction),
+      X_TEST(test_movement_decoration),
+      X_TEST(test_legacy_character_controller_api),
   };
   int result = x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
   if (s_owners)
@@ -1209,5 +1341,6 @@ int main(void)
     x_array_destroy(s_owners);
     x_array_destroy(s_terrain_owners);
   }
+  if (s_controller.blocker_decorations) x_array_destroy(s_controller.blocker_decorations);
   return result;
 }

@@ -59,9 +59,10 @@ LDK_API void ldk_creature_editor_preview_release(void);
 
 /* This system does not create bodies. Base locomotion COMMANDS can move the
  * root while custom action keyframes never do. In game, collision/navigation
- * must own movement; do not let two controllers write the same transform.
+ * must own movement; if CharacterMovement is enabled, this system runs after
+ * it and selects the base action from actual travel without translating the root.
  * Authored child transforms define anchors; mesh children are runtime-only. */
-//@system name=LDKCreatureSystem components=LDK_COMPONENT_TYPE_CREATURE initialize=ldk_creature_system_initialize update=ldk_creature_system_update terminate=ldk_creature_system_terminate flags=LDK_SYSTEM_FLAG_ENABLED|LDK_SYSTEM_FLAG_ENGINE_NATIVE order=45
+//@system name=LDKCreatureSystem components=LDK_COMPONENT_TYPE_CREATURE initialize=ldk_creature_system_initialize update=ldk_creature_system_update terminate=ldk_creature_system_terminate flags=LDK_SYSTEM_FLAG_ENABLED|LDK_SYSTEM_FLAG_ENGINE_NATIVE bucket=LDK_SYSTEM_BUCKET_POST_UPDATE order=75
 typedef struct LDKCreatureSystem {
   //@begin_group "Runtime"
   //@inspect readonly runtime

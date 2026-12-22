@@ -2,8 +2,13 @@
 #define X_IMPL_TEST
 #include <stdx/stdx_test.h>
 #include <ldk.h>
+#include <module/ldk_ecs.h>
+#include <component/ldk_character_controller.h>
+#include <system/ldk_character_controller_system.h>
 #include "../ldk_engine_internal.h"
 #include <string.h>
+
+void *ldk_module_get(LDKModuleType type) { (void)type; return NULL; }
 
 static LDKKeyboardState s_keyboard;
 static LDKMouseState s_mouse;
@@ -30,6 +35,39 @@ bool ldk_os_joystick_button_is_pressed(LDKJoystickState *state, LDKJoystickButto
 float ldk_os_joystick_axis_get(LDKJoystickState *state, LDKJoystickAxis axis)
 {
   return state->connected ? state->axis[axis] : 0.0f;
+}
+
+/* Synthetic ECS receiver: assert that the real controller sends commands,
+ * without giving it any transform/collision access. */
+static LDKCharacterController s_controller;
+static LDKEntity s_entity = {1,1};
+static bool s_controller_enabled;
+static Vec3 s_direction;
+static float s_jump;
+static u32 s_direction_calls, s_jump_calls;
+
+bool ldk_ecs_component_is_enabled(LDKEntity entity, u32 type)
+{
+  return s_controller_enabled && entity.index == s_entity.index &&
+      entity.version == s_entity.version && type == LDK_COMPONENT_TYPE_CHARACTER_CONTROLLER;
+}
+const void *ldk_ecs_component_get_const(LDKEntity entity, u32 type)
+{
+  return ldk_ecs_component_is_enabled(entity, type) ? &s_controller : NULL;
+}
+bool ldk_character_movement_set_direction(LDKEntity entity, Vec3 direction)
+{
+  if (entity.index != s_entity.index || entity.version != s_entity.version) return false;
+  s_direction = direction;
+  ++s_direction_calls;
+  return true;
+}
+bool ldk_character_movement_jump(LDKEntity entity, float speed)
+{
+  if (entity.index != s_entity.index || entity.version != s_entity.version) return false;
+  s_jump = speed;
+  ++s_jump_calls;
+  return true;
 }
 
 static void s_reset(void)
@@ -179,6 +217,52 @@ static int test_input_action_validation(void)
   return 0;
 }
 
+static int test_character_controller(void)
+{
+  s_reset();
+  s_controller = ldk_character_controller_make_default();
+  s_controller_enabled = true;
+  s_direction_calls = s_jump_calls = 0;
+  LDKComponentDesc desc = ldk_character_controller_component_desc(4);
+  ASSERT_EQ(desc.required_component_count, 1u);
+  ASSERT_EQ(desc.required_components[0], LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT);
+  ASSERT_EQ(ldk_character_controller_system_initialize(NULL), 0);
+  LDKEntityGroup group = {.entities = &s_entity, .count = 1};
+  s_keyboard.key[LDK_KEYCODE_W] = LDK_KEYBOARD_PRESSED_BIT;
+  s_keyboard.key[LDK_KEYCODE_D] = LDK_KEYBOARD_PRESSED_BIT;
+  s_keyboard.key[LDK_KEYCODE_SPACE] = LDK_KEYBOARD_PRESSED_BIT;
+  s_sample();
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  ASSERT_TRUE(s_near(s_direction.x, 0.70710678f));
+  ASSERT_TRUE(s_near(s_direction.z, -0.70710678f));
+  ASSERT_EQ(s_direction.y, 0.0f);
+  ASSERT_EQ(s_jump_calls, 1u);
+  ASSERT_EQ(s_jump, s_controller.jump_speed);
+  s_sample();
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  ASSERT_EQ(s_jump_calls, 1u); /* No repeated jump while held. */
+  memset(&s_keyboard, 0, sizeof(s_keyboard));
+  s_joysticks[0].connected = true;
+  s_joysticks[0].axis[LDK_JOYSTICK_AXIS_LY] = 1;
+  s_sample();
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  ASSERT_TRUE(s_near(s_direction.z, -1.0f));
+  ASSERT_TRUE(ldk_input_action_define("custom", LDK_INPUT_ACTION_DIGITAL, false));
+  ASSERT_TRUE(ldk_input_action_bind("custom", (LDKInputBinding){
+      .type = LDK_INPUT_BINDING_MOUSE_BUTTON, .code = LDK_MOUSE_BUTTON_LEFT}));
+  memcpy(s_controller.jump_action.buf, "custom", 7);
+  s_controller.jump_action.length = 6;
+  s_mouse.button[LDK_MOUSE_BUTTON_LEFT] = LDK_MOUSE_PRESSED_BIT;
+  s_sample();
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  ASSERT_EQ(s_jump_calls, 2u);
+  s_controller_enabled = false;
+  u32 calls = s_direction_calls;
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  ASSERT_EQ(s_direction_calls, calls);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
@@ -187,6 +271,7 @@ int main(void)
       X_TEST(test_input_action_stick),
       X_TEST(test_input_action_delta),
       X_TEST(test_input_action_validation),
+      X_TEST(test_character_controller),
   };
   return x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
 }

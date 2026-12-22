@@ -188,9 +188,23 @@ bool ldk_camera_get_projection_matrix(LDKEntity entity, float aspect, Mat4* out_
     return false;
   }
 
+  /* Expand retains the reference framing. Wider views keep vertical FOV;
+   * narrower views keep horizontal FOV by expanding the vertical extent.
+   * Applying this here also keeps camera ray/projection helpers consistent. */
+  float height_scale = 1.0f;
+  const LDKConfig *config = ldk_engine_config_get();
+  if (camera->role == LDK_CAMERA_ROLE_MAIN &&
+      config->presentation_mode == LDK_PRESENTATION_MODE_EXPAND &&
+      config->resolution_width > 0 && config->resolution_height > 0)
+  {
+    float reference_aspect =
+        (float)config->resolution_width / (float)config->resolution_height;
+    height_scale = fmaxf(1.0f, reference_aspect / aspect);
+  }
+
   if (camera->projection == LDK_CAMERA_PROJECTION_ORTHOGRAPHIC)
   {
-    float half_height = camera->orthographic_height * 0.5f;
+    float half_height = camera->orthographic_height * 0.5f * height_scale;
     float half_width = half_height * aspect;
 
     *out_projection = mat4_orthographic_rh_no(
@@ -209,7 +223,8 @@ bool ldk_camera_get_projection_matrix(LDKEntity entity, float aspect, Mat4* out_
       aspect,
       camera->near_plane,
       camera->far_plane);
-
+  out_projection->m[0] /= height_scale;
+  out_projection->m[5] /= height_scale;
   return true;
 }
 

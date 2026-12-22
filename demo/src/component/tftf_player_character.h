@@ -10,6 +10,8 @@
 typedef struct TFTFPlayerCharacterComponent
 {
   //@begin_group "Movement"
+  /* Legacy controller settings. With CharacterMovement, configure base speed,
+   * acceleration, slope, and collision on the LDK components instead. */
   //@inspect min=0
   float speed;
   //@inspect min=0
@@ -23,7 +25,8 @@ typedef struct TFTFPlayerCharacterComponent
   //@end_group
 
   //@begin_group "Camera"
-  /* Camera orbit angular speed in degrees per second (Q/E). */
+  /* Legacy Q/E orbit degrees/sec; with SpringArm this sets mouse sensitivity
+   * (degrees/pixel = camera_orbit_speed / 600). */
   //@inspect min=0
   float camera_orbit_speed;
   //@end_group
