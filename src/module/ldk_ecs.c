@@ -8,6 +8,7 @@
 #include <component/ldk_audio_source.h>
 #include <component/ldk_grass_interact.h>
 #include <component/ldk_terrain_follower.h>
+#include <component/ldk_creature.h>
 #include <component/ldk_spring_arm.h>
 #include <component/ldk_character_controller.h>
 #include <component/ldk_collider.h>
@@ -1030,6 +1031,41 @@ bool ldk_ecs_initialize(
   if (!ldk_component_register(&context->component, &terrain_follower_desc))
   {
     ldk_log_error("Failed to register component: TerrainFollower.\n");
+    error = true;
+  }
+
+  LDKComponentDesc creature_desc = ldk_creature_component_desc(16);
+  if (!ldk_component_register(&context->component, &creature_desc))
+  {
+    ldk_log_error("Failed to register component: creature.\n");
+    error = true;
+  }
+
+  LDKComponentDesc creature_limb_desc = ldk_creature_limb_component_desc(64);
+  if (!ldk_component_register(&context->component, &creature_limb_desc))
+  {
+    ldk_log_error("Failed to register component: creature_limb.\n");
+    error = true;
+  }
+
+  LDKComponentDesc creature_socket_desc = ldk_creature_socket_component_desc(16);
+  if (!ldk_component_register(&context->component, &creature_socket_desc))
+  {
+    ldk_log_error("Failed to register component: creature_socket.\n");
+    error = true;
+  }
+
+  LDKComponentDesc creature_chain_desc = ldk_creature_chain_component_desc(16);
+  if (!ldk_component_register(&context->component, &creature_chain_desc))
+  {
+    ldk_log_error("Failed to register component: creature_chain.\n");
+    error = true;
+  }
+
+  LDKComponentDesc creature_chain_node_desc = ldk_creature_chain_node_component_desc(128);
+  if (!ldk_component_register(&context->component, &creature_chain_node_desc))
+  {
+    ldk_log_error("Failed to register component: creature_chain_node.\n");
     error = true;
   }
 

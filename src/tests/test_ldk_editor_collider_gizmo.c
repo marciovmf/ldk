@@ -508,6 +508,11 @@ static int test_builtin_component_icons(void)
       LDK_EDITOR_ICON_OBJECT,
       LDK_EDITOR_ICON_COLLIDER,
       LDK_EDITOR_ICON_OBJECT,
+      LDK_EDITOR_ICON_OBJECT, // Creature.
+      LDK_EDITOR_ICON_OBJECT, // Creature limb.
+      LDK_EDITOR_ICON_OBJECT, // Creature socket.
+      LDK_EDITOR_ICON_OBJECT, // Creature chain.
+      LDK_EDITOR_ICON_OBJECT, // Creature chain node.
   };
 
   ASSERT_EQ(sizeof(expected) / sizeof(expected[0]),

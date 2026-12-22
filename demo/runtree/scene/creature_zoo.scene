@@ -1,0 +1,3690 @@
+scene:
+  version: 1
+  properties:
+    ambient_sky_color: 4294967295
+    ambient_ground_color: 2155905279
+    ambient_intensity: 0.65
+    fog_enabled: false
+  entities:
+    - entity: 0
+      parent: -1
+      name: "Main Camera"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 20.0, 20.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: -0.32556815, 0.0, 0.0, 0.94551858
+        - type: 4294967293
+          fields:
+            projection: 1
+            role: 1
+            orthographic_height: 25.00000000
+            near_plane: 0.10000000
+            far_plane: 100.00000000
+            enabled: true
+            layer_mask: 65535
+            background_mode: 0
+            background_color: 808860671
+    - entity: 1
+      parent: -1
+      name: "Sun"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 8.0, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: -0.46174861, 0.0, 0.0, 0.88701083
+        - type: 4294967289
+          fields:
+            color: 4294967295
+            intensity: 2.00000000
+            enabled: true
+            casts_shadows: true
+    - entity: 2
+      parent: -1
+      name: "Floor"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, -0.15000000, 0.0
+            local_scale: 40.0, 0.30000000, 40.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 1651208447
+    - entity: 3
+      parent: -1
+      name: "Biped - Rigid"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -7.50, 0.0, 4.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 0
+            movement_speed: 0.35000000
+            body_height: 1.45000000
+            authored_body_height: 1.45000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 4
+      parent: 3
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.65000000, 0.0
+            local_scale: 0.65000000, 0.85000000, 0.45000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 1922799103
+    - entity: 5
+      parent: 3
+      name: "Head"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 2.25000000, 0.0
+            local_scale: 0.48000000, 0.48000000, 0.48000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 1922799103
+    - entity: 6
+      parent: 3
+      name: "Left leg"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.23000000, 1.30000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -0.32000000, 0.0, 0.05000000
+            bend_hint: 0.0, 0.0, 1.0
+            first_length: 0.76940162
+            second_length: 0.76940162
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.00000000
+    - entity: 7
+      parent: 3
+      name: "Left arm"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.42000000, 1.90000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: false
+            gait_group: 1
+            rest_target: -0.65000000, 1.15000000, 0.10000000
+            bend_hint: 0.0, 0.0, -1.0
+            first_length: 0.46658519
+            second_length: 0.46658519
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.22000000
+    - entity: 8
+      parent: 3
+      name: "Right leg"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.23000000, 1.30000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 0.32000000, 0.0, 0.05000000
+            bend_hint: 0.0, 0.0, 1.0
+            first_length: 0.76940162
+            second_length: 0.76940162
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.00000000
+    - entity: 9
+      parent: 3
+      name: "Right arm"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.42000000, 1.90000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: false
+            gait_group: 0
+            rest_target: 0.65000000, 1.15000000, 0.10000000
+            bend_hint: 0.0, 0.0, -1.0
+            first_length: 0.46658519
+            second_length: 0.46658519
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.22000000
+    - entity: 10
+      parent: -1
+      name: "Biped - Smooth"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -2.50, 0.0, 4.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 0
+            movement_speed: 0.35000000
+            body_height: 1.45000000
+            authored_body_height: 1.45000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 11
+      parent: 10
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.65000000, 0.0
+            local_scale: 0.65000000, 0.85000000, 0.45000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 1922799103
+    - entity: 12
+      parent: 10
+      name: "Head"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 2.25000000, 0.0
+            local_scale: 0.48000000, 0.48000000, 0.48000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 1922799103
+    - entity: 13
+      parent: 10
+      name: "Left leg"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.23000000, 1.30000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -0.32000000, 0.0, 0.05000000
+            bend_hint: 0.0, 0.0, 1.0
+            first_length: 0.76940162
+            second_length: 0.76940162
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.00000000
+    - entity: 14
+      parent: 10
+      name: "Left arm"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.42000000, 1.90000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: false
+            gait_group: 1
+            rest_target: -0.65000000, 1.15000000, 0.10000000
+            bend_hint: 0.0, 0.0, -1.0
+            first_length: 0.46658519
+            second_length: 0.46658519
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.22000000
+    - entity: 15
+      parent: 10
+      name: "Right leg"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.23000000, 1.30000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 0.32000000, 0.0, 0.05000000
+            bend_hint: 0.0, 0.0, 1.0
+            first_length: 0.76940162
+            second_length: 0.76940162
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.00000000
+    - entity: 16
+      parent: 10
+      name: "Right arm"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.42000000, 1.90000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: false
+            gait_group: 0
+            rest_target: 0.65000000, 1.15000000, 0.10000000
+            bend_hint: 0.0, 0.0, -1.0
+            first_length: 0.46658519
+            second_length: 0.46658519
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.22000000
+    - entity: 17
+      parent: -1
+      name: "Biped - Straight"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 2.50, 0.0, 4.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 0
+            movement_speed: 0.35000000
+            body_height: 1.45000000
+            authored_body_height: 1.45000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 18
+      parent: 17
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.65000000, 0.0
+            local_scale: 0.65000000, 0.85000000, 0.45000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 1922799103
+    - entity: 19
+      parent: 17
+      name: "Head"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 2.25000000, 0.0
+            local_scale: 0.48000000, 0.48000000, 0.48000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 1922799103
+    - entity: 20
+      parent: 17
+      name: "Left leg"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.23000000, 1.30000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -0.32000000, 0.0, 0.05000000
+            bend_hint: 0.0, 0.0, 1.0
+            first_length: 0.76940162
+            second_length: 0.76940162
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.00000000
+    - entity: 21
+      parent: 17
+      name: "Left arm"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.42000000, 1.90000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: false
+            gait_group: 1
+            rest_target: -0.65000000, 1.15000000, 0.10000000
+            bend_hint: 0.0, 0.0, -1.0
+            first_length: 0.46658519
+            second_length: 0.46658519
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.22000000
+    - entity: 22
+      parent: 17
+      name: "Right leg"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.23000000, 1.30000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 0.32000000, 0.0, 0.05000000
+            bend_hint: 0.0, 0.0, 1.0
+            first_length: 0.76940162
+            second_length: 0.76940162
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.00000000
+    - entity: 23
+      parent: 17
+      name: "Right arm"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.42000000, 1.90000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: false
+            gait_group: 0
+            rest_target: 0.65000000, 1.15000000, 0.10000000
+            bend_hint: 0.0, 0.0, -1.0
+            first_length: 0.46658519
+            second_length: 0.46658519
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.22000000
+    - entity: 24
+      parent: -1
+      name: "Biped - Smooth moving"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 7.50, 0.0, 4.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 1
+            movement_speed: 0.35000000
+            body_height: 1.45000000
+            authored_body_height: 1.45000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 25
+      parent: 24
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.65000000, 0.0
+            local_scale: 0.65000000, 0.85000000, 0.45000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 1922799103
+    - entity: 26
+      parent: 24
+      name: "Head"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 2.25000000, 0.0
+            local_scale: 0.48000000, 0.48000000, 0.48000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 1922799103
+    - entity: 27
+      parent: 24
+      name: "Left leg"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.23000000, 1.30000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -0.32000000, 0.0, 0.05000000
+            bend_hint: 0.0, 0.0, 1.0
+            first_length: 0.76940162
+            second_length: 0.76940162
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.00000000
+    - entity: 28
+      parent: 24
+      name: "Left arm"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.42000000, 1.90000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: false
+            gait_group: 1
+            rest_target: -0.65000000, 1.15000000, 0.10000000
+            bend_hint: 0.0, 0.0, -1.0
+            first_length: 0.46658519
+            second_length: 0.46658519
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.22000000
+    - entity: 29
+      parent: 24
+      name: "Right leg"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.23000000, 1.30000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 0.32000000, 0.0, 0.05000000
+            bend_hint: 0.0, 0.0, 1.0
+            first_length: 0.76940162
+            second_length: 0.76940162
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.00000000
+    - entity: 30
+      parent: 24
+      name: "Right arm"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.42000000, 1.90000000, 0.0
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: false
+            gait_group: 0
+            rest_target: 0.65000000, 1.15000000, 0.10000000
+            bend_hint: 0.0, 0.0, -1.0
+            first_length: 0.46658519
+            second_length: 0.46658519
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 1922799103
+            swing_amplitude: 0.22000000
+    - entity: 31
+      parent: -1
+      name: "Quad - Rigid"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -7.50, 0.0, 0.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 0
+            movement_speed: 0.35000000
+            body_height: 1.00000000
+            authored_body_height: 1.00000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 32
+      parent: 31
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.20000000, 0.0
+            local_scale: 0.80000000, 0.65000000, 1.45000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 3248118271
+    - entity: 33
+      parent: 31
+      name: "Head"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.35000000, 0.85000000
+            local_scale: 0.50000000, 0.50000000, 0.50000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 3248118271
+    - entity: 34
+      parent: 31
+      name: "Leg -1 -1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 1.00000000, -0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -0.48000000, 0.0, -0.62000000
+            bend_hint: 0.0, 0.0, -1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 35
+      parent: 31
+      name: "Leg -1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 1.00000000, 0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -0.48000000, 0.0, 0.62000000
+            bend_hint: 0.0, 0.0, 1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 36
+      parent: 31
+      name: "Leg 1 -1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 1.00000000, -0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 0.48000000, 0.0, -0.62000000
+            bend_hint: 0.0, 0.0, -1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 37
+      parent: 31
+      name: "Leg 1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 1.00000000, 0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 0.48000000, 0.0, 0.62000000
+            bend_hint: 0.0, 0.0, 1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 38
+      parent: -1
+      name: "Quad - Smooth"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -2.50, 0.0, 0.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 0
+            movement_speed: 0.35000000
+            body_height: 1.00000000
+            authored_body_height: 1.00000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 39
+      parent: 38
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.20000000, 0.0
+            local_scale: 0.80000000, 0.65000000, 1.45000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 3248118271
+    - entity: 40
+      parent: 38
+      name: "Head"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.35000000, 0.85000000
+            local_scale: 0.50000000, 0.50000000, 0.50000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 3248118271
+    - entity: 41
+      parent: 38
+      name: "Leg -1 -1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 1.00000000, -0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -0.48000000, 0.0, -0.62000000
+            bend_hint: 0.0, 0.0, -1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 42
+      parent: 38
+      name: "Leg -1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 1.00000000, 0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -0.48000000, 0.0, 0.62000000
+            bend_hint: 0.0, 0.0, 1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 43
+      parent: 38
+      name: "Leg 1 -1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 1.00000000, -0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 0.48000000, 0.0, -0.62000000
+            bend_hint: 0.0, 0.0, -1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 44
+      parent: 38
+      name: "Leg 1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 1.00000000, 0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 0.48000000, 0.0, 0.62000000
+            bend_hint: 0.0, 0.0, 1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 45
+      parent: -1
+      name: "Quad - Straight"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 2.50, 0.0, 0.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 0
+            movement_speed: 0.35000000
+            body_height: 1.00000000
+            authored_body_height: 1.00000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 46
+      parent: 45
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.20000000, 0.0
+            local_scale: 0.80000000, 0.65000000, 1.45000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 3248118271
+    - entity: 47
+      parent: 45
+      name: "Head"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.35000000, 0.85000000
+            local_scale: 0.50000000, 0.50000000, 0.50000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 3248118271
+    - entity: 48
+      parent: 45
+      name: "Leg -1 -1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 1.00000000, -0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -0.48000000, 0.0, -0.62000000
+            bend_hint: 0.0, 0.0, -1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 49
+      parent: 45
+      name: "Leg -1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 1.00000000, 0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -0.48000000, 0.0, 0.62000000
+            bend_hint: 0.0, 0.0, 1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 50
+      parent: 45
+      name: "Leg 1 -1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 1.00000000, -0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 0.48000000, 0.0, -0.62000000
+            bend_hint: 0.0, 0.0, -1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 51
+      parent: 45
+      name: "Leg 1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 1.00000000, 0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 0.48000000, 0.0, 0.62000000
+            bend_hint: 0.0, 0.0, 1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 52
+      parent: -1
+      name: "Quad - Smooth moving"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 7.50, 0.0, 0.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 3
+            movement_speed: 0.35000000
+            body_height: 1.00000000
+            authored_body_height: 1.00000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 53
+      parent: 52
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.20000000, 0.0
+            local_scale: 0.80000000, 0.65000000, 1.45000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 3248118271
+    - entity: 54
+      parent: 52
+      name: "Head"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 1.35000000, 0.85000000
+            local_scale: 0.50000000, 0.50000000, 0.50000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 3248118271
+    - entity: 55
+      parent: 52
+      name: "Leg -1 -1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 1.00000000, -0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -0.48000000, 0.0, -0.62000000
+            bend_hint: 0.0, 0.0, -1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 56
+      parent: 52
+      name: "Leg -1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 1.00000000, 0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -0.48000000, 0.0, 0.62000000
+            bend_hint: 0.0, 0.0, 1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 57
+      parent: 52
+      name: "Leg 1 -1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 1.00000000, -0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 0.48000000, 0.0, -0.62000000
+            bend_hint: 0.0, 0.0, -1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 58
+      parent: 52
+      name: "Leg 1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 1.00000000, 0.53000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 0.48000000, 0.0, 0.62000000
+            bend_hint: 0.0, 0.0, 1.00000000
+            first_length: 0.59985913
+            second_length: 0.59985913
+            first_base_width: 0.14000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 3248118271
+            swing_amplitude: 0.00000000
+    - entity: 59
+      parent: -1
+      name: "Spider - Rigid"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -7.50, 0.0, -4.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 0
+            movement_speed: 0.35000000
+            body_height: 0.65000000
+            authored_body_height: 0.65000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 60
+      parent: 59
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 0.85000000, 0.0
+            local_scale: 0.85000000, 0.45000000, 1.10000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 2608963583
+    - entity: 61
+      parent: 59
+      name: "Leg -1 0"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, -0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -1.15000000, 0.0, -0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 62
+      parent: 59
+      name: "Leg -1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, -0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -1.30000000, 0.0, -0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 63
+      parent: 59
+      name: "Leg -1 2"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, 0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -1.30000000, 0.0, 0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 64
+      parent: 59
+      name: "Leg -1 3"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, 0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -1.15000000, 0.0, 0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 65
+      parent: 59
+      name: "Leg 1 0"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, -0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 1.15000000, 0.0, -0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 66
+      parent: 59
+      name: "Leg 1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, -0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 1.30000000, 0.0, -0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 67
+      parent: 59
+      name: "Leg 1 2"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, 0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 1.30000000, 0.0, 0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 68
+      parent: 59
+      name: "Leg 1 3"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, 0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 0
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 1.15000000, 0.0, 0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 69
+      parent: -1
+      name: "Spider - Smooth"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -2.50, 0.0, -4.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 0
+            movement_speed: 0.35000000
+            body_height: 0.65000000
+            authored_body_height: 0.65000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 70
+      parent: 69
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 0.85000000, 0.0
+            local_scale: 0.85000000, 0.45000000, 1.10000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 2608963583
+    - entity: 71
+      parent: 69
+      name: "Leg -1 0"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, -0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -1.15000000, 0.0, -0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 72
+      parent: 69
+      name: "Leg -1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, -0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -1.30000000, 0.0, -0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 73
+      parent: 69
+      name: "Leg -1 2"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, 0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -1.30000000, 0.0, 0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 74
+      parent: 69
+      name: "Leg -1 3"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, 0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -1.15000000, 0.0, 0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 75
+      parent: 69
+      name: "Leg 1 0"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, -0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 1.15000000, 0.0, -0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 76
+      parent: 69
+      name: "Leg 1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, -0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 1.30000000, 0.0, -0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 77
+      parent: 69
+      name: "Leg 1 2"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, 0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 1.30000000, 0.0, 0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 78
+      parent: 69
+      name: "Leg 1 3"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, 0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 1.15000000, 0.0, 0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 79
+      parent: -1
+      name: "Spider - Straight"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 2.50, 0.0, -4.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 0
+            movement_speed: 0.35000000
+            body_height: 0.65000000
+            authored_body_height: 0.65000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 80
+      parent: 79
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 0.85000000, 0.0
+            local_scale: 0.85000000, 0.45000000, 1.10000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 2608963583
+    - entity: 81
+      parent: 79
+      name: "Leg -1 0"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, -0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -1.15000000, 0.0, -0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 82
+      parent: 79
+      name: "Leg -1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, -0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -1.30000000, 0.0, -0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 83
+      parent: 79
+      name: "Leg -1 2"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, 0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -1.30000000, 0.0, 0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 84
+      parent: 79
+      name: "Leg -1 3"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, 0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -1.15000000, 0.0, 0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 85
+      parent: 79
+      name: "Leg 1 0"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, -0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 1.15000000, 0.0, -0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 86
+      parent: 79
+      name: "Leg 1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, -0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 1.30000000, 0.0, -0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 87
+      parent: 79
+      name: "Leg 1 2"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, 0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 1.30000000, 0.0, 0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 88
+      parent: 79
+      name: "Leg 1 3"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, 0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 2
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 1.15000000, 0.0, 0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 89
+      parent: -1
+      name: "Spider - Smooth moving"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 7.50, 0.0, -4.00
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967272
+          fields:
+            base_action: 2
+            movement_speed: 0.35000000
+            body_height: 0.65000000
+            authored_body_height: 0.65000000
+            locomotion_enabled: true
+            ground_y: 0.00000000
+            step_distance: 0.28000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 90
+      parent: 89
+      name: "Body"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.0, 0.85000000, 0.0
+            local_scale: 0.85000000, 0.45000000, 1.10000000
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 2608963583
+    - entity: 91
+      parent: 89
+      name: "Leg -1 0"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, -0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -1.15000000, 0.0, -0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 92
+      parent: 89
+      name: "Leg -1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, -0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -1.30000000, 0.0, -0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 93
+      parent: 89
+      name: "Leg -1 2"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, 0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: -1.30000000, 0.0, 0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 94
+      parent: 89
+      name: "Leg -1 3"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.32000000, 0.65000000, 0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: -1.15000000, 0.0, 0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 95
+      parent: 89
+      name: "Leg 1 0"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, -0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 1.15000000, 0.0, -0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 96
+      parent: 89
+      name: "Leg 1 1"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, -0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 1.30000000, 0.0, -0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 97
+      parent: 89
+      name: "Leg 1 2"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, 0.14000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 1
+            rest_target: 1.30000000, 0.0, 0.28000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.69872044
+            second_length: 0.69872044
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 98
+      parent: 89
+      name: "Leg 1 3"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32000000, 0.65000000, 0.42000000
+            local_scale: 1.0, 1.0, 1.0
+            local_rotation: 0.0, 0.0, 0.0, 1.0
+        - type: 4294967271
+          fields:
+            geometry_mode: 1
+            radial_segments: 8
+            longitudinal_segments: 8
+            base_radius: 0.0
+            tip_radius: 0.0
+            ground_contact: true
+            gait_group: 0
+            rest_target: 1.15000000, 0.0, 0.84000000
+            bend_hint: 0.0, 1.0, 0.0
+            first_length: 0.66953953
+            second_length: 0.66953953
+            first_base_width: 0.10000000
+            first_tip_width: 0.10000000
+            second_base_width: 0.10000000
+            second_tip_width: 0.06500000
+            color: 2608963583
+            swing_amplitude: 0.00000000
+    - entity: 99
+      parent: -1
+      name: "Snake - 12 degree limit"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -7.50000000, 0.20000000, -7.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967272
+          fields:
+            base_action: 0
+            movement_speed: 0.22000000
+            body_height: 0.20000000
+            authored_body_height: 0.20000000
+            locomotion_enabled: true
+            step_distance: 0.30000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 100
+      parent: 99
+      name: "Body chain"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, 0.00000000, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967269
+          fields:
+            animation_enabled: true
+            wave_amplitude: 58.00000000
+            wave_frequency: 0.80000000
+            wave_length: 2.60000000
+            amplitude_start: 0.85000000
+            amplitude_end: 1.00000000
+            phase: 0.00000000
+            radial_segments: 12
+            start_cap: 1
+            end_cap: 0
+            start_cap_depth: 1.00000000
+            color: 3298518527
+    - entity: 101
+      parent: 100
+      name: "Node 00"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, 0.00000000, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.10838125, 0.00000000, 0.99410940
+        - type: 4294967268
+          fields:
+            index: 0
+            length: 0.21000000
+            radius: 0.18000000
+            max_bend_angle: 12.00000000
+    - entity: 102
+      parent: 101
+      name: "Eye"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.14400000, 0.07200000, 0.08100000
+            local_scale: 0.05500000, 0.05500000, 0.05500000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 539635199
+    - entity: 103
+      parent: 101
+      name: "Eye"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.14400000, 0.07200000, 0.08100000
+            local_scale: 0.05500000, 0.05500000, 0.05500000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 539635199
+    - entity: 104
+      parent: 100
+      name: "Node 01"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.04525198, 0.00000000, -0.20506647
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.21170025, 0.00000000, 0.97733464
+        - type: 4294967268
+          fields:
+            index: 1
+            length: 0.21000000
+            radius: 0.17996353
+            max_bend_angle: 12.00000000
+    - entity: 105
+      parent: 100
+      name: "Node 02"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.13215082, 0.00000000, -0.39624333
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.31269983, 0.00000000, 0.94985200
+        - type: 4294967268
+          fields:
+            index: 2
+            length: 0.21000000
+            radius: 0.17970820
+            max_bend_angle: 12.00000000
+    - entity: 106
+      parent: 100
+      name: "Node 03"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.25689861, 0.00000000, -0.56517524
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.41027339, 0.00000000, 0.91196258
+        - type: 4294967268
+          fields:
+            index: 3
+            length: 0.21000000
+            radius: 0.17901519
+            max_bend_angle: 12.00000000
+    - entity: 107
+      parent: 100
+      name: "Node 04"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.41404329, 0.00000000, -0.70447905
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.33499838, 0.00000000, 0.94221870
+        - type: 4294967268
+          fields:
+            index: 4
+            length: 0.21000000
+            radius: 0.17766562
+            max_bend_angle: 12.00000000
+    - entity: 108
+      parent: 100
+      name: "Node 05"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.54661282, 0.00000000, -0.86734501
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.23467455, 0.00000000, 0.97207400
+        - type: 4294967268
+          fields:
+            index: 5
+            length: 0.21000000
+            radius: 0.17544067
+            max_bend_angle: 12.00000000
+    - entity: 109
+      parent: 100
+      name: "Node 06"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.64242365, 0.00000000, -1.05421471
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.13177958, 0.00000000, 0.99127904
+        - type: 4294967268
+          fields:
+            index: 6
+            length: 0.21000000
+            radius: 0.17212148
+            max_bend_angle: 12.00000000
+    - entity: 110
+      parent: 100
+      name: "Node 07"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.69728839, 0.00000000, -1.25692105
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.02744080, 0.00000000, 0.99962343
+        - type: 4294967268
+          fields:
+            index: 7
+            length: 0.21000000
+            radius: 0.16748921
+            max_bend_angle: 12.00000000
+    - entity: 111
+      parent: 100
+      name: "Node 08"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.70880918, 0.00000000, -1.46660479
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.07719863, 0.00000000, 0.99701573
+        - type: 4294967268
+          fields:
+            index: 8
+            length: 0.21000000
+            radius: 0.16132500
+            max_bend_angle: 12.00000000
+    - entity: 112
+      parent: 100
+      name: "Node 09"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.67648252, 0.00000000, -1.67410174
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.18099225, 0.00000000, 0.98348452
+        - type: 4294967268
+          fields:
+            index: 9
+            length: 0.21000000
+            radius: 0.15341001
+            max_bend_angle: 12.00000000
+    - entity: 113
+      parent: 100
+      name: "Node 10"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.60172123, 0.00000000, -1.87034330
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.28280288, 0.00000000, 0.95917805
+        - type: 4294967268
+          fields:
+            index: 10
+            length: 0.21000000
+            radius: 0.14352539
+            max_bend_angle: 12.00000000
+    - entity: 114
+      parent: 100
+      name: "Node 11"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.48779274, 0.00000000, -2.04675277
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.20805821, 0.00000000, 0.97811645
+        - type: 4294967268
+          fields:
+            index: 11
+            length: 0.21000000
+            radius: 0.13145229
+            max_bend_angle: 12.00000000
+    - entity: 115
+      parent: 100
+      name: "Node 12"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.40232057, 0.00000000, -2.23857171
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.10467744, 0.00000000, 0.99450623
+        - type: 4294967268
+          fields:
+            index: 12
+            length: 0.21000000
+            radius: 0.11697188
+            max_bend_angle: 12.00000000
+    - entity: 116
+      parent: 100
+      name: "Node 13"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.35859758, 0.00000000, -2.44396962
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00014979, 0.00000000, 0.99999999
+        - type: 4294967268
+          fields:
+            index: 13
+            length: 0.21000000
+            radius: 0.09986528
+            max_bend_angle: 12.00000000
+    - entity: 117
+      parent: 100
+      name: "Node 14"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.35853467, 0.00000000, -2.65396961
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.10437949, 0.00000000, 0.99453754
+        - type: 4294967268
+          fields:
+            index: 14
+            length: 0.21000000
+            radius: 0.07991367
+            max_bend_angle: 12.00000000
+    - entity: 118
+      parent: 100
+      name: "Node 15"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.40213458, 0.00000000, -2.85939368
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.20776517, 0.00000000, 0.97817873
+        - type: 4294967268
+          fields:
+            index: 15
+            length: 0.21000000
+            radius: 0.05689819
+            max_bend_angle: 12.00000000
+    - entity: 119
+      parent: 100
+      name: "Node 16"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.48749180, 0.00000000, -3.05126380
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.20776517, 0.00000000, 0.97817873
+        - type: 4294967268
+          fields:
+            index: 16
+            length: 0.21000000
+            radius: 0.03060000
+            max_bend_angle: 12.00000000
+    - entity: 120
+      parent: -1
+      name: "Snake - Follow Head"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -2.50000000, 0.20000000, -7.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967272
+          fields:
+            base_action: 1
+            movement_speed: 0.22000000
+            body_height: 0.20000000
+            authored_body_height: 0.20000000
+            locomotion_enabled: true
+            step_distance: 0.30000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 121
+      parent: 120
+      name: "Body chain"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, 0.00000000, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967269
+          fields:
+            follow_head: true
+            animation_enabled: true
+            wave_amplitude: 58.00000000
+            wave_frequency: 0.80000000
+            wave_length: 2.60000000
+            amplitude_start: 0.85000000
+            amplitude_end: 1.00000000
+            phase: 0.00000000
+            radial_segments: 12
+            start_cap: 1
+            end_cap: 0
+            start_cap_depth: 1.00000000
+            color: 3298518527
+    - entity: 122
+      parent: 121
+      name: "Node 00"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, 0.00000000, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.10838125, 0.00000000, 0.99410940
+        - type: 4294967268
+          fields:
+            index: 0
+            length: 0.21000000
+            radius: 0.18000000
+            max_bend_angle: 35.00000000
+    - entity: 123
+      parent: 122
+      name: "Eye"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.14400000, 0.07200000, 0.08100000
+            local_scale: 0.05500000, 0.05500000, 0.05500000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 539635199
+    - entity: 124
+      parent: 122
+      name: "Eye"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.14400000, 0.07200000, 0.08100000
+            local_scale: 0.05500000, 0.05500000, 0.05500000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 539635199
+    - entity: 125
+      parent: 121
+      name: "Node 01"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.04525198, 0.00000000, -0.20506647
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.29712873, 0.00000000, 0.95483743
+        - type: 4294967268
+          fields:
+            index: 1
+            length: 0.21000000
+            radius: 0.17996353
+            max_bend_angle: 35.00000000
+    - entity: 126
+      parent: 121
+      name: "Node 02"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.16441003, 0.00000000, -0.37798657
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.40964890, 0.00000000, 0.91224327
+        - type: 4294967268
+          fields:
+            index: 2
+            length: 0.21000000
+            radius: 0.17970820
+            max_bend_angle: 35.00000000
+    - entity: 127
+      parent: 121
+      name: "Node 03"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.32136380, 0.00000000, -0.51750544
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.42361996, 0.00000000, 0.90584001
+        - type: 4294967268
+          fields:
+            index: 3
+            length: 0.21000000
+            radius: 0.17901519
+            max_bend_angle: 35.00000000
+    - entity: 128
+      parent: 121
+      name: "Node 04"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.48253120, 0.00000000, -0.65213481
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.33499838, 0.00000000, 0.94221870
+        - type: 4294967268
+          fields:
+            index: 4
+            length: 0.21000000
+            radius: 0.17766562
+            max_bend_angle: 35.00000000
+    - entity: 129
+      parent: 121
+      name: "Node 05"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.61510073, 0.00000000, -0.81500077
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.15600694, 0.00000000, 0.98775596
+        - type: 4294967268
+          fields:
+            index: 5
+            length: 0.21000000
+            radius: 0.17544067
+            max_bend_angle: 35.00000000
+    - entity: 130
+      parent: 121
+      name: "Node 06"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.67982138, 0.00000000, -1.01477874
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.07206423, 0.00000000, 0.99739999
+        - type: 4294967268
+          fields:
+            index: 6
+            length: 0.21000000
+            radius: 0.17212148
+            max_bend_angle: 35.00000000
+    - entity: 131
+      parent: 121
+      name: "Node 07"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.64963310, 0.00000000, -1.22259757
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.28334001, 0.00000000, 0.95901952
+        - type: 4294967268
+          fields:
+            index: 7
+            length: 0.21000000
+            radius: 0.16748921
+            max_bend_angle: 35.00000000
+    - entity: 132
+      parent: 121
+      name: "Node 08"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.53550708, 0.00000000, -1.39887932
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.42017871, 0.00000000, 0.90744138
+        - type: 4294967268
+          fields:
+            index: 8
+            length: 0.21000000
+            radius: 0.16132500
+            max_bend_angle: 35.00000000
+    - entity: 133
+      parent: 121
+      name: "Node 09"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.37536631, 0.00000000, -1.53472825
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.45510893, 0.00000000, 0.89043577
+        - type: 4294967268
+          fields:
+            index: 9
+            length: 0.21000000
+            radius: 0.15341001
+            max_bend_angle: 35.00000000
+    - entity: 134
+      parent: 121
+      name: "Node 10"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.20516330, 0.00000000, -1.65773611
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.38180406, 0.00000000, 0.92424329
+        - type: 4294967268
+          fields:
+            index: 10
+            length: 0.21000000
+            radius: 0.14352539
+            max_bend_angle: 35.00000000
+    - entity: 135
+      parent: 121
+      name: "Node 11"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.05695377, 0.00000000, -1.80651089
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.20805821, 0.00000000, 0.97811645
+        - type: 4294967268
+          fields:
+            index: 11
+            length: 0.21000000
+            radius: 0.13145229
+            max_bend_angle: 35.00000000
+    - entity: 136
+      parent: 121
+      name: "Node 12"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.02851840, 0.00000000, -1.99832984
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.02955324, 0.00000000, 0.99956321
+        - type: 4294967268
+          fields:
+            index: 12
+            length: 0.21000000
+            radius: 0.11697188
+            max_bend_angle: 35.00000000
+    - entity: 137
+      parent: 121
+      name: "Node 13"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.01611146, 0.00000000, -2.20796301
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.26273691, 0.00000000, 0.96486751
+        - type: 4294967268
+          fields:
+            index: 13
+            length: 0.21000000
+            radius: 0.09986528
+            max_bend_angle: 35.00000000
+    - entity: 138
+      parent: 121
+      name: "Node 14"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.09036119, 0.00000000, -2.38897013
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.42506421, 0.00000000, 0.90516320
+        - type: 4294967268
+          fields:
+            index: 14
+            length: 0.21000000
+            radius: 0.07991367
+            max_bend_angle: 35.00000000
+    - entity: 139
+      parent: 121
+      name: "Node 15"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.25195723, 0.00000000, -2.52308470
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.48270097, 0.00000000, 0.87578523
+        - type: 4294967268
+          fields:
+            index: 15
+            length: 0.21000000
+            radius: 0.05689819
+            max_bend_angle: 35.00000000
+    - entity: 140
+      parent: 121
+      name: "Node 16"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.42950903, 0.00000000, -2.63522461
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.48270097, 0.00000000, 0.87578523
+        - type: 4294967268
+          fields:
+            index: 16
+            length: 0.21000000
+            radius: 0.03060000
+            max_bend_angle: 35.00000000
+    - entity: 141
+      parent: -1
+      name: "Fish - stiff head"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 2.50000000, 1.10000000, -7.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967272
+          fields:
+            base_action: 0
+            movement_speed: 0.22000000
+            body_height: 1.10000000
+            authored_body_height: 1.10000000
+            locomotion_enabled: true
+            step_distance: 0.30000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 142
+      parent: 141
+      name: "Body chain"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, 0.00000000, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967269
+          fields:
+            animation_enabled: true
+            wave_amplitude: 40.00000000
+            wave_frequency: 1.50000000
+            wave_length: 1.80000000
+            amplitude_start: 0.06000000
+            amplitude_end: 1.00000000
+            phase: 0.00000000
+            radial_segments: 12
+            start_cap: 1
+            end_cap: 0
+            start_cap_depth: 1.50000000
+            color: 2023462911
+    - entity: 143
+      parent: 142
+      name: "Node 00"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, 0.00000000, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.01407901, 0.00000000, 0.99990089
+        - type: 4294967268
+          fields:
+            index: 0
+            length: 0.24000000
+            radius: 0.10536189
+            max_bend_angle: 5.00000000
+    - entity: 144
+      parent: 143
+      name: "Eye"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.08428951, 0.04214475, 0.07111928
+            local_scale: 0.05500000, 0.05500000, 0.05500000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 539635199
+    - entity: 145
+      parent: 143
+      name: "Eye"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.08428951, 0.04214475, 0.07111928
+            local_scale: 0.05500000, 0.05500000, 0.05500000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 539635199
+    - entity: 146
+      parent: 142
+      name: "Node 01"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00675725, 0.00000000, -0.23990486
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.05889259, 0.00000000, 0.99826432
+        - type: 4294967268
+          fields:
+            index: 1
+            length: 0.24000000
+            radius: 0.15363272
+            max_bend_angle: 5.24305556
+    - entity: 147
+      parent: 142
+      name: "Node 02"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.03497663, 0.00000000, -0.47824005
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.07726132, 0.00000000, 0.99701088
+        - type: 4294967268
+          fields:
+            index: 2
+            length: 0.24000000
+            radius: 0.20408256
+            max_bend_angle: 5.97222222
+    - entity: 148
+      parent: 142
+      name: "Node 03"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.07195121, 0.00000000, -0.71537478
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.02424973, 0.00000000, 0.99970593
+        - type: 4294967268
+          fields:
+            index: 3
+            length: 0.24000000
+            radius: 0.24516873
+            max_bend_angle: 7.18750000
+    - entity: 149
+      parent: 142
+      name: "Node 04"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.08358766, 0.00000000, -0.95509252
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.05329283, 0.00000000, 0.99857893
+        - type: 4294967268
+          fields:
+            index: 4
+            length: 0.24000000
+            radius: 0.27020281
+            max_bend_angle: 8.88888889
+    - entity: 150
+      parent: 142
+      name: "Node 05"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.05804345, 0.00000000, -1.19372926
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.14941620, 0.00000000, 0.98877439
+        - type: 4294967268
+          fields:
+            index: 5
+            length: 0.24000000
+            radius: 0.27613633
+            max_bend_angle: 11.07638889
+    - entity: 151
+      parent: 142
+      name: "Node 06"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.01287122, 0.00000000, -1.42301316
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.14710968, 0.00000000, 0.98912019
+        - type: 4294967268
+          fields:
+            index: 6
+            length: 0.24000000
+            radius: 0.26313546
+            max_bend_angle: 13.75000000
+    - entity: 152
+      parent: 142
+      name: "Node 07"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.08271562, 0.00000000, -1.65262536
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00008036, 0.00000000, 1.00000000
+        - type: 4294967268
+          fields:
+            index: 7
+            length: 0.24000000
+            radius: 0.23406062
+            max_bend_angle: 16.90972222
+    - entity: 153
+      parent: 142
+      name: "Node 08"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.08275419, 0.00000000, -1.89262536
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.17834153, 0.00000000, 0.98396865
+        - type: 4294967268
+          fields:
+            index: 8
+            length: 0.24000000
+            radius: 0.19373797
+            max_bend_angle: 20.55555556
+    - entity: 154
+      parent: 142
+      name: "Node 09"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00147740, 0.00000000, -2.11735862
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.27555728, 0.00000000, 0.96128465
+        - type: 4294967268
+          fields:
+            index: 9
+            length: 0.24000000
+            radius: 0.14807160
+            max_bend_angle: 24.68750000
+    - entity: 155
+      parent: 142
+      name: "Node 10"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.12862411, 0.00000000, -2.32091135
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.18007983, 0.00000000, 0.98365200
+        - type: 4294967268
+          fields:
+            index: 10
+            length: 0.24000000
+            radius: 0.10310320
+            max_bend_angle: 29.30555556
+    - entity: 156
+      parent: 142
+      name: "Node 11"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.21364934, 0.00000000, -2.54534555
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.06967586, 0.00000000, 0.99756968
+        - type: 4294967268
+          fields:
+            index: 11
+            length: 0.24000000
+            radius: 0.06415372
+            max_bend_angle: 34.40972222
+    - entity: 157
+      parent: 142
+      name: "Node 12"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.18028621, 0.00000000, -2.78301528
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.06967586, 0.00000000, 0.99756968
+        - type: 4294967268
+          fields:
+            index: 12
+            length: 0.24000000
+            radius: 0.03524095
+            max_bend_angle: 40.00000000
+    - entity: 158
+      parent: 157
+      name: "Tail fin"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, -0.09000000, -0.13000000
+            local_scale: 0.03500000, 0.13000000, 0.34000000
+            local_rotation: -0.29237170, 0.00000000, 0.00000000, 0.95630476
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 2023462911
+    - entity: 159
+      parent: 157
+      name: "Tail fin"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, 0.09000000, -0.13000000
+            local_scale: 0.03500000, 0.13000000, 0.34000000
+            local_rotation: 0.29237170, 0.00000000, 0.00000000, 0.95630476
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 2023462911
+    - entity: 160
+      parent: -1
+      name: "Fish - Follow Head"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 7.50000000, 1.10000000, -7.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967272
+          fields:
+            base_action: 1
+            movement_speed: 0.22000000
+            body_height: 1.10000000
+            authored_body_height: 1.10000000
+            locomotion_enabled: true
+            step_distance: 0.30000000
+            step_height: 0.18000000
+            stride_length: 0.65000000
+            step_speed_multiplier: 1.40000000
+            prism_width_scale: 1.00000000
+            prism_tip_ratio: 0.55000000
+    - entity: 161
+      parent: 160
+      name: "Body chain"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, 0.00000000, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967269
+          fields:
+            follow_head: true
+            animation_enabled: true
+            wave_amplitude: 40.00000000
+            wave_frequency: 1.50000000
+            wave_length: 1.80000000
+            amplitude_start: 0.06000000
+            amplitude_end: 1.00000000
+            phase: 0.00000000
+            radial_segments: 12
+            start_cap: 1
+            end_cap: 0
+            start_cap_depth: 1.50000000
+            color: 2023462911
+    - entity: 162
+      parent: 161
+      name: "Node 00"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, 0.00000000, 0.00000000
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.01407901, 0.00000000, 0.99990089
+        - type: 4294967268
+          fields:
+            index: 0
+            length: 0.24000000
+            radius: 0.10536189
+            max_bend_angle: 5.00000000
+    - entity: 163
+      parent: 162
+      name: "Eye"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.08428951, 0.04214475, 0.07111928
+            local_scale: 0.05500000, 0.05500000, 0.05500000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 539635199
+    - entity: 164
+      parent: 162
+      name: "Eye"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.08428951, 0.04214475, 0.07111928
+            local_scale: 0.05500000, 0.05500000, 0.05500000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/sphere"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 539635199
+    - entity: 165
+      parent: 161
+      name: "Node 01"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00675725, 0.00000000, -0.23990486
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.05889259, 0.00000000, 0.99826432
+        - type: 4294967268
+          fields:
+            index: 1
+            length: 0.24000000
+            radius: 0.15363272
+            max_bend_angle: 5.45138889
+    - entity: 166
+      parent: 161
+      name: "Node 02"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.03497663, 0.00000000, -0.47824005
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.07726132, 0.00000000, 0.99701088
+        - type: 4294967268
+          fields:
+            index: 2
+            length: 0.24000000
+            radius: 0.20408256
+            max_bend_angle: 6.80555556
+    - entity: 167
+      parent: 161
+      name: "Node 03"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.07195121, 0.00000000, -0.71537478
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.02424973, 0.00000000, 0.99970593
+        - type: 4294967268
+          fields:
+            index: 3
+            length: 0.24000000
+            radius: 0.24516873
+            max_bend_angle: 9.06250000
+    - entity: 168
+      parent: 161
+      name: "Node 04"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.08358766, 0.00000000, -0.95509252
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.08231367, 0.00000000, 0.99660647
+        - type: 4294967268
+          fields:
+            index: 4
+            length: 0.24000000
+            radius: 0.27020281
+            max_bend_angle: 12.22222222
+    - entity: 169
+      parent: 161
+      name: "Node 05"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.04421118, 0.00000000, -1.19184026
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.16957122, 0.00000000, 0.98551794
+        - type: 4294967268
+          fields:
+            index: 5
+            length: 0.24000000
+            radius: 0.27613633
+            max_bend_angle: 16.28472222
+    - entity: 170
+      parent: 161
+      name: "Node 06"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.03600425, 0.00000000, -1.41803815
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.14710968, 0.00000000, 0.98912019
+        - type: 4294967268
+          fields:
+            index: 6
+            length: 0.24000000
+            radius: 0.26313546
+            max_bend_angle: 21.25000000
+    - entity: 171
+      parent: 161
+      name: "Node 07"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.10584865, 0.00000000, -1.64765035
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+        - type: 4294967268
+          fields:
+            index: 7
+            length: 0.24000000
+            radius: 0.23406062
+            max_bend_angle: 27.11805556
+    - entity: 172
+      parent: 161
+      name: "Node 08"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.10584865, 0.00000000, -1.88765035
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.18717534, 0.00000000, 0.98232652
+        - type: 4294967268
+          fields:
+            index: 8
+            length: 0.24000000
+            radius: 0.19373797
+            max_bend_angle: 33.88888889
+    - entity: 173
+      parent: 161
+      name: "Node 09"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: -0.01759235, 0.00000000, -2.11083373
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.27555728, 0.00000000, 0.96128465
+        - type: 4294967268
+          fields:
+            index: 9
+            length: 0.24000000
+            radius: 0.14807160
+            max_bend_angle: 41.56250000
+    - entity: 174
+      parent: 161
+      name: "Node 10"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.10955437, 0.00000000, -2.31438646
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, -0.18007983, 0.00000000, 0.98365200
+        - type: 4294967268
+          fields:
+            index: 10
+            length: 0.24000000
+            radius: 0.10310320
+            max_bend_angle: 50.13888889
+    - entity: 175
+      parent: 161
+      name: "Node 11"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.19457959, 0.00000000, -2.53882067
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.06967586, 0.00000000, 0.99756968
+        - type: 4294967268
+          fields:
+            index: 11
+            length: 0.24000000
+            radius: 0.06415372
+            max_bend_angle: 59.61805556
+    - entity: 176
+      parent: 161
+      name: "Node 12"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.16121646, 0.00000000, -2.77649040
+            local_scale: 1.00000000, 1.00000000, 1.00000000
+            local_rotation: 0.00000000, 0.06967586, 0.00000000, 0.99756968
+        - type: 4294967268
+          fields:
+            index: 12
+            length: 0.24000000
+            radius: 0.03524095
+            max_bend_angle: 70.00000000
+    - entity: 177
+      parent: 176
+      name: "Tail fin"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, -0.09000000, -0.13000000
+            local_scale: 0.03500000, 0.13000000, 0.34000000
+            local_rotation: -0.29237170, 0.00000000, 0.00000000, 0.95630476
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 2023462911
+    - entity: 178
+      parent: 176
+      name: "Tail fin"
+      components:
+        - type: 4294967294
+          fields:
+            local_position: 0.00000000, 0.09000000, -0.13000000
+            local_scale: 0.03500000, 0.13000000, 0.34000000
+            local_rotation: 0.29237170, 0.00000000, 0.00000000, 0.95630476
+        - type: 4294967292
+          fields:
+            source_asset: "builtin:mesh/cube"
+            mesh_index: 0
+            casts_shadows: true
+            material_color: 2023462911
+  systems:
+    - id: "0xdaeee23e62fde222"

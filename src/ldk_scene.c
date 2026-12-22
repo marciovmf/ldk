@@ -31,6 +31,7 @@
 #include <component/ldk_spring_arm.h>
 #include <component/ldk_character_controller.h>
 #include <component/ldk_terrain_follower.h>
+#include <component/ldk_creature.h>
 #include <component/ldk_text3d.h>
 
 #include <module/ldk_asset_manager.h>
@@ -399,6 +400,31 @@ u32 ldk_scene_component_meta_runtime_type(const LDKComponentMeta *meta)
     if (strcmp(meta->name, "LDKSpringArmComponent") == 0)
     {
       return LDK_COMPONENT_TYPE_SPRING_ARM;
+    }
+
+    if (strcmp(meta->name, "LDKCreatureComponent") == 0)
+    {
+      return LDK_COMPONENT_TYPE_CREATURE;
+    }
+
+    if (strcmp(meta->name, "LDKCreatureLimbComponent") == 0)
+    {
+      return LDK_COMPONENT_TYPE_CREATURE_LIMB;
+    }
+
+    if (strcmp(meta->name, "LDKCreatureChainComponent") == 0)
+    {
+      return LDK_COMPONENT_TYPE_CREATURE_CHAIN;
+    }
+
+    if (strcmp(meta->name, "LDKCreatureChainNodeComponent") == 0)
+    {
+      return LDK_COMPONENT_TYPE_CREATURE_CHAIN_NODE;
+    }
+
+    if (strcmp(meta->name, "LDKCreatureSocketComponent") == 0)
+    {
+      return LDK_COMPONENT_TYPE_CREATURE_SOCKET;
     }
 
     if (strcmp(meta->name, "LDKCharacterController") == 0)

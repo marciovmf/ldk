@@ -607,6 +607,7 @@ set(LDK_ENGINE_METADATA_INPUTS
   ${INCLUDE_DIR}/ldk_script.h
   ${INCLUDE_DIR}/ldk_input_action.h
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ldk_script_math.h
+  ${INCLUDE_DIR}/ldk_mesh_geometry.h
 )
 
 # The offline catalog supplies ldki_script_lookup. No game code is compiled.
@@ -809,6 +810,10 @@ list(APPEND LDK_SOURCE
   ${INCLUDE_DIR}/ldk_skybox_asset.h src/module/ldk_asset_skybox.c
   ${INCLUDE_DIR}/ldk_resource.h
   ${INCLUDE_DIR}/ldk_geom.h         src/ldk_geom.c
+  ${INCLUDE_DIR}/ldk_curve.h        src/ldk_curve.c
+  ${INCLUDE_DIR}/ldk_mesh_geometry.h src/ldk_mesh_geometry.c
+  ${INCLUDE_DIR}/ldk_creature_ik.h   src/ldk_creature_ik.c
+  ${INCLUDE_DIR}/ldk_creature_chain.h src/ldk_creature_chain.c
   ${INCLUDE_DIR}/ldk_argparse.h     src/ldk_argparse.c
   ${INCLUDE_DIR}/ldk_ttf.h          src/ldk_ttf.c
   ${INCLUDE_DIR}/ldk_text.h         src/ldk_text.c
@@ -875,6 +880,10 @@ list(APPEND LDK_SOURCE
   src/component/ldk_audio_source.c
   ${INCLUDE_DIR}/component/ldk_grass_interact.h
   src/component/ldk_grass_interact.c
+  ${INCLUDE_DIR}/component/ldk_creature.h
+  src/component/ldk_creature.c
+  ${INCLUDE_DIR}/system/ldk_creature_system.h
+  src/system/ldk_creature_system.c
   ${INCLUDE_DIR}/component/ldk_terrain_follower.h
   src/component/ldk_terrain_follower.c
   ${INCLUDE_DIR}/component/ldk_spring_arm.h src/component/ldk_spring_arm.c
@@ -1370,6 +1379,10 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
   ldk_test_build(TARGET test_ldk_editor_undo SOURCES src/tests/test_ldk_editor_undo.c src/editor/undo/ldk_editor_undo.c)
   target_include_directories(test_ldk_editor_undo PRIVATE "${LDK_ROOT_DIR}/src/editor")
   ldk_test_build(TARGET test_stdx_hashtable SOURCES src/tests/test_stdx_hashtable.c)
+  ldk_test_build(TARGET creature_ik SOURCES src/tests/test_ldk_creature_ik.c src/ldk_creature_ik.c)
+  ldk_test_build(TARGET curve SOURCES src/tests/test_ldk_curve.c)
+  ldk_test_build(TARGET creature_chain SOURCES src/tests/test_ldk_creature_chain.c)
+  ldk_test_build(TARGET mesh_geometry SOURCES src/tests/test_ldk_mesh_geometry.c)
   ldk_test_build(TARGET test_module_entity SOURCES src/tests/test_ldk_entity.c)
   ldk_test_build(TARGET test_module_component SOURCES src/tests/test_ldk_component.c)
   ldk_test_build(TARGET test_module_system SOURCES src/tests/test_ldk_system.c)
