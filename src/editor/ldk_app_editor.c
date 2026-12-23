@@ -66,6 +66,18 @@
 
 static void s_editor_confirm_quit(LDKEditorContext *editor);
 
+/* Startup is independent of the Edit -> Play transition. */
+static LDKOSBusyDialog *s_startup_busy_dialog;
+
+static void s_editor_startup_busy_close(void)
+{
+  if (s_startup_busy_dialog)
+  {
+    ldk_os_busy_dialog_close(s_startup_busy_dialog);
+    s_startup_busy_dialog = NULL;
+  }
+}
+
 #ifndef LDK_DEFAULT_UI_INITIAL_INDEX_CAPACITY
 #define LDK_DEFAULT_UI_INITIAL_INDEX_CAPACITY 256
 #endif
@@ -113,6 +125,10 @@ static bool on_event_frame(const LDKEvent *event, void *state)
 
   if (event->frame_event.type == LDK_FRAME_EVENT_UPDATE_AFTER)
   {
+    if (editor->play_busy_dialog &&
+        editor->editor_state == LDK_EDITOR_STATE_PLAYING &&
+        ldk_game_instance_is_started())
+      editor->play_busy_updated = true;
     if (editor->editor_state != LDK_EDITOR_STATE_STOPED &&
         !ldk_game_instance_is_started())
     {
@@ -144,6 +160,12 @@ static bool on_event_frame(const LDKEvent *event, void *state)
 
   if (event->frame_event.type == LDK_FRAME_EVENT_RENDER_AFTER)
   {
+    /* The engine has presented the first editor frame. */
+    s_editor_startup_busy_close();
+
+    if (editor->play_busy_updated)
+      ldki_editor_play_busy_close(editor);
+
     ldki_editor_retired_fonts_release(editor);
 
     if (editor->game_only_active)
@@ -407,6 +429,7 @@ static bool s_editor_gui_initialize(
 
 static void s_editor_terminate(LDKEditorContext *editor)
 {
+  ldki_editor_play_busy_close(editor);
   ldki_editor_camera_navigation_stop(editor);
   ldk_log_info("Editor shutdown: stopping profiler capture.\n");
   ldki_editor_profiler_stop(editor);
@@ -554,6 +577,11 @@ static i32 s_editor_main(const char *project_file_path)
     return 1;
   }
 
+  /* The native dialog owns its own window and message loop, so it can
+   * be shown before the engine initializes its OS and graphics modules. */
+  s_startup_busy_dialog =
+      ldk_os_busy_dialog_open("LDK Editor", "Initializing LDK...");
+
   // Initialize engine. Must be initialized before editor and projects
   if (!ldk_engine_initialize_with_config(&config))
   {
@@ -683,6 +711,9 @@ static i32 s_editor_main(const char *project_file_path)
 
   i32 exit_code = ldk_engine_run();
 
+  /* Also cover an engine loop that exits before presenting any frame. */
+  s_editor_startup_busy_close();
+
   s_editor_terminate(editor);
   ldk_engine_terminate();
   ldki_editor_console_terminate(editor);
@@ -703,5 +734,8 @@ int main(i32 argc, char **argv)
     return 1;
   }
 
-  return s_editor_main(project_file_path);
+  i32 exit_code = s_editor_main(project_file_path);
+  /* Covers every early return from editor/engine initialization. */
+  s_editor_startup_busy_close();
+  return exit_code;
 }

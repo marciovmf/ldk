@@ -1052,6 +1052,26 @@ extern "C"
     LDK_OS_DIALOG_RESULT_NO,
   } LDKOSDialogResult;
 
+  /** @brief Open an indeterminate busy dialog; NULL if unavailable. */
+  typedef struct LDKOSBusyDialog LDKOSBusyDialog;
+#if defined(_WIN32)
+  LDK_API LDKOSBusyDialog *ldk_os_busy_dialog_open(
+      const char *title, const char *message);
+  LDK_API void ldk_os_busy_dialog_close(LDKOSBusyDialog *dialog);
+#else
+  static inline LDKOSBusyDialog *ldk_os_busy_dialog_open(
+      const char *title, const char *message)
+  {
+    (void)title;
+    (void)message;
+    return NULL;
+  }
+  static inline void ldk_os_busy_dialog_close(LDKOSBusyDialog *dialog)
+  {
+    (void)dialog;
+  }
+#endif
+
   /**
    * @brief Open a native file selection dialog.
    * @param owner Parent window for the dialog.

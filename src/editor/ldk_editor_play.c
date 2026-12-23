@@ -9,6 +9,7 @@
 #include "ldk_editor_callbacks_internal.h"
 #include "scene/ldk_editor_scene_ops.h"
 #include "scene/ldk_editor_scene_apply.h"
+#include <ldk_os.h>
 #include <ldk_scene.h>
 #include <ldk_script.h>
 #include <module/ldk_ecs.h>
@@ -95,6 +96,17 @@ static void s_editor_play_scene_restore(LDKEditorContext *editor)
   ldki_editor_scene_clear(editor);
 }
 
+void ldki_editor_play_busy_close(LDKEditorContext *editor)
+{
+  if (editor)
+    editor->play_busy_updated = false;
+  if (editor && editor->play_busy_dialog)
+  {
+    ldk_os_busy_dialog_close(editor->play_busy_dialog);
+    editor->play_busy_dialog = NULL;
+  }
+}
+
 /* TEMPORARY PLAY DIAGNOSTIC: remove after identifying scene reset. */
 /** Enter PLAY using the currently loaded game module. */
 bool ldki_editor_state_enter_play(LDKEditorContext *editor)
@@ -133,13 +145,17 @@ bool ldki_editor_state_enter_play(LDKEditorContext *editor)
     return false;
   }
 
+  ldki_editor_play_busy_close(editor);
+  editor->play_busy_dialog = ldk_os_busy_dialog_open(
+      "LDK Editor", "Starting game...");
+
   /* A preview never becomes the initial pose of the gameplay session,
    * and its entity handles must not survive a scene reload. */
   ldki_editor_animation_scene_reset();
   ecs = ldk_module_get(LDK_MODULE_ECS);
   if (!ecs || !ecs->system.is_started)
   {
-    return false;
+    goto failed;
   }
 
   LDKSceneManager *manager = ldk_module_get(LDK_MODULE_SCENE_MANAGER);
@@ -148,13 +164,13 @@ bool ldki_editor_state_enter_play(LDKEditorContext *editor)
     if (editor->current_scene_path.length == 0)
     {
       ldki_editor_log_error(editor, "Open a scene before Play Current Scene.");
-      return false;
+      goto failed;
     }
     if (!ldki_editor_scene_play_apply_begin(editor))
     {
       ldki_editor_log_error(
           editor, "Failed to capture the authoring scene before Play.");
-      return false;
+      goto failed;
     }
     /* Keep the authoring scene's environment when detaching it from the
      * Scene Manager. The reset clears scene properties as well as catalog
@@ -163,14 +179,14 @@ bool ldki_editor_state_enter_play(LDKEditorContext *editor)
     if (!ldk_scene_manager_current_reset(manager))
     {
       s_editor_play_scene_restore(editor);
-      return false;
+      goto failed;
     }
     if (!ldk_scene_properties_set(&scene_properties))
     {
       ldki_editor_log_error(
           editor, "Failed to restore scene properties before Play.");
       s_editor_play_scene_restore(editor);
-      return false;
+      goto failed;
     }
     s_editor_scene_missing_systems_report(
         editor, &editor->current_scene_systems);
@@ -179,7 +195,7 @@ bool ldki_editor_state_enter_play(LDKEditorContext *editor)
       ldk_scene_systems_stop_missing(&ecs->system, NULL);
       ldki_editor_log_error(editor, "Failed to initialize scene systems.");
       s_editor_play_scene_restore(editor);
-      return false;
+      goto failed;
     }
   }
   else
@@ -191,7 +207,7 @@ bool ldki_editor_state_enter_play(LDKEditorContext *editor)
       ldki_editor_log_error(editor, result.error);
       /* A failed load may have cleared the ECS after its preflight. */
       s_editor_play_scene_restore(editor);
-      return false;
+      goto failed;
     }
     s_editor_scene_missing_systems_report(editor, &manager->current_systems);
   }
@@ -206,12 +222,17 @@ bool ldki_editor_state_enter_play(LDKEditorContext *editor)
     ldk_script_play_scene_path_set(NULL);
     ldk_scene_systems_stop_missing(&ecs->system, NULL);
     s_editor_play_scene_restore(editor);
-    return false;
+    goto failed;
   }
 
   editor->editor_state = LDK_EDITOR_STATE_PLAYING;
   ldki_editor_window_show(LDK_EDITOR_WINDOW_GAME);
+  /* Keep the dialog until a game update and subsequent buffer swap. */
   return true;
+
+failed:
+  ldki_editor_play_busy_close(editor);
+  return false;
 }
 
 bool ldki_editor_state_set_play(LDKEditorContext *editor)
@@ -265,6 +286,8 @@ void ldki_editor_state_set_stop(LDKEditorContext *editor)
     return;
   }
 
+  ldki_editor_play_busy_close(editor);
+
   if (editor->editor_state == LDK_EDITOR_STATE_STOPED &&
       !ldk_game_instance_is_started())
   {
@@ -302,6 +325,7 @@ static void s_editor_state_set_pause(LDKEditorContext *editor)
   if (ldk_game_instance_pause())
   {
     editor->editor_state = LDK_EDITOR_STATE_PAUSED;
+    ldki_editor_play_busy_close(editor);
   }
 }
 

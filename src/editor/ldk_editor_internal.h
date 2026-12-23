@@ -3,6 +3,7 @@
 
 #include <ldk_common.h>
 #include <ldk_game.h>
+#include <ldk_os.h>
 #include <ldk_project.h>
 #include <ldk_scene_systems.h>
 #include <ldk_terrain.h>
@@ -433,6 +434,8 @@ typedef struct LDKEditorContext
   XArray *hierarchy_expanded_entities;
   bool initialized;
   LDKEditorState editor_state;
+  LDKOSBusyDialog *play_busy_dialog;
+  bool play_busy_updated;
   bool exclusive_mode;
   bool game_only_active;
   bool game_only_previous_present_game;

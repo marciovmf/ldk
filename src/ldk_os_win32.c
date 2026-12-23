@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <commdlg.h>
+#include <commctrl.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <shellapi.h>
@@ -3071,6 +3072,136 @@ float ldk_os_joystick_vibration_right_get(LDKJoystickID id)
 // ---------------------------------------------------------------------------
 // Dialogs
 // ---------------------------------------------------------------------------
+
+struct LDKOSBusyDialog
+{
+  HANDLE thread;
+  HANDLE stop;
+  HANDLE ready;
+  wchar_t *title;
+  wchar_t *message;
+  bool shown;
+};
+
+static LRESULT CALLBACK s_win32_busy_dialog_proc(
+    HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+{
+  if (message == WM_CLOSE)
+    return 0;
+  return DefWindowProcW(window, message, wparam, lparam);
+}
+
+static DWORD WINAPI s_win32_busy_dialog_thread(LPVOID parameter)
+{
+  struct LDKOSBusyDialog *request = parameter;
+  HMODULE controls = LoadLibraryW(L"comctl32.dll");
+  HINSTANCE instance = GetModuleHandleW(NULL);
+  const wchar_t *class_name = L"LDKBusyDialog";
+  HWND window = NULL;
+  HWND label = NULL;
+  HWND progress = NULL;
+  bool registered = false;
+  typedef BOOL (WINAPI *InitControls)(const INITCOMMONCONTROLSEX *);
+  InitControls init = controls ?
+      (InitControls)GetProcAddress(controls, "InitCommonControlsEx") : NULL;
+  INITCOMMONCONTROLSEX icc = {sizeof(icc), ICC_PROGRESS_CLASS};
+  WNDCLASSW wc = {0};
+  RECT area = {0};
+  if (!init || !init(&icc))
+    goto cleanup;
+  wc.lpfnWndProc = s_win32_busy_dialog_proc;
+  wc.hInstance = instance;
+  wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+  wc.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32512));
+  wc.lpszClassName = class_name;
+  registered = RegisterClassW(&wc) != 0;
+  if (!registered)
+    goto cleanup;
+  SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
+  window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+      class_name, request->title, WS_POPUP | WS_CAPTION,
+      area.left + (area.right - area.left - 360) / 2,
+      area.top + (area.bottom - area.top - 120) / 2,
+      360, 120, NULL, NULL, instance, NULL);
+  if (!window)
+    goto cleanup;
+  label = CreateWindowExW(0, L"STATIC", request->message,
+      WS_CHILD | WS_VISIBLE | SS_LEFT, 16, 12, 320, 24,
+      window, NULL, instance, NULL);
+  progress = CreateWindowExW(0, PROGRESS_CLASSW, NULL,
+      WS_CHILD | WS_VISIBLE | PBS_MARQUEE, 16, 44, 320, 18,
+      window, NULL, instance, NULL);
+  if (!label || !progress)
+    goto cleanup;
+  SendMessageW(label, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
+  SendMessageW(progress, PBM_SETMARQUEE, TRUE, 30);
+  ShowWindow(window, SW_SHOWNOACTIVATE);
+  RedrawWindow(window, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+  request->shown = true;
+  SetEvent(request->ready);
+  while (MsgWaitForMultipleObjects(1, &request->stop, FALSE, INFINITE,
+      QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
+  {
+    MSG msg;
+    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
+    {
+      if (msg.message == WM_QUIT)
+        goto cleanup;
+      TranslateMessage(&msg);
+      DispatchMessageW(&msg);
+    }
+  }
+cleanup:
+  if (window)
+    DestroyWindow(window);
+  if (registered)
+    UnregisterClassW(class_name, instance);
+  if (controls)
+    FreeLibrary(controls);
+  SetEvent(request->ready);
+  return 0;
+}
+
+LDK_API void ldk_os_busy_dialog_close(struct LDKOSBusyDialog *dialog);
+
+LDK_API struct LDKOSBusyDialog *ldk_os_busy_dialog_open(
+    const char *title, const char *message)
+{
+  struct LDKOSBusyDialog *dialog = calloc(1, sizeof(*dialog));
+  if (!dialog)
+    return NULL;
+  dialog->title = s_utf8_to_wide(title ? title : "Working...");
+  dialog->message = s_utf8_to_wide(message ? message : "");
+  dialog->stop = CreateEventW(NULL, TRUE, FALSE, NULL);
+  dialog->ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+  if (dialog->title && dialog->message && dialog->stop && dialog->ready)
+  {
+    dialog->thread = CreateThread(NULL, 0, s_win32_busy_dialog_thread, dialog, 0, NULL);
+    if (dialog->thread && WaitForSingleObject(dialog->ready, INFINITE) == WAIT_OBJECT_0 && dialog->shown)
+      return dialog;
+  }
+  ldk_os_busy_dialog_close(dialog);
+  return NULL;
+}
+
+void ldk_os_busy_dialog_close(struct LDKOSBusyDialog *dialog)
+{
+  if (!dialog)
+    return;
+  if (dialog->thread)
+  {
+    SetEvent(dialog->stop);
+    WaitForSingleObject(dialog->thread, INFINITE);
+    CloseHandle(dialog->thread);
+  }
+  if (dialog->ready)
+    CloseHandle(dialog->ready);
+  if (dialog->stop)
+    CloseHandle(dialog->stop);
+  free(dialog->title);
+  free(dialog->message);
+  free(dialog);
+}
 
 bool ldk_os_dialog_color_picker_show(LDKWindow owner, rgba32 *color)
 {
