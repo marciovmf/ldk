@@ -499,15 +499,17 @@ static bool s_process(const char *path, bool deps, const char *output,
     ok = ldki_script_error(&result, "Cannot prepare script graph.");
   if (ok && output)
     ok = ldki_script_emit_c(&graph, &prepared, name, output, &unit, &result);
-  if (ok)
-  {
-    printf("%s: %u nodes, %u links, %u entries, %u literals\n", path,
-        graph.node_count, graph.link_count, prepared.entry_count,
-        prepared.literal_count);
-    if (deps)
-      s_dependencies(&graph, &prepared, order);
-  }
-  else
+  // TODO: Add a --verbose argument and enable this if the argument is passed
+  //if (ok)
+  //{
+  //  printf("%s: %u nodes, %u links, %u entries, %u literals\n", path,
+  //      graph.node_count, graph.link_count, prepared.entry_count,
+  //      prepared.literal_count);
+  //  if (deps)
+  //    s_dependencies(&graph, &prepared, order);
+  //}
+  //else
+  if (!ok)
     fprintf(stderr, "%s: error: %s\n", path, result.error);
   if (!ok && depfile) remove(depfile);
   free(import_names);

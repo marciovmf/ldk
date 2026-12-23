@@ -1407,8 +1407,6 @@ bool ldki_script_emit_c(const LDKScript *graph,
         remove(temporary);
     }
   }
-  if (ok)
-    printf("%s: native C\n", unit->asset);
   free(header_tmp);
   free(header);
   free(temporary);

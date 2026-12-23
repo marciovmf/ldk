@@ -71,17 +71,15 @@ function(ldk_script_sources target root inputs)
     string(APPEND index "LDK_SCRIPT_UNIT(${name})\n")
     add_custom_command(OUTPUT "${output}" "${header}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${dir}"
-      COMMAND ${CMAKE_COMMAND} -E echo
-        "Compiling visual script: ${asset}"
-      COMMAND ${CMAKE_COMMAND} -E echo
-        "\"$<TARGET_FILE:ldk_script_compiler>\" --inputs \"${inputs}\" --emit-c \"${root}/${asset}\" \"${output}\" --asset \"${asset}\" --name \"${name}\"${import_log} --units \"${manifest}\" --depfile \"${depfile}\""
+      #COMMAND ${CMAKE_COMMAND} -E echo "Compiling visual script: ${asset}"
+      #COMMAND ${CMAKE_COMMAND} -E echo "\"$<TARGET_FILE:ldk_script_compiler>\" --inputs \"${inputs}\" --emit-c \"${root}/${asset}\" \"${output}\" --asset \"${asset}\" --name \"${name}\"${import_log} --units \"${manifest}\" --depfile \"${depfile}\""
       COMMAND $<TARGET_FILE:ldk_script_compiler> --inputs "${inputs}"
         --emit-c "${root}/${asset}" "${output}" --asset "${asset}"
         --name "${name}" ${import_args} --units "${manifest}" --depfile "${depfile}"
       DEPFILE "${depfile}"
       DEPENDS ldk_script_compiler "${root}/${asset}" "${inputs}" "${manifest}" ${import_registry}
         ${LDK_ENGINE_METADATA_INPUTS} ${GAME_METADATA_INPUTS}
-      COMMENT "Compiling ${asset} for ${target}"
+      COMMENT "Compiling script ${asset} for ${target}"
       VERBATIM)
     list(APPEND sources "${output}" "${header}")
   endforeach()
