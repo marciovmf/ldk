@@ -34,6 +34,18 @@ bool ldk_spring_arm_set_orbit(LDKEntity entity, float yaw, float pitch)
   return true;
 }
 
+bool ldk_spring_arm_orbit_step(LDKEntity entity, i32 steps)
+{
+  LDKSpringArmComponent *arm = ldk_ecs_component_get(
+      entity, LDK_COMPONENT_TYPE_SPRING_ARM);
+  if (!arm || !isfinite(arm->orbit_step) || arm->orbit_step <= 0.0f)
+    return false;
+  float yaw = (float)remainder((double)steps * arm->orbit_step, 360.0);
+  arm->rotation = quat_norm(quat_mul(
+      quat_axis_angle((Vec3){0,1,0}, deg_to_rad(yaw)), arm->rotation));
+  return true;
+}
+
 bool ldk_spring_arm_reset(LDKEntity entity)
 {
   LDKSpringArmComponent *arm = ldk_ecs_component_get(

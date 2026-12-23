@@ -11,6 +11,10 @@ LDKCharacterController ldk_character_controller_make_default(void)
   memcpy(c.jump_action.buf, jump, sizeof(jump));
   c.jump_action.length = sizeof(jump) - 1;
   c.jump_speed = 5.0f;
+  c.camera = x_handle_null();
+  c.look_sensitivity = 0.2f;
+  c.min_pitch = -85.0f;
+  c.max_pitch = 85.0f;
   return c;
 }
 

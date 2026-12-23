@@ -10,6 +10,7 @@ LDKCharacterMovement ldk_character_movement_make_default(void)
   LDKCharacterMovement c = {0};
   c.speed = 4.0f;
   c.acceleration = 20.0f;
+  c.rotation_speed = 720.0f;
   c.collision_layer_mask = LDK_LAYER_MASK_ALL;
   c.collision_margin = 0.01f;
   c.max_step_height = 0.3f;

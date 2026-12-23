@@ -108,30 +108,7 @@ bool game_start(LDKGame *game)
 void game_ui(LDKGame *game, LDKUIContext *ui)
 {
   (void)game;
-
-  ldk_ui_begin_window_fixed(ui, "Game UI Test",
-      ldk_rectf(24.0f, 24.0f, 260.0f, 184.0f),
-      LDK_UI_WINDOW_TOOL);
-
-  ldk_ui_label(ui, "Game UI is rendering.");
-
-  if (ldk_ui_button(ui, "Test button"))
-  {
-    ldk_log_info("Game UI test button clicked.\n");
-  }
-
-  ldk_ui_begin_disabled(ui, ldk_game_instance_is_paused());
-  if (ldk_ui_button(ui, "Button A (0.25)"))
-  {
-    demo_button_pressed(1u, 0.25f);
-  }
-  if (ldk_ui_button(ui, "Button B (1.0)"))
-  {
-    demo_button_pressed(2u, 1.0f);
-  }
-  ldk_ui_end_disabled(ui);
-
-  ldk_ui_end_window(ui);
+  ldk_ui_label(ui, "On Screen Text test!");
 }
 
 void game_update(LDKGame *game, float delta_time)

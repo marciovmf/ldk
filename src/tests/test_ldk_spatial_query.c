@@ -215,6 +215,24 @@ bool ldk_transform_set_world_position(LDKEntity entity, Vec3 position)
   return true;
 }
 
+bool ldk_transform_get_world_rotation(LDKEntity entity, Quat *rotation)
+{
+  TestOwner *object = s_find(entity);
+  if (!object) return false;
+  mat4_decompose(object->world, NULL, rotation, NULL);
+  return true;
+}
+bool ldk_transform_set_world_rotation(LDKEntity entity, Quat rotation)
+{
+  TestOwner *object = s_find(entity);
+  if (!object) return false;
+  Vec3 position, scale;
+  mat4_decompose(object->world, &position, NULL, &scale);
+  object->world = mat4_mul(mat4_translate(position),
+      mat4_mul(mat4_from_quat(rotation), mat4_scale(scale)));
+  return true;
+}
+
 bool ldk_scenegraph_update(float dt)
 {
   (void)dt;
@@ -1219,6 +1237,32 @@ static int test_movement_direction(void)
   return 0;
 }
 
+static int test_movement_facing(void)
+{
+  LDKEntity e = s_character(0);
+  s_controller.use_gravity = false;
+  s_controller.rotation_mode = LDK_CHARACTER_ROTATION_FACE_INPUT;
+  s_controller.facing_yaw_offset = 180;
+  s_controller.rotation_speed = 0;
+  ASSERT_TRUE(ldk_character_movement_set_direction(e, (Vec3){1,0,0}));
+  s_tick(0.1f);
+  ASSERT_TRUE(s_near(s_objects[0].world.m[8], 1));
+  s_tick(0.1f);
+  ASSERT_TRUE(s_near(s_objects[0].world.m[8], 1)); /* Idle retains heading. */
+  s_controller.rotation_mode = LDK_CHARACTER_ROTATION_FACE_VELOCITY;
+  s_controller.rotation_speed = 90;
+  ASSERT_TRUE(ldk_character_movement_set_velocity(e, (Vec3){0,0,2}));
+  s_tick(0.5f);
+  ASSERT_TRUE(s_near(s_objects[0].world.m[8], sqrtf(0.5f)));
+  s_tick(0.5f);
+  ASSERT_TRUE(s_near(s_objects[0].world.m[10], 1));
+  s_controller.rotation_mode = LDK_CHARACTER_ROTATION_MANUAL;
+  ASSERT_TRUE(ldk_character_movement_set_velocity(e, (Vec3){1,0,0}));
+  s_tick(0.5f);
+  ASSERT_TRUE(s_near(s_objects[0].world.m[10], 1));
+  return 0;
+}
+
 static void s_setup_decoration(void)
 {
   TestOwner *terrain = s_add_terrain(1, mat4_identity(), 0);
@@ -1333,6 +1377,7 @@ int main(void)
       X_TEST(test_controller_terrain),
       X_TEST(test_terrain_ramp),
       X_TEST(test_movement_direction),
+      X_TEST(test_movement_facing),
       X_TEST(test_movement_decoration),
       X_TEST(test_legacy_character_controller_api),
   };

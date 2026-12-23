@@ -25,8 +25,7 @@ typedef struct TFTFPlayerCharacterComponent
   //@end_group
 
   //@begin_group "Camera"
-  /* Legacy Q/E orbit degrees/sec; with SpringArm this sets mouse sensitivity
-   * (degrees/pixel = camera_orbit_speed / 600). */
+  /* Legacy Q/E orbit degrees/sec (only without CharacterMovement). */
   //@inspect min=0
   float camera_orbit_speed;
   //@end_group

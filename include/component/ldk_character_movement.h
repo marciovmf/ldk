@@ -24,6 +24,14 @@ typedef enum LDKCharacterBlockerResponse
   LDK_CHARACTER_BLOCKER_BLOCK
 } LDKCharacterBlockerResponse;
 
+//@enum
+typedef enum LDKCharacterRotationMode
+{
+  LDK_CHARACTER_ROTATION_MANUAL = 0,
+  LDK_CHARACTER_ROTATION_FACE_INPUT,
+  LDK_CHARACTER_ROTATION_FACE_VELOCITY
+} LDKCharacterRotationMode;
+
 /* A mesh-backed terrain vegetation layer, identified by its exact name.
  * Radius and height are local units before the decoration instance scale.
  * Cylinder blockers are lateral obstacles, not standable surfaces. */
@@ -51,6 +59,12 @@ typedef struct LDKCharacterMovement
   /* World units/s^2; zero means immediate response. */
   //@inspect min=0
   float acceleration;
+  LDKCharacterRotationMode rotation_mode;
+  /* Degrees per second; zero means instantaneous. */
+  //@inspect min=0
+  float rotation_speed;
+  /* Model yaw correction in degrees. Zero faces -Z; 180 faces +Z. */
+  float facing_yaw_offset;
   //@end_group
 
   //@begin_group "Collision"

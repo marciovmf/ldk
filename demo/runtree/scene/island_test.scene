@@ -20,14 +20,14 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: -10.4723206, 8.77962875, 10.2251234
+            local_position: -82.5529099, 17.7466621, 23.1721611
             local_scale: 1.00000000, 1.00000000, 1.00000000
             local_rotation: -0.422618300, 0.00000000, 0.00000000, 0.906307817
         - type: 4294967293 # LDKCamera
           fields:
             projection: 0
             role: 1
-            fov_y: 0.800000012
+            fov_y: 1.00000000
             orthographic_height: 15.0000000
             near_plane: 0.100000001
             far_plane: 1000.00000
@@ -114,12 +114,13 @@ scene:
           fields:
             target: 2
             pivot_offset: 0.00000000, 0.610000014, 0.00000000
-            length: 6.91397142
+            length: 5.00000000
             rotation: -0.422618300, 0.00000000, 0.00000000, 0.906307817
             inherit_target_rotation: false
+            orbit_step: 90.0000000
             position_damping: 10.0000000
-            rotation_damping: 0.00000000
-            collision_enabled: true
+            rotation_damping: 12.0000000
+            collision_enabled: false
             collision_radius: 0.200000003
             collision_layer_mask: 65535
             collision_margin: 0.0500000007
@@ -160,7 +161,7 @@ scene:
             acceleration: 18.0000000
             inertia: 0.150000006
             max_slope_degrees: 25.0000000
-            camera_orbit_speed: 120.000000
+            camera_orbit_speed: 8.00000000
             high_grass_height: 0.600000024
             high_grass_density_min: 20.0000000
             high_grass_speed_scale: 0.699999988
@@ -196,6 +197,9 @@ scene:
           fields:
             speed: 4.00000000
             acceleration: 18.0000000
+            rotation_mode: 1
+            rotation_speed: 720.000000
+            facing_yaw_offset: 180.000000
             collision_layer_mask: 65535
             collision_margin: 0.00999999978
             max_step_height: 0.300000012
@@ -218,9 +222,18 @@ scene:
             slide_on_steep_slopes: true
         - type: 4294967267 # LDKCharacterController
           fields:
+            movement_space: 1
+            camera: 0
             move_action: "LDK.Character.Move"
             jump_action: "LDK.Character.Jump"
             jump_speed: 5.00000000
+            orbit_left_action: "LDK.Camera.OrbitLeft"
+            orbit_right_action: "LDK.Camera.OrbitRight"
+            look_action: ""
+            look_sensitivity: 0.200000003
+            min_pitch: -85.0000000
+            max_pitch: 85.0000000
+            look_yaw_character: false
         - type: 4294967283 # LDKGrassInteractComponent
           fields:
             enabled: true

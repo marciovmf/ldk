@@ -33,6 +33,9 @@ typedef struct LDKSpringArmComponent
   //@inspect widget=EULER
   Quat rotation;
   bool inherit_target_rotation;
+  /* Degrees per discrete orbit command; zero disables steps. */
+  //@inspect min=0 max=180
+  float orbit_step;
   /* Exponential response in inverse seconds. Zero disables damping. */
   //@inspect min=0
   float position_damping;
@@ -75,6 +78,11 @@ LDK_API LDKSpringArmComponent ldk_spring_arm_component_make_default(void);
  * about local +X. The caller decides angle limits. */
 //@node category=SpringArm
 LDK_API bool ldk_spring_arm_set_orbit(LDKEntity entity, float yaw, float pitch);
+
+/** Rotate the requested orbit by steps * orbit_step around +Y.
+ * Preserves pitch; damping remains the responsibility of SpringArmSystem. */
+//@node category=SpringArm
+LDK_API bool ldk_spring_arm_orbit_step(LDKEntity entity, i32 steps);
 
 /** Discard damping history. The next valid system update snaps to the target. */
 //@node category=SpringArm

@@ -1,9 +1,13 @@
 /* Exercise the real action evaluator without a window or physical devices. */
 #define X_IMPL_TEST
+#define X_IMPL_MATH
+#define X_IMPL_HPOOL
 #include <stdx/stdx_test.h>
 #include <ldk.h>
 #include <module/ldk_ecs.h>
 #include <component/ldk_character_controller.h>
+#include <component/ldk_spring_arm.h>
+#include <component/ldk_transform.h>
 #include <system/ldk_character_controller_system.h>
 #include "../ldk_engine_internal.h"
 #include <string.h>
@@ -42,18 +46,54 @@ float ldk_os_joystick_axis_get(LDKJoystickState *state, LDKJoystickAxis axis)
 static LDKCharacterController s_controller;
 static LDKEntity s_entity = {1,1};
 static bool s_controller_enabled;
+static LDKEntity s_camera = {0,0};
+static LDKSpringArmComponent s_arm;
+static Quat s_player_rotation, s_camera_rotation;
+static bool s_camera_enabled;
+static i32 s_orbit_steps;
 static Vec3 s_direction;
 static float s_jump;
 static u32 s_direction_calls, s_jump_calls;
 
 bool ldk_ecs_component_is_enabled(LDKEntity entity, u32 type)
 {
+  if (entity.index == s_camera.index && entity.version == s_camera.version)
+    return s_camera_enabled && type == LDK_COMPONENT_TYPE_SPRING_ARM;
   return s_controller_enabled && entity.index == s_entity.index &&
       entity.version == s_entity.version && type == LDK_COMPONENT_TYPE_CHARACTER_CONTROLLER;
 }
 const void *ldk_ecs_component_get_const(LDKEntity entity, u32 type)
 {
-  return ldk_ecs_component_is_enabled(entity, type) ? &s_controller : NULL;
+  if (!ldk_ecs_component_is_enabled(entity, type)) return NULL;
+  return type == LDK_COMPONENT_TYPE_SPRING_ARM ? (void *)&s_arm : (void *)&s_controller;
+}
+bool ldk_transform_get_world_rotation(LDKEntity entity, Quat *rotation)
+{
+  if (entity.index == s_entity.index && entity.version == s_entity.version)
+    *rotation = s_player_rotation;
+  else if (entity.index == s_camera.index && entity.version == s_camera.version)
+    *rotation = s_camera_rotation;
+  else return false;
+  return true;
+}
+bool ldk_transform_set_world_rotation(LDKEntity entity, Quat rotation)
+{
+  if (entity.index != s_entity.index) return false;
+  s_player_rotation = rotation;
+  return true;
+}
+bool ldk_spring_arm_orbit_step(LDKEntity entity, i32 steps)
+{
+  if (entity.index != s_camera.index) return false;
+  s_orbit_steps += steps;
+  return true;
+}
+bool ldk_spring_arm_set_orbit(LDKEntity entity, float yaw, float pitch)
+{
+  if (entity.index != s_camera.index) return false;
+  s_arm.rotation = quat_mul(quat_axis_angle((Vec3){0,1,0}, yaw),
+      quat_axis_angle((Vec3){1,0,0}, pitch));
+  return true;
 }
 bool ldk_character_movement_set_direction(LDKEntity entity, Vec3 direction)
 {
@@ -76,6 +116,10 @@ static void s_reset(void)
   memset(&s_keyboard, 0, sizeof(s_keyboard));
   memset(&s_mouse, 0, sizeof(s_mouse));
   memset(s_joysticks, 0, sizeof(s_joysticks));
+  s_camera_enabled = false;
+  s_player_rotation = s_camera_rotation = quat_id();
+  s_arm = (LDKSpringArmComponent){.rotation = quat_id()};
+  s_orbit_steps = 0;
 }
 
 static void s_sample(void)
@@ -263,6 +307,67 @@ static int test_character_controller(void)
   return 0;
 }
 
+static int test_controller_spaces_and_orbit(void)
+{
+  s_reset();
+  s_controller = ldk_character_controller_make_default();
+  s_controller_enabled = s_camera_enabled = true;
+  s_controller.camera = s_camera; /* Index and generation zero are valid. */
+  strcpy(s_controller.orbit_right_action.buf, "LDK.Camera.OrbitRight");
+  ASSERT_EQ(ldk_character_controller_system_initialize(NULL), 0);
+  LDKEntityGroup group = {.entities = &s_entity, .count = 1};
+  s_camera_rotation = quat_mul(quat_axis_angle((Vec3){0,1,0}, STDXM_PI/2),
+      quat_axis_angle((Vec3){1,0,0}, -STDXM_PI/2));
+  s_keyboard.key[LDK_KEYCODE_W] = LDK_KEYBOARD_PRESSED_BIT;
+  s_keyboard.key[LDK_KEYCODE_E] = LDK_KEYBOARD_PRESSED_BIT;
+  s_controller.movement_space = LDK_CHARACTER_MOVEMENT_SPACE_CAMERA;
+  s_sample();
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  ASSERT_TRUE(s_near(s_direction.x, -1) && s_near(s_direction.z, 0));
+  ASSERT_EQ(s_orbit_steps, 1);
+  s_sample();
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  ASSERT_EQ(s_orbit_steps, 1);
+  s_controller.movement_space = LDK_CHARACTER_MOVEMENT_SPACE_LOCAL;
+  s_player_rotation = quat_axis_angle((Vec3){0,1,0}, STDXM_PI);
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  ASSERT_TRUE(s_near(s_direction.x, 0) && s_near(s_direction.z, 1));
+  s_controller.movement_space = LDK_CHARACTER_MOVEMENT_SPACE_WORLD;
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  ASSERT_TRUE(s_near(s_direction.x, 0) && s_near(s_direction.z, -1));
+  s_controller.movement_space = LDK_CHARACTER_MOVEMENT_SPACE_CAMERA;
+  s_controller.camera = x_handle_null();
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  ASSERT_TRUE(s_near(s_direction.x, 0) && s_near(s_direction.z, 0));
+  return 0;
+}
+
+static int test_controller_look(void)
+{
+  s_reset();
+  s_controller = ldk_character_controller_make_default();
+  s_controller_enabled = s_camera_enabled = true;
+  s_controller.camera = s_camera;
+  strcpy(s_controller.look_action.buf, "LDK.Camera.Look");
+  ASSERT_EQ(ldk_character_controller_system_initialize(NULL), 0);
+  LDKEntityGroup group = {.entities = &s_entity, .count = 1};
+  ldki_input_actions_update(0.016f, true, true, (Vec2){450, 1000}, 0);
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  Vec3 right = quat_mul_vec3(s_arm.rotation, (Vec3){1,0,0});
+  Vec3 back = quat_mul_vec3(s_arm.rotation, (Vec3){0,0,1});
+  ASSERT_TRUE(s_near(right.z, 1));
+  ASSERT_TRUE(s_near(back.y, sinf(deg_to_rad(85))));
+  s_arm.rotation = quat_id();
+  s_arm.inherit_target_rotation = true;
+  s_controller.look_yaw_character = true;
+  ldki_input_actions_update(0.016f, true, true, (Vec2){450, 0}, 0);
+  ldk_character_controller_system_update(NULL, &group, 0.016f);
+  right = quat_mul_vec3(s_player_rotation, (Vec3){1,0,0});
+  ASSERT_TRUE(s_near(right.z, 1));
+  ASSERT_TRUE(s_near(s_arm.rotation.w, 1));
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
@@ -272,6 +377,8 @@ int main(void)
       X_TEST(test_input_action_delta),
       X_TEST(test_input_action_validation),
       X_TEST(test_character_controller),
+      X_TEST(test_controller_spaces_and_orbit),
+      X_TEST(test_controller_look),
   };
   return x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
 }

@@ -352,6 +352,31 @@ static void s_clear_contacts(LDKCharacterMovement *c)
   c->slope_angle = 0;
 }
 
+static void s_update_facing(LDKEntity entity, const LDKCharacterMovement *c,
+    float dt)
+{
+  Vec3 direction;
+  if (c->rotation_mode == LDK_CHARACTER_ROTATION_FACE_INPUT)
+    direction = c->use_input_direction ? c->input_direction : (Vec3){0};
+  else if (c->rotation_mode == LDK_CHARACTER_ROTATION_FACE_VELOCITY)
+    direction = c->actual_displacement;
+  else return;
+  direction.y = 0;
+  if (!isfinite(direction.x) || !isfinite(direction.z) ||
+      vec3_len2(direction) <= STDXM_EPS * STDXM_EPS) return;
+  if (!isfinite(c->facing_yaw_offset) || !isfinite(c->rotation_speed)) return;
+  float yaw = atan2f(-direction.x, -direction.z) + deg_to_rad(c->facing_yaw_offset);
+  Quat target = quat_axis_angle(s_up, yaw);
+  if (c->rotation_speed > 0)
+  {
+    Quat current;
+    if (!ldk_transform_get_world_rotation(entity, &current)) return;
+    target = quat_rotate_toward(current, target, deg_to_rad(c->rotation_speed) * dt);
+  }
+  if (ldk_transform_set_world_rotation(entity, target))
+    (void)ldk_scenegraph_update_entity(entity);
+}
+
 static bool s_update(LDKEntity entity, LDKCharacterMovement *c,
     LDKEntity terrain_entity, float dt)
 {
@@ -463,10 +488,12 @@ static bool s_update(LDKEntity entity, LDKCharacterMovement *c,
     c->slope_angle = rad_to_deg(acosf(fminf(1, hit.hit.normal.y)));
   }
   c->actual_displacement = vec3_sub(position, start);
-  return vec3_len2(c->actual_displacement) == 0 ||
-      (isfinite(position.x) && isfinite(position.y) && isfinite(position.z) &&
-          ldk_transform_set_world_position(entity, position) &&
-          ldk_scenegraph_update_entity(entity));
+  if (vec3_len2(c->actual_displacement) != 0 &&
+      (!isfinite(position.x) || !isfinite(position.y) || !isfinite(position.z) ||
+          !ldk_transform_set_world_position(entity, position) ||
+          !ldk_scenegraph_update_entity(entity))) return false;
+  s_update_facing(entity, c, dt);
+  return true;
 }
 
 void ldk_character_movement_system_update(

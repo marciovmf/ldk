@@ -440,11 +440,30 @@ static int test_collision_damping_and_validation(void)
   return 0;
 }
 
+static int test_orbit_steps(void)
+{
+  s_setup();
+  ASSERT_FALSE(ldk_spring_arm_orbit_step(s_owner, 1));
+  s_arm.orbit_step = 90;
+  ASSERT_TRUE(ldk_spring_arm_set_orbit(s_owner, 0, -STDXM_PI/3));
+  Vec3 initial = quat_mul_vec3(s_arm.rotation, (Vec3){0,0,1});
+  ASSERT_TRUE(ldk_spring_arm_orbit_step(s_owner, 1));
+  Vec3 back = quat_mul_vec3(s_arm.rotation, (Vec3){0,0,1});
+  ASSERT_TRUE(s_near(back.x, initial.z) && s_near(back.y, initial.y));
+  ASSERT_TRUE(ldk_spring_arm_orbit_step(s_owner, 3));
+  ASSERT_TRUE(s_vec_near(quat_mul_vec3(s_arm.rotation, (Vec3){0,0,1}), initial));
+  ASSERT_TRUE(ldk_spring_arm_orbit_step(s_owner, -1));
+  back = quat_mul_vec3(s_arm.rotation, (Vec3){0,0,1});
+  ASSERT_TRUE(s_near(back.x, -initial.z) && s_near(back.y, initial.y));
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
       X_TEST(test_defaults_and_attach),
       X_TEST(test_position_and_orbit),
+      X_TEST(test_orbit_steps),
       X_TEST(test_parent_and_inheritance),
       X_TEST(test_damping),
       X_TEST(test_invalid_targets),
