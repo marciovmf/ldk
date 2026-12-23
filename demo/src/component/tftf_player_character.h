@@ -55,9 +55,12 @@ typedef struct TFTFPlayerCharacterComponent
   //@end_group
 
   //@begin_group "Cutting"
-  /* Distance in front of the character sampled when cutting (metres). */
+  /* Forward offset from the character to the cut center (metres). */
   //@inspect min=0
   float cut_distance;
+  /* Radius of the circular cut area (metres). */
+  //@inspect min=0.01
+  float cut_radius;
   //@end_group
 
   //@begin_group "Decoration Interaction"

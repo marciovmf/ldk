@@ -48,6 +48,7 @@ scene:
             blur_enabled: true
             blur_mode: 0
             dof_focus_distance: 23.9531898
+            dof_focus_target: -1
             dof_focus_range: 14.4691172
             dof_near_transition: 7.73930645
             dof_far_transition: 34.9202843
@@ -166,13 +167,14 @@ scene:
             high_grass_density_min: 20.0000000
             high_grass_speed_scale: 0.699999988
             grass_cut_density_scale: 0.857142866
-            thorns_speed_scale: 0.200000003
-            thorns_density_min: 5.00000000
-            thorns_cut_density_scale: 0.750000000
-            cut_distance: 1.00000000
+            thorns_speed_scale: 0.100000001
+            thorns_density_min: 0.300000012
+            thorns_cut_density_scale: 0.400000006
+            cut_distance: 0.00000000
+            cut_radius: 0.400000006
             decoration_reach: 1.50000000
             decoration_half_width: 0.349999994
-            decoration_debug: false
+            decoration_debug: true
             decoration_collision: true
             collision_radius: 0.250000000
             tree_collision_radius: 0.300000012
@@ -195,10 +197,10 @@ scene:
             mesh_index: 0
         - type: 4294967273 # LDKCharacterMovement
           fields:
-            speed: 4.00000000
+            speed: 3.00000000
             acceleration: 18.0000000
             rotation_mode: 1
-            rotation_speed: 720.000000
+            rotation_speed: 0.00000000
             facing_yaw_offset: 180.000000
             collision_layer_mask: 65535
             collision_margin: 0.00999999978
@@ -450,7 +452,7 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: -3.96513271, 0.546570301, 0.00000000
+            local_position: -3.96513271, 0.894326210, 0.00000000
             local_scale: 1.75000000, 1.75000000, 1.75000000
             local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
         - type: 4294967292 # LDKMeshSource
@@ -482,9 +484,9 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: 3.65173626, 0.546570301, -6.57120180
+            local_position: 3.65173626, 0.812467098, -6.57120180
             local_scale: 1.75000000, 1.75000000, 1.75000000
-            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+            local_rotation: 0.615011811, 0.00000000, 0.00000000, 0.788517892
         - type: 4294967292 # LDKMeshSource
           fields:
             source_asset: "builtin:mesh/cube"
@@ -516,7 +518,7 @@ scene:
           fields:
             local_position: 3.65173626, 1.47044468, 4.59259272
             local_scale: 0.611383975, 2.85074186, 0.585422695
-            local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
+            local_rotation: 0.486055493, 0.00000000, 0.00000000, 0.873927951
         - type: 4294967292 # LDKMeshSource
           fields:
             source_asset: "builtin:mesh/cube"
@@ -578,7 +580,7 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: 2.02493763, 0.241831779, 0.908796310
+            local_position: 2.02493763, 0.844085217, 0.908796310
             local_scale: 0.942550361, 1.47454798, 0.902526677
             local_rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
         - type: 4294967292 # LDKMeshSource
@@ -1184,8 +1186,8 @@ scene:
     - id: "0x0da6bbd10b0612d1"
       data:
         seed: 0
-        min_tilt_degrees: 27.4078560
-        max_tilt_degrees: 36.9034920
+        min_tilt_degrees: 2.43835616
+        max_tilt_degrees: 5.48630142
         tilt_direction_degrees: 270.261902
         wind_direction_degrees: 34.0074921
         wind_force: 1.00000000

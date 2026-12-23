@@ -257,14 +257,7 @@ static bool s_player_face_direction(LDKEntity entity, Vec3 direction)
 static void s_player_cut_vegetation(LDKEntity entity,
     const TFTFPlayerCharacterComponent *player)
 {
-  TFTFIslandTileKind tile;
   Mat4 world;
-  Vec3 forward;
-  Vec3 target;
-  float density;
-  float min_height;
-  float cut_strength;
-  float distance;
 
   if (!player || !ldk_scenegraph_update_entity(entity) ||
       !ldk_transform_get_world_matrix(entity, &world))
@@ -272,48 +265,30 @@ static void s_player_cut_vegetation(LDKEntity entity,
     return;
   }
 
-  distance = s_finite_non_negative(player->cut_distance, 1.0f);
-  float forward_z = ldk_ecs_component_is_enabled(entity,
-      LDK_COMPONENT_TYPE_CREATURE) ? 1.0f : -1.0f;
-  forward = mat4_mul_dir(world, vec3_make(0.0f, 0.0f, forward_z));
-  forward.y = 0.0f;
-  if (distance <= 0.0f || vec3_len2(forward) <= STDXM_EPS * STDXM_EPS)
+  const float distance = s_finite_non_negative(player->cut_distance, 1.0f);
+  const float radius = s_finite_non_negative(player->cut_radius, 0.5f);
+  if (radius <= 0.0f)
   {
     return;
   }
 
-  forward = vec3_norm(forward);
-  target = vec3_add(vec3_make(world.m[12], world.m[13], world.m[14]),
-      vec3_mul(forward, distance));
-  if (!tftf_island_tile_kind_at(target, &tile) ||
-      !tftf_island_grass_state_at(target, &density, &min_height) ||
-      !isfinite(density) || !isfinite(min_height) || density <= 0.0f)
+  Vec3 center = vec3_make(world.m[12], world.m[13], world.m[14]);
+  if (distance > 0.0f)
   {
-    return;
-  }
-
-  if (tile == TFTF_ISLAND_TILE_THORNS)
-  {
-    cut_strength = player->thorns_cut_density_scale;
-  }
-  else
-  {
-    if (min_height < s_finite_non_negative(player->high_grass_height, 0.0f))
+    const float forward_z = ldk_ecs_component_is_enabled(entity,
+        LDK_COMPONENT_TYPE_CREATURE) ? 1.0f : -1.0f;
+    Vec3 forward = mat4_mul_dir(world, vec3_make(0.0f, 0.0f, forward_z));
+    forward.y = 0.0f;
+    if (vec3_len2(forward) <= STDXM_EPS * STDXM_EPS)
     {
       return;
     }
-    cut_strength = player->grass_cut_density_scale;
+    center = vec3_add(center, vec3_mul(vec3_norm(forward), distance));
   }
 
-  /* The island operation multiplies the density that remains, rather than
-   * the fraction removed. A strength of 0 leaves it untouched; 1 clears it. */
-  cut_strength = isfinite(cut_strength)
-      ? float_clamp(cut_strength, 0.0f, 1.0f) : 0.0f;
-  if (cut_strength > 0.0f)
-  {
-    (void)tftf_island_grass_density_multiply_at(
-        target, 1.0f - cut_strength);
-  }
+  (void)tftf_island_grass_cut_area(center, radius,
+      s_finite_non_negative(player->high_grass_height, 0.0f),
+      player->grass_cut_density_scale, player->thorns_cut_density_scale);
 }
 
 /* Keep the camera's orbit in world space even while the player turns to aim.

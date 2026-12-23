@@ -21,6 +21,10 @@ bool tftf_island_grass_state_at(Vec3 world_position,
     float *out_density, float *out_min_height);
 bool tftf_island_grass_density_multiply_at(
     Vec3 world_position, float multiplier);
+/* Cut each vegetation density cell intersecting the XZ circle once.
+ * Strengths represent the fraction removed (0 = none, 1 = all). */
+bool tftf_island_grass_cut_area(Vec3 center, float radius,
+    float min_grass_height, float grass_strength, float thorns_strength);
 
 /** Game-specific, non-rendering interpretation of the generated island tile. */
 //@enum

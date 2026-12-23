@@ -1365,6 +1365,106 @@ bool tftf_island_grass_density_multiply_at(
   return success;
 }
 
+bool tftf_island_grass_cut_area(Vec3 center, float radius,
+    float min_grass_height, float grass_strength, float thorns_strength)
+{
+  const TFTFIslandSystem *system = s_runtime.owner;
+  if (!system || !s_map.cells || !s_map.width || !s_map.height ||
+      !isfinite(center.x) || !isfinite(center.z) ||
+      !isfinite(radius) || radius <= 0.0f ||
+      !isfinite(system->cell_size) || system->cell_size <= 0.0f)
+  {
+    return false;
+  }
+
+  grass_strength = isfinite(grass_strength)
+      ? float_clamp(grass_strength, 0.0f, 1.0f) : 0.0f;
+  thorns_strength = isfinite(thorns_strength)
+      ? float_clamp(thorns_strength, 0.0f, 1.0f) : 0.0f;
+  if (grass_strength <= 0.0f && thorns_strength <= 0.0f)
+  {
+    return true;
+  }
+
+  /* Work in map-cell coordinates. The caller supplies the world-space
+   * center and radius of the circle in the XZ plane. */
+  const float cell_size = system->cell_size;
+  const float origin_x = -(float)s_map.width * cell_size * 0.5f;
+  const float origin_z = -(float)s_map.height * cell_size * 0.5f;
+  if (!isfinite(origin_x) || !isfinite(origin_z))
+  {
+    return false;
+  }
+  const double cx = ((double)center.x - origin_x) / cell_size;
+  const double cz = ((double)center.z - origin_z) / cell_size;
+  const double r = (double)radius / cell_size;
+  const double r2 = r * r;
+
+  /* Clip the bounding box before converting to integer cell indices. */
+  if (cx + r <= 0.0 || cz + r <= 0.0 ||
+      cx - r >= s_map.width || cz - r >= s_map.height)
+  {
+    return true;
+  }
+  const i32 min_x = (i32)fmax(0.0, floor(cx - r));
+  const i32 min_y = (i32)fmax(0.0, floor(cz - r));
+  const i32 max_x = (i32)fmin((double)s_map.width - 1.0, floor(cx + r));
+  const i32 max_y = (i32)fmin((double)s_map.height - 1.0, floor(cz + r));
+
+  bool success = true;
+  for (i32 y = min_y; y <= max_y; ++y)
+  {
+    for (i32 x = min_x; x <= max_x; ++x)
+    {
+      /* Circle vs. cell rectangle: even a radius smaller than one cell
+       * cuts the center cell and any neighbors it actually overlaps.
+       * A cell touched only at its edge/corner is not cut. */
+      const double dx = cx - fmax((double)x, fmin(cx, (double)x + 1.0));
+      const double dz = cz - fmax((double)y, fmin(cz, (double)y + 1.0));
+      if (dx * dx + dz * dz >= r2)
+      {
+        continue;
+      }
+
+      TFTFIslandTileKind tile;
+      float density;
+      float min_height;
+      const Vec3 sample = vec3_make(
+          origin_x + ((float)x + 0.5f) * cell_size,
+          center.y,
+          origin_z + ((float)y + 0.5f) * cell_size);
+      if (!tftf_island_tile_kind_at_cell(x, y, &tile) ||
+          !tftf_island_grass_state_at(sample, &density, &min_height) ||
+          !isfinite(density) || !isfinite(min_height) || density <= 0.0f)
+      {
+        continue;
+      }
+
+      /* Keep the same gameplay filtering and density reduction as the
+       * old single-position cut, independently for every affected cell. */
+      float strength;
+      if (tile == TFTF_ISLAND_TILE_THORNS)
+      {
+        strength = thorns_strength;
+      }
+      else
+      {
+        if (min_height < min_grass_height)
+        {
+          continue;
+        }
+        strength = grass_strength;
+      }
+      if (strength > 0.0f &&
+          !tftf_island_grass_density_multiply_at(sample, 1.0f - strength))
+      {
+        success = false;
+      }
+    }
+  }
+  return success;
+}
+
 static IslandTerrainBounds s_island_terrain_bounds(
     i32 center_x, i32 center_y, u32 radius)
 {

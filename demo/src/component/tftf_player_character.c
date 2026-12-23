@@ -23,6 +23,7 @@ static TFTFPlayerCharacterComponent s_tftf_player_character_default(void)
   player.thorns_density_min = 5.0f;
   player.thorns_cut_density_scale = 0.75f;
   player.cut_distance = 1.0f;
+  player.cut_radius = 0.5f;
 
   player.decoration_reach = 1.5f;
   player.decoration_half_width = 0.35f;
@@ -75,6 +76,12 @@ static bool s_tftf_player_character_attach(
   if (player->camera_orbit_speed <= 0.0f)
   {
     player->camera_orbit_speed = 120.0f;
+  }
+
+  /* Older scenes have no cut_radius field. Keep their authored offset. */
+  if (!(player->cut_radius > 0.0f))
+  {
+    player->cut_radius = 0.5f;
   }
 
   player->velocity = vec3_make(0.0f, 0.0f, 0.0f);
