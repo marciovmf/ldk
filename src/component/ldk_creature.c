@@ -3,6 +3,7 @@
 #include <system/ldk_creature_system.h>
 #include <module/ldk_ecs.h>
 #include <ldk.h>
+#include <ldk_material_asset.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -40,6 +41,11 @@ static bool creature_attach(LDKEntityRegistry *entities,
       x_array_destroy(value.limbs);
       return false;
     }
+  for (u32 i = 0; i < count; ++i)
+  {
+    LDKCreatureLimbDefinition *limb = x_array_get(value.limbs, i);
+    if (!limb->material.h.version) limb->material = ldk_asset_material_null();
+  }
   *(LDKCreatureComponent *)component = value;
   return true;
 }
@@ -63,10 +69,23 @@ LDKComponentDesc ldk_creature_component_desc(u32 initial_capacity)
   return desc;
 }
 
+static bool limb_attach(LDKEntityRegistry *entities,
+    LDKComponentRegistry *components, LDKEntity entity, void *component,
+    u32 index, const void *initial_value, void *user)
+{
+  (void)entities;(void)components;(void)entity;(void)index;(void)initial_value;(void)user;
+  LDKCreatureLimbComponent *limb = component;
+  if (!limb->material.h.version) limb->material = ldk_asset_material_null();
+  return true;
+}
+
 LDKComponentDesc ldk_creature_limb_component_desc(u32 initial_capacity)
 {
-  return creature_desc("CreatureLimbComponent", LDK_COMPONENT_TYPE_CREATURE_LIMB,
-      sizeof(LDKCreatureLimbComponent), initial_capacity);
+  LDKComponentDesc desc = creature_desc("CreatureLimbComponent",
+      LDK_COMPONENT_TYPE_CREATURE_LIMB, sizeof(LDKCreatureLimbComponent),
+      initial_capacity);
+  desc.attach = limb_attach;
+  return desc;
 }
 
 LDKComponentDesc ldk_creature_socket_component_desc(u32 initial_capacity)
@@ -80,12 +99,13 @@ static bool chain_attach(LDKEntityRegistry *entities, LDKComponentRegistry *comp
     LDKEntity entity, void *component, u32 index, const void *initial_value, void *user)
 {
   (void)entities;(void)components;(void)entity;(void)index;(void)user;
+  LDKCreatureChainComponent *c=component;
   if (!initial_value) {
-    LDKCreatureChainComponent *c=component;
     *c=(LDKCreatureChainComponent){.animation_enabled=true,.wave_amplitude=30,
         .wave_frequency=1,.wave_length=2,.amplitude_start=.2f,.amplitude_end=1,
         .radial_segments=12,.color=0x789b97ffu};
   }
+  if (!c->material.h.version) c->material = ldk_asset_material_null();
   return true;
 }
 static bool chain_node_attach(LDKEntityRegistry *entities, LDKComponentRegistry *components,
@@ -136,6 +156,8 @@ static void limb_from_definition(LDKCreatureLimbComponent *dst,
   dst->start_cap_depth = src->start_cap_depth;
   dst->end_cap_depth = src->end_cap_depth;
   dst->color = src->color;
+  dst->material = src->material;
+  dst->casts_shadows = src->casts_shadows;
   dst->preview_target_enabled = src->preview_target_enabled;
   dst->preview_target = src->preview_target;
 }
@@ -167,6 +189,8 @@ static void definition_from_limb(LDKCreatureLimbDefinition *dst,
   dst->start_cap_depth = src->start_cap_depth;
   dst->end_cap_depth = src->end_cap_depth;
   dst->color = src->color;
+  dst->material = src->material;
+  dst->casts_shadows = src->casts_shadows;
   dst->preview_target_enabled = src->preview_target_enabled;
   dst->preview_target = src->preview_target;
 }
@@ -180,6 +204,7 @@ void ldk_creature_limb_definition_initialize(void *element)
       .first_length = .75f, .second_length = .75f,
       .first_base_width = .22f, .second_base_width = .17f,
       .color = 0xB7B0A8FFu};
+  d->material = ldk_asset_material_null();
   x_smallstr_init(&d->name, "Limb");
 }
 

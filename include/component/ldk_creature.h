@@ -2,6 +2,7 @@
 #define LDK_CREATURE_H
 
 #include <ldk_common.h>
+#include <ldk_asset.h>
 #include <ldk_mesh_geometry.h>
 #include <ldk_builtin_component_info.h>
 #include <module/ldk_component.h>
@@ -106,6 +107,11 @@ typedef struct LDKCreatureLimbDefinition {
   float end_cap_depth;
   /** RGBA8; uniform per segment. */
   u32 color;
+  //@end_group
+  //@begin_group "Rendering"
+  /** Empty uses the default lit vertex-color material. */
+  LDKAssetMaterial material;
+  bool casts_shadows;
   //@end_group
   //@begin_group "Pose Preview"
   /** Overrides locomotion/rest in Edit and Play. If disabled, a direct-child
@@ -277,6 +283,13 @@ typedef struct LDKCreatureLimbComponent {
   //@inspect readonly
   u32 color;
   //@end_group
+  //@begin_group "Rendering"
+  /** Authored on the root limb definition. */
+  //@inspect readonly
+  LDKAssetMaterial material;
+  //@inspect readonly
+  bool casts_shadows;
+  //@end_group
   //@begin_group "Pose Preview"
   /** Overrides locomotion/rest in Edit and Play. If disabled, a direct-child
    * empty entity named "IK Target" is used when one exists. Such guides
@@ -339,6 +352,11 @@ typedef struct LDKCreatureChainComponent {
   float end_cap_depth;
   //@inspect widget=COLOR
   u32 color;
+  //@begin_group "Rendering"
+  /** Empty uses the default lit vertex-color material. */
+  LDKAssetMaterial material;
+  bool casts_shadows;
+  //@end_group
 } LDKCreatureChainComponent;
 
 /* Order must be contiguous, starting at zero. Node zero anchors the chain.

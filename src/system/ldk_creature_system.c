@@ -23,6 +23,7 @@
 #include <ldk_mesh.h>
 #include <ldk_mesh_asset.h>
 #include <ldk_material.h>
+#include <ldk_material_asset.h>
 #include <component/ldk_mesh_source.h>
 #include <component/ldk_transform.h>
 #include <module/ldk_ecs.h>
@@ -207,10 +208,13 @@ static Quat nc_rotation_to(Vec3 v) {
   return quat_axis_angle(nc_unit(nc_cross(up,dir),nc_v(1,0,0)),acosf(dot));
 }
 
-static void nc_mesh_vertex(LDKMeshVertex *v,Vec3 p,Vec3 n,u32 color) {
+static void nc_mesh_vertex(LDKMeshVertex *v,Vec3 p,Vec3 n,Vec3 t,
+    float handedness,float u,float w,u32 color) {
   *v=(LDKMeshVertex){0};
   v->position=p;
   v->normal=n;
+  v->uv=(Vec2){.x=u,.y=w};
+  v->tangent=(Vec4){.x=t.x,.y=t.y,.z=t.z,.w=handedness};
   v->color=LDK_RGBA32(color);
 }
 /* A rigid triangular cross-section prism, root at Y=0, tip at Y=1.
@@ -218,7 +222,7 @@ static void nc_mesh_vertex(LDKMeshVertex *v,Vec3 p,Vec3 n,u32 color) {
  * Geometry is created once and transformed, never re-triangulated per frame.
  */
 static LDKAssetMesh nc_prism_mesh(float base_width,float tip_width,u32 color) {
-  LDKAssetMesh empty={0};
+  LDKAssetMesh empty=ldk_asset_mesh_null();
   if(!nc_assets||!isfinite(base_width)||!isfinite(tip_width)||
       base_width<=0||tip_width<=0)return empty;
   const float c[3]={1.f,-.5f,-.5f};
@@ -233,24 +237,31 @@ static LDKAssetMesh nc_prism_mesh(float base_width,float tip_width,u32 color) {
     Vec3 d=nc_v(c[side]*tip_width*.5f,1,s[side]*tip_width*.5f);
     Vec3 e=nc_v(c[next]*tip_width*.5f,1,s[next]*tip_width*.5f);
     const Vec3 n=nc_unit(nc_cross(nc_sub(d,a),nc_sub(b,a)),nc_v(1,0,0));
-    nc_mesh_vertex(&vertices[vi],a,n,color);
-    nc_mesh_vertex(&vertices[vi+1],b,n,color);
-    nc_mesh_vertex(&vertices[vi+2],d,n,color);
-    nc_mesh_vertex(&vertices[vi+3],e,n,color);
+    /* Unwrap the three sides across U; V runs from root to tip. */
+    const Vec3 tangent=nc_unit(nc_sub(b,a),nc_v(1,0,0));
+    const float u0=(float)side/3.f,u1=(float)(side+1)/3.f;
+    nc_mesh_vertex(&vertices[vi],a,n,tangent,-1.f,u0,0.f,color);
+    nc_mesh_vertex(&vertices[vi+1],b,n,tangent,-1.f,u1,0.f,color);
+    nc_mesh_vertex(&vertices[vi+2],d,n,tangent,-1.f,u0,1.f,color);
+    nc_mesh_vertex(&vertices[vi+3],e,n,tangent,-1.f,u1,1.f,color);
     /* CCW front face in engine's Y-up convention. */
     indices[ii++]=vi;indices[ii++]=vi+2;indices[ii++]=vi+1;
     indices[ii++]=vi+1;indices[ii++]=vi+2;indices[ii++]=vi+3;
     vi+=4;
   }
   for(u32 k=0;k<3;k++) {
+    const float u=.5f+.5f*c[k],w=.5f+.5f*s[k];
     nc_mesh_vertex(&vertices[12+k],nc_v(c[k]*base_width*.5f,0,
-        s[k]*base_width*.5f),nc_v(0,-1,0),color);
+        s[k]*base_width*.5f),nc_v(0,-1,0),nc_v(1,0,0),1.f,u,w,color);
     nc_mesh_vertex(&vertices[15+k],nc_v(c[k]*tip_width*.5f,1,
-        s[k]*tip_width*.5f),nc_v(0,1,0),color);
+        s[k]*tip_width*.5f),nc_v(0,1,0),nc_v(1,0,0),-1.f,u,w,color);
   }
   indices[ii++]=12;indices[ii++]=13;indices[ii++]=14;
   indices[ii++]=15;indices[ii++]=17;indices[ii++]=16;
-  return ldk_asset_manager_mesh_create(nc_assets,vertices,18u,indices,ii);
+  LDKAssetMesh mesh=ldk_asset_manager_mesh_create(nc_assets,vertices,18u,indices,ii);
+  LDKAssetMeshData *asset=ldk_asset_manager_mesh_get(nc_assets,mesh);
+  if(asset)asset->mesh.has_tangents=true;
+  return mesh;
 }
 static void nc_limb_destroy(NCLimbState *limb) {
   for(u32 i=0;i<2;i++) {
@@ -356,8 +367,29 @@ static void nc_limb_defaults(LDKCreatureLimbComponent *c,Vec3 anchor) {
   if(!nc_finite(c->rest_target))c->rest_target=anchor;
   if(!nc_finite(c->preview_target))c->preview_target=c->rest_target;
 }
+/* Generated MeshSources borrow authored material assets, just like ordinary
+ * MeshSources. Refresh settings without rebuilding the procedural geometry. */
+static bool nc_part_render_settings(LDKMeshSource *source,
+    LDKAssetMaterial material,bool casts_shadows) {
+  if(!source)return false;
+  source->casts_shadows=casts_shadows;
+  const LDKAssetMaterialData *asset=material.h.version && !x_handle_is_null(material.h)
+      ? ldk_asset_manager_material_get_const(nc_assets,material) : NULL;
+  if(asset) {
+    if(nc_same(source->material_asset.h,material.h)&&
+        source->material_revision==asset->revision)return true;
+    if(ldk_mesh_source_set_material_asset(source,nc_assets,material))return true;
+  }
+  /* Also recover if an assigned handle is no longer valid. */
+  if(!source->material_revision&&x_handle_is_null(source->material_asset.h)&&
+      source->material.type==LDK_MATERIAL_TYPE_VERTEX_COLOR)return true;
+  LDKMaterialDesc fallback;
+  return ldk_material_desc_defaults(LDK_MATERIAL_TYPE_VERTEX_COLOR,&fallback)&&
+      ldk_mesh_source_set_material(source,&fallback);
+}
 static bool nc_part_spawn(LDKEntity root,LDKAssetMesh mesh,
-    LDKEntity *out,const char *name,bool editor_preview) {
+    LDKEntity *out,const char *name,bool editor_preview,
+    LDKAssetMaterial material,bool casts_shadows) {
   *out=x_handle_null();
   LDKEntity entity=ldk_ecs_entity_create();
   if(x_handle_is_null(entity))return false;
@@ -373,12 +405,8 @@ static bool nc_part_spawn(LDKEntity root,LDKAssetMesh mesh,
       !ldk_transform_set_parent(entity,root))return false;
   LDKMeshSource *source=(LDKMeshSource*)ldk_ecs_component_add(
       entity,LDK_COMPONENT_TYPE_MESH_SOURCE,NULL);
-  LDKMaterialDesc material;
-  if(!source||!ldk_material_desc_defaults(LDK_MATERIAL_TYPE_VERTEX_COLOR,
-          &material)||!ldk_mesh_source_set_data(source,mesh)||
-      !ldk_mesh_source_set_material(source,&material))return false;
-  source->casts_shadows=false;
-  return true;
+  return source&&ldk_mesh_source_set_data(source,mesh)&&
+      nc_part_render_settings(source,material,casts_shadows);
 }
 static void nc_mesh_params(const LDKCreatureLimbComponent *cfg,
     const LDKCreatureComponent *owner,float params[4]) {
@@ -438,7 +466,8 @@ static NCChainState *nc_chain_find(NCCreatureState *r,LDKEntity source) {
   return NULL;
 }
 static bool nc_chain_geometry(NCCreatureState *r,NCChainState *c,
-    u32 count,u32 radial,u32 color,LDKMeshTubeCaps caps) {
+    u32 count,u32 radial,u32 color,LDKMeshTubeCaps caps,
+    LDKAssetMaterial material,bool casts_shadows) {
   if(c->count==count&&c->radial==radial&&nc_caps_topology_same(c->caps,caps)&&!x_handle_is_null(c->part)) {
     if(!nc_caps_depth_same(c->caps,caps))c->geometry_valid=false;
     c->caps=caps;return true;
@@ -446,7 +475,8 @@ static bool nc_chain_geometry(NCCreatureState *r,NCChainState *c,
   LDKAssetMesh mesh=nc_tube_mesh(radial,count-1,color,caps);
   if(x_handle_is_null(mesh.h))return false;
   if(x_handle_is_null(c->part)) {
-    if(!nc_part_spawn(r->root,mesh,&c->part,"LDK Creature Chain",r->editor_preview)) {
+    if(!nc_part_spawn(r->root,mesh,&c->part,"LDK Creature Chain",r->editor_preview,
+        material,casts_shadows)) {
       if(!x_handle_is_null(c->part))ldk_ecs_entity_destroy(c->part);
       c->part=x_handle_null();
       ldk_asset_manager_mesh_unload(nc_assets,mesh);return false;
@@ -549,10 +579,12 @@ static void nc_chain_update(NCCreatureState *r,LDKEntity entity,float dt) {
   u32 radial=cfg.radial_segments?cfg.radial_segments:12;
   radial=radial<3?3:radial>64?64:radial;
   LDKMeshTubeCaps caps=nc_caps(cfg.start_cap,cfg.end_cap,cfg.start_cap_depth,cfg.end_cap_depth);
-  if(!nc_chain_geometry(r,c,count,radial,cfg.color,caps))return;
+  if(!nc_chain_geometry(r,c,count,radial,cfg.color,caps,
+      cfg.material,cfg.casts_shadows))return;
   LDKAssetMeshData *asset=ldk_asset_manager_mesh_get(nc_assets,c->mesh);
   LDKMeshSource *source=ldk_ecs_component_get(c->part,LDK_COMPONENT_TYPE_MESH_SOURCE);
   if(!asset||!source)return;
+  (void)nc_part_render_settings(source,cfg.material,cfg.casts_shadows);
   if(!c->geometry_valid||c->color_cache!=cfg.color||
       memcmp(c->path_cache,path,count*sizeof(*path))||
       memcmp(c->radius_cache,radii,count*sizeof(*radii))) {
@@ -608,9 +640,9 @@ static bool nc_build_limb(NCCreatureState *r,NCLimbState *l,
   l->mesh[1]=nc_prism_mesh(l->width_cache[2],l->width_cache[3],cfg->color);
   if(x_handle_is_null(l->mesh[0].h)||x_handle_is_null(l->mesh[1].h))return false;
   if(!nc_part_spawn(r->root,l->mesh[0],&l->part[0],
-          "LDK Limb Segment A",r->editor_preview)||
+          "LDK Limb Segment A",r->editor_preview,cfg->material,cfg->casts_shadows)||
       !nc_part_spawn(r->root,l->mesh[1],&l->part[1],
-          "LDK Limb Segment B",r->editor_preview))
+          "LDK Limb Segment B",r->editor_preview,cfg->material,cfg->casts_shadows))
     return false;
   return l->geometry_mode==0 || ldk_ecs_component_enabled_set(l->part[1],LDK_COMPONENT_TYPE_MESH_SOURCE,false);
 }
@@ -619,6 +651,10 @@ static bool nc_build_limb(NCCreatureState *r,NCLimbState *l,
 static bool nc_refresh_geometry(NCLimbState *l,
     const LDKCreatureLimbComponent *cfg,
     const LDKCreatureComponent *owner) {
+  for(u32 i=0;i<2;i++) {
+    LDKMeshSource *source=ldk_ecs_component_get(l->part[i],LDK_COMPONENT_TYPE_MESH_SOURCE);
+    (void)nc_part_render_settings(source,cfg->material,cfg->casts_shadows);
+  }
   float widths[4];nc_mesh_params(cfg,owner,widths);
   u32 mode=nc_geometry_mode(cfg),radial=nc_radial(cfg),longitudinal=nc_longitudinal(cfg);
   nc_tube_radii(l,cfg,widths);
