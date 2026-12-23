@@ -172,8 +172,11 @@ function(ldk_script_runtime_test target)
     COMMAND ${CMAKE_COMMAND} -S "${LDK_ROOT_DIR}/src/tests/script_fixture"
       -B "${dir}" ${generator} "-DCMAKE_BUILD_TYPE=$<CONFIG>"
       "-DLDK_ROOT=${LDK_ROOT_DIR}"
+      "-DLDK_TEST_COMPILER=$<TARGET_FILE:ldk_script_compiler>"
+      "-DLDK_TEST_INPUTS=${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt"
     VERBATIM)
-  add_dependencies(${target} ldk_script_compiler ldk_script_fixture_configure)
+  add_dependencies(ldk_script_fixture_configure ldk_script_compiler)
+  add_dependencies(${target} ldk_script_fixture_configure)
   file(GENERATE OUTPUT "${dir}/ldk_script_test_config.h" CONTENT
     "#define LDK_TEST_CMAKE \"${CMAKE_COMMAND}\"\n#define LDK_TEST_COMPILER \"$<TARGET_FILE:ldk_script_compiler>\"\n#define LDK_TEST_INPUTS \"${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt\"\n#define LDK_TEST_DIR \"${dir}\"\n#define LDK_TEST_CONFIGURATION \"$<CONFIG>\"\n#define LDK_TEST_MODULE \"fixture${CMAKE_SHARED_LIBRARY_SUFFIX}\"\n")
   target_include_directories(${target} PRIVATE "${LDK_ROOT_DIR}/src" "${dir}")

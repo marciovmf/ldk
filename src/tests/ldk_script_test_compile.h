@@ -4,6 +4,7 @@
 #include "ldk_script_bundle.h"
 #include "ldk_script_test_config.h"
 #include <ldk_os.h>
+#include <stdx/stdx_string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,17 +13,6 @@
 #else
 #include <stdx/stdx_thread.h>
 #endif
-
-typedef struct ScriptTestModule
-{
-  struct ScriptTestModule *next;
-  LDKLibrary *library;
-  LDKScriptInstance *instance;
-  char path[2048];
-} ScriptTestModule;
-
-static ScriptTestModule *s_test_modules;
-static u32 s_test_module_id;
 
 static bool s_test_process(const char *executable, const char *args)
 {
@@ -88,9 +78,6 @@ static bool s_test_process(const char *executable, const char *args)
   return ok;
 }
 
-/* Cache only within this test run: the compiler, headers, toolchain and
- * offline catalog are fixed for the duration of the suite. Never trust a
- * DLL left by a previous run without letting the build system check it. */
 typedef struct ScriptTestBytes
 {
   unsigned char *data;
@@ -100,11 +87,22 @@ typedef struct ScriptTestBytes
 typedef struct ScriptTestFixture
 {
   struct ScriptTestFixture *next;
-  ScriptTestBytes script, source, header, binary;
+  ScriptTestBytes script;
+  char name[32];
+  const LDKScriptUnit *unit;
 } ScriptTestFixture;
 
+typedef struct ScriptTestInstance
+{
+  struct ScriptTestInstance *next;
+  LDKScriptInstance *instance;
+} ScriptTestInstance;
+
 static ScriptTestFixture *s_test_fixtures;
-static u32 s_test_build_count, s_test_emission_count, s_test_cache_hits;
+static ScriptTestInstance *s_test_instances;
+static LDKLibrary *s_test_library;
+static u32 s_test_fixture_count;
+static bool s_test_collecting, s_test_collection_failed;
 
 static bool s_test_read(const char *path, ScriptTestBytes *bytes)
 {
@@ -117,8 +115,9 @@ static bool s_test_read(const char *path, ScriptTestBytes *bytes)
     if (size >= 0 && !fseek(file, 0, SEEK_SET))
     {
       bytes->size = (size_t)size;
-      bytes->data = malloc(bytes->size ? bytes->size : 1u);
+      bytes->data = malloc(bytes->size + 1u);
       ok = bytes->data && fread(bytes->data, 1, bytes->size, file) == bytes->size;
+      if (ok) bytes->data[bytes->size] = 0;
     }
   }
   fclose(file);
@@ -156,147 +155,176 @@ static bool s_test_update(const char *path, const ScriptTestBytes *bytes)
   return ok;
 }
 
-static ScriptTestFixture *s_test_fixture_build(
-    const LDKScript *graph, LDKScriptResult *result)
+/* Compare the canonical serialized graph, not its pointer or test name.
+ * This also handles tests which mutate their graph between invocations. */
+static bool s_test_graph_bytes(const LDKScript *graph, LDKScriptResult *result,
+    ScriptTestBytes *bytes)
 {
-  const char *script_path = LDK_TEST_DIR "/fixture.script";
-  const char *source_path = LDK_TEST_DIR "/fixture.c";
-  const char *header_path = LDK_TEST_DIR "/fixture.h";
-  /* Keep the same basename as the actual C input so its include is stable. */
-  const char *candidate_path = LDK_TEST_DIR "/candidate/fixture.c";
-  const char *candidate_header = LDK_TEST_DIR "/candidate/fixture.h";
-  ScriptTestBytes script = {0}, source = {0}, header = {0}, binary = {0};
-  ScriptTestFixture *fixture = NULL;
-  /* Always validate against the live catalog, including on cache hits. */
-  if (!ldk_script_save_file(script_path, graph, result)) return NULL;
-  if (!s_test_read(script_path, &script)) goto failed;
-  for (fixture = s_test_fixtures; fixture; fixture = fixture->next)
-    if (s_test_bytes_equal(&fixture->script, &script)) goto hit;
+  const char *path = LDK_TEST_DIR "/current.script";
+  if (!ldk_script_save_file(path, graph, result)) return false;
+  bool ok = s_test_read(path, bytes);
+  remove(path);
+  if (!ok)
+    snprintf(result->error, sizeof(result->error), "Cannot read test graph.");
+  return ok;
+}
 
-  ++s_test_emission_count;
-  if (!s_test_process(LDK_TEST_COMPILER,
-          "--inputs \"" LDK_TEST_INPUTS
-          "\" --emit-c fixture.script candidate/fixture.c --name fixture"))
+static ScriptTestFixture *s_test_fixture_find(const ScriptTestBytes *script)
+{
+  for (ScriptTestFixture *fixture = s_test_fixtures; fixture; fixture = fixture->next)
+    if (s_test_bytes_equal(&fixture->script, script)) return fixture;
+  return NULL;
+}
+
+static bool s_test_fixture_collect(const LDKScript *graph)
+{
+  LDKScriptResult result = {0};
+  ScriptTestBytes script = {0};
+  if (!s_test_graph_bytes(graph, &result, &script))
   {
-    snprintf(result->error, sizeof(result->error), "Test graph C emission failed.");
-    goto cleanup;
+    fprintf(stderr, "Cannot collect script fixture: %s\n", result.error);
+    return false;
   }
-  if (!s_test_read(candidate_path, &source) ||
-      !s_test_read(candidate_header, &header)) goto failed;
-  for (fixture = s_test_fixtures; fixture; fixture = fixture->next)
-    if (s_test_bytes_equal(&fixture->source, &source) &&
-        s_test_bytes_equal(&fixture->header, &header)) goto hit;
+  if (s_test_fixture_find(&script))
+  {
+    free(script.data);
+    return true;
+  }
+  ScriptTestFixture *fixture = calloc(1, sizeof(*fixture));
+  if (!fixture)
+  {
+    free(script.data);
+    return false;
+  }
+  snprintf(fixture->name, sizeof(fixture->name), "fixture_%08u", s_test_fixture_count);
+  char path[2048];
+  snprintf(path, sizeof(path), LDK_TEST_DIR "/%s.script", fixture->name);
+  if (!s_test_update(path, &script))
+  {
+    free(script.data);
+    free(fixture);
+    return false;
+  }
+  fixture->script = script;
+  fixture->next = s_test_fixtures;
+  s_test_fixtures = fixture;
+  ++s_test_fixture_count;
+  return true;
+}
 
-  /* Ninja can reuse the object across runs if both generated inputs and
-   * the remaining dependencies have not changed. */
-  if (!s_test_update(header_path, &header) ||
-      !s_test_update(source_path, &source))
-    goto failed;
+/* Place this guard around native execution and its assertions. During
+ * preparation the same graph setup registers the fixture instead.
+ * Validation-only tests do not need a fixture. */
+static bool s_test_fixture_run(const LDKScript *graph)
+{
+  if (!s_test_collecting) return true;
+  if (!s_test_fixture_collect(graph)) s_test_collection_failed = true;
+  return false;
+}
+
+static bool s_test_bundle_build(void)
+{
+  /* The manifest is a CMake configure dependency. Do not touch it (or the
+   * generated scripts) when unchanged, so incremental builds stay cheap. */
+  const char *path = LDK_TEST_DIR "/fixtures.txt";
+  size_t capacity = (size_t)s_test_fixture_count * 32u + 1u;
+  char *manifest = malloc(capacity);
+  if (!manifest) return false;
+  size_t size = 0;
+  for (u32 i = 0; i < s_test_fixture_count; ++i)
+    size += (size_t)snprintf(manifest + size, capacity - size, "fixture_%08u\n", i);
+  ScriptTestBytes bytes = {(unsigned char *)manifest, size};
+  bool ok = s_test_fixture_count && s_test_update(path, &bytes);
+  free(manifest);
+  if (!ok) return false;
+
+  printf("Building scripting test bundle: %u unique fixtures (one library)\n",
+      s_test_fixture_count);
+  fflush(stdout);
   const char *build = LDK_TEST_CONFIGURATION[0]
                           ? "--build . --config \"" LDK_TEST_CONFIGURATION
                             "\" --target fixture"
                           : "--build . --target fixture";
-  ++s_test_build_count;
-  if (!s_test_process(LDK_TEST_CMAKE, build))
+  if (!s_test_process(LDK_TEST_CMAKE, build)) return false;
+  s_test_library = ldk_os_library_load(
+      LDK_TEST_DIR "/out/" LDK_TEST_CONFIGURATION "/" LDK_TEST_MODULE);
+  if (!s_test_library) goto failed;
+  LDKScriptBundleGet get = (LDKScriptBundleGet)ldk_os_library_fuction_ptr_get(
+      s_test_library, LDKI_SCRIPT_BUNDLE_SYMBOL);
+  const LDKScriptBundle *bundle = get ? get() : NULL;
+  if (!bundle || bundle->abi != LDKI_SCRIPT_BUNDLE_ABI ||
+      bundle->value_size != sizeof(LDKFunctionValue) ||
+      bundle->event_size != sizeof(LDKTypedEvent) || !bundle->units)
+    goto failed;
+  u32 count = 0;
+  for (const LDKScriptUnit *const *unit = bundle->units; *unit; ++unit)
   {
-    snprintf(result->error, sizeof(result->error), "Test fixture C build failed.");
-    goto cleanup;
+    ScriptTestFixture *fixture;
+    for (fixture = s_test_fixtures; fixture; fixture = fixture->next)
+    {
+      char asset[64];
+      snprintf(asset, sizeof(asset), "%s.script", fixture->name);
+      if (!strcmp((*unit)->path, asset)) break;
+    }
+    if (!fixture || fixture->unit || !(*unit)->native ||
+        (*unit)->source_size != fixture->script.size ||
+        (*unit)->source_hash != x_cstr_hash((const char *)fixture->script.data))
+      goto failed;
+    fixture->unit = *unit;
+    ++count;
   }
-  if (!s_test_read(LDK_TEST_DIR "/out/" LDK_TEST_CONFIGURATION "/" LDK_TEST_MODULE,
-          &binary) || !binary.size) goto failed;
-  fixture = calloc(1, sizeof(*fixture));
-  if (!fixture) goto failed;
-  fixture->script = script;
-  fixture->source = source;
-  fixture->header = header;
-  fixture->binary = binary;
-  fixture->next = s_test_fixtures;
-  s_test_fixtures = fixture;
-  script = source = header = binary = (ScriptTestBytes){0};
-  goto cleanup;
-hit:
-  ++s_test_cache_hits;
-  goto cleanup;
+  if (count != s_test_fixture_count) goto failed;
+  return true;
 failed:
-  fixture = NULL;
-  snprintf(result->error, sizeof(result->error), "Cannot prepare compiled test fixture.");
-cleanup:
-  free(script.data);
-  free(source.data);
-  free(header.data);
-  free(binary.data);
-  remove(candidate_path);
-  remove(candidate_header);
-  return fixture;
+  fprintf(stderr, "Cannot load scripting test bundle or its fixture index.\n");
+  return false;
 }
 
 static LDKScriptInstance *s_test_instance_create(
     const LDKScript *graph, LDKScriptResult *result)
 {
-  ScriptTestFixture *fixture = s_test_fixture_build(graph, result);
-  if (!fixture) return NULL;
-  ScriptTestModule *module = calloc(1, sizeof(*module));
-  if (!module) return NULL;
-  /* Each instance still receives its own DLL and independent native state.
-   * Copy bytes directly instead of spawning another CMake process. */
-  snprintf(module->path, sizeof(module->path),
-      LDK_TEST_DIR "/copy_%u_" LDK_TEST_MODULE, ++s_test_module_id);
-  if (!s_test_write(module->path, &fixture->binary)) goto failed;
-  module->library = ldk_os_library_load(module->path);
-  if (!module->library)
-    goto failed;
-  LDKScriptBundleGet get = (LDKScriptBundleGet)ldk_os_library_fuction_ptr_get(
-      module->library, LDKI_SCRIPT_BUNDLE_SYMBOL);
-  const LDKScriptBundle *bundle = get ? get() : NULL;
-  if (!bundle || bundle->abi != LDKI_SCRIPT_BUNDLE_ABI ||
-      bundle->value_size != sizeof(LDKFunctionValue) ||
-      bundle->event_size != sizeof(LDKTypedEvent) || !bundle->units ||
-      !bundle->units[0] || !bundle->units[0]->native)
-    goto failed;
-  module->instance =
-      ldk_script_instance_create(bundle->units[0]->native, result);
-  if (!module->instance)
+  ScriptTestBytes script = {0};
+  /* Validate against the live catalog even for already compiled graphs. */
+  if (!s_test_graph_bytes(graph, result, &script)) return NULL;
+  ScriptTestFixture *fixture = s_test_fixture_find(&script);
+  free(script.data);
+  if (!fixture || !fixture->unit)
   {
-    ldk_os_library_unload(module->library);
-    remove(module->path);
-    free(module);
+    snprintf(result->error, sizeof(result->error),
+        "Test graph is not in the compiled fixture bundle.");
+    fprintf(stderr, "%s\n", result->error);
     return NULL;
   }
-  module->next = s_test_modules;
-  s_test_modules = module;
-  return module->instance;
-failed:
-  if (module->library)
-    ldk_os_library_unload(module->library);
-  remove(module->path);
-  free(module);
-  snprintf(result->error, sizeof(result->error),
-      "Cannot load compiled test fixture.");
-  return NULL;
+  ScriptTestInstance *entry = calloc(1, sizeof(*entry));
+  if (!entry) return NULL;
+  entry->instance = ldk_script_instance_create(fixture->unit->native, result);
+  if (!entry->instance)
+  {
+    free(entry);
+    return NULL;
+  }
+  entry->next = s_test_instances;
+  s_test_instances = entry;
+  return entry->instance;
 }
 
 static void s_test_instance_destroy(LDKScriptInstance *instance)
 {
-  if (!instance)
-    return;
-  ScriptTestModule **link = &s_test_modules;
+  if (!instance) return;
+  ScriptTestInstance **link = &s_test_instances;
   while (*link && (*link)->instance != instance)
     link = &(*link)->next;
-  if (!*link)
-    return;
-  ScriptTestModule *module = *link;
-  *link = module->next;
+  if (!*link) return;
+  ScriptTestInstance *entry = *link;
+  *link = entry->next;
   ldk_script_instance_destroy(instance);
-  ldk_os_library_unload(module->library);
-  remove(module->path);
-  free(module);
+  free(entry);
 }
 
 static bool s_test_scene_start(const LDKScript *graph, LDKScriptResult *result)
 {
   LDKScriptInstance *instance = s_test_instance_create(graph, result);
-  if (!instance)
-    return false;
+  if (!instance) return false;
   bool ok = ldk_script_instance_start(instance, result);
   s_test_instance_destroy(instance);
   return ok;
@@ -304,20 +332,21 @@ static bool s_test_scene_start(const LDKScript *graph, LDKScriptResult *result)
 
 static void s_test_modules_clear(void)
 {
-  while (s_test_modules)
-    s_test_instance_destroy(s_test_modules->instance);
+  while (s_test_instances)
+    s_test_instance_destroy(s_test_instances->instance);
+  if (s_test_library)
+  {
+    ldk_os_library_unload(s_test_library);
+    s_test_library = NULL;
+  }
   while (s_test_fixtures)
   {
     ScriptTestFixture *fixture = s_test_fixtures;
     s_test_fixtures = fixture->next;
     free(fixture->script.data);
-    free(fixture->source.data);
-    free(fixture->header.data);
-    free(fixture->binary.data);
     free(fixture);
   }
-  printf("Script fixtures: %u emissions, %u build invocations, %u cache hits\n",
-      s_test_emission_count, s_test_build_count, s_test_cache_hits);
+  s_test_fixture_count = 0;
 }
 
 #endif
