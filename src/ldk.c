@@ -21,6 +21,7 @@
 #include <component/ldk_material_instance.h>
 #include <ldk_texture_atlas.h>
 #include <component/ldk_post_processing.h>
+#include <component/ldk_occlusion_reveal.h>
 #include <component/ldk_instanced_mesh_source.h>
 #include <component/ldk_particle_emitter.h>
 #include <component/ldk_transform.h>
@@ -2627,6 +2628,41 @@ void ldk_engine_frame(void)
       (void)ldk_renderer_view_layer_mask_set(&e->renderer, view_id,
           camera->role == LDK_CAMERA_ROLE_EDITOR
               ? LDK_LAYER_MASK_ALL : (u16)camera->layer_mask);
+
+      /* One active reveal per view; pick the first valid visible component. */
+      XArray *reveals = ldk_component_store_get(component_registry,
+          LDK_COMPONENT_TYPE_OCCLUSION_REVEAL);
+      XArray *reveal_owners = ldk_component_owners_get(component_registry,
+          LDK_COMPONENT_TYPE_OCCLUSION_REVEAL);
+      if (reveals && reveal_owners)
+      {
+        const u16 camera_mask = camera->role == LDK_CAMERA_ROLE_EDITOR
+            ? LDK_LAYER_MASK_ALL : (u16)camera->layer_mask;
+        for (u32 j = 0; j < x_array_count(reveals); ++j)
+        {
+          const LDKOcclusionRevealComponent *reveal = x_array_get(reveals, j);
+          const LDKEntity *owner = x_array_get(reveal_owners, j);
+          Vec3 position;
+          if (!reveal || !owner || !reveal->enabled ||
+              !ldk_ecs_component_is_enabled(*owner,
+                  LDK_COMPONENT_TYPE_OCCLUSION_REVEAL) ||
+              !(ldk_entity_layer_mask_get(entity_registry, *owner) & camera_mask) ||
+              !ldk_transform_transform_point(*owner, reveal->offset, &position))
+          {
+            continue;
+          }
+          LDKRendererOcclusionReveal region = {0};
+          region.enabled = true;
+          region.position = position;
+          region.radius = reveal->radius;
+          region.feather = reveal->feather;
+          if (ldk_renderer_view_occlusion_reveal_set(
+                  &e->renderer, view_id, &region))
+          {
+            break;
+          }
+        }
+      }
 
       rgba32 background_color = camera->background_mode ==
           LDK_CAMERA_BACKGROUND_NONE ? 0x00000000u : camera->background_color;

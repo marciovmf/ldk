@@ -196,6 +196,8 @@ typedef struct LDKGrassBatch
   /* Mesh-backed layers: one renderer material per authored material slot.
    * The imported mesh is shared by all submesh submissions. */
   LDKResourceMaterial slot_materials[LDK_GRASS_MESH_MATERIAL_SLOT_COUNT];
+  LDKAssetMaterial slot_material_assets[LDK_GRASS_MESH_MATERIAL_SLOT_COUNT];
+  u64 slot_material_revisions[LDK_GRASS_MESH_MATERIAL_SLOT_COUNT];
   LDKResourceTexture slot_textures[LDK_GRASS_MESH_MATERIAL_SLOT_COUNT];
   LDKResourceTexture slot_normal_maps[LDK_GRASS_MESH_MATERIAL_SLOT_COUNT];
   LDKResourceTexture slot_specular_maps[LDK_GRASS_MESH_MATERIAL_SLOT_COUNT];
@@ -3566,7 +3568,7 @@ static bool s_batch_mesh_create(LDKGrassBatch *batch, LDKGrassBladeLOD lod)
   return true;
 }
 
-static bool s_batch_material_create(LDKGrassBatch *batch)
+static bool s_batch_material_sync(LDKGrassBatch *batch)
 {
   if (!batch || !s_grass.renderer) return false;
   if (batch->kind != LDK_GRASS_LAYER_VEGETATION)
@@ -3577,23 +3579,54 @@ static bool s_batch_material_create(LDKGrassBatch *batch)
     context.assets = assets;
     for (u32 slot = 0u; slot < batch->material_slot_count; ++slot)
     {
-      LDKMaterialDesc desc;
-      if (!ldk_material_desc_defaults(LDK_MATERIAL_TYPE_VERTEX_COLOR,
-              &desc)) return false;
+      bool valid = ldk_renderer_material_is_valid(
+          s_grass.renderer, batch->slot_materials[slot]);
+      LDKAssetMaterial asset = ldk_asset_material_null();
+      const LDKAssetMaterialData *data = NULL;
+      u64 revision = 0u;
+
       if (batch->material_paths[slot].length)
       {
-        LDKMaterialIOResult result = {0};
-        LDKAssetMaterial asset = ldk_asset_manager_material_load_shared(
-            &context, batch->material_paths[slot].buf, &result);
-        const LDKAssetMaterialData *data = !x_handle_is_null(asset.h)
-            ? ldk_asset_manager_material_get_const(assets, asset) : NULL;
+        if (batch->slot_material_revisions[slot] != 0u)
+        {
+          asset = batch->slot_material_assets[slot];
+          data = ldk_asset_manager_material_get_const(assets, asset);
+        }
+        if (!data)
+        {
+          LDKMaterialIOResult result = {0};
+          asset = ldk_asset_manager_material_load_shared(
+              &context, batch->material_paths[slot].buf, &result);
+          data = !x_handle_is_null(asset.h)
+              ? ldk_asset_manager_material_get_const(assets, asset) : NULL;
+        }
         if (!data)
         {
           ldk_log_error("Grass material unavailable: %s\n",
               batch->material_paths[slot].buf);
           return false;
         }
+        revision = data->revision;
+      }
+
+      if (valid && revision == batch->slot_material_revisions[slot] &&
+          (!data || (asset.h.index ==
+                         batch->slot_material_assets[slot].h.index &&
+                     asset.h.version ==
+                         batch->slot_material_assets[slot].h.version)))
+      {
+        continue;
+      }
+
+      LDKMaterialDesc desc;
+      if (data)
+      {
         desc = data->descriptor;
+      }
+      else if (!ldk_material_desc_defaults(LDK_MATERIAL_TYPE_VERTEX_COLOR,
+                   &desc))
+      {
+        return false;
       }
       bool ok = batch->kind == LDK_GRASS_LAYER_TREE
           ? ldk_renderer_tree_material_resolve(s_grass.renderer, assets, &desc,
@@ -3607,8 +3640,20 @@ static bool s_batch_material_create(LDKGrassBatch *batch)
               &batch->slot_normal_maps[slot],
               &batch->slot_specular_maps[slot]);
       if (!ok) return false;
+
+      batch->slot_material_assets[slot] = asset;
+      batch->slot_material_revisions[slot] = revision;
+      if (slot == 0u)
+      {
+        batch->material = batch->slot_materials[slot];
+      }
     }
     batch->material = batch->slot_materials[0];
+    return true;
+  }
+
+  if (ldk_renderer_material_is_valid(s_grass.renderer, batch->material))
+  {
     return true;
   }
 
@@ -5702,9 +5747,7 @@ static void s_grass_submit(void)
     {
       continue;
     }
-    if (!ldk_renderer_material_is_valid(
-            s_grass.renderer, batch->material) &&
-        !s_batch_material_create(batch))
+    if (!s_batch_material_sync(batch))
     {
       continue;
     }

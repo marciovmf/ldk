@@ -7,6 +7,7 @@
 #include <component/ldk_post_processing.h>
 #include <component/ldk_audio_source.h>
 #include <component/ldk_grass_interact.h>
+#include <component/ldk_occlusion_reveal.h>
 #include <component/ldk_terrain_follower.h>
 #include <component/ldk_creature.h>
 #include <component/ldk_spring_arm.h>
@@ -1016,6 +1017,14 @@ bool ldk_ecs_initialize(
   if (!ldk_component_register(&context->component, &grass_interact_desc))
   {
     ldk_log_error("Failed to register component: GrassInteractComponent.");
+    error = true;
+  }
+
+  LDKComponentDesc occlusion_reveal_desc =
+      ldk_occlusion_reveal_component_desc(4);
+  if (!ldk_component_register(&context->component, &occlusion_reveal_desc))
+  {
+    ldk_log_error("Failed to register component: OcclusionRevealComponent.");
     error = true;
   }
 

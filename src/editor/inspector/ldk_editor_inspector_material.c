@@ -745,6 +745,16 @@ static bool s_editor_material_desc_editor(LDKEditorContext *editor,
     }
   }
 
+  bool occlusion_reveal = ldk_editor_ui_row_bool(editor, "Occlusion Reveal",
+      ldki_editor_inspector_row_group_depth(), desc->occlusion_reveal,
+      readonly, NULL);
+  ldk_ui_end_horizontal(ui);
+  if (!readonly && occlusion_reveal != desc->occlusion_reveal)
+  {
+    desc->occlusion_reveal = occlusion_reveal;
+    changed = true;
+  }
+
   if (lit)
   {
     s_editor_material_row_begin(editor, "Specular");

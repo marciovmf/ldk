@@ -880,6 +880,8 @@ list(APPEND LDK_SOURCE
   src/component/ldk_audio_source.c
   ${INCLUDE_DIR}/component/ldk_grass_interact.h
   src/component/ldk_grass_interact.c
+  ${INCLUDE_DIR}/component/ldk_occlusion_reveal.h
+  src/component/ldk_occlusion_reveal.c
   ${INCLUDE_DIR}/component/ldk_creature.h
   src/component/ldk_creature.c
   ${INCLUDE_DIR}/system/ldk_creature_system.h
@@ -1415,6 +1417,17 @@ if (OPTION_BUILD_TESTS AND TARGET ldk)
     COMMAND $<TARGET_FILE:test_ldk_spring_arm>
     COMMENT "Testing $<TARGET_FILE:test_ldk_spring_arm>"
     DEPENDS test_ldk_spring_arm)
+  # Standalone occlusion reveal component test.
+  add_executable(test_ldk_occlusion_reveal
+    src/tests/test_ldk_occlusion_reveal.c src/component/ldk_occlusion_reveal.c)
+  ldk_target_defaults(test_ldk_occlusion_reveal)
+  target_compile_definitions(test_ldk_occlusion_reveal PRIVATE LDK_ENGINE)
+  target_include_directories(test_ldk_occlusion_reveal PRIVATE ${INCLUDE_DIR})
+  ldk_target_output_dirs(test_ldk_occlusion_reveal RUNTIME "${LDK_OUTPUT_DIR}")
+  add_custom_target(test_test_ldk_occlusion_reveal ALL
+    COMMAND $<TARGET_FILE:test_ldk_occlusion_reveal>
+    COMMENT "Testing $<TARGET_FILE:test_ldk_occlusion_reveal>"
+    DEPENDS test_ldk_occlusion_reveal)
   # Standalone Collider test: exercises CPU geometry without a renderer.
   add_executable(test_ldk_collider
     src/tests/test_ldk_collider.c src/component/ldk_collider.c)

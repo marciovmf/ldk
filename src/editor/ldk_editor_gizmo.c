@@ -10,6 +10,7 @@
 #include <ldk_mesh.h>
 #include <ldk_debug_draw.h>
 #include <component/ldk_light.h>
+#include <component/ldk_occlusion_reveal.h>
 #include <component/ldk_camera.h>
 #include <component/ldk_instanced_mesh_source.h>
 #include <component/ldk_transform.h>
@@ -2335,6 +2336,25 @@ static void s_editor_selected_component_draw(LDKEditorContext *editor,
   draw.thickness *= editor->debug_line_width;
   draw.color = editor->debug_color;
   Vec3 origin = vec3_make(world.m[12], world.m[13], world.m[14]);
+  const LDKOcclusionRevealComponent *reveal =
+      ldk_ecs_component_get(selected, LDK_COMPONENT_TYPE_OCCLUSION_REVEAL);
+  if (reveal && isfinite(reveal->radius) && reveal->radius > 0.0f)
+  {
+    Vec3 center = mat4_mul_point(world, reveal->offset);
+    if (isfinite(center.x) && isfinite(center.y) && isfinite(center.z))
+    {
+      draw.color = reveal->enabled && ldk_ecs_component_is_enabled(selected,
+          LDK_COMPONENT_TYPE_OCCLUSION_REVEAL) ? editor->debug_color : 0x808080ffu;
+      ldk_debug_draw_sphere(&draw, center, reveal->radius, 32);
+      if (isfinite(reveal->feather) && reveal->feather > 0.0f &&
+          isfinite(reveal->radius + reveal->feather))
+      {
+        draw.color = s_editor_color_rgb_scale(draw.color, 0.65f);
+        ldk_debug_draw_sphere(&draw, center, reveal->radius + reveal->feather, 32);
+      }
+      draw.color = editor->debug_color;
+    }
+  }
   const LDKPointLight *point =
       ldk_ecs_component_get(selected, LDK_COMPONENT_TYPE_POINT_LIGHT);
   const LDKSpotLight *spot =

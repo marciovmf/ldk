@@ -146,6 +146,7 @@ static bool s_renderer_material_resolve_internal(LDKRenderer *renderer,
   }
   desc.alpha_mode = material_desc->alpha_mode;
   desc.alpha_cutoff = material_desc->alpha_cutoff;
+  desc.occlusion_reveal = material_desc->occlusion_reveal;
   lit = material_desc->type == LDK_MATERIAL_TYPE_TEXTURED ||
       material_desc->type == LDK_MATERIAL_TYPE_VERTEX_COLOR;
 
@@ -890,6 +891,7 @@ LDKResourceMaterial ldk_renderer_material_create(
       ? desc->texture
       : ldk_renderer_texture_null();
   resource->desc.alpha_mode = desc->alpha_mode;
+  resource->desc.occlusion_reveal = desc->occlusion_reveal;
   resource->desc.alpha_cutoff =
       desc->alpha_mode == LDK_MATERIAL_ALPHA_MODE_CUTOUT
       ? desc->alpha_cutoff

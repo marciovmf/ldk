@@ -242,6 +242,12 @@ scene:
             step_speed_multiplier: 1.39999998
             prism_width_scale: 1.00000000
             prism_tip_ratio: 0.550000012
+        - type: 4294967266 # LDKOcclusionRevealComponent
+          fields:
+            enabled: true
+            radius: 2.00000000
+            feather: 0.500000000
+            offset: 0.00000000, 0.800000012, 0.00000000
     - entity: 3
       parent: -1
       flags: 0
@@ -806,8 +812,8 @@ scene:
                   type_settings:
                     kind: 2
                     mesh: "guid:6704beeb58694bbdab0049718ce23e2f"
-                    material_0: ""
-                    material_1: ""
+                    material_0: "guid:48eb3ae88f28460cad9fd0b4de4ee77b"
+                    material_1: "guid:c27814d2491f43e996afd7852db83567"
                     material_2: ""
                     material_3: ""
                     material_4: ""

@@ -773,6 +773,15 @@ extern "C" {
   } LDKRendererTarget;
 
   /** @group ldk.module.renderer */
+  typedef struct LDKRendererOcclusionReveal
+  {
+    bool enabled;
+    Vec3 position; /* World-space center. */
+    float radius; /* Fully revealed radius, in world units. */
+    float feather; /* Additional dithered transition, in world units. */
+  } LDKRendererOcclusionReveal;
+
+  /** @group ldk.module.renderer */
   typedef struct LDKRendererView
   {
     LDKRendererViewId id;
@@ -809,6 +818,7 @@ extern "C" {
     LDKRHITexture post_process_blur_input_textures[2];
     LDKRHIFormat post_process_blur_format;
     LDKRendererPostProcessing post_processing;
+    LDKRendererOcclusionReveal occlusion_reveal;
     rgba32 clear_color;
     bool clear_color_set;
     bool separate_overlay;
@@ -923,6 +933,7 @@ extern "C" {
     rgba32 color;
     LDKMaterialAlphaMode alpha_mode;
     float alpha_cutoff;
+    bool occlusion_reveal;
     float specular;
     float shininess;
     float emission;
@@ -2053,6 +2064,13 @@ extern "C" {
    * Directly submitted views default to all layers. */
   LDK_API bool ldk_renderer_view_layer_mask_set(LDKRenderer *renderer,
       LDKRendererViewId view_id, u16 layer_mask);
+
+  /** Set the reveal region for a submitted view. NULL or disabled clears it.
+   * Reset by each ldk_renderer_submit_view() call.
+   * @group ldk.module.renderer
+   */
+  LDK_API bool ldk_renderer_view_occlusion_reveal_set(LDKRenderer *renderer,
+      LDKRendererViewId view_id, const LDKRendererOcclusionReveal *reveal);
 
   /**
    * @brief Override the clear color used by a submitted view this frame.

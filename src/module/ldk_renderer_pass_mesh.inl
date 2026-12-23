@@ -1537,6 +1537,8 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
   material_params.color =
       ldki_renderer_color_from_rgba32(material->desc.color);
   material_params.alpha_cutoff = material->desc.alpha_cutoff;
+  material_params.reveal_material[0] =
+      material->desc.occlusion_reveal ? 1.0f : 0.0f;
   material_params.vegetation[0] = material->desc.vegetation_curvature;
   material_params.vegetation[1] = material->desc.vegetation_wind_strength;
   material_params.vegetation[2] = material->desc.vegetation_wind_speed;
@@ -2517,6 +2519,16 @@ static void s_renderer_mesh_pass_draw(LDKRenderer* renderer,
   camera_params.camera_position[1] = camera_position.y;
   camera_params.camera_position[2] = camera_position.z;
   camera_params.camera_position[3] = renderer->animation_time_seconds;
+  if (flags == LDK_RENDERER_MESH_SUBMIT_FLAG_NONE &&
+      view->occlusion_reveal.enabled)
+  {
+    Vec3 center = mat4_mul_point(view->view, view->occlusion_reveal.position);
+    camera_params.reveal_center_radius[0] = center.x;
+    camera_params.reveal_center_radius[1] = center.y;
+    camera_params.reveal_center_radius[2] = center.z;
+    camera_params.reveal_center_radius[3] = view->occlusion_reveal.radius;
+    camera_params.reveal_options[0] = view->occlusion_reveal.feather;
+  }
   ldk_rhi_buffer_update(pass->rhi, pass->camera_buffer, 0,
       sizeof(camera_params), &camera_params);
 

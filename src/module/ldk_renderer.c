@@ -994,6 +994,8 @@ typedef struct LDKRendererMeshCameraParams
   Mat4 view;
   Mat4 projection;
   float camera_position[4];
+  float reveal_center_radius[4]; /* View-space center and world radius. */
+  float reveal_options[4]; /* Feather in x. */
 } LDKRendererMeshCameraParams;
 
 typedef struct LDKRendererMeshObjectParams
@@ -1024,6 +1026,7 @@ typedef struct LDKRendererMeshMaterialParams
   LDKRHIColor emission_color;
   /* Normal map strength, metallic, AO strength, emission fog resistance. */
   float surface_detail[4];
+  float reveal_material[4]; /* Enabled in x. */
   /* min height, blend width, texture weight, unused. */
   float terrain_range[LDK_RENDERER_TERRAIN_SURFACE_COUNT][4];
   float terrain_color[LDK_RENDERER_TERRAIN_SURFACE_COUNT][4];
@@ -1033,7 +1036,7 @@ typedef struct LDKRendererMeshMaterialParams
   float terrain_uv_scale[LDK_RENDERER_TERRAIN_SURFACE_COUNT][4];
 } LDKRendererMeshMaterialParams;
 
-LDK_STATIC_ASSERT(sizeof(LDKRendererMeshCameraParams) == 144,
+LDK_STATIC_ASSERT(sizeof(LDKRendererMeshCameraParams) == 176,
     mesh_camera_std140_size);
 LDK_STATIC_ASSERT(sizeof(LDKRendererMeshObjectParams) == 112,
     mesh_object_std140_size);
@@ -1043,8 +1046,12 @@ LDK_STATIC_ASSERT(offsetof(LDKRendererMeshObjectParams, options) == 80,
     mesh_object_options_std140_offset);
 LDK_STATIC_ASSERT(offsetof(LDKRendererMeshCameraParams, camera_position) == 128,
     mesh_camera_position_std140_offset);
+LDK_STATIC_ASSERT(offsetof(LDKRendererMeshCameraParams, reveal_center_radius) == 144,
+    mesh_camera_reveal_center_std140_offset);
+LDK_STATIC_ASSERT(offsetof(LDKRendererMeshCameraParams, reveal_options) == 160,
+    mesh_camera_reveal_options_std140_offset);
 LDK_STATIC_ASSERT(sizeof(LDKRendererMeshMaterialParams) ==
-        128 + (LDK_MATERIAL_TEXTURE_SLOT_COUNT - 1u) * 16 +
+        144 + (LDK_MATERIAL_TEXTURE_SLOT_COUNT - 1u) * 16 +
             LDK_RENDERER_TERRAIN_SURFACE_COUNT * 64,
     mesh_material_std140_size);
 LDK_STATIC_ASSERT(offsetof(LDKRendererMeshMaterialParams, specular) == 16,
@@ -1065,6 +1072,9 @@ LDK_STATIC_ASSERT(
     offsetof(LDKRendererMeshMaterialParams, vegetation_interaction) ==
         64 + (LDK_MATERIAL_TEXTURE_SLOT_COUNT - 1u) * 16,
     mesh_material_interaction_std140_offset);
+LDK_STATIC_ASSERT(offsetof(LDKRendererMeshMaterialParams, reveal_material) ==
+        128 + (LDK_MATERIAL_TEXTURE_SLOT_COUNT - 1u) * 16,
+    mesh_material_reveal_std140_offset);
 
 typedef struct LDKRendererShadowCameraParams
 {
@@ -2245,6 +2255,7 @@ bool ldk_renderer_submit_view(LDKRenderer* renderer,
   view->view = view_matrix;
   view->projection = projection;
   view->post_processing = (LDKRendererPostProcessing){0};
+  view->occlusion_reveal = (LDKRendererOcclusionReveal){0};
   view->clear_color = 0;
   view->clear_color_set = false;
   view->frustum_valid = s_renderer_view_frustum_update(view);
@@ -2262,6 +2273,28 @@ bool ldk_renderer_view_layer_mask_set(LDKRenderer *renderer,
   if (!view || !view->submitted)
     return false;
   view->layer_mask = layer_mask;
+  return true;
+}
+
+bool ldk_renderer_view_occlusion_reveal_set(LDKRenderer *renderer,
+    LDKRendererViewId view_id, const LDKRendererOcclusionReveal *reveal)
+{
+  if (!renderer || !renderer->is_initialized) return false;
+  LDKRendererView *view = s_renderer_view_find(renderer, view_id);
+  if (!view || !view->submitted) return false;
+  if (!reveal || !reveal->enabled)
+  {
+    view->occlusion_reveal = (LDKRendererOcclusionReveal){0};
+    return true;
+  }
+  if (!isfinite(reveal->position.x) || !isfinite(reveal->position.y) ||
+      !isfinite(reveal->position.z) || !isfinite(reveal->radius) ||
+      reveal->radius <= 0.0f || !isfinite(reveal->feather) ||
+      reveal->feather < 0.0f || !isfinite(reveal->radius + reveal->feather))
+  {
+    return false;
+  }
+  view->occlusion_reveal = *reveal;
   return true;
 }
 

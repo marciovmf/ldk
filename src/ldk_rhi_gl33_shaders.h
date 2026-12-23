@@ -251,12 +251,15 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "};\n" \
   "layout(std140) uniform LDK_UBO_0\n" \
   "{\n" \
   "  mat4 u_view;\n" \
   "  mat4 u_projection;\n" \
   "  vec4 u_camera_position;\n" \
+  "  vec4 u_reveal_center_radius;\n" \
+  "  vec4 u_reveal_options;\n" \
   "};\n" \
   "layout(std140) uniform LDK_UBO_1\n" \
   "{\n" \
@@ -359,6 +362,7 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "  vec4 u_terrain_range[8];\n" \
   "  vec4 u_terrain_color[8];\n" \
   "  vec4 u_terrain_atlas_rect[8];\n" \
@@ -369,6 +373,8 @@
   "  mat4 u_view;\n" \
   "  mat4 u_projection;\n" \
   "  vec4 u_camera_position;\n" \
+  "  vec4 u_reveal_center_radius;\n" \
+  "  vec4 u_reveal_options;\n" \
   "};\n" \
   "layout(std140) uniform LDK_UBO_1\n" \
   "{\n" \
@@ -463,12 +469,15 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "};\n" \
   "layout(std140) uniform LDK_UBO_0\n" \
   "{\n" \
   "  mat4 u_view;\n" \
   "  mat4 u_projection;\n" \
   "  vec4 u_camera_position;\n" \
+  "  vec4 u_reveal_center_radius;\n" \
+  "  vec4 u_reveal_options;\n" \
   "};\n" \
   "#ifndef LDK_INSTANCED\n" \
   "layout(std140) uniform LDK_UBO_1\n" \
@@ -678,6 +687,8 @@
 "  mat4 u_view;\n"\
 "  mat4 u_projection;\n"\
 "  vec4 u_camera_position;\n"\
+"  vec4 u_reveal_center_radius;\n"\
+"  vec4 u_reveal_options;\n"\
 "};\n"\
 "struct LDKLight\n"\
 "{\n"\
@@ -868,6 +879,38 @@
   "  return strength * texture(LDK_TEXTURE_7, uv).r;\n"                      \
   "}\n"
 
+#define LDK_GL33_BAYER_4X4_GLSL \
+  "const float LDK_RETRO_BAYER_4X4[16] = float[16](\n" \
+  "    0.0, 8.0, 2.0, 10.0,\n" \
+  "    12.0, 4.0, 14.0, 6.0,\n" \
+  "    3.0, 11.0, 1.0, 9.0,\n" \
+  "    15.0, 7.0, 13.0, 5.0);\n"
+
+#define LDK_GL33_OCCLUSION_REVEAL_GLSL \
+  LDK_GL33_BAYER_4X4_GLSL \
+  "// Test in the plane through the reveal center, perpendicular to the view axis.\n" \
+  "void ldk_occlusion_reveal(float enabled)\n" \
+  "{\n" \
+  "  float radius = u_reveal_center_radius.w;\n" \
+  "  if (enabled < 0.5 || radius <= 0.0) return;\n" \
+  "  vec3 center = u_reveal_center_radius.xyz;\n" \
+  "  vec3 fragment = (u_view * vec4(v_world_position, 1.0)).xyz;\n" \
+  "  if (fragment.z <= center.z) return;\n" \
+  "  float center_w = (u_projection * vec4(center, 1.0)).w;\n" \
+  "  float fragment_w = (u_projection * vec4(fragment, 1.0)).w;\n" \
+  "  if (center_w <= 0.0 || fragment_w <= 0.0) return;\n" \
+  "  // Project along the camera ray onto the center plane (ortho: ratio = 1).\n" \
+  "  vec2 projected = fragment.xy * (center_w / fragment_w);\n" \
+  "  float d = length(projected - center.xy);\n" \
+  "  if (d <= radius) discard;\n" \
+  "  float feather = u_reveal_options.x;\n" \
+  "  if (feather <= 0.0 || d >= radius + feather) return;\n" \
+  "  float coverage = 1.0 - smoothstep(radius, radius + feather, d);\n" \
+  "  ivec2 cell = ivec2(mod(floor(gl_FragCoord.xy), 4.0));\n" \
+  "  float threshold = (LDK_RETRO_BAYER_4X4[cell.y * 4 + cell.x] + 0.5) / 16.0;\n" \
+  "  if (coverage > threshold) discard;\n" \
+  "}\n"
+
 #define LDK_RHI_GL33_MESH_PASS_FRAGMENT_SHADER \
   "#version 330 core\n" LDK_GL33_SURFACE_GLSL LDK_GL33_LIGHTING_GLSL \
   "in vec4 v_color;\n" \
@@ -882,10 +925,13 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "};\n" \
   "out vec4 out_color;\n" \
+  LDK_GL33_OCCLUSION_REVEAL_GLSL \
   "void main()\n" \
   "{\n" \
+  "  ldk_occlusion_reveal(u_reveal_material.x);\n" \
   "  vec3 diffuse;\n" \
   "  vec3 specular;\n" \
   "  vec3 normal = ldk_surface_normal(v_uv * u_uv_transform[1].xy + u_uv_transform[1].zw, u_surface_detail.x);\n" \
@@ -917,6 +963,7 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "  vec4 u_terrain_range[8];\n" \
   "  vec4 u_terrain_color[8];\n" \
   "  vec4 u_terrain_atlas_rect[8];\n" \
@@ -1033,11 +1080,14 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "};\n" \
   "uniform sampler2D LDK_TEXTURE_3;\n" \
   "out vec4 out_color;\n" \
+  LDK_GL33_OCCLUSION_REVEAL_GLSL \
   "void main()\n" \
   "{\n" \
+  "  ldk_occlusion_reveal(u_reveal_material.x);\n" \
   "  vec3 normal = v_normal / max(length(v_normal), 1e-6);\n" \
   "  if (!gl_FrontFacing)\n" \
   "    normal = -normal;\n" \
@@ -1072,11 +1122,14 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "};\n" \
   "uniform sampler2D LDK_TEXTURE_3;\n" \
   "out vec4 out_color;\n" \
+  LDK_GL33_OCCLUSION_REVEAL_GLSL \
   "void main()\n" \
   "{\n" \
+  "  ldk_occlusion_reveal(u_reveal_material.x);\n" \
   "  vec4 color = v_color * u_material_color * v_instance_color;\n" \
   "  if (u_terrain_info.w > 0.5)\n" \
   "  {\n" \
@@ -1112,10 +1165,13 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "};\n" \
   "out vec4 out_color;\n" \
+  LDK_GL33_OCCLUSION_REVEAL_GLSL \
   "void main()\n" \
   "{\n" \
+  "  ldk_occlusion_reveal(u_reveal_material.x);\n" \
   "  out_color = v_color * u_material_color * v_instance_color;\n" \
   "  out_color.rgb = ldk_apply_fog(out_color.rgb);\n" \
   "}\n"
@@ -1132,6 +1188,7 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "};\n" \
   "out vec4 out_color;\n" \
   "void main()\n" \
@@ -1154,11 +1211,14 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "};\n" \
   "uniform sampler2D LDK_TEXTURE_3;\n" \
   "out vec4 out_color;\n" \
+  LDK_GL33_OCCLUSION_REVEAL_GLSL \
   "void main()\n" \
   "{\n" \
+  "  ldk_occlusion_reveal(u_reveal_material.x);\n" \
   "  vec3 diffuse;\n" \
   "  vec3 specular;\n" \
   "  vec3 normal = ldk_surface_normal(v_uv * u_uv_transform[1].xy + u_uv_transform[1].zw, u_surface_detail.x);\n" \
@@ -1190,11 +1250,14 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "};\n" \
   "uniform sampler2D LDK_TEXTURE_3;\n" \
   "out vec4 out_color;\n" \
+  LDK_GL33_OCCLUSION_REVEAL_GLSL \
   "void main()\n" \
   "{\n" \
+  "  ldk_occlusion_reveal(u_reveal_material.x);\n" \
   "  out_color = texture(LDK_TEXTURE_3, mix(v_atlas_rect.xy, v_atlas_rect.zw, v_uv * u_uv_transform[0].xy + u_uv_transform[0].zw)) * u_material_color *\n" \
   "      v_instance_color;\n" \
   "  out_color.rgb = ldk_apply_fog(out_color.rgb);\n" \
@@ -1214,11 +1277,14 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "};\n" \
   "uniform sampler2D LDK_TEXTURE_3;\n" \
   "out vec4 out_color;\n" \
+  LDK_GL33_OCCLUSION_REVEAL_GLSL \
   "void main()\n" \
   "{\n" \
+  "  ldk_occlusion_reveal(u_reveal_material.x);\n" \
   "  vec4 color = texture(LDK_TEXTURE_3, mix(v_atlas_rect.xy, v_atlas_rect.zw, v_uv * u_uv_transform[0].xy + u_uv_transform[0].zw)) * u_material_color *\n" \
   "      v_instance_color;\n" \
   "  if (color.a < u_surface.w)\n" \
@@ -1252,11 +1318,14 @@
   "  vec4 u_terrain_info;\n" \
   "  vec4 u_emission_color;\n" \
   "  vec4 u_surface_detail;\n" \
+  "  vec4 u_reveal_material;\n" \
   "};\n" \
   "uniform sampler2D LDK_TEXTURE_3;\n" \
   "out vec4 out_color;\n" \
+  LDK_GL33_OCCLUSION_REVEAL_GLSL \
   "void main()\n" \
   "{\n" \
+  "  ldk_occlusion_reveal(u_reveal_material.x);\n" \
   "  vec4 color = texture(LDK_TEXTURE_3, mix(v_atlas_rect.xy, v_atlas_rect.zw, v_uv * u_uv_transform[0].xy + u_uv_transform[0].zw)) * u_material_color *\n" \
   "      v_instance_color;\n" \
   "  if (color.a < u_surface.w)\n" \
@@ -1604,11 +1673,7 @@
   "    4.0, 0.0, 1.0, 7.0,\n" \
   "    11.0, 3.0, 2.0, 8.0,\n" \
   "    15.0, 10.0, 9.0, 14.0);\n" \
-  "const float LDK_RETRO_BAYER_4X4[16] = float[16](\n" \
-  "    0.0, 8.0, 2.0, 10.0,\n" \
-  "    12.0, 4.0, 14.0, 6.0,\n" \
-  "    3.0, 11.0, 1.0, 9.0,\n" \
-  "    15.0, 7.0, 13.0, 5.0);\n" \
+  LDK_GL33_BAYER_4X4_GLSL \
   "const float LDK_RETRO_BAYER_8X8[64] = float[64](\n" \
   "    0.0, 48.0, 12.0, 60.0, 3.0, 51.0, 15.0, 63.0,\n" \
   "    32.0, 16.0, 44.0, 28.0, 35.0, 19.0, 47.0, 31.0,\n" \

@@ -514,6 +514,7 @@ static int test_builtin_component_icons(void)
       LDK_EDITOR_ICON_OBJECT, // Creature chain.
       LDK_EDITOR_ICON_OBJECT, // Creature chain node.
       LDK_EDITOR_ICON_OBJECT, // Character controller.
+      LDK_EDITOR_ICON_OBJECT, // Occlusion reveal.
   };
 
   ASSERT_EQ(sizeof(expected) / sizeof(expected[0]),

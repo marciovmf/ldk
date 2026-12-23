@@ -21,6 +21,7 @@
 #include <component/ldk_trail.h>
 #include <component/ldk_transform.h>
 #include <component/ldk_grass_interact.h>
+#include <component/ldk_occlusion_reveal.h>
 #include <component/ldk_terrain_component.h>
 #include <component/ldk_keyframe_animation_source.h>
 #include <component/ldk_audio_source.h>
@@ -386,6 +387,11 @@ u32 ldk_scene_component_meta_runtime_type(const LDKComponentMeta *meta)
     if (strcmp(meta->name, "LDKGrassInteractComponent") == 0)
     {
       return LDK_COMPONENT_TYPE_GRASS_INTERACT;
+    }
+
+    if (strcmp(meta->name, "LDKOcclusionRevealComponent") == 0)
+    {
+      return LDK_COMPONENT_TYPE_OCCLUSION_REVEAL;
     }
 
     if (strcmp(meta->name, "LDKTerrainComponent") == 0)
@@ -1852,6 +1858,7 @@ static bool s_mesh_material_field_name(const char *name)
       "material_color",
       "material_alpha_mode",
       "material_alpha_cutoff",
+      "material_occlusion_reveal",
       "material_texture",
       "material_texture_filter",
       "material_texture_mip_filter",

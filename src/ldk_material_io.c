@@ -523,6 +523,17 @@ bool ldk_material_desc_read(const LDKMaterialIOContext *context,
   bool ao_enabled = lit &&
       s_node_get_float(doc, fields, "material_ao_strength", &ao_strength) &&
       ao_strength > 0.0f;
+  if (tml_node_find_entry(doc, fields, "material_occlusion_reveal"))
+  {
+    u32 enabled;
+    if (!s_node_get_u32(doc, fields, "material_occlusion_reveal", &enabled) ||
+        enabled > 1u)
+    {
+      s_result_error(result, "invalid material occlusion reveal");
+      return false;
+    }
+    desc.occlusion_reveal = enabled != 0u;
+  }
   if (tml_node_find_entry(doc, fields, "material_alpha_mode"))
   {
     u32 alpha_mode;
@@ -927,6 +938,11 @@ bool ldk_material_desc_write(const LDKMaterialIOContext *context,
       (u32)desc->type);
   s_append_indent(out, indent);
   x_strbuilder_append_format(out, "material_color: 0x%x\n", color);
+  if (desc->occlusion_reveal)
+  {
+    s_append_indent(out, indent);
+    x_strbuilder_append(out, "material_occlusion_reveal: 1\n");
+  }
   if (!textured && desc->alpha_mode != LDK_MATERIAL_ALPHA_MODE_OPAQUE)
   {
     s_append_indent(out, indent);

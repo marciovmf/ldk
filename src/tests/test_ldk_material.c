@@ -130,6 +130,7 @@ static int test_material_defaults(void)
           &desc, LDK_MATERIAL_TEXTURE_SLOT_ALBEDO).h));
     }
     ASSERT_EQ(desc.alpha_mode, LDK_MATERIAL_ALPHA_MODE_OPAQUE);
+    ASSERT_FALSE(desc.occlusion_reveal);
     ASSERT_EQ(desc.alpha_cutoff, 0.5f);
 
     if (types[i] == LDK_MATERIAL_TYPE_TEXTURED_UNLIT ||
@@ -184,6 +185,7 @@ static int test_material_equality(void)
   a.args.vertex_color.color = 0x10203040u;
   b.args.vertex_color.color = 0x10203040u;
   a.alpha_mode = b.alpha_mode = LDK_MATERIAL_ALPHA_MODE_OPAQUE;
+  a.occlusion_reveal = b.occlusion_reveal = false;
   a.alpha_cutoff = b.alpha_cutoff = 0.5f;
   a.surface.specular = b.surface.specular = 0.0f;
   a.surface.shininess = b.surface.shininess = 32.0f;
@@ -457,6 +459,7 @@ static int test_renderer_material_lifecycle(void)
   desc.shininess = 0.0f;
   desc.emission = 0.5f;
   desc.emission_fog_resistance = 0.75f;
+  desc.occlusion_reveal = true;
 
   LDKResourceMaterial material = ldk_renderer_material_create(&renderer, &desc);
   ASSERT_TRUE(ldk_renderer_material_is_valid(&renderer, material));
@@ -474,6 +477,7 @@ static int test_renderer_material_lifecycle(void)
   ASSERT_EQ(renderer.materials[0].desc.alpha_mode,
       LDK_MATERIAL_ALPHA_MODE_OPAQUE);
   ASSERT_EQ(renderer.materials[0].desc.alpha_cutoff, 0.5f);
+  ASSERT_TRUE(renderer.materials[0].desc.occlusion_reveal);
   ASSERT_EQ(renderer.materials[0].selection,
       LDK_RENDERER_MATERIAL_SELECTION_VERTEX_COLOR);
   ASSERT_NEQ(renderer.materials[0].render_key, 0u);
@@ -2032,6 +2036,41 @@ static int test_independent_texture_settings(void)
   return 0;
 }
 
+static int test_occlusion_reveal(void)
+{
+  LDKMaterialDesc a, b;
+  ASSERT_TRUE(ldk_material_desc_defaults(LDK_MATERIAL_TYPE_VERTEX_COLOR, &a));
+  b = a;
+  b.occlusion_reveal = true;
+  ASSERT_FALSE(ldk_material_desc_equal(&a, &b));
+  ASSERT_NEQ(ldk_material_desc_hash(&a), ldk_material_desc_hash(&b));
+
+  LDKRenderer renderer = {0};
+  renderer.is_initialized = true;
+  LDKRendererView views[2] = {0};
+  views[0].id = 1u;
+  views[1].id = 2u;
+  views[0].submitted = views[1].submitted = true;
+  renderer.views = views;
+  renderer.view_count = 2u;
+  LDKRendererOcclusionReveal reveal = {0};
+  reveal.enabled = true;
+  reveal.position = vec3_make(1.0f, 2.0f, 3.0f);
+  reveal.radius = 2.0f;
+  reveal.feather = 0.5f;
+  ASSERT_TRUE(ldk_renderer_view_occlusion_reveal_set(&renderer, 1u, &reveal));
+  ASSERT_TRUE(views[0].occlusion_reveal.enabled);
+  ASSERT_EQ(views[0].occlusion_reveal.radius, 2.0f);
+  ASSERT_FALSE(views[1].occlusion_reveal.enabled);
+  reveal.radius = NAN;
+  ASSERT_FALSE(ldk_renderer_view_occlusion_reveal_set(&renderer, 1u, &reveal));
+  ASSERT_EQ(views[0].occlusion_reveal.radius, 2.0f);
+  ASSERT_FALSE(ldk_renderer_view_occlusion_reveal_set(&renderer, 99u, &reveal));
+  ASSERT_TRUE(ldk_renderer_view_occlusion_reveal_set(&renderer, 1u, NULL));
+  ASSERT_FALSE(views[0].occlusion_reveal.enabled);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
@@ -2042,6 +2081,7 @@ int main(void)
       X_TEST(test_independent_texture_settings),
       X_TEST(test_material_types),
       X_TEST(test_material_defaults),
+      X_TEST(test_occlusion_reveal),
       X_TEST(test_material_equality),
       X_TEST(test_invalid_material_descriptors),
       X_TEST(test_renderer_material_lifecycle),

@@ -159,6 +159,8 @@ extern "C"
      * both textured and vertex-color materials. */
     LDKMaterialAlphaMode alpha_mode;
     float alpha_cutoff;
+    /* Opt in to view-local occlusion reveal in the color pass. */
+    bool occlusion_reveal;
   } LDKMaterialDesc;
 
   /**

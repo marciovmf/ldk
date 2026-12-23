@@ -173,6 +173,7 @@ static int test_material_io_missing_texture(void)
                      "  material_uv_offset_v: -0.5\n"
                      "  material_alpha_mode: 1\n"
                      "  material_alpha_cutoff: 0.35\n"
+                     "  material_occlusion_reveal: 1\n"
                      "  material_normal_map: \"missing_normal.png\"\n"
                      "  material_specular_map: \"missing_specular.png\"\n";
   ASSERT_TRUE(s_read(text, &context, &first, &result));
@@ -183,6 +184,7 @@ static int test_material_io_missing_texture(void)
   ASSERT_EQ(first.surface.emission, 0.0f);
   ASSERT_EQ(first.alpha_mode, LDK_MATERIAL_ALPHA_MODE_CUTOUT);
   ASSERT_EQ(first.alpha_cutoff, 0.35f);
+  ASSERT_TRUE(first.occlusion_reveal);
   ASSERT_EQ(first.args.textured.filter, LDK_MATERIAL_TEXTURE_FILTER_LINEAR);
   ASSERT_EQ(first.args.textured.mip_filter,
       LDK_MATERIAL_TEXTURE_MIP_FILTER_LINEAR);
@@ -217,6 +219,7 @@ static int test_material_io_missing_texture(void)
   ASSERT_TRUE(strcmp(out->data,
                   "material:\n  material_type: 2\n"
                   "  material_color: 0xa1b2c3ff\n"
+                  "  material_occlusion_reveal: 1\n"
                   "  material_texture: \"missing.png\"\n"
                   "  material_texture_3: \"missing_extra.png\"\n"
                   "  material_texture_filter: 1\n"
@@ -252,6 +255,7 @@ static int test_material_io_missing_texture(void)
   ASSERT_EQ(second.args.textured.uv_offset.y, 0.0f);
   ASSERT_EQ(second.alpha_mode, LDK_MATERIAL_ALPHA_MODE_OPAQUE);
   ASSERT_EQ(second.alpha_cutoff, 0.5f);
+  ASSERT_FALSE(second.occlusion_reveal);
 
   ASSERT_TRUE(s_read("material:\n  material_type: 1\n"
                      "  material_texture: \"missing.png\"\n"

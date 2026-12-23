@@ -29,6 +29,7 @@
 #include <ldk_keyframe_animation.h>
 #include <component/ldk_keyframe_animation_source.h>
 #include <component/ldk_grass_interact.h>
+#include <component/ldk_occlusion_reveal.h>
 
 #include <module/ldk_asset_manager.h>
 #include <module/ldk_component.h>
@@ -53,7 +54,7 @@
 
 /* Increment when shared engine/game layouts or calling contracts change. */
 /** @group ldk.game */
-#define LDK_GAME_ABI_VERSION 28u
+#define LDK_GAME_ABI_VERSION 29u
 /** @group ldk.game */
 #define LDK_GAME_ABI_VERSION_NAME "game_abi_version" 
 /**

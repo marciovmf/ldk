@@ -335,7 +335,8 @@ bool ldk_material_desc_equal(LDKMaterialDesc const *a, LDKMaterialDesc const *b)
       return false;
   }
 
-  bool equal = a->alpha_mode == b->alpha_mode &&
+  bool equal = a->occlusion_reveal == b->occlusion_reveal &&
+      a->alpha_mode == b->alpha_mode &&
       (a->alpha_mode != LDK_MATERIAL_ALPHA_MODE_CUTOUT ||
           a->alpha_cutoff == b->alpha_cutoff);
   if (!equal)
@@ -444,6 +445,7 @@ u64 ldk_material_desc_hash(LDKMaterialDesc const *desc)
   }
 
   hash = s_material_hash_u32(hash, (u32)desc->alpha_mode);
+  hash = s_material_hash_u32(hash, desc->occlusion_reveal ? 1u : 0u);
   if (desc->alpha_mode == LDK_MATERIAL_ALPHA_MODE_CUTOUT)
   {
     hash = s_material_hash_float(hash, desc->alpha_cutoff);
