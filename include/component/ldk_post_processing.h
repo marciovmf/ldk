@@ -83,6 +83,9 @@ extern "C" {
     // A zero transition disables blur on that side.
     //@inspect slider min=0.0 max=100.0
     float dof_focus_distance;
+    // Optional entity pivot; a missing/invalid target uses the manual distance.
+    //@inspect label="Focus Target"
+    LDKEntity dof_focus_target;
     //@inspect slider min=0.0 max=50.0
     float dof_focus_range;
     //@inspect slider min=0.0 max=50.0

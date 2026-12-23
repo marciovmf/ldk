@@ -2719,6 +2719,24 @@ void ldk_engine_frame(void)
         renderer_post_processing.blur_mode = (u32)post_processing->blur_mode;
         renderer_post_processing.dof_focus_distance =
             post_processing->dof_focus_distance;
+        if (post_processing->blur_enabled &&
+            post_processing->blur_mode == LDK_BLUR_MODE_DOF &&
+            !x_handle_is_null(post_processing->dof_focus_target) &&
+            ldk_entity_is_alive(entity_registry, post_processing->dof_focus_target))
+        {
+          Vec3 target_position;
+          if (ldk_transform_get_world_position(
+                  post_processing->dof_focus_target, &target_position))
+          {
+            // DOF reconstructs the positive view-space depth, not the
+            // Euclidean distance to the camera. The camera looks along -Z.
+            float depth = -mat4_mul_point(camera_view, target_position).z;
+            if (isfinite(depth) && depth > 0.0f)
+            {
+              renderer_post_processing.dof_focus_distance = depth;
+            }
+          }
+        }
         renderer_post_processing.dof_focus_range =
             post_processing->dof_focus_range;
         renderer_post_processing.dof_near_transition =
