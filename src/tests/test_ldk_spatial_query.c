@@ -998,7 +998,8 @@ static int test_controller_mesh_ground(void)
 static TestOwner *s_add_terrain(u32 i, Mat4 world, u8 layer)
 {
   TestOwner *owner = &s_objects[i];
-  owner->entity = (LDKEntity){i + 1u, 1u};
+  /* Freshly allocated ECS handles have version zero. */
+  owner->entity = (LDKEntity){i + 1u, 0u};
   owner->world = world;
   owner->alive = owner->terrain_enabled = true;
   owner->layer = layer;

@@ -393,8 +393,11 @@ static int test_script_reflected_effect_order(void)
   graph.links[1] = (LDKScriptLink){5, 2, LDK_SCRIPT_PIN_FUNCTION_RESULT, 3, LDK_SCRIPT_PIN_FLOAT_A};
   graph.link_count = 2;
   LDKScriptResult result;
-  ASSERT_FALSE(s_test_scene_start(&graph, &result));
-  ASSERT_TRUE(strstr(result.error, "before function execution") != NULL);
+  if (s_test_fixture_run(&graph))
+  {
+    ASSERT_FALSE(s_test_scene_start(&graph, &result));
+    ASSERT_TRUE(strstr(result.error, "before function execution") != NULL);
+  }
   const LDKFunctionMeta *load = ldk_function_metadata_find("ldk_asset_manager_prefab_load_shared");
   ASSERT_TRUE(load != NULL);
   ASSERT_EQ(load->parameter_count, 1u);
@@ -1158,7 +1161,9 @@ static int test_script_range_branch(void)
   ASSERT_TRUE(ldk_script_reserve(loaded, loaded->node_count,
       loaded->link_count + 1u, loaded->variable_count));
   loaded->links[loaded->link_count++] = (LDKScriptLink){20, 5, LDK_SCRIPT_PIN_FLOAT_OUT, 8, LDK_SCRIPT_PIN_FLOAT_A};
-  if (!s_test_collecting)
+  /* This graph is structurally valid but must fail at runtime. Collect it
+   * just like the successful variants above. */
+  if (s_test_fixture_run(loaded))
   {
     ASSERT_FALSE(s_run_loop(loaded, &result, &prints));
     ASSERT_TRUE(strstr(result.error, "outside its Body") != NULL);
@@ -4519,7 +4524,7 @@ static int test_script_variable_id_highwater(void)
   FIXTURE(test_script_execute) \
   FIXTURE(test_script_invalid) \
   FIXTURE(test_script_reflected_functions) \
-  TEST(test_script_reflected_effect_order) \
+  FIXTURE(test_script_reflected_effect_order) \
   FIXTURE(test_script_inline_literals) \
   FIXTURE(test_script_multiple_outputs) \
   TEST(test_script_compound_members) \

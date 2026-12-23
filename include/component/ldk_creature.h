@@ -12,6 +12,8 @@
 #define LDK_COMPONENT_TYPE_CREATURE_CHAIN LDK_BUILTIN_COMPONENT_TYPE_CREATURE_CHAIN
 #define LDK_COMPONENT_TYPE_CREATURE_CHAIN_NODE LDK_BUILTIN_COMPONENT_TYPE_CREATURE_CHAIN_NODE
 #include <stdx/stdx_math.h>
+#include <stdx/stdx_array.h>
+#include <stdx/stdx_string.h>
 
 /* Add this to the creature root entity, alongside any manually authored mesh.
  * The root must be unparented; its local transform is the creature's world
@@ -35,78 +37,6 @@ typedef enum LDKCreatureBaseAction {
   LDK_CREATURE_STRAFE_RIGHT = 4
 } LDKCreatureBaseAction;
 
-//@component
-typedef struct LDKCreatureComponent {
-  //@begin_group "Actions"
-  /** Multiplies the playback rate of limb keyframes; combat owns hit timing. */
-  //@inspect slider min=0.1 max=3
-  float action_speed_multiplier;
-  /** Scale the distance chosen by the EXTERNAL dash/advance controller.
-   * The creature IK itself never moves the root for attacks. */
-  //@inspect slider min=0.1 max=4
-  float dash_distance_multiplier;
-  //@end_group
-  //@begin_group "Movement"
-  /** Base locomotion command selected in the Comet enum combo.
-   * STOP leaves the transform alone and allows future custom actions.
-   * With CharacterMovement enabled this field instead reports the measured gait.
-   * The numeric enum values (0..4) are stable for existing saved scenes.
-   */
-  LDKCreatureBaseAction base_action;
-  /** Linear speed used by directional locomotion commands (world units/s).
-   * Actual displacement, not this setting alone, drives the gait speed. */
-  //@inspect slider min=0.1 max=5
-  float movement_speed;
-  /** Visual body elevation reference (meters). Changes made during PLAY
-   * raise/lower the whole root relative to the initially authored height.
-   * Feet remain on their original ground plane. When CharacterMovement is
-   * enabled the root belongs to the collision controller; no lift is applied. */
-  //@inspect slider min=0.2 max=4
-  float body_height;
-  /** Mesh/anchor assembly height before procedural adjustment. Set this to
-   * the height used to author the creature. Zero initializes it on first PLAY.
-   * Keeping it separate makes body_height edits before PLAY effective. */
-  //@inspect min=0 max=5
-  float authored_body_height;
-  //@end_group
-  //@begin_group "Locomotion"
-  bool locomotion_enabled;
-  /** Flat floor height relative to the ORIGINAL root translation, usually 0. */
-  float ground_y;
-  /** World distance before stepping, inherited by limbs with threshold=0. */
-  //@inspect slider min=0.05 max=2
-  float step_distance;
-  /** Step arc height, inherited by limbs with height=0. */
-  //@inspect slider min=0 max=1
-  float step_height;
-  /** Travel distance used for optional free-arm swing cycle. */
-  //@inspect min=0.05 max=4
-  float stride_length;
-  /** Step reposition rate relative to actual root translation speed. */
-  //@inspect slider min=0.2 max=4
-  float step_speed_multiplier;
-  //@end_group
-  //@begin_group "Geometry"
-  /** Uniform scaling of both prism cross-sections; never stretches limbs. */
-  //@inspect slider min=0.1 max=3
-  float prism_width_scale;
-  /** Tip width as proportion of base width when limb tip width is zero. */
-  //@inspect slider min=0.01 max=1
-  float prism_tip_ratio;
-  //@end_group
-  //@begin_group "Runtime"
-  //@inspect readonly runtime
-  u32 visible_limbs;
-  //@inspect readonly runtime
-  float actual_speed;
-  //@end_group
-} LDKCreatureComponent;
-
-/* Add one to each DIRECT CHILD of a creature root. The child's position
- * locates the root/hip/shoulder joint. Meshes are generated at runtime.
- * rest_target and bend_hint are expressed in CREATURE-ROOT local coordinates,
- * not relative to the limb anchor. No semantic arm/leg distinction exists.
- */
 //@enum
 typedef enum LDKCreatureLimbGeometry {
   LDK_CREATURE_LIMB_RIGID = 0,
@@ -114,8 +44,13 @@ typedef enum LDKCreatureLimbGeometry {
   LDK_CREATURE_LIMB_STRAIGHT = 2
 } LDKCreatureLimbGeometry;
 
-//@component
-typedef struct LDKCreatureLimbComponent {
+/* Inspector-owned description. Joint position/rotation/scale belong solely to
+ * the generated child's Transform; no duplicate anchor coordinates here. */
+typedef struct LDKCreatureLimbDefinition {
+  //@inspect readonly
+  u64 id;
+  //@inspect headline
+  XSmallstr name;
   //@begin_group "Behavior"
   /** True: world-pinned foot with procedural stepping. False: free target. */
   bool ground_contact;
@@ -181,6 +116,181 @@ typedef struct LDKCreatureLimbComponent {
   /** Creature-root-local target for preview. */
   Vec3 preview_target;
   //@end_group
+} LDKCreatureLimbDefinition;
+
+X_ARRAY_TYPE(LDKCreatureLimbDefinition)
+LDK_API void ldk_creature_limb_definition_initialize(void *element);
+
+//@component systems=LDKCreatureSystem
+typedef struct LDKCreatureComponent {
+  //@begin_group "Actions"
+  /** Multiplies the playback rate of limb keyframes; combat owns hit timing. */
+  //@inspect slider min=0.1 max=3
+  float action_speed_multiplier;
+  /** Scale the distance chosen by the EXTERNAL dash/advance controller.
+   * The creature IK itself never moves the root for attacks. */
+  //@inspect slider min=0.1 max=4
+  float dash_distance_multiplier;
+  //@end_group
+  //@begin_group "Movement"
+  /** Base locomotion command selected in the Comet enum combo.
+   * STOP leaves the transform alone and allows future custom actions.
+   * With CharacterMovement enabled this field instead reports the measured gait.
+   * The numeric enum values (0..4) are stable for existing saved scenes.
+   */
+  LDKCreatureBaseAction base_action;
+  /** Linear speed used by directional locomotion commands (world units/s).
+   * Actual displacement, not this setting alone, drives the gait speed. */
+  //@inspect slider min=0.1 max=5
+  float movement_speed;
+  /** Visual body elevation reference (meters). Changes made during PLAY
+   * raise/lower the whole root relative to the initially authored height.
+   * Feet remain on their original ground plane. When CharacterMovement is
+   * enabled the root belongs to the collision controller; no lift is applied. */
+  //@inspect slider min=0.2 max=4
+  float body_height;
+  /** Mesh/anchor assembly height before procedural adjustment. Set this to
+   * the height used to author the creature. Zero initializes it on first PLAY.
+   * Keeping it separate makes body_height edits before PLAY effective. */
+  //@inspect min=0 max=5
+  float authored_body_height;
+  //@end_group
+  //@begin_group "Locomotion"
+  bool locomotion_enabled;
+  /** Flat floor height relative to the ORIGINAL root translation, usually 0. */
+  float ground_y;
+  /** World distance before stepping, inherited by limbs with threshold=0. */
+  //@inspect slider min=0.05 max=2
+  float step_distance;
+  /** Step arc height, inherited by limbs with height=0. */
+  //@inspect slider min=0 max=1
+  float step_height;
+  /** Travel distance used for optional free-arm swing cycle. */
+  //@inspect min=0.05 max=4
+  float stride_length;
+  /** Step reposition rate relative to actual root translation speed. */
+  //@inspect slider min=0.2 max=4
+  float step_speed_multiplier;
+  //@end_group
+  //@begin_group "Geometry"
+  /** Uniform scaling of both prism cross-sections; never stretches limbs. */
+  //@inspect slider min=0.1 max=3
+  float prism_width_scale;
+  /** Tip width as proportion of base width when limb tip width is zero. */
+  //@inspect slider min=0.01 max=1
+  float prism_tip_ratio;
+  //@end_group
+  //@begin_group "Runtime"
+  //@inspect readonly runtime
+  u32 visible_limbs;
+  //@inspect readonly runtime
+  float actual_speed;
+  //@end_group
+  //@inspect element_type=LDKCreatureLimbDefinition initializer=ldk_creature_limb_definition_initialize max_count=16
+  XArray_LDKCreatureLimbDefinition *limbs;
+  /* Monotonically increasing identity counter (persisted, never an index). */
+  //@inspect readonly
+  u64 next_limb_id;
+} LDKCreatureComponent;
+
+/* Apply staged definitions to authored direct children. Existing anchors and
+ * attached entities are preserved. Returns false on invalid/unsafe changes. */
+LDK_API bool ldk_creature_apply(LDKEntity entity);
+/* Import the existing direct-child limbs into an empty definition list. */
+LDK_API bool ldk_creature_import_limbs(LDKEntity entity);
+
+//@editor_callback component=LDKCreatureComponent flags=Manual label=Apply
+LDK_API void ldk_creature_editor_apply(LDKEntity entity, float dt);
+//@editor_callback component=LDKCreatureComponent flags=Manual label=Import_Existing_Limbs
+LDK_API void ldk_creature_editor_import_limbs(LDKEntity entity, float dt);
+
+
+/* Add one to each DIRECT CHILD of a creature root. The child's position
+ * locates the root/hip/shoulder joint. Meshes are generated at runtime.
+ * rest_target and bend_hint are expressed in CREATURE-ROOT local coordinates,
+ * not relative to the limb anchor. No semantic arm/leg distinction exists.
+ */
+
+
+//@component
+typedef struct LDKCreatureLimbComponent {
+  //@begin_group "Behavior"
+  /** True: world-pinned foot with procedural stepping. False: free target. */
+  //@inspect readonly
+  bool ground_contact;
+  /** Groups 0..3 move together, but groups alternate. */
+  //@inspect readonly min=0 max=3
+  u32 gait_group;
+  //@inspect readonly
+  Vec3 rest_target;
+  /** Prefer the elbow/knee on this side of the root-to-target axis. */
+  //@inspect readonly
+  Vec3 bend_hint;
+  /** 0: inherit Creature.step_distance. Positive: per-limb override. */
+  //@inspect readonly min=0 max=2
+  float step_threshold;
+  /** 0: inherit Creature.step_height. Positive: per-limb override. */
+  //@inspect readonly min=0 max=1
+  float step_height;
+  /** Optional forward/back local swing for NON-ground limbs. */
+  //@inspect readonly min=0 max=1
+  float swing_amplitude;
+  //@end_group
+  //@begin_group "Geometry"
+  //@inspect readonly min=0.02 max=4
+  float first_length;
+  //@inspect readonly min=0.02 max=4
+  float second_length;
+  //@inspect readonly min=0.002 max=1
+  float first_base_width;
+  /** 0: inherit root prism_tip_ratio, positive: authored tip width. */
+  //@inspect readonly min=0 max=1
+  float first_tip_width;
+  //@inspect readonly min=0.002 max=1
+  float second_base_width;
+  /** 0: inherit root prism_tip_ratio, positive: authored tip width. */
+  //@inspect readonly min=0 max=1
+  float second_tip_width;
+  //@inspect readonly
+  LDKCreatureLimbGeometry geometry_mode;
+  /** Zero inherits half the existing first base / second tip width. */
+  //@inspect readonly min=0 max=1
+  float base_radius;
+  //@inspect readonly min=0 max=1
+  float tip_radius;
+  /** Zero selects eight; used by continuous geometry only. */
+  //@inspect readonly min=0 max=32
+  u32 radial_segments;
+  //@inspect readonly min=0 max=64
+  u32 longitudinal_segments;
+  /** Independent tube end profiles. Only used for tubular geometry. */
+  //@inspect readonly
+  LDKMeshTubeCap start_cap;
+  //@inspect readonly
+  LDKMeshTubeCap end_cap;
+  /** Depth in endpoint radii; zero selects 1.0. */
+  //@inspect readonly min=0 max=4
+  float start_cap_depth;
+  //@inspect readonly min=0 max=4
+  float end_cap_depth;
+  /** RGBA8; uniform per segment. */
+  //@inspect readonly
+  u32 color;
+  //@end_group
+  //@begin_group "Pose Preview"
+  /** Overrides locomotion/rest in Edit and Play. If disabled, a direct-child
+   * empty entity named "IK Target" is used when one exists. Such guides
+   * override foot contact while active and can be moved with Comet's gizmo.
+   * Action keyframes take priority over guides during Play. */
+  //@inspect readonly
+  bool preview_target_enabled;
+  /** Creature-root-local target for preview. */
+  //@inspect readonly
+  Vec3 preview_target;
+  //@end_group
+  /* Root-local authoring identity; zero denotes a legacy unmanaged limb. */
+  //@inspect readonly
+  u64 managed_limb_id;
 } LDKCreatureLimbComponent;
 
 /* Optional DIRECT CHILD of a limb anchor, which can itself own arbitrary

@@ -151,9 +151,9 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: -10.4723206, 2.87321901, 5.78090858
+            local_position: -82.5529099, 1.81577373, 10.3164091
             local_scale: 0.488891602, 0.488891602, 0.488891602
-            local_rotation: 0.00000000, 1.00000000, 0.00000000, 0.00000000
+            local_rotation: 0.00000000, 0.814115465, 0.00000000, -0.580703139
         - type: 2637462986 # TFTFPlayerCharacterComponent
           fields:
             speed: 4.00000000
@@ -242,11 +242,121 @@ scene:
             step_speed_multiplier: 1.39999998
             prism_width_scale: 1.00000000
             prism_tip_ratio: 0.550000012
+            limbs:
+              - id: "1"
+                name: "Right arm"
+                ground_contact: false
+                gait_group: 0
+                rest_target: 0.649999976, 1.14999998, 0.100000001
+                bend_hint: 0.00000000, 0.00000000, -1.00000000
+                step_threshold: 0.00000000
+                step_height: 0.00000000
+                swing_amplitude: 0.219999999
+                first_length: 0.466585189
+                second_length: 0.466585189
+                first_base_width: 0.100000001
+                first_tip_width: 0.100000001
+                second_base_width: 0.100000001
+                second_tip_width: 0.0649999976
+                geometry_mode: 1
+                base_radius: 0.00000000
+                tip_radius: 0.00000000
+                radial_segments: 8
+                longitudinal_segments: 8
+                start_cap: 0
+                end_cap: 0
+                start_cap_depth: 0.00000000
+                end_cap_depth: 0.00000000
+                color: 1922799103
+                preview_target_enabled: true
+                preview_target: 0.00000000, 0.00000000, 0.00000000
+              - id: "2"
+                name: "Right leg"
+                ground_contact: true
+                gait_group: 1
+                rest_target: 0.319999993, 0.00000000, 0.0500000007
+                bend_hint: 0.00000000, 0.00000000, 1.00000000
+                step_threshold: 0.00000000
+                step_height: 0.00000000
+                swing_amplitude: 0.00000000
+                first_length: 0.769401610
+                second_length: 0.769401610
+                first_base_width: 0.100000001
+                first_tip_width: 0.100000001
+                second_base_width: 0.100000001
+                second_tip_width: 0.0649999976
+                geometry_mode: 1
+                base_radius: 0.00000000
+                tip_radius: 0.00000000
+                radial_segments: 8
+                longitudinal_segments: 8
+                start_cap: 0
+                end_cap: 0
+                start_cap_depth: 0.00000000
+                end_cap_depth: 0.00000000
+                color: 1922799103
+                preview_target_enabled: false
+                preview_target: 0.00000000, 0.00000000, 0.00000000
+              - id: "3"
+                name: "Left arm"
+                ground_contact: false
+                gait_group: 1
+                rest_target: -0.649999976, 1.14999998, 0.100000001
+                bend_hint: 0.00000000, 0.00000000, -1.00000000
+                step_threshold: 0.00000000
+                step_height: 0.00000000
+                swing_amplitude: 0.219999999
+                first_length: 0.466585189
+                second_length: 0.466585189
+                first_base_width: 0.100000001
+                first_tip_width: 0.100000001
+                second_base_width: 0.100000001
+                second_tip_width: 0.0649999976
+                geometry_mode: 1
+                base_radius: 0.00000000
+                tip_radius: 0.00000000
+                radial_segments: 8
+                longitudinal_segments: 8
+                start_cap: 0
+                end_cap: 0
+                start_cap_depth: 0.00000000
+                end_cap_depth: 0.00000000
+                color: 1922799103
+                preview_target_enabled: false
+                preview_target: 0.00000000, 0.00000000, 0.00000000
+              - id: "4"
+                name: "Left leg"
+                ground_contact: true
+                gait_group: 0
+                rest_target: -0.319999993, 0.00000000, 0.0500000007
+                bend_hint: 0.00000000, 0.00000000, 1.00000000
+                step_threshold: 0.00000000
+                step_height: 0.00000000
+                swing_amplitude: 0.00000000
+                first_length: 0.769401610
+                second_length: 0.769401610
+                first_base_width: 0.100000001
+                first_tip_width: 0.100000001
+                second_base_width: 0.100000001
+                second_tip_width: 0.0649999976
+                geometry_mode: 1
+                base_radius: 0.00000000
+                tip_radius: 0.00000000
+                radial_segments: 8
+                longitudinal_segments: 8
+                start_cap: 0
+                end_cap: 0
+                start_cap_depth: 0.00000000
+                end_cap_depth: 0.00000000
+                color: 1922799103
+                preview_target_enabled: false
+                preview_target: 0.00000000, 0.00000000, 0.00000000
+            next_limb_id: "4"
         - type: 4294967266 # LDKOcclusionRevealComponent
           fields:
             enabled: true
-            radius: 2.00000000
-            feather: 0.500000000
+            radius: 1.00000000
+            feather: 0.400000006
             offset: 0.00000000, 0.800000012, 0.00000000
     - entity: 3
       parent: -1
@@ -936,6 +1046,7 @@ scene:
             color: 1922799103
             preview_target_enabled: false
             preview_target: 0.00000000, 0.00000000, 0.00000000
+            managed_limb_id: "4"
     - entity: 14
       parent: 2
       flags: 0
@@ -975,6 +1086,7 @@ scene:
             color: 1922799103
             preview_target_enabled: false
             preview_target: 0.00000000, 0.00000000, 0.00000000
+            managed_limb_id: "3"
     - entity: 15
       parent: 2
       flags: 0
@@ -1014,6 +1126,7 @@ scene:
             color: 1922799103
             preview_target_enabled: false
             preview_target: 0.00000000, 0.00000000, 0.00000000
+            managed_limb_id: "2"
     - entity: 16
       parent: 2
       flags: 0
@@ -1053,6 +1166,7 @@ scene:
             color: 1922799103
             preview_target_enabled: false
             preview_target: 0.00000000, 0.00000000, 0.00000000
+            managed_limb_id: "1"
   systems:
     - id: "0x0da6bbd10b0612d1"
       data:

@@ -48,7 +48,7 @@ static bool s_probe(const CharacterMotion *m, Vec3 position, Vec3 direction,
 static void s_prepare_blockers(CharacterMotion *m)
 {
   const LDKCharacterMovement *c = m->movement;
-  if (!m->terrain_entity.version || !c->blocker_decorations ||
+  if (x_handle_is_null(m->terrain_entity) || !c->blocker_decorations ||
       !x_array_count(c->blocker_decorations) ||
       !ldk_ecs_component_is_enabled(m->terrain_entity, LDK_COMPONENT_TYPE_TERRAIN))
     return;

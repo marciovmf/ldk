@@ -395,6 +395,7 @@ function(ldk_game_build)
     "${INCLUDE_DIR}/module/ldk_audio.h"
     "${INCLUDE_DIR}/module/ldk_ecs.h"
     "${INCLUDE_DIR}/module/ldk_asset_manager.h"
+    "${INCLUDE_DIR}/ldk_mesh_geometry.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ldk_script_math.h")
 
   # Track the complete metadata input set, including .c/.cpp function-system

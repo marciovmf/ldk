@@ -2011,6 +2011,13 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
 
     if (action_invoked)
     {
+      /* Manual callbacks may create/delete children or replace reflected
+       * arrays. The void callback ABI cannot report a change or an Undo
+       * transaction, so conservatively invalidate this component's property
+       * history and mark the scene dirty. Preserve unrelated history. */
+      ldki_editor_scene_dirty_set(editor, true);
+      ldk_editor_undo_discard_component(&editor->undo,
+          ((u64)entity.version << 32) | entity.index, component_type);
       stop_inspector = true;
       break;
     }
