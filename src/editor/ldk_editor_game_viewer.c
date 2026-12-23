@@ -376,7 +376,7 @@ void ldki_editor_statistics_only(LDKEditorContext *editor, i32 window_width,
     i32 window_height, float delta_time)
 {
   editor->ui_frame_scale =
-      ldki_editor_ui_scale_validated(editor->editor_ui_scale);
+      ldki_editor_ui_scale_get(editor);
   LDKUIRect viewport = {0.0f, 0.0f,
       (float)window_width / editor->ui_frame_scale,
       (float)window_height / editor->ui_frame_scale};

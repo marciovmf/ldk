@@ -15,7 +15,37 @@
 
 float ldki_editor_ui_scale_validated(float scale)
 {
-  return isfinite(scale) && scale >= 0.5f && scale <= 3.0f ? scale : 1.0f;
+  return isfinite(scale) && scale >= 0.5f ? fminf(scale, 2.0f) : 1.0f;
+}
+
+float ldki_editor_ui_scale_get(const LDKEditorContext *editor)
+{
+  return ldki_editor_ui_scale_validated(editor->ui_session_scale > 0.0f
+      ? editor->ui_session_scale : editor->editor_ui_scale);
+}
+
+static bool s_editor_scale_shortcut(const LDKEditorContext *editor)
+{
+  LDKKeyboardState keyboard;
+  if (ldk_input_mouse_capture_is_active() ||
+      (editor->exclusive_mode && editor->editor_state == LDK_EDITOR_STATE_PLAYING))
+    return false;
+  ldk_os_keyboard_state_get(&keyboard);
+  return ldk_os_keyboard_key_is_pressed(&keyboard, LDK_KEYCODE_CONTROL);
+}
+
+void ldki_editor_ui_scale_update(LDKEditorContext *editor)
+{
+  LDKMouseState mouse;
+  if (!s_editor_scale_shortcut(editor))
+    return;
+  ldk_os_mouse_state_get(&mouse);
+  if (mouse.wheel_delta != 0)
+  {
+    float scale = ldki_editor_ui_scale_get(editor) +
+        0.1f * ((float)mouse.wheel_delta / 120.0f);
+    editor->ui_session_scale = fmaxf(0.5f, fminf(2.0f, scale));
+  }
 }
 
 void ldki_editor_mouse_state_get(
@@ -37,6 +67,10 @@ void ldki_editor_mouse_state_get(
     memset(out_state->button, 0, sizeof(out_state->button));
     return;
   }
+  if (editor != NULL && out_state->wheel_delta != 0 &&
+      s_editor_scale_shortcut(editor))
+    out_state->wheel_delta = 0;
+
   scale = editor != NULL
               ? ldki_editor_ui_scale_validated(editor->ui_frame_scale)
               : 1.0f;
@@ -79,6 +113,16 @@ bool ldki_editor_event_keyboard(const LDKEvent *event, void *state)
       return true;
     }
     return false;
+  }
+  if (event->keyboard_event.type == LDK_KEYBOARD_EVENT_KEY_DOWN &&
+      event->keyboard_event.ctrl_is_down &&
+      !event->keyboard_event.shift_is_down &&
+      !event->keyboard_event.alt_is_down &&
+      event->keyboard_event.keyCode == LDK_KEYCODE_0)
+  {
+    /* Clear the session override without changing the saved UI scale. */
+    editor->ui_session_scale = 0.0f;
+    return true;
   }
   if (ldki_editor_dock_switcher_key(editor, &event->keyboard_event))
   {

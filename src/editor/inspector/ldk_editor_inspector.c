@@ -1902,13 +1902,8 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
         if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
         {
           ldki_editor_terrain_geometry_inspector_draw(editor, entity);
-          ldki_editor_terrain_inspector_draw(editor, entity);
         }
-        else
-        {
-          ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
-          ldk_ui_label(ui, "Terrain editing is available in Edit mode.");
-        }
+        ldki_editor_terrain_inspector_draw(editor, entity);
       }
       else
         ldk_ui_icon_label(ui, icon, "Component metadata unavailable.");
@@ -1953,13 +1948,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       {
         /* The component's terrain grid and Max Height are edited here,
          * alongside the ordinary reflected fields when metadata exists. */
-        if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
-          ldki_editor_terrain_inspector_draw(editor, entity);
-        else
-        {
-          ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
-          ldk_ui_label(ui, "Terrain editing is available in Edit mode.");
-        }
+        ldki_editor_terrain_inspector_draw(editor, entity);
       }
       if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
       {

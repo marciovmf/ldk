@@ -1312,7 +1312,7 @@ static void s_editor_animation_dopesheet(LDKEditorContext *editor)
   ldk_ui_set_next_height(ui, ldk_ui_fill());
   ldk_ui_set_next_width(ui, ldk_ui_fill());
   /* Let the native scrollview handle vertical wheel scrolling across both
-   * property labels and the time axis. Ctrl+wheel zooms the time axis. */
+   * property labels and the time axis. Shift+wheel zooms the time axis. */
   /* Custom timeline mouse handling must respect the native popup layer. */
   bool popup_open = ui->open_popups &&
       !x_array_ldk_ui_id_is_empty(ui->open_popups);
@@ -1333,7 +1333,7 @@ static void s_editor_animation_dopesheet(LDKEditorContext *editor)
       float steps = s_editor_animation_clamp((float)wheel / 120.0f,
           -8.0f, 8.0f);
       bool zoom = ui->keyboard && ldk_os_keyboard_key_is_pressed(
-          (LDKKeyboardState *)ui->keyboard, LDK_KEYCODE_CONTROL);
+          (LDKKeyboardState *)ui->keyboard, LDK_KEYCODE_SHIFT);
       if (zoom)
       {
         float anchor = s_editor_animation_clamp(

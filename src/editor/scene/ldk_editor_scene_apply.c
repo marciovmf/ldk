@@ -8,6 +8,7 @@
 #include <component/ldk_instanced_mesh_source.h>
 #include <component/ldk_mesh_source.h>
 #include <component/ldk_transform.h>
+#include <component/ldk_terrain_component.h>
 #include <module/ldk_asset_manager.h>
 #include <module/ldk_ecs.h>
 #include <module/ldk_scene_manager.h>
@@ -20,6 +21,7 @@ typedef enum LDKEditorSceneApplyKind
 {
   LDK_EDITOR_SCENE_APPLY_COMPONENT = 0,
   LDK_EDITOR_SCENE_APPLY_SYSTEM,
+  LDK_EDITOR_SCENE_APPLY_TERRAIN_LAYER,
 } LDKEditorSceneApplyKind;
 
 typedef struct LDKEditorSceneApplyMaterial
@@ -1246,6 +1248,59 @@ bool ldki_editor_scene_play_apply_component(
   return true;
 }
 
+/* Store only the selected layer descriptor, never terrain-owned pixels. */
+bool ldki_editor_scene_play_apply_terrain_layer(
+    LDKEditorContext *editor, LDKEntity entity, u64 layer_id)
+{
+  i32 scene_id;
+  if (!ldki_editor_scene_play_component_can_apply(editor, entity) ||
+      !s_editor_play_scene_source_entity_id(entity, &scene_id)) return false;
+  const LDKTerrainComponent *component =
+      ldk_ecs_component_get_const(entity, LDK_COMPONENT_TYPE_TERRAIN);
+  if (!component) return false;
+  for (u32 i = 0; i < component->terrain.vegetation_layer_count; ++i)
+  {
+    const LDKTerrainVegetationLayer *layer = &component->terrain.vegetation_layers[i];
+    if (layer->id != layer_id) continue;
+    LDKTerrainVegetationLayer *copy = malloc(sizeof(*copy));
+    if (!copy) return false;
+    *copy = *layer;
+    LDKEditorSceneApplyOverride *override = s_editor_play_scene_override_get(
+        LDK_EDITOR_SCENE_APPLY_TERRAIN_LAYER, scene_id,
+        LDK_COMPONENT_TYPE_TERRAIN, layer_id);
+    if (!override) { free(copy); return false; }
+    override->data = copy;
+    override->data_size = sizeof(*copy);
+    ldki_editor_log_info(editor, "Terrain layer changes applied to scene.");
+    return true;
+  }
+  return false;
+}
+
+static bool s_editor_play_scene_terrain_layer_restore(
+    const LDKEditorSceneApplyOverride *override,
+    const LDKEntity *entities, u32 count)
+{
+  if (override->scene_entity_id < 0 || (u32)override->scene_entity_id >= count ||
+      !override->data || override->data_size != sizeof(LDKTerrainVegetationLayer))
+    return false;
+  LDKTerrainComponent *component = ldk_ecs_component_get(
+      entities[override->scene_entity_id], LDK_COMPONENT_TYPE_TERRAIN);
+  if (!component) return false;
+  const LDKTerrainVegetationLayer *source = override->data;
+  LDKTerrain candidate = component->terrain;
+  for (u32 i = 0; i < candidate.vegetation_layer_count; ++i)
+  {
+    LDKTerrainVegetationLayer *target = &candidate.vegetation_layers[i];
+    if (target->id != source->id) continue;
+    if (target->type.kind != source->type.kind) return false;
+    target->type = source->type;
+    target->density_scale = source->density_scale;
+    return ldk_terrain_component_metadata_set(component, &candidate);
+  }
+  return false;
+}
+
 bool ldki_editor_scene_play_apply_system(
     LDKEditorContext *editor, u64 system_id)
 {
@@ -1463,6 +1518,9 @@ bool ldki_editor_scene_play_apply_restore(LDKEditorContext *editor)
         &s_editor_play_scene.overrides[i];
     bool applied = override->kind == LDK_EDITOR_SCENE_APPLY_COMPONENT
         ? s_editor_play_scene_component_override_apply(editor, override,
+              restored_entities, restored_entity_count)
+        : override->kind == LDK_EDITOR_SCENE_APPLY_TERRAIN_LAYER
+        ? s_editor_play_scene_terrain_layer_restore(override,
               restored_entities, restored_entity_count)
         : s_editor_play_scene_system_override_apply(editor, override,
               restored_entities, restored_entity_count);

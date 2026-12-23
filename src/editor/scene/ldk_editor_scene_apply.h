@@ -20,6 +20,8 @@ bool ldki_editor_scene_play_component_can_apply(
     const struct LDKEditorContext *editor, LDKEntity entity);
 bool ldki_editor_scene_play_apply_component(
     struct LDKEditorContext *editor, LDKEntity entity, u32 component_type);
+bool ldki_editor_scene_play_apply_terrain_layer(
+    struct LDKEditorContext *editor, LDKEntity entity, u64 layer_id);
 bool ldki_editor_scene_play_apply_system(
     struct LDKEditorContext *editor, u64 system_id);
 

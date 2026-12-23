@@ -199,7 +199,7 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
   if (editor == NULL || draft == NULL ||
       editor->editor_config_path.length == 0 ||
       !s_editor_settings_number_parse(draft->ui_scale, &ui_scale) ||
-      ui_scale < 0.5f || ui_scale > 3.0f ||
+      ui_scale < 0.5f || ui_scale > 2.0f ||
       !s_editor_settings_integer_parse(draft->font_size, &font_size) ||
       font_size < 6 || font_size > 96 || draft->font_path[0] == 0 ||
       !s_editor_settings_number_parse(draft->camera_fov, &camera_fov) ||
@@ -333,6 +333,8 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
   editor->restore_last_project = draft->restore_last_project;
   editor->file_explorer_open_folders_single_click =
       draft->open_folders_single_click;
+  if (editor->editor_ui_scale != ui_scale)
+    editor->ui_session_scale = 0.0f;
   editor->editor_ui_scale = ui_scale;
   editor->editor_font_size = font_size;
   editor->editor_camera_fov = camera_fov;
@@ -1013,12 +1015,13 @@ bool ldki_editor_config_load_from_ini(
   }
 
   editor->editor_ui_scale = x_ini_get_f32(ini, EDITOR, "ui_scale", 1.0f);
-  if (!isfinite(editor->editor_ui_scale) || editor->editor_ui_scale < 0.5f ||
-      editor->editor_ui_scale > 3.0f)
+  if (!isfinite(editor->editor_ui_scale) || editor->editor_ui_scale < 0.5f)
   {
     ldk_log_warning("Invalid .editor ui_scale. Falling back to 1.0.\n");
     editor->editor_ui_scale = 1.0f;
   }
+  editor->editor_ui_scale = fminf(editor->editor_ui_scale, 2.0f);
+  editor->ui_session_scale = 0.0f;
 
   editor->debug_color = x_ini_get_u32(
       ini, EDITOR, "debug_color", LDK_EDITOR_DEBUG_COLOR_DEFAULT);

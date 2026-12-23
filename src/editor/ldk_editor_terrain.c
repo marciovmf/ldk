@@ -6,6 +6,7 @@
 #include "ldk_editor_hierarchy_viewer.h"
 #include "inspector/ldk_editor_inspector.h"
 #include "scene/ldk_editor_scene_ops.h"
+#include "scene/ldk_editor_scene_apply.h"
 #include "ldk_editor_terrain.h"
 #include "ldk_editor_ui.h"
 
@@ -338,7 +339,8 @@ static bool s_terrain_publish_metadata(LDKEditorContext *editor)
       !ldk_terrain_component_metadata_set(component, &state->data))
     return false;
   state->observed_revision = component->revision;
-  ldki_editor_scene_dirty_set(editor, true);
+  if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
+    ldki_editor_scene_dirty_set(editor, true);
   return true;
 }
 
@@ -2889,7 +2891,8 @@ static void s_terrain_vegetation_type_inspector(LDKEditorContext *editor,
 void ldki_editor_terrain_geometry_inspector_draw(LDKEditorContext *editor,
     LDKEntity entity)
 {
-  if (!editor || x_handle_is_null(entity) ||
+  if (!editor || editor->editor_state != LDK_EDITOR_STATE_STOPED ||
+      x_handle_is_null(entity) ||
       !ldk_ecs_component_get_const(entity, LDK_COMPONENT_TYPE_TERRAIN))
     return;
   LDKEditorTerrainState *state = &editor->terrain_editor;
@@ -2974,6 +2977,9 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
   LDKEditorTerrainState *state = &editor->terrain_editor;
   LDKUIContext *ui = &editor->ui;
   s_terrain_selection_sync(editor);
+  const bool playing = editor->editor_state != LDK_EDITOR_STATE_STOPED;
+  if (!state->loaded || !ldki_editor_entity_equal(state->owner_entity, entity))
+    return;
   ldk_editor_ui_row_column_update(editor);
   if (!state->target_width) state->target_width = 256u;
   if (!state->target_height) state->target_height = 256u;
@@ -2986,13 +2992,13 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
   ldk_ui_push_id_cstr(ui, "terrain-editor");
   ldk_ui_horizontal_line(ui);
   ldk_ui_set_next_height(ui, ldk_ui_px(TERRAIN_TALL_BUTTON));
-  //ldk_ui_begin_horizontal(ui);
-  //ldk_ui_set_next_weight(ui, 1.0f);
-  const bool editor_enabled = state->enabled;
-  if (ldk_ui_toggle_icon_button(ui,
-          s_terrain_ui_icon(editor, LDK_EDITOR_ICON_TERRAIN_EDITOR),
-          editor_enabled ? "Terrain Editor ON" : "Terrain Editor OFF",
-          editor_enabled) != editor_enabled)
+  const bool editor_enabled = !playing && state->enabled;
+  ldk_ui_set_next_disabled(ui, playing);
+  const bool editor_toggled = ldk_ui_toggle_icon_button(ui,
+      s_terrain_ui_icon(editor, LDK_EDITOR_ICON_TERRAIN_EDITOR),
+      editor_enabled ? "Terrain Editor ON" : "Terrain Editor OFF",
+      editor_enabled);
+  if (!playing && editor_toggled != editor_enabled)
   {
     if (state->stroke_active) s_terrain_stroke_finish(editor);
     state->enabled = !editor_enabled;
@@ -3001,7 +3007,8 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
     else
       s_terrain_brush_layer_sync(editor);
   }
-  //ldk_ui_end_horizontal(ui);
+  if (!playing)
+  {
   if (state->enabled)
   {
     ldk_ui_set_next_height(ui, ldk_ui_px(TERRAIN_TALL_BUTTON));
@@ -3186,6 +3193,7 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
     ldk_ui_horizontal_line(ui);
     s_terrain_surface_folds_draw(editor, entity);
   }
+  } /* Edit-only brushes and surfaces. */
   s_terrain_vegetation_folds_sync(entity, state);
   static const char *const category_names[] = {
       "Vegetation", "Decorations", "Trees"};
@@ -3193,7 +3201,7 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
       "vegetation-fold", "decoration-fold", "tree-fold"};
   for (u32 category = 0u; category < 3u; ++category)
   {
-    if (state->enabled &&
+    if (!playing && state->enabled &&
         (!s_terrain_distribution_mode(state->edit_mode) ||
          (u32)s_terrain_edit_mode_kind(state->edit_mode) != category))
       continue;
@@ -3212,13 +3220,13 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
       s_terrain_fold_expanded_set(fold_group, 0u, expanded);
     }
     ldk_ui_set_next_width(ui, ldk_ui_px(28.0f));
-    ldk_ui_set_next_disabled(ui, state->stroke_active ||
+    ldk_ui_set_next_disabled(ui, playing || state->stroke_active ||
         state->data.vegetation_layer_count >=
             LDK_TERRAIN_VEGETATION_LAYER_COUNT);
     const bool add = ldk_ui_icon_button(ui,
         s_terrain_ui_icon(editor, LDK_EDITOR_ICON_PLUS_BUTTON), "");
     ldk_ui_end_horizontal(ui);
-    if (add && !s_terrain_distribution_layer_add(editor, category))
+    if (!playing && add && !s_terrain_distribution_layer_add(editor, category))
       ldki_editor_log_warning(editor,
           "Could not add terrain distribution layer: invalid settings or limit.");
     if (expanded)
@@ -3254,7 +3262,7 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
         else if ((result & LDK_UI_TREE_NODE_RESULT_CLICKED) && !selected)
         {
           if (state->stroke_active) s_terrain_stroke_finish(editor);
-          if (state->enabled &&
+          if (!playing && state->enabled &&
               s_terrain_distribution_mode(state->edit_mode))
           {
             if (layer->type.kind == LDK_GRASS_LAYER_DECORATION)
@@ -3270,9 +3278,10 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
         LDKUIIcon delete_icon = s_terrain_ui_icon(editor,
             LDK_EDITOR_ICON_DELETE);
         ldk_ui_set_next_width(ui, ldk_ui_px(28.0f));
+        ldk_ui_set_next_disabled(ui, playing);
         bool remove = ldk_ui_icon_button(ui, delete_icon, "");
         ldk_ui_end_horizontal(ui);
-        if (remove)
+        if (!playing && remove)
         {
           (void)s_terrain_vegetation_layer_delete(editor, layer_id, i);
           ldk_ui_pop_id(ui);
@@ -3299,6 +3308,15 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
             }
           }
           s_terrain_vegetation_type_inspector(editor, layer, fold);
+          if (playing)
+          {
+            ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+            ldk_ui_set_next_disabled(ui,
+                !ldki_editor_scene_play_component_can_apply(editor, entity));
+            if (ldk_ui_button(ui, "Apply Layer to Scene") &&
+                !ldki_editor_scene_play_apply_terrain_layer(editor, entity, layer_id))
+              ldki_editor_log_warning(editor, "Could not apply terrain layer to scene.");
+          }
         }
         ldk_ui_pop_id(ui);
         ldk_ui_pop_id(ui);
@@ -3306,13 +3324,16 @@ void ldki_editor_terrain_inspector_draw(LDKEditorContext *editor,
     }
     ldk_ui_pop_id(ui);
   }
-  ldk_ui_horizontal_line(ui);
-  ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
-  if (ldk_ui_button(ui, "Export Heightmap..."))
+  if (!playing)
   {
-    if (!s_terrain_export_heightmap(editor))
-      ldki_editor_log_warning(editor,
-          "Heightmap PNG export cancelled or failed.");
+    ldk_ui_horizontal_line(ui);
+    ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+    if (ldk_ui_button(ui, "Export Heightmap..."))
+    {
+      if (!s_terrain_export_heightmap(editor))
+        ldki_editor_log_warning(editor,
+            "Heightmap PNG export cancelled or failed.");
+    }
   }
   /* Let only the final spacer absorb extra vertical space. All preceding
    * rows, sections and action buttons have their natural fixed height. */

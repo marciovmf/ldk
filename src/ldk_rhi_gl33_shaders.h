@@ -895,7 +895,8 @@
   "  if (enabled < 0.5 || radius <= 0.0) return;\n" \
   "  vec3 center = u_reveal_center_radius.xyz;\n" \
   "  vec3 fragment = (u_view * vec4(v_world_position, 1.0)).xyz;\n" \
-  "  if (fragment.z <= center.z) return;\n" \
+  "  // Only reveal fragments in front of the reveal volume (RH view: -Z forward).\n" \
+  "  if (center.z >= 0.0 || fragment.z <= center.z + radius) return;\n" \
   "  float center_w = (u_projection * vec4(center, 1.0)).w;\n" \
   "  float fragment_w = (u_projection * vec4(fragment, 1.0)).w;\n" \
   "  if (center_w <= 0.0 || fragment_w <= 0.0) return;\n" \

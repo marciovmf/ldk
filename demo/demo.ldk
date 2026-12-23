@@ -109,6 +109,7 @@ game.box=
 39713355207d44508b72346a6d9b9d9a=asset/material/tree_leaves_02.material
 39de2932aa644e8f93861d1e6742ca89=asset/texture/water/water_caustics.png
 3b2774299fcf462299ccbcadb281c0b6=assets/skybox/sky_08/py.png
+3b7cdcae7d77496b9b7d87d11b3bcf71=prefab/Sprite_character.prefab
 3c31893a7ead4f38a91f0d8089d2e152=asset/texture/tree/T_Leaf_02.png
 400d4ee4e71740bfaca7368981a08ee8=asset/skybox/testbed/night/positive_x.png
 40df3c98b70e40e89ec4cded462ed778=assets/skybox/sky_05/ny.png

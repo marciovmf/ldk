@@ -297,8 +297,8 @@ static void s_editor_update(LDKEditorContext *editor, i32 window_width,
 {
   LDKMouseState mouse_state;
   LDKKeyboardState kbd_state;
-  editor->ui_frame_scale =
-      ldki_editor_ui_scale_validated(editor->editor_ui_scale);
+  ldki_editor_ui_scale_update(editor);
+  editor->ui_frame_scale = ldki_editor_ui_scale_get(editor);
   LDKUIRect ui_viewport = (LDKUIRect){.x = 0.0f,
       .y = 0.0f,
       .w = (float)window_width / editor->ui_frame_scale,

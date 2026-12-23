@@ -399,6 +399,7 @@ typedef struct LDKEditorContext
   bool undo_row_seen;
   bool undo_end_requested;
   float ui_frame_scale;
+  float ui_session_scale; /* Zero uses the persisted editor setting. */
   float inspector_label_width;
   float project_label_width;
   float settings_label_width;
