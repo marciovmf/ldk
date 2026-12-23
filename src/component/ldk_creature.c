@@ -28,7 +28,15 @@ static bool creature_attach(LDKEntityRegistry *entities,
 {
   (void)entities; (void)components; (void)entity; (void)index; (void)user;
   LDKCreatureComponent value = initial_value
-      ? *(const LDKCreatureComponent *)initial_value : (LDKCreatureComponent){0};
+      ? *(const LDKCreatureComponent *)initial_value : (LDKCreatureComponent){
+          .action_speed_multiplier=1.f,.dash_distance_multiplier=1.f,
+          .movement_speed=1.4f,.body_height=1.55f,.authored_body_height=1.55f,
+          .locomotion_enabled=true,.step_distance=.55f,.step_height=.30f,
+          .stride_length=.65f,.step_speed_multiplier=1.4f,
+          .prism_width_scale=1.f,.prism_tip_ratio=.22f};
+  if(value.authored_body_height<=0.f||!isfinite(value.authored_body_height))
+    value.authored_body_height=value.body_height>0.f&&isfinite(value.body_height)
+        ? value.body_height:1.55f;
   XArray_LDKCreatureLimbDefinition *source = value.limbs;
   const u32 count = source ? x_array_count(source) : 0u;
   if (count > LDK_CREATURE_MAX_LIMBS) return false;

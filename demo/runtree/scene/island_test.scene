@@ -1,11 +1,10 @@
 scene:
   version: 1
   properties:
-    ambient_sky_color: 4294967295
+    ambient_sky_color: 4092510207
     ambient_ground_color: 2020368639
-    ambient_intensity: 0.500000000
-    environment_map: "guid:b28c744179904b9a9321bac21aa9a803"
-    environment_intensity: 1.00000000
+    ambient_intensity: 0.200000003
+    environment_intensity: 0.00000000
     fog_enabled: true
     fog_color: 3755991039
     fog_density: 0.00999999978
@@ -99,10 +98,10 @@ scene:
             retro_dither_horizontal_band_enabled: false
             retro_dither_band_half_height: 0.200000003
             ssao_enabled: false
-            ssao_radius: 0.500000000
-            ssao_intensity: 1.00000000
-            ssao_bias: 0.0250000004
-            ssao_half_resolution: true
+            ssao_radius: 0.695910633
+            ssao_intensity: 0.687285244
+            ssao_bias: 0.200000003
+            ssao_half_resolution: false
         - type: 4294967284 # LDKAudioSource
           fields:
             audio: "guid:27deebdb1a4648c5867b2fe852be3005"
@@ -153,7 +152,7 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: -82.5529099, 1.81577373, 10.3164091
+            local_position: -82.5529099, 1.89749539, 10.3164091
             local_scale: 0.488891602, 0.488891602, 0.488891602
             local_rotation: 0.00000000, 0.814115465, 0.00000000, -0.580703139
         - type: 2637462986 # TFTFPlayerCharacterComponent
@@ -247,8 +246,8 @@ scene:
             dash_distance_multiplier: 1.00000000
             base_action: 0
             movement_speed: 0.349999994
-            body_height: 1.45000005
-            authored_body_height: 1.45000005
+            body_height: 1.84063494
+            authored_body_height: 1.75000000
             locomotion_enabled: true
             ground_y: 0.00000000
             step_distance: 0.150000006
@@ -263,7 +262,7 @@ scene:
                 ground_contact: false
                 gait_group: 0
                 rest_target: 0.649999976, 1.14999998, 0.100000001
-                bend_hint: 0.00000000, 0.00000000, 0.00000000
+                bend_hint: 0.00000000, 0.00000000, -1.00000000
                 step_threshold: 0.00000000
                 step_height: 0.00000000
                 swing_amplitude: 0.219999999
@@ -273,7 +272,7 @@ scene:
                 first_tip_width: 0.100000001
                 second_base_width: 0.100000001
                 second_tip_width: 0.0649999976
-                geometry_mode: 1
+                geometry_mode: 0
                 base_radius: 0.00000000
                 tip_radius: 0.00000000
                 radial_segments: 8
@@ -285,7 +284,7 @@ scene:
                 color: 1922799103
                 material: "guid:106a2c2666214d45a42bf3853b36d235"
                 casts_shadows: true
-                preview_target_enabled: true
+                preview_target_enabled: false
                 preview_target: 0.00000000, 0.00000000, 0.00000000
               - id: "2"
                 name: "Right leg"
@@ -302,7 +301,7 @@ scene:
                 first_tip_width: 0.100000001
                 second_base_width: 0.100000001
                 second_tip_width: 0.0649999976
-                geometry_mode: 1
+                geometry_mode: 0
                 base_radius: 0.00000000
                 tip_radius: 0.00000000
                 radial_segments: 8
@@ -331,7 +330,7 @@ scene:
                 first_tip_width: 0.100000001
                 second_base_width: 0.100000001
                 second_tip_width: 0.0649999976
-                geometry_mode: 1
+                geometry_mode: 0
                 base_radius: 0.00000000
                 tip_radius: 0.00000000
                 radial_segments: 8
@@ -360,7 +359,7 @@ scene:
                 first_tip_width: 0.100000001
                 second_base_width: 0.100000001
                 second_tip_width: 0.0649999976
-                geometry_mode: 1
+                geometry_mode: 0
                 base_radius: 0.00000000
                 tip_radius: 0.00000000
                 radial_segments: 8
@@ -1049,7 +1048,7 @@ scene:
             first_tip_width: 0.100000001
             second_base_width: 0.100000001
             second_tip_width: 0.0649999976
-            geometry_mode: 1
+            geometry_mode: 0
             base_radius: 0.00000000
             tip_radius: 0.00000000
             radial_segments: 8
@@ -1079,8 +1078,8 @@ scene:
         - type: 4294967271 # LDKCreatureLimbComponent
           fields:
             ground_contact: false
-            gait_group: 1
-            rest_target: -0.649999976, 1.14999998, 0.100000001
+            gait_group: 0
+            rest_target: 0.649999976, 1.14999998, 0.100000001
             bend_hint: 0.00000000, 0.00000000, -1.00000000
             step_threshold: 0.00000000
             step_height: 0.00000000
@@ -1091,7 +1090,7 @@ scene:
             first_tip_width: 0.100000001
             second_base_width: 0.100000001
             second_tip_width: 0.0649999976
-            geometry_mode: 1
+            geometry_mode: 0
             base_radius: 0.00000000
             tip_radius: 0.00000000
             radial_segments: 8
@@ -1105,7 +1104,7 @@ scene:
             casts_shadows: true
             preview_target_enabled: false
             preview_target: 0.00000000, 0.00000000, 0.00000000
-            managed_limb_id: "3"
+            managed_limb_id: "1"
     - entity: 15
       parent: 2
       flags: 0
@@ -1133,7 +1132,7 @@ scene:
             first_tip_width: 0.100000001
             second_base_width: 0.100000001
             second_tip_width: 0.0649999976
-            geometry_mode: 1
+            geometry_mode: 0
             base_radius: 0.00000000
             tip_radius: 0.00000000
             radial_segments: 8
@@ -1175,7 +1174,7 @@ scene:
             first_tip_width: 0.100000001
             second_base_width: 0.100000001
             second_tip_width: 0.0649999976
-            geometry_mode: 1
+            geometry_mode: 0
             base_radius: 0.00000000
             tip_radius: 0.00000000
             radial_segments: 8

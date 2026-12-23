@@ -11,6 +11,7 @@
 #include <component/ldk_post_processing.h>
 #include <component/ldk_material_instance.h>
 #include <component/ldk_collider.h>
+#include <component/ldk_creature.h>
 #include <component/ldk_camera.h>
 #include <component/ldk_spring_arm.h>
 #include <component/ldk_character_movement.h>
@@ -948,6 +949,50 @@ static bool s_editor_collider_field_visible(const LDKCollider *collider,
   return true;
 }
 
+/* Keep authored values when switching representation; only hide controls
+ * that cannot affect the currently selected representation. */
+static bool s_editor_creature_limb_field_visible(u32 component_type,
+    const LDKComponentMeta *meta,const LDKComponentFieldMeta *field,
+    const void *component)
+{
+  LDKCreatureLimbGeometry mode;
+  float base_radius,tip_radius;
+  LDKMeshTubeCap start_cap,end_cap;
+  if(component_type==LDK_COMPONENT_TYPE_CREATURE&&
+      strcmp(meta->name,"LDKCreatureLimbDefinition")==0)
+  {
+    const LDKCreatureLimbDefinition *limb=component;
+    mode=limb->geometry_mode;base_radius=limb->base_radius;
+    tip_radius=limb->tip_radius;start_cap=limb->start_cap;end_cap=limb->end_cap;
+  }
+  else if(component_type==LDK_COMPONENT_TYPE_CREATURE_LIMB&&
+      strcmp(meta->name,"LDKCreatureLimbComponent")==0)
+  {
+    const LDKCreatureLimbComponent *limb=component;
+    mode=limb->geometry_mode;base_radius=limb->base_radius;
+    tip_radius=limb->tip_radius;start_cap=limb->start_cap;end_cap=limb->end_cap;
+  }
+  else return true;
+  const char *name=field->name;
+  if(mode==LDK_CREATURE_LIMB_SMOOTH||mode==LDK_CREATURE_LIMB_STRAIGHT)
+  {
+    if(strcmp(name,"first_tip_width")==0||strcmp(name,"second_base_width")==0)
+      return false;
+    if(strcmp(name,"first_base_width")==0&&base_radius>0.f)return false;
+    if(strcmp(name,"second_tip_width")==0&&tip_radius>0.f)return false;
+    if(strcmp(name,"start_cap_depth")==0)
+      return start_cap==LDK_MESH_TUBE_CAP_ROUNDED||start_cap==LDK_MESH_TUBE_CAP_POINTED;
+    if(strcmp(name,"end_cap_depth")==0)
+      return end_cap==LDK_MESH_TUBE_CAP_ROUNDED||end_cap==LDK_MESH_TUBE_CAP_POINTED;
+  }
+  else if(strcmp(name,"base_radius")==0||strcmp(name,"tip_radius")==0||
+      strcmp(name,"radial_segments")==0||strcmp(name,"longitudinal_segments")==0||
+      strcmp(name,"start_cap")==0||strcmp(name,"end_cap")==0||
+      strcmp(name,"start_cap_depth")==0||strcmp(name,"end_cap_depth")==0)
+    return false;
+  return true;
+}
+
 void ldki_editor_inspector_field_draw(
     LDKEditorContext *editor, LDKEntity entity,
     u32 component_type, const LDKComponentMeta *meta,
@@ -972,6 +1017,9 @@ void ldki_editor_inspector_field_draw(
     return;
   }
 
+  if (!s_editor_creature_limb_field_visible(component_type,meta,field,component))
+    return;
+
   ui = &editor->ui;
   if (component_type == LDK_COMPONENT_TYPE_KEYFRAME_ANIMATION_SOURCE &&
       strcmp(field->name, "current_animation") == 0)
@@ -994,6 +1042,11 @@ void ldki_editor_inspector_field_draw(
 
   field_value = (u8 *)component + field->offset;
   readonly = (field->flags & LDK_FIELD_FLAG_READONLY) != 0;
+  if (component_type == LDK_COMPONENT_TYPE_CREATURE &&
+      strcmp(meta->name,"LDKCreatureComponent")==0 &&
+      ldk_ecs_component_is_enabled(entity,LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT) &&
+      (strcmp(field->name,"base_action")==0||strcmp(field->name,"movement_speed")==0))
+    readonly = true;
   undo_property = s_editor_inspector_undo_property(
       entity, component_type, meta, field, field_value);
   if (undo_property.size && editor->editor_state == LDK_EDITOR_STATE_STOPED)
@@ -1299,7 +1352,10 @@ void ldki_editor_inspector_field_draw(
           readonly, undo_meta);
       if (!readonly && next != selected && next < meta->count)
       {
-        if (component_type)
+        const bool array_element =
+            s_editor_array_edit.element == component &&
+            s_editor_array_edit.component_type == component_type;
+        if (component_type && !array_element)
         {
           LDKPropertyValue chosen = {0};
           chosen.type = LDK_FIELD_ENUM;
@@ -1308,6 +1364,9 @@ void ldki_editor_inspector_field_draw(
         }
         else
         {
+          /* A reflected array element is not a top-level ECS property.
+           * Write its native enum value; array undo/on_change own the commit,
+           * just as for other editable element fields. */
           meta->write(field_value, meta->options[next].value);
         }
       }

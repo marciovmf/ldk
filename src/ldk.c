@@ -28,6 +28,7 @@
 #include <component/ldk_text3d.h>
 #include <component/ldk_keyframe_animation_source.h>
 
+#include <system/ldk_creature_system.h>
 #include <module/ldk_system.h>
 #include <module/ldk_audio.h>
 #include <ldk_scene_systems.h>
@@ -2992,6 +2993,9 @@ void ldk_engine_frame(void)
         {
           continue;
         }
+
+        /* Creature visual elevation is independent of physics transforms. */
+        mesh_world.m[13] += ldk_creature_mesh_height_offset_get(*entity);
 
         const LDKMeshData *mesh_data = ldk_asset_manager_mesh_data_at(
             &e->asset_manager, mesh->source_asset, mesh->mesh_index);

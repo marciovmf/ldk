@@ -65,6 +65,8 @@ typedef struct NCLimbState {
   Vec3 tip_local;
   float step_age, step_duration, step_lift;
   bool foot_valid, stepping;
+  bool ground_contact_known, was_ground_contact;
+  Vec3 rest_target_cache;
   bool was_preview;
   bool was_guided;
   bool motion_active;
@@ -104,8 +106,9 @@ typedef struct NCCreatureState {
   /* Last measured horizontal travel direction in creature-local space.
    * Used for forward/backward/sideways free-limb reactions. */
   Vec3 movement_local;
-  /* Body-height changes are applied as a delta, not as accumulated offsets. */
-  float applied_height_offset;
+  /* World Y offset of the visual body; the physics root is never moved. */
+  float visual_height_offset;
+  float previous_ground_y;
   bool visited;
   u32 count;
   NCLimbState limb[LDK_CREATURE_MAX_LIMBS];
@@ -114,6 +117,7 @@ typedef struct NCCreatureState {
 
 static NCCreatureState *nc_creatures;
 static LDKAssetManager *nc_assets;
+static bool nc_visual_offsets_active;
 
 static LDKEntityRegistry *nc_registry_get(void) {
   LDKECS *ecs=ldk_module_get(LDK_MODULE_ECS);
@@ -293,6 +297,7 @@ static void nc_creature_destroy(NCCreatureState *creature) {
   free(creature);
 }
 static void nc_clear(void) {
+  nc_visual_offsets_active=false;
   while(nc_creatures) {
     NCCreatureState *next=nc_creatures->next;
     nc_creature_destroy(nc_creatures);
@@ -304,6 +309,37 @@ static NCCreatureState *nc_find_creature(LDKEntity root) {
     if(nc_same(r->root,root))return r;
   return NULL;
 }
+static void nc_refresh_visual_offsets_active(void) {
+  nc_visual_offsets_active=false;
+  for(NCCreatureState *r=nc_creatures;r;r=r->next)
+    if(fabsf(r->visual_height_offset)>NC_SMALL) {
+      nc_visual_offsets_active=true;break;
+    }
+}
+
+/* Body visuals follow the procedural height without changing authored or
+ * physics transforms. Generated limb meshes and live socket attachments
+ * already contain the solved offset and must not be translated twice. */
+float ldk_creature_mesh_height_offset_get(LDKEntity entity) {
+  if(!nc_visual_offsets_active||x_handle_is_null(entity))return 0.f;
+  LDKEntity top=x_handle_null(),second=x_handle_null(),root=entity;
+  LDKEntity parent=ldk_transform_get_parent(root);
+  while(!x_handle_is_null(parent)) {
+    second=top;top=root;root=parent;
+    parent=ldk_transform_get_parent(root);
+  }
+  NCCreatureState *r=nc_find_creature(root);
+  if(!r||fabsf(r->visual_height_offset)<=NC_SMALL)return 0.f;
+  for(u32 i=0;i<r->count;i++) {
+    const NCLimbState *l=&r->limb[i];
+    if(!x_handle_is_null(top)&&
+        (nc_same(top,l->part[0])||nc_same(top,l->part[1])))return 0.f;
+    if(!r->editor_preview&&!x_handle_is_null(l->socket)&&
+        nc_same(top,l->source)&&nc_same(second,l->socket))return 0.f;
+  }
+  return r->visual_height_offset;
+}
+
 static NCLimbState *nc_find_limb(LDKEntity limb) {
   for(NCCreatureState *r=nc_creatures;r;r=r->next)
     for(u32 i=0;i<r->count;i++)
@@ -316,9 +352,7 @@ static NCLimbState *nc_creature_find_limb(NCCreatureState *r,LDKEntity limb) {
   return NULL;
 }
 
-static void nc_root_defaults(LDKCreatureComponent *c,bool first_update) {
-  const bool pristine=c->stride_length<=0&&c->step_speed_multiplier<=0;
-  if(pristine)c->locomotion_enabled=true;
+static void nc_root_defaults(LDKCreatureComponent *c) {
   /* Zero can occur when old .scene files are deserialized with new fields.
    * Only geometry profiles and rates need positive defaults. */
   if(c->action_speed_multiplier<=0||!isfinite(c->action_speed_multiplier))
@@ -331,9 +365,9 @@ static void nc_root_defaults(LDKCreatureComponent *c,bool first_update) {
   if(c->body_height<=0||!isfinite(c->body_height))c->body_height=1.55f;
   if(c->authored_body_height<=0||!isfinite(c->authored_body_height))
     c->authored_body_height=c->body_height;
+  if(!isfinite(c->ground_y))c->ground_y=0.f;
   if(c->step_distance<=0||!isfinite(c->step_distance))c->step_distance=.55f;
-  if(!isfinite(c->step_height)||(first_update&&c->step_height<=0))
-    c->step_height=.30f;
+  if(!isfinite(c->step_height))c->step_height=.30f;
   else if(c->step_height<0)c->step_height=0.f;
   if(c->stride_length<=0||!isfinite(c->stride_length))c->stride_length=.65f;
   if(c->step_speed_multiplier<=0||!isfinite(c->step_speed_multiplier))
@@ -428,9 +462,13 @@ static u32 nc_radial(const LDKCreatureLimbComponent *cfg) {
 static u32 nc_longitudinal(const LDKCreatureLimbComponent *cfg) {
   u32 n=cfg->longitudinal_segments?cfg->longitudinal_segments:8;return n>64?64:n;
 }
-static void nc_tube_radii(NCLimbState *l,const LDKCreatureLimbComponent *cfg,const float widths[4]) {
-  l->base_radius=isfinite(cfg->base_radius)&&cfg->base_radius>0?cfg->base_radius:widths[0]*.5f;
-  l->tip_radius=isfinite(cfg->tip_radius)&&cfg->tip_radius>0?cfg->tip_radius:widths[3]*.5f;
+static void nc_tube_radii(NCLimbState *l,const LDKCreatureLimbComponent *cfg,
+    const LDKCreatureComponent *owner,const float widths[4]) {
+  const float scale=fmaxf(.01f,owner->prism_width_scale);
+  l->base_radius=isfinite(cfg->base_radius)&&cfg->base_radius>0?
+      cfg->base_radius*scale:widths[0]*.5f;
+  l->tip_radius=isfinite(cfg->tip_radius)&&cfg->tip_radius>0?
+      cfg->tip_radius*scale:widths[3]*.5f;
 }
 static LDKMeshTubeCap nc_cap(LDKMeshTubeCap cap) {
   return cap>=LDK_MESH_TUBE_CAP_FLAT&&cap<=LDK_MESH_TUBE_CAP_OPEN?cap:LDK_MESH_TUBE_CAP_FLAT;
@@ -446,7 +484,7 @@ static bool nc_caps_depth_same(LDKMeshTubeCaps a,LDKMeshTubeCaps b) {
   return a.start_depth==b.start_depth&&a.end_depth==b.end_depth;
 }
 static LDKAssetMesh nc_tube_mesh(u32 radial,u32 longitudinal,u32 color,LDKMeshTubeCaps caps) {
-  LDKAssetMesh result={0};u32 nv,ni;
+  LDKAssetMesh result=ldk_asset_mesh_null();u32 nv,ni;
   if(!ldk_mesh_tube_counts_ex(longitudinal+1,radial,caps,&nv,&ni))return result;
   LDKMeshVertex *vertices=malloc(sizeof(*vertices)*nv);u32 *indices=malloc(sizeof(*indices)*ni);
   Vec3 path[65];float radii[65];
@@ -634,7 +672,7 @@ static bool nc_build_limb(NCCreatureState *r,NCLimbState *l,
   nc_mesh_params(cfg,owner,l->width_cache);
   l->color_cache=cfg->color;
   l->geometry_mode=nc_geometry_mode(cfg);l->radial_segments=nc_radial(cfg);l->longitudinal_segments=nc_longitudinal(cfg);
-  nc_tube_radii(l,cfg,l->width_cache);
+  nc_tube_radii(l,cfg,owner,l->width_cache);
   l->caps=nc_caps(cfg->start_cap,cfg->end_cap,cfg->start_cap_depth,cfg->end_cap_depth);
   l->mesh[0]=l->geometry_mode?nc_tube_mesh(l->radial_segments,l->longitudinal_segments,cfg->color,l->caps):nc_prism_mesh(l->width_cache[0],l->width_cache[1],cfg->color);
   l->mesh[1]=nc_prism_mesh(l->width_cache[2],l->width_cache[3],cfg->color);
@@ -657,7 +695,7 @@ static bool nc_refresh_geometry(NCLimbState *l,
   }
   float widths[4];nc_mesh_params(cfg,owner,widths);
   u32 mode=nc_geometry_mode(cfg),radial=nc_radial(cfg),longitudinal=nc_longitudinal(cfg);
-  nc_tube_radii(l,cfg,widths);
+  nc_tube_radii(l,cfg,owner,widths);
   LDKMeshTubeCaps caps=nc_caps(cfg->start_cap,cfg->end_cap,cfg->start_cap_depth,cfg->end_cap_depth);
   if(mode==l->geometry_mode && (mode ? (radial==l->radial_segments && longitudinal==l->longitudinal_segments && nc_caps_topology_same(l->caps,caps)) :
       (!memcmp(widths,l->width_cache,sizeof(widths)) && cfg->color==l->color_cache))) {
@@ -919,12 +957,11 @@ static float nc_horiz_dist(Vec3 a,Vec3 b) {
   return hypotf(a.x-b.x,a.z-b.z);
 }
 static Vec3 nc_ground_target(const NCRootPose *p,
-    const LDKCreatureComponent *creature,Vec3 rest,float height_offset,
-    LDKEntity root) {
+    const LDKCreatureComponent *creature,Vec3 rest,LDKEntity root) {
   Vec3 target=nc_to_world(p,rest);
   /* Flat-ground prototype: root position is at the floor reference.
    * Ground contact stays in world coordinates until the next step. */
-  target.y=p->position.y-height_offset+creature->ground_y;
+  target.y=p->position.y+creature->ground_y;
   if(ldk_ecs_component_is_enabled(root,LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT)) {
     const LDKCharacterMovement *movement=ldk_ecs_component_get_const(root,
         LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT);
@@ -941,22 +978,20 @@ static Vec3 nc_ground_target(const NCRootPose *p,
   return target;
 }
 static bool nc_need_step(const NCLimbState *l,const LDKCreatureLimbComponent *cfg,
-    const NCRootPose *pose,const LDKCreatureComponent *owner,float height_offset,
-    LDKEntity root) {
+    const NCRootPose *pose,const LDKCreatureComponent *owner,LDKEntity root) {
   if(!cfg->ground_contact||l->motion_active||l->stepping||!l->foot_valid)
     return false;
   const float threshold=cfg->step_threshold>0?cfg->step_threshold:owner->step_distance;
-  Vec3 desired=nc_ground_target(pose,owner,cfg->rest_target,height_offset,root);
+  Vec3 desired=nc_ground_target(pose,owner,cfg->rest_target,root);
   return nc_horiz_dist(l->foot_world,desired)>threshold ||
-      (ldk_ecs_component_is_enabled(root,LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT) &&
-       fabsf(l->foot_world.y-desired.y)>threshold);
+      fabsf(l->foot_world.y-desired.y)>threshold;
 }
 static void nc_begin_step(NCLimbState *l,const LDKCreatureLimbComponent *cfg,
     const NCRootPose *p,const LDKCreatureComponent *owner,Vec3 velocity,
-    float height_offset,LDKEntity root) {
+    Vec3 visual_offset,LDKEntity root) {
   l->step_from=l->foot_world;
   const float speed=nc_len(velocity);
-  const Vec3 rest=nc_ground_target(p,owner,cfg->rest_target,height_offset,root);
+  const Vec3 rest=nc_ground_target(p,owner,cfg->rest_target,root);
   const float distance=nc_horiz_dist(l->step_from,rest);
   const float scale=fmaxf(fabsf(p->scale.x),fabsf(p->scale.z));
   const float stride=fmaxf(.05f,owner->stride_length*scale);
@@ -971,16 +1006,17 @@ static void nc_begin_step(NCLimbState *l,const LDKCreatureLimbComponent *cfg,
   landing.position=nc_add(p->position,nc_mul(velocity,l->step_duration));
   Vec3 anchor;
   const bool have_anchor=ldk_transform_get_local_position(l->source,&anchor);
+  if(have_anchor)anchor=nc_add(anchor,visual_offset);
   const float reach=(cfg->first_length+cfg->second_length)*.995f;
   /* Limit forward placement relative to the predicted hip, preserving the
    * sampled ground height rather than clamping the foot into the air. */
   float lo=0.f,hi=lead;
-  l->step_to=nc_ground_target(&landing,owner,cfg->rest_target,height_offset,root);
+  l->step_to=nc_ground_target(&landing,owner,cfg->rest_target,root);
   for(int i=0;i<8&&hi>NC_SMALL;i++) {
     const float offset=i==0?hi:(lo+hi)*.5f;
     NCRootPose sample=landing;
     sample.position=nc_add(sample.position,nc_mul(direction,offset));
-    const Vec3 candidate=nc_ground_target(&sample,owner,cfg->rest_target,height_offset,root);
+    const Vec3 candidate=nc_ground_target(&sample,owner,cfg->rest_target,root);
     if(!have_anchor||nc_len(nc_sub(nc_to_local(&landing,candidate),anchor))<=reach) {
       l->step_to=candidate;
       lo=offset;
@@ -990,7 +1026,13 @@ static void nc_begin_step(NCLimbState *l,const LDKCreatureLimbComponent *cfg,
   /* Keep authored lift at nominal speed; reduce it for slow steps and
    * increase it gently for faster ones. Elevation changes are independent
    * of the authored lift and are already included in the endpoints. */
-  const float ratio=nc_clamp(speed/fmaxf(.05f,owner->movement_speed),0.f,2.f);
+  float nominal_speed=owner->movement_speed;
+  if(ldk_ecs_component_is_enabled(root,LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT)) {
+    const LDKCharacterMovement *movement=ldk_ecs_component_get_const(root,
+        LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT);
+    if(movement&&isfinite(movement->speed))nominal_speed=movement->speed;
+  }
+  const float ratio=nc_clamp(speed/fmaxf(.05f,nominal_speed),0.f,2.f);
   const float lift=fmaxf(0.f,cfg->step_height>0?cfg->step_height:owner->step_height);
   l->step_lift=lift*(.5f+.5f*sqrtf(ratio));
   l->step_age=0.f;
@@ -1125,20 +1167,14 @@ static void nc_base_action_move(NCCreatureState *r,
     p->position=next_position;
 }
 
-/* Inspector body-height changes are relative to the originally authored
- * creature height: the whole rig lifts, but ground contact remains on its
- * original plane via height_offset in nc_ground_target(). This is not root
- * motion driven by the animation track. */
-static void nc_body_height_update(NCCreatureState *r,
-    const LDKCreatureComponent *cfg,NCRootPose *p) {
-  const float wanted=cfg->body_height-cfg->authored_body_height;
-  const float delta=wanted-r->applied_height_offset;
-  if(fabsf(delta)>NC_SMALL) {
-    p->position.y+=delta;
-    if(ldk_transform_set_local_position(r->root,p->position))
-      r->applied_height_offset=wanted;
-    else p->position.y-=delta;
-  }
+/* Compute from the physical pose every frame (no accumulated transforms).
+ * Body height is a world-space Y offset, converted to root-local space for IK.
+ * The renderer applies that same offset to non-procedural body meshes. */
+static Vec3 nc_body_height_update(NCCreatureState *r,
+    const LDKCreatureComponent *cfg,const NCRootPose *p) {
+  r->visual_height_offset=cfg->body_height-cfg->authored_body_height;
+  return nc_unscaled(nc_unrotate(p->rotation,
+      nc_v(0,r->visual_height_offset,0)),p->scale);
 }
 
 /* For collision-controlled roots the enum reports the gait selected from
@@ -1150,20 +1186,40 @@ static LDKCreatureBaseAction nc_external_base_action(Vec3 local,float speed) {
   return local.x>=0?LDK_CREATURE_STRAFE_RIGHT:LDK_CREATURE_STRAFE_LEFT;
 }
 
+static void nc_limb_contact_update(NCLimbState *l,
+    const LDKCreatureLimbComponent *limb,bool ground_changed,
+    bool locomotion_enabled,bool airborne) {
+  if(!l->ground_contact_known||l->was_ground_contact!=limb->ground_contact||
+      memcmp(&l->rest_target_cache,&limb->rest_target,sizeof(Vec3))||
+      ground_changed||!locomotion_enabled||airborne||
+      !limb->ground_contact) {
+    l->foot_valid=false;
+    l->stepping=false;
+  }
+  l->ground_contact_known=true;
+  l->was_ground_contact=limb->ground_contact;
+  l->rest_target_cache=limb->rest_target;
+}
+
+static bool nc_gait_member(const NCLimbState *l,
+    const LDKCreatureLimbComponent *c,u32 group) {
+  return c&&c->ground_contact&&c->gait_group%4u==group&&
+      !c->preview_target_enabled&&!l->motion_active&&l->foot_valid&&!l->stepping;
+}
+
 static void nc_creature_update(NCCreatureState *r,
     LDKCreatureComponent *cfg,float dt) {
   NCRootPose p;
-  if(!nc_pose_get(r->root,&p))return;
-  nc_root_defaults(cfg,!r->previous_valid);
+  if(!nc_pose_get(r->root,&p)) {r->visual_height_offset=0.f;return;}
+  nc_root_defaults(cfg);
   const bool external=ldk_ecs_component_is_enabled(r->root,
       LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT);
-  if(!external) {
+  if(!external&&cfg->locomotion_enabled)
     nc_base_action_move(r,cfg,&p,dt);
-    nc_body_height_update(r,cfg,&p);
-  } else {
-    /* The collision controller exclusively owns the root transform. */
-    r->applied_height_offset=0.f;
-  }
+  const Vec3 visual_offset=nc_body_height_update(r,cfg,&p);
+  const bool ground_changed=r->previous_valid&&
+      cfg->ground_y!=r->previous_ground_y;
+  r->previous_ground_y=cfg->ground_y;
   nc_sync_children(r,cfg);
   nc_chains_update(r,dt);
   cfg=ldk_ecs_component_get(r->root,
@@ -1209,16 +1265,13 @@ static void nc_creature_update(NCCreatureState *r,
     if(!limb||!ldk_transform_get_local_position(l->source,&anchor))continue;
     nc_limb_defaults(limb,anchor);
     (void)nc_refresh_geometry(l,limb,cfg);
-    /* Newly spawned foot must start on the floor before considering steps. */
+    /* Changing contact mode, the authored rest pose or the floor invalidates
+     * cached footsteps. Free limbs must never keep the gait scheduler busy. */
+    nc_limb_contact_update(l,limb,ground_changed,cfg->locomotion_enabled,airborne);
     Vec3 guide;
-    if(airborne && limb->ground_contact) {
-      l->foot_valid=false;
-      l->stepping=false;
-    }
     if(!airborne&&limb->ground_contact&&!l->foot_valid&&!l->motion_active&&
         !nc_guide_target_get(l->source,&guide)) {
-      l->foot_world=nc_ground_target(&p,cfg,limb->rest_target,
-          r->applied_height_offset,r->root);
+      l->foot_world=nc_ground_target(&p,cfg,limb->rest_target,r->root);
       l->foot_valid=true;
     }
   }
@@ -1235,9 +1288,8 @@ static void nc_creature_update(NCCreatureState *r,
         LDKCreatureLimbComponent *c=ldk_ecs_component_get(l->source,
             LDK_COMPONENT_TYPE_CREATURE_LIMB);
         Vec3 guide;
-        if(c&&c->gait_group%4u==group&&!c->preview_target_enabled&&
-            !l->motion_active&&!nc_guide_target_get(l->source,&guide)&&
-            nc_need_step(l,c,&p,cfg,r->applied_height_offset,r->root))needed=true;
+        if(nc_gait_member(l,c,group)&&!nc_guide_target_get(l->source,&guide)&&
+            nc_need_step(l,c,&p,cfg,r->root))needed=true;
       }
       if(!needed)continue;
       for(u32 i=0;i<r->count;i++) {
@@ -1245,11 +1297,10 @@ static void nc_creature_update(NCCreatureState *r,
         LDKCreatureLimbComponent *c=ldk_ecs_component_get(l->source,
             LDK_COMPONENT_TYPE_CREATURE_LIMB);
         Vec3 guide;
-        if(c&&c->gait_group%4u==group&&!c->preview_target_enabled&&
-            !l->motion_active&&!nc_guide_target_get(l->source,&guide)&&
-            nc_need_step(l,c,&p,cfg,r->applied_height_offset,r->root))
+        /* One member crossing the threshold starts the whole eligible group. */
+        if(nc_gait_member(l,c,group)&&!nc_guide_target_get(l->source,&guide))
           nc_begin_step(l,c,&p,cfg,dt>NC_SMALL?nc_mul(translation,1.f/dt):nc_v(0,0,0),
-              r->applied_height_offset,r->root);
+              visual_offset,r->root);
       }
       r->next_group=(group+1u)%4u;
       break;
@@ -1262,7 +1313,8 @@ static void nc_creature_update(NCCreatureState *r,
         LDK_COMPONENT_TYPE_CREATURE_LIMB);
     Vec3 anchor;
     if(!c||!ldk_transform_get_local_position(l->source,&anchor))continue;
-    Vec3 target=c->rest_target;
+    anchor=nc_add(anchor,visual_offset);
+    Vec3 target=nc_add(c->rest_target,visual_offset);
     Vec3 guided_target=nc_v(0,0,0);
     const bool guided=nc_guide_target_get(l->source,&guided_target);
     bool motion_ended=false;
@@ -1271,14 +1323,15 @@ static void nc_creature_update(NCCreatureState *r,
     /* Releasing a manual pose resumes from the current tip, not from an old
      * world-foot position that may be many meters away after locomotion. */
     if(((l->was_preview&&!c->preview_target_enabled)||
-        (l->was_guided&&!guided))&&c->ground_contact) {
+        (l->was_guided&&!guided))&&c->ground_contact&&
+        cfg->locomotion_enabled&&!airborne) {
       l->foot_world=nc_to_world(&p,l->tip_local);
       l->foot_valid=true;
     }
     l->was_preview=c->preview_target_enabled;
     l->was_guided=guided;
     if(c->preview_target_enabled) {
-      target=c->preview_target;
+      target=nc_add(c->preview_target,visual_offset);
       l->stepping=false;
     } else if(l->motion_active) {
       bool finished=false;
@@ -1292,15 +1345,16 @@ static void nc_creature_update(NCCreatureState *r,
     } else if(guided) {
       /* An authored pose guide temporarily takes over any limb, including
        * ground-contact limbs. A special motion track takes priority. */
-      target=guided_target;
+      target=nc_add(guided_target,visual_offset);
       l->stepping=false;
     } else if(c->ground_contact) {
-      if(!airborne) {
+      if(!airborne&&l->foot_valid) {
         Vec3 world=l->stepping?nc_advance_step(l,dt):l->foot_world;
         target=nc_to_local(&p,world);
       }
-    } else if(c->swing_amplitude>0&&r->speed>NC_SMALL) {
-      const float phase=(r->travel/fmaxf(.05f,cfg->stride_length))*
+    } else if(cfg->locomotion_enabled&&c->swing_amplitude>0&&r->speed>NC_SMALL) {
+      const float scale=fmaxf(fabsf(p.scale.x),fabsf(p.scale.z));
+      const float phase=(r->travel/fmaxf(.05f,cfg->stride_length*scale))*
           (2.f*NC_PI)+(c->gait_group%2u?NC_PI:0.f);
       /* Forward, backward and strafe share the same locomotion phase.
        * Reversing the actual direction reverses the free-limb excursion. */
@@ -1311,7 +1365,8 @@ static void nc_creature_update(NCCreatureState *r,
     if(nc_finite(target)) {
       nc_solve_limb(l,c,anchor,target,
           socket_rotation_active?&socket_rotation:NULL,true);
-      if(motion_ended && c->ground_contact) {
+      if(motion_ended && c->ground_contact &&
+          cfg->locomotion_enabled && !airborne) {
         /* The same limb can return to standing after an attack: replant with
          * an ordinary step, starting at the actual final attacking pose. */
         l->foot_world=nc_to_world(&p,l->tip_local);
@@ -1328,9 +1383,10 @@ static void nc_creature_update(NCCreatureState *r,
 static void nc_creature_editor_pose(NCCreatureState *r,
     const LDKCreatureComponent *authored) {
   NCRootPose pose;
-  if(!nc_pose_get(r->root,&pose))return;
+  if(!nc_pose_get(r->root,&pose)) {r->visual_height_offset=0.f;return;}
   LDKCreatureComponent owner=*authored;
-  nc_root_defaults(&owner,false);
+  nc_root_defaults(&owner);
+  const Vec3 visual_offset=nc_body_height_update(r,&owner,&pose);
   nc_sync_children(r,&owner);
   nc_chains_update(r,0);
   for(u32 i=0;i<r->count;i++) {
@@ -1343,10 +1399,13 @@ static void nc_creature_editor_pose(NCCreatureState *r,
     LDKCreatureLimbComponent limb=*source;
     nc_limb_defaults(&limb,anchor);
     (void)nc_refresh_geometry(state,&limb,&owner);
-    Vec3 target=limb.rest_target;
+    anchor=nc_add(anchor,visual_offset);
+    Vec3 target=nc_add(limb.rest_target,visual_offset);
     Vec3 guide;
-    if(limb.preview_target_enabled)target=limb.preview_target;
-    else if(nc_guide_target_get(state->source,&guide))target=guide;
+    if(limb.preview_target_enabled)target=nc_add(limb.preview_target,visual_offset);
+    else if(nc_guide_target_get(state->source,&guide))target=nc_add(guide,visual_offset);
+    else if(limb.ground_contact)
+      target=nc_to_local(&pose,nc_ground_target(&pose,&owner,limb.rest_target,r->root));
     if(nc_finite(target))nc_solve_limb(state,&limb,anchor,target,NULL,false);
   }
 }
@@ -1414,6 +1473,7 @@ LDK_API void ldk_creature_editor_update(
       nc_creature_destroy(r);
     } else slot=&r->next;
   }
+  nc_refresh_visual_offsets_active();
 }
 
 int ldk_creature_system_initialize(void *data) {
@@ -1459,6 +1519,7 @@ void ldk_creature_system_update(void *data,const LDKEntityGroup *group,float dt)
     system->active_creatures++;
     system->active_limbs+=r->count;
   }
+  nc_refresh_visual_offsets_active();
 }
 void ldk_creature_system_terminate(void *data) {
   (void)data;

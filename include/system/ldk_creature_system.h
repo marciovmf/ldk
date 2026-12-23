@@ -54,6 +54,11 @@ void ldk_creature_system_terminate(void *data);
 //@editor_callback system=LDKCreatureSystem flags=OnEditorUpdate
 LDK_API void ldk_creature_editor_update(u64 system_id,void *data,float dt);
 
+/* Internal renderer query: world Y displacement of a body mesh. Generated
+ * limb meshes and solved socket attachments are excluded. Does not mutate
+ * any entity transform. */
+LDK_API float ldk_creature_mesh_height_offset_get(LDKEntity entity);
+
 /* Release editor preview state before scene/engine teardown. */
 LDK_API void ldk_creature_editor_preview_release(void);
 

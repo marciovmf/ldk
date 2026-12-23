@@ -106,6 +106,7 @@ typedef struct LDKCreatureLimbDefinition {
   //@inspect min=0 max=4
   float end_cap_depth;
   /** RGBA8; uniform per segment. */
+  //@inspect widget=COLOR
   u32 color;
   //@end_group
   //@begin_group "Rendering"
@@ -149,29 +150,31 @@ typedef struct LDKCreatureComponent {
    * Actual displacement, not this setting alone, drives the gait speed. */
   //@inspect slider min=0.1 max=5
   float movement_speed;
-  /** Visual body elevation reference (meters). Changes made during PLAY
-   * raise/lower the whole root relative to the initially authored height.
-   * Feet remain on their original ground plane. When CharacterMovement is
-   * enabled the root belongs to the collision controller; no lift is applied. */
+  /** Visual body elevation reference (world metres), relative to the authored
+   * height. Works in Edit and Play. Feet remain on the ground; the physics
+   * root, collider and camera are not displaced. */
   //@inspect slider min=0.2 max=4
   float body_height;
   /** Mesh/anchor assembly height before procedural adjustment. Set this to
-   * the height used to author the creature. Zero initializes it on first PLAY.
-   * Keeping it separate makes body_height edits before PLAY effective. */
+   * the height used to author the creature. Older scenes with no baseline
+   * initialize it from their saved body height. */
   //@inspect min=0 max=5
   float authored_body_height;
   //@end_group
   //@begin_group "Locomotion"
+  /** Enable procedural gait and internal movement commands. External
+   * CharacterMovement remains independent. Custom actions remain available. */
   bool locomotion_enabled;
   /** Flat floor height relative to the ORIGINAL root translation, usually 0. */
   float ground_y;
   /** World distance before stepping, inherited by limbs with threshold=0. */
   //@inspect slider min=0.05 max=2
   float step_distance;
-  /** Step arc height, inherited by limbs with height=0. */
+  /** Step arc height (world units), inherited by limbs with height=0.
+   * Zero disables the additional step arc. */
   //@inspect slider min=0 max=1
   float step_height;
-  /** Travel distance used for optional free-arm swing cycle. */
+  /** Stride in creature-local units, scaled for world travel. */
   //@inspect min=0.05 max=4
   float stride_length;
   /** Step reposition rate relative to actual root translation speed. */
@@ -179,7 +182,7 @@ typedef struct LDKCreatureComponent {
   float step_speed_multiplier;
   //@end_group
   //@begin_group "Geometry"
-  /** Uniform scaling of both prism cross-sections; never stretches limbs. */
+  /** Uniform scaling of limb cross-sections, including explicit tube radii. */
   //@inspect slider min=0.1 max=3
   float prism_width_scale;
   /** Tip width as proportion of base width when limb tip width is zero. */
@@ -280,7 +283,7 @@ typedef struct LDKCreatureLimbComponent {
   //@inspect readonly min=0 max=4
   float end_cap_depth;
   /** RGBA8; uniform per segment. */
-  //@inspect readonly
+  //@inspect readonly widget=COLOR
   u32 color;
   //@end_group
   //@begin_group "Rendering"

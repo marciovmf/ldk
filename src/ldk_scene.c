@@ -2491,6 +2491,20 @@ static bool s_apply_entity_components(const TMLDocument *doc,
       {
         continue;
       }
+      if (component_type == LDK_COMPONENT_TYPE_CREATURE)
+      {
+        /* Old scenes authored the current pose without a separate baseline.
+         * Do not interpret that saved height as a new visual displacement. */
+        LDKCreatureComponent *creature = component;
+        if (!fields_node ||
+            !tml_node_find_entry(doc, fields_node, "authored_body_height") ||
+            !isfinite(creature->authored_body_height) ||
+            creature->authored_body_height <= 0.f)
+        {
+          creature->authored_body_height = isfinite(creature->body_height) &&
+              creature->body_height > 0.f ? creature->body_height : 1.55f;
+        }
+      }
       if (component_type == LDK_COMPONENT_TYPE_TERRAIN)
       {
         const TMLNode *terrain_node = fields_node
