@@ -3,6 +3,7 @@
 #include <ldk_material_asset.h>
 #include "ldk_editor_internal.h"
 #include "ldk_editor_console.h"
+#include "ldk_editor_search.h"
 #include "ldk_editor_hierarchy_viewer.h"
 #include "schematics/ldk_editor_schematics.h"
 #include "scene/ldk_editor_scene_ops.h"
@@ -693,6 +694,7 @@ static void s_editor_hierarchy_systems_draw(
   LDKGame *game = ldk_game_get();
   u32 metadata_count =
       game && game->system_metadata_count ? game->system_metadata_count() : 0;
+  static LDKEditorSearch search;
   static bool systems_expanded = true;
   const LDKUIId ADD_SYSTEM_POPUP = 0x53595341u;
   bool can_edit = editor->project.loaded &&
@@ -726,6 +728,8 @@ static void s_editor_hierarchy_systems_draw(
         systems_rect.x,
         systems_rect.y + systems_rect.h,
     };
+    ldki_editor_search_reset(&search);
+    search.focus_requested = true;
     ldk_ui_open_popup_at(ui, ADD_SYSTEM_POPUP, popup_position);
   }
   ldk_ui_end_disabled(ui);
@@ -815,9 +819,11 @@ static void s_editor_hierarchy_systems_draw(
     }
   }
 
-  if (ldk_ui_begin_popup(ui, ADD_SYSTEM_POPUP))
+  if (!can_edit) ldk_ui_close_popup(ui, ADD_SYSTEM_POPUP);
+  if (ldki_editor_search_popup_begin(ui, &search, ADD_SYSTEM_POPUP,
+          popup_content_width))
   {
-    bool has_available = false;
+    u32 available_count = 0;
     u32 count = metadata_count;
 
     for (u32 i = 0; i < count; ++i)
@@ -829,12 +835,12 @@ static void s_editor_hierarchy_systems_draw(
         continue;
       }
 
-      has_available = true;
+      const char *name = meta->name ? meta->name : "<unnamed system>";
+      if (!ldki_editor_search_matches(name, search.filter)) continue;
+      u32 index = available_count++;
       ldk_ui_push_id_u32(ui, (u32)meta->id);
       ldk_ui_push_id_u32(ui, (u32)(meta->id >> 32));
-      ldk_ui_set_next_width(ui, ldk_ui_px(popup_content_width));
-      if (ldk_ui_button_flat(
-              ui, meta->name != NULL ? meta->name : "<unnamed system>"))
+      if (ldki_editor_search_popup_item(ui, &search, name, index))
       {
         if (!can_edit || !ldk_scene_systems_add(systems, meta->id))
         {
@@ -852,15 +858,16 @@ static void s_editor_hierarchy_systems_draw(
       }
       ldk_ui_pop_id(ui);
       ldk_ui_pop_id(ui);
+      if (!ldk_ui_popup_is_open(ui, ADD_SYSTEM_POPUP)) break;
     }
 
-    if (!has_available)
+    if (!available_count)
     {
-      ldk_ui_set_next_width(ui, ldk_ui_px(popup_content_width));
-      ldk_ui_label(ui, "No more systems in game metadata.");
+      ldk_ui_label(ui, search.filter[0] ? "No matching systems."
+                                       : "No more systems in game metadata.");
     }
 
-    ldk_ui_end_popup(ui);
+    ldki_editor_search_popup_end(ui, &search, ADD_SYSTEM_POPUP, available_count);
   }
   ldk_ui_pop_id(ui);
 }

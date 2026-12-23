@@ -1,6 +1,7 @@
 #include "ldk_editor_file_explorer.h"
 #include "ldk_editor_file_explorer_private.h"
 #include "../ldk_editor_console.h"
+#include "../ldk_editor_search.h"
 #include "../dock/ldk_editor_dock.h"
 #include "../schematics/ldk_editor_schematics.h"
 #include "../ldk_editor_asset_field.h"
@@ -90,6 +91,10 @@ typedef struct ProjectExplorerState
   LDKUIRect window_rect;
   LDKUIPoint tree_scroll;
   LDKUIPoint file_scroll;
+  LDKEditorSearch search;
+  char directory_query[sizeof(((LDKEditorSearch *)0)->filter)];
+  bool search_caret_reset;
+  bool search_selection_visible;
   XFSPath root;
   XFSPath selected_directory;
   XFSPath selected_file;
@@ -337,6 +342,71 @@ static void s_project_explorer_package_expanded_path_set(
   }
 }
 
+static bool s_project_explorer_search_active(const ProjectExplorerState *state)
+{
+  return state->search.filter[0] &&
+      strcmp(state->search.filter, state->directory_query) != 0;
+}
+
+static void s_project_explorer_search_clear(ProjectExplorerState *state)
+{
+  LDKUIId input_id = state->search.input_id;
+  ldki_editor_search_reset(&state->search);
+  state->search.input_id = input_id;
+  memcpy(state->search.filter, state->directory_query,
+      sizeof(state->search.filter));
+  state->search_caret_reset = true;
+  state->search_selection_visible = false;
+  state->file_scroll = (LDKUIPoint){0};
+}
+
+static void s_project_explorer_search_directory_sync(ProjectExplorerState *state)
+{
+  XFSPath relative = {0};
+  const char *path = NULL;
+  if (state->selected_package >= 0)
+  {
+    path = state->selected_package_directory.buf;
+  }
+  else if (x_fs_path_compare(&state->root, &state->selected_directory) == 0)
+  {
+    path = "";
+  }
+  else if (x_fs_path_relative_to(
+      &state->root, &state->selected_directory, &relative) > 0)
+  {
+    path = relative.buf;
+  }
+
+  /* Path queries are relative to the filesystem or package root. Use ./
+   * as a local fallback rather than inserting a truncated path. */
+  if (!path || strlen(path) + 2 > sizeof(state->directory_query) ||
+      !strcmp(path, "..") || !strncmp(path, "../", 3) ||
+      !strncmp(path, "..\\", 3))
+    path = ".";
+
+  size_t length = strlen(path);
+  memset(state->directory_query, 0, sizeof(state->directory_query));
+  for (size_t i = 0; i < length; ++i)
+    state->directory_query[i] = path[i] == '\\' ? '/' : path[i];
+  while (length && state->directory_query[length - 1] == '/') --length;
+  state->directory_query[length++] = '/';
+  state->directory_query[length] = 0;
+  s_project_explorer_search_clear(state);
+}
+
+/* Avoid resolving every ancestor again when the field contains the current
+ * directory or a filename appended to its displayed path. */
+static const char *s_project_explorer_search_query(
+    const ProjectExplorerState *state, const char *query)
+{
+  size_t length = strlen(state->directory_query);
+  if (length && !strncmp(query, state->directory_query, length) &&
+      !strpbrk(query + length, "/\\"))
+    return query + length;
+  return query;
+}
+
 static void s_project_explorer_package_mounts_clear(
     ProjectExplorerState *state)
 {
@@ -349,6 +419,10 @@ static void s_project_explorer_package_mounts_clear(
 
   if (!state->package_mounts)
   {
+    state->selected_package = -1;
+    memset(&state->selected_package_directory, 0,
+        sizeof(state->selected_package_directory));
+    s_project_explorer_search_directory_sync(state);
     return;
   }
 
@@ -375,6 +449,7 @@ static void s_project_explorer_package_mounts_clear(
       sizeof(state->selected_package_directory));
   state->directory_cache.asset_source_revision =
       asset_source ? asset_source->revision : 0;
+  s_project_explorer_search_directory_sync(state);
 }
 
 static bool s_project_explorer_root_set(
@@ -417,6 +492,7 @@ static bool s_project_explorer_root_set(
         sizeof(state->selected_package_directory));
     state->directory_cache.dirty = false;
     state->directory_cache.dirty_ticks = 0;
+    s_project_explorer_search_directory_sync(state);
 
     LDKAssetSource *asset_source = ldk_module_get(LDK_MODULE_ASSET_SOURCE);
     state->directory_cache.asset_source_revision =
@@ -439,6 +515,7 @@ static void s_project_explorer_directory_select(
   memset(&state->selected_file, 0, sizeof(state->selected_file));
   state->last_click_ticks = 0;
   state->last_click_package = NULL;
+  s_project_explorer_search_directory_sync(state);
 
   if (!expand)
   {
@@ -600,9 +677,13 @@ bool ldki_editor_file_explorer_package_mount(
         x_array_get(state->package_mounts, i);
     if (x_fs_path_compare(&existing->path, &normalized) == 0)
     {
+      memset(&state->selected_file, 0, sizeof(state->selected_file));
+      state->last_click_ticks = 0;
+      state->last_click_package = NULL;
       state->selected_package = (i32)i;
       memset(&state->selected_package_directory, 0,
           sizeof(state->selected_package_directory));
+      s_project_explorer_search_directory_sync(state);
       state->redraw_dirty = true;
       return true;
     }
@@ -632,10 +713,13 @@ bool ldki_editor_file_explorer_package_mount(
     return false;
   }
 
+  state->last_click_ticks = 0;
+  state->last_click_package = NULL;
   state->selected_package = (i32)x_array_count(state->package_mounts) - 1;
   memset(&state->selected_package_directory, 0,
       sizeof(state->selected_package_directory));
   memset(&state->selected_file, 0, sizeof(state->selected_file));
+  s_project_explorer_search_directory_sync(state);
   state->redraw_dirty = true;
   return true;
 }
@@ -674,6 +758,7 @@ bool ldki_editor_file_explorer_reveal_asset(
             ldk_package_entry_get_path(file.location.package.entry))) return false;
     x_fs_path_dirname(&path, &directory);
     x_smallstr_from_cstr(&state->selected_package_directory, directory.buf);
+    s_project_explorer_search_directory_sync(state);
     XFSPath ancestor = directory;
     for (;;)
     {
@@ -916,8 +1001,11 @@ static bool s_project_explorer_package_tree_node(
 
   if (result & LDK_UI_TREE_NODE_RESULT_CLICKED)
   {
+    state->last_click_ticks = 0;
+    state->last_click_package = NULL;
     state->selected_package = (i32)node->package_index;
     x_smallstr_from_cstr(&state->selected_package_directory, node->path.buf);
+    s_project_explorer_search_directory_sync(state);
     memset(&state->selected_file, 0, sizeof(state->selected_file));
   }
 
@@ -1284,7 +1372,7 @@ static bool s_project_explorer_entry_double_click(
 
 static void s_project_explorer_entry_activate(LDKEditorContext *editor,
     ProjectExplorerState *state, const ProjectExplorerEntry *entry,
-    bool is_directory)
+    bool is_directory, bool force)
 {
   bool activate = false;
 
@@ -1295,7 +1383,7 @@ static void s_project_explorer_entry_activate(LDKEditorContext *editor,
 
   if (is_directory)
   {
-    activate = editor->file_explorer_open_folders_single_click ||
+    activate = force || editor->file_explorer_open_folders_single_click ||
                s_project_explorer_entry_double_click(state, entry);
     if (!activate)
     {
@@ -1306,6 +1394,7 @@ static void s_project_explorer_entry_activate(LDKEditorContext *editor,
     {
       x_smallstr_from_cstr(
           &state->selected_package_directory, entry->path.buf);
+      s_project_explorer_search_directory_sync(state);
       memset(&state->selected_file, 0, sizeof(state->selected_file));
       state->last_click_ticks = 0;
       state->last_click_package = NULL;
@@ -1318,8 +1407,9 @@ static void s_project_explorer_entry_activate(LDKEditorContext *editor,
   }
 
   bool double_click = s_project_explorer_entry_double_click(state, entry);
+  if (force) state->last_click_ticks = 0;
   s_project_explorer_material_inspect(editor, entry);
-  if (double_click)
+  if (force || double_click)
   {
     s_project_explorer_on_file_double_click(editor, entry);
   }
@@ -2186,9 +2276,9 @@ static bool s_project_explorer_entry_selected(
 
 static bool s_project_explorer_file_button(LDKUIContext *ui,
     ProjectExplorerState *state, const ProjectExplorerEntry *entry,
-    const char *text)
+    const char *text, bool keyboard_selected)
 {
-  if (!s_project_explorer_entry_selected(state, entry))
+  if (!keyboard_selected && !s_project_explorer_entry_selected(state, entry))
     return ldk_ui_button_flat(ui, text);
 
   rgba32 background = ui->theme.colors[LDK_UI_COLOR_CONTROL_BG];
@@ -2218,7 +2308,7 @@ static void s_project_explorer_reveal_scroll(ProjectExplorerState *state,
 static ProjectExplorerTileResult s_project_explorer_tile(
     LDKEditorContext *editor, ProjectExplorerState *state, LDKUIContext *ui,
     const ProjectExplorerEntry *entry, LDKUIIcon icon, float tile_width,
-    float tile_height, float line_height)
+    float tile_height, float line_height, bool keyboard_selected)
 {
   ProjectExplorerTileResult result = {0};
 
@@ -2230,7 +2320,8 @@ static ProjectExplorerTileResult s_project_explorer_tile(
   ldk_ui_push_id_cstr(ui, x_fs_path_cstr(&entry->path));
 
   ldk_ui_set_next_size(ui, ldk_ui_px(tile_width), ldk_ui_px(tile_height));
-  result.clicked = s_project_explorer_file_button(ui, state, entry, "");
+  result.clicked = s_project_explorer_file_button(
+      ui, state, entry, "", keyboard_selected);
   LDKUIRect tile_rect = ldk_ui_last_rect(ui);
   LDKUIRect tile_bounding_rect = ldk_ui_last_bounding_rect(ui);
   LDKUIId tile_id = ui->last_id;
@@ -2314,21 +2405,47 @@ static void s_project_explorer_path_drag_source(
   ldk_ui_drag_n_drop_preview_draw(ui, icon);
 }
 
+static ProjectExplorerEntry *s_project_explorer_search_next(
+    ProjectExplorerState *state, XArray *dirs, XArray *files,
+    const char *filter, u32 *index, bool *is_directory)
+{
+  u32 count = x_array_count(dirs) + x_array_count(files);
+  while (*index < count)
+  {
+    ProjectExplorerEntry *entry = s_project_explorer_entry_get(
+        dirs, files, (*index)++, is_directory);
+    if (ldki_editor_search_matches(entry->name.buf, filter) ||
+        s_project_explorer_rename_matches(
+            state, &entry->path, PROJECT_EXPLORER_SURFACE_FILES))
+      return entry;
+  }
+  return NULL;
+}
+
 static bool s_project_explorer_entries_draw(LDKEditorContext *editor,
     ProjectExplorerState *state, LDKUIContext *ui, XArray *dirs, XArray *files,
-    LDKUIIcon folder_icon, LDKUIIcon file_icon, bool *out_drop_surface_hit)
+    LDKUIIcon folder_icon, LDKUIIcon file_icon, const char *filter,
+    bool *out_drop_surface_hit)
 {
-  u32 total_count = x_array_count(dirs) + x_array_count(files);
+  u32 entry_index = 0;
+  u32 matches = 0;
+  bool is_directory = false;
+  ProjectExplorerEntry *entry = NULL;
+  ProjectExplorerEntry *keyboard_activate = NULL;
   bool compact_mode = state->icon_size <= PROJECT_EXPLORER_MIN_ICON_SIZE;
   bool right_click_handled = false;
 
   if (compact_mode)
   {
-    for (u32 entry_i = 0; entry_i < total_count; entry_i++)
+    while ((entry = s_project_explorer_search_next(
+        state, dirs, files, filter, &entry_index, &is_directory)) != NULL)
     {
-      bool is_directory = false;
-      ProjectExplorerEntry *entry =
-          s_project_explorer_entry_get(dirs, files, entry_i, &is_directory);
+      u32 match_index = matches++;
+      bool keyboard_selected =
+          ldki_editor_search_selected(&state->search, match_index);
+      if (keyboard_selected && state->search.commit)
+        keyboard_activate = entry;
+      ldk_ui_push_id_cstr(ui, entry->path.buf);
       LDKUIIcon entry_icon = is_directory ? folder_icon : file_icon;
       LDKUIMark entry_mark = ldk_ui_mark(ui);
 
@@ -2356,7 +2473,7 @@ static bool s_project_explorer_entries_draw(LDKEditorContext *editor,
       {
         ldk_ui_set_next_weight(ui, 0.0f);
         label_clicked = s_project_explorer_file_button(
-            ui, state, entry, entry->name.buf);
+            ui, state, entry, entry->name.buf, keyboard_selected);
         s_project_explorer_path_drag_source(
             ui, entry, entry_icon);
       }
@@ -2365,6 +2482,8 @@ static bool s_project_explorer_entries_draw(LDKEditorContext *editor,
       LDKUIRect entry_rect = ldk_ui_measure_from(ui, entry_mark);
       s_project_explorer_reveal_scroll(
           state, ui, entry, entry_rect);
+      ldki_editor_search_reveal(ui, &state->search, match_index,
+          entry_rect, &state->file_scroll);
 
       bool right_clicked = s_project_explorer_rect_button_down(
           ui, entry_rect, LDK_MOUSE_BUTTON_RIGHT);
@@ -2389,7 +2508,7 @@ static bool s_project_explorer_entries_draw(LDKEditorContext *editor,
 
       if (icon_clicked || label_clicked)
       {
-        s_project_explorer_entry_activate(editor, state, entry, is_directory);
+        s_project_explorer_entry_activate(editor, state, entry, is_directory, false);
       }
 
       if (right_clicked && !entry->package_backed)
@@ -2398,85 +2517,108 @@ static bool s_project_explorer_entries_draw(LDKEditorContext *editor,
             ui, state, entry, is_directory, PROJECT_EXPLORER_SURFACE_FILES);
         right_click_handled = true;
       }
+      ldk_ui_pop_id(ui);
+      if (s_project_explorer_entry_selected(state, entry))
+        state->search_selection_visible = true;
     }
-
-    return right_click_handled;
   }
-
-  float tile_w = state->icon_size + 32.0f;
-  float line_height = ldk_ttf_get_line_height(ui->font);
-  float tile_h = state->icon_size +
-                 line_height * PROJECT_EXPLORER_TILE_LABEL_LINE_COUNT +
-                 LDK_UI_DEFAULT_SPACING * 3.0f;
-  float available_w =
-      ui->current_layout != NULL ? ui->current_layout->content_rect.w : tile_w;
-  u32 column_count = (u32)(available_w / tile_w);
-  if (column_count == 0)
+  else
   {
-    column_count = 1;
-  }
-  u32 tile_index = 0;
-  while (tile_index < total_count)
-  {
-    ldk_ui_set_next_height(ui, ldk_ui_px(tile_h));
-    ldk_ui_begin_horizontal(ui);
-
-    for (u32 column = 0; column < column_count && tile_index < total_count;
-         column++, tile_index++)
+    float tile_w = state->icon_size + 32.0f;
+    float line_height = ldk_ttf_get_line_height(ui->font);
+    float tile_h = state->icon_size +
+                   line_height * PROJECT_EXPLORER_TILE_LABEL_LINE_COUNT +
+                   LDK_UI_DEFAULT_SPACING * 3.0f;
+    float available_w =
+        ui->current_layout != NULL ? ui->current_layout->content_rect.w : tile_w;
+    u32 column_count = (u32)(available_w / tile_w);
+    if (column_count == 0)
     {
-      bool is_directory = false;
-      ProjectExplorerEntry *entry =
-          s_project_explorer_entry_get(dirs, files, tile_index, &is_directory);
-      LDKUIIcon entry_icon = is_directory ? folder_icon : file_icon;
-
-      if (!is_directory)
-      {
-        entry_icon.uv = ldk_editor_icon_rects[s_project_explorer_file_icon_get(
-            &entry->path)];
-      }
-
-      ProjectExplorerTileResult result = s_project_explorer_tile(
-          editor, state, ui, entry, entry_icon, tile_w, tile_h, line_height);
-      LDKUIRect entry_rect = ldk_ui_last_bounding_rect(ui);
-      s_project_explorer_path_drag_source(
-          ui, entry, entry_icon);
-
-      if (s_project_explorer_rect_button_up(
-              ui, entry_rect, LDK_MOUSE_BUTTON_LEFT))
-      {
-        if (out_drop_surface_hit)
-        {
-          *out_drop_surface_hit = true;
-        }
-        if (is_directory)
-        {
-          (void)s_project_explorer_drop_commit(
-              editor, state, ui, &entry->path, entry->package_backed);
-        }
-        else
-        {
-          (void)ldk_ui_drag_n_drop_payload_get_and_remove(NULL, NULL);
-        }
-      }
-
-      //if ((is_directory && result.clicked) || (!is_directory && result.pressed))
-      if (result.clicked)
-      {
-        s_project_explorer_entry_activate(editor, state, entry, is_directory);
-      }
-
-      if (result.right_clicked && !entry->package_backed)
-      {
-        s_project_explorer_on_right_click(
-            ui, state, entry, is_directory, PROJECT_EXPLORER_SURFACE_FILES);
-        right_click_handled = true;
-      }
+      column_count = 1;
     }
+    entry = s_project_explorer_search_next(
+        state, dirs, files, filter, &entry_index, &is_directory);
+    while (entry)
+    {
+      ldk_ui_set_next_height(ui, ldk_ui_px(tile_h));
+      ldk_ui_begin_horizontal(ui);
 
-    ldk_ui_spacer(ui);
-    ldk_ui_end_horizontal(ui);
+      for (u32 column = 0; column < column_count && entry; ++column)
+      {
+        u32 match_index = matches++;
+        bool keyboard_selected =
+            ldki_editor_search_selected(&state->search, match_index);
+        if (keyboard_selected && state->search.commit)
+          keyboard_activate = entry;
+        LDKUIIcon entry_icon = is_directory ? folder_icon : file_icon;
+
+        if (!is_directory)
+        {
+          entry_icon.uv = ldk_editor_icon_rects[s_project_explorer_file_icon_get(
+              &entry->path)];
+        }
+
+        ProjectExplorerTileResult result = s_project_explorer_tile(
+            editor, state, ui, entry, entry_icon, tile_w, tile_h, line_height,
+            keyboard_selected);
+        LDKUIRect entry_rect = ldk_ui_last_bounding_rect(ui);
+        ldki_editor_search_reveal(ui, &state->search, match_index,
+            entry_rect, &state->file_scroll);
+        s_project_explorer_path_drag_source(
+            ui, entry, entry_icon);
+
+        if (s_project_explorer_rect_button_up(
+                ui, entry_rect, LDK_MOUSE_BUTTON_LEFT))
+        {
+          if (out_drop_surface_hit)
+          {
+            *out_drop_surface_hit = true;
+          }
+          if (is_directory)
+          {
+            (void)s_project_explorer_drop_commit(
+                editor, state, ui, &entry->path, entry->package_backed);
+          }
+          else
+          {
+            (void)ldk_ui_drag_n_drop_payload_get_and_remove(NULL, NULL);
+          }
+        }
+
+        //if ((is_directory && result.clicked) || (!is_directory && result.pressed))
+        if (result.clicked)
+        {
+          s_project_explorer_entry_activate(editor, state, entry, is_directory, false);
+        }
+
+        if (result.right_clicked && !entry->package_backed)
+        {
+          s_project_explorer_on_right_click(
+              ui, state, entry, is_directory, PROJECT_EXPLORER_SURFACE_FILES);
+          right_click_handled = true;
+        }
+        if (s_project_explorer_entry_selected(state, entry))
+          state->search_selection_visible = true;
+        entry = s_project_explorer_search_next(
+            state, dirs, files, filter, &entry_index, &is_directory);
+      }
+
+      ldk_ui_spacer(ui);
+      ldk_ui_end_horizontal(ui);
+    }
   }
 
+  ldki_editor_search_count_set(&state->search, matches);
+  if (!matches)
+    ldk_ui_label(ui, filter[0] ? "No matching files." : "Empty folder.");
+  if (keyboard_activate && state->search.commit)
+  {
+    ProjectExplorerEntry chosen = *keyboard_activate;
+    s_project_explorer_entry_activate(editor, state, &chosen,
+        chosen.is_directory, true);
+    if (s_project_explorer_entry_selected(state, &chosen))
+      state->search_selection_visible = true;
+  }
   return right_click_handled;
 }
 
@@ -2500,24 +2642,10 @@ static void s_project_explorer_files_draw(LDKEditorContext *editor,
 
   ldk_ui_set_next_width(ui, ldk_ui_px(24.0f));
 
-  XFSPath relative_directory = {0};
-  const char* path = NULL;
-  if (state->selected_package >= 0)
-  {
-    path = state->selected_package_directory.buf;
-  }
-  else if (x_fs_path_relative_to(
-          &state->root, &state->selected_directory, &relative_directory) > 0)
-  {
-    path = relative_directory.buf;
-  }
-  else
-  {
-    path = state->selected_directory.buf;
-  }
-
-  // up one dir button
-  bool toplevel = strncmp(path, ".", 1) == 0 || strlen(path) == 0;
+  // Up one directory. The tree indicates the current location.
+  bool toplevel = state->selected_package >= 0
+      ? state->selected_package_directory.length == 0
+      : x_fs_path_compare(&state->root, &state->selected_directory) == 0;
   ldk_ui_begin_disabled(ui, toplevel);
   if (ldk_ui_icon_button(ui, up_dir_icon, NULL))
   {
@@ -2528,6 +2656,7 @@ static void s_project_explorer_files_draw(LDKEditorContext *editor,
       char *slash = strrchr(parent, '/');
       if (slash) *slash = 0; else parent[0] = 0;
       x_smallstr_from_cstr(&state->selected_package_directory, parent);
+      s_project_explorer_search_directory_sync(state);
       memset(&state->selected_file, 0, sizeof(state->selected_file));
     }
     else
@@ -2536,32 +2665,78 @@ static void s_project_explorer_files_draw(LDKEditorContext *editor,
       x_fs_directory_parent(&state->selected_directory, &up_path);
       s_project_explorer_directory_select(state, &up_path, true);
     }
+    ldk_ui_end_disabled(ui);
+    ldk_ui_end_horizontal(ui);
+    ldk_ui_end_vertical(ui);
     return;
   }
   ldk_ui_end_disabled(ui);
 
-  // full path label
-  if (state->selected_package >= 0)
+  // The search field occupies the old path label's space.
+  ldk_ui_push_id_cstr(ui, "file_search");
+  if (state->search_caret_reset)
   {
-    ProjectExplorerPackageMount *mount =
-        x_array_get(state->package_mounts, (u32)state->selected_package);
-    char package_path[X_SMALLSTR_MAX_LENGTH + LDK_ASSET_PATH_MAX_LENGTH + 4];
-    snprintf(package_path, sizeof(package_path), "%s%s%s", mount->name.buf,
-        path[0] ? "/" : "", path);
-    ldk_ui_label(ui, package_path);
+    if (state->search.input_id &&
+        ui->input_box_id == state->search.input_id)
+      ui->input_box_id = 0; // the input widget resets the caret to the new end
+    state->search_caret_reset = false;
   }
-  else
+  ldk_ui_set_next_width(ui, ldk_ui_fill());
+  ldk_ui_set_next_disabled(ui, state->rename_active);
+  u32 search_result = ldki_editor_search_input(ui, &state->search);
+  ldk_ui_set_next_width(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+  ldk_ui_set_next_weight(ui, 0.0f);
+  ldk_ui_set_next_disabled(ui, state->rename_active ||
+      strcmp(state->search.filter, state->directory_query) == 0);
+  bool clear_search = ldk_ui_button(ui, "X") ||
+      (search_result & LDK_UI_INPUT_BOX_CANCELED);
+  if (clear_search)
+    s_project_explorer_search_clear(state);
+  if (clear_search || (search_result & LDK_UI_INPUT_BOX_CHANGED))
   {
-    ldk_ui_label(ui, path);
+    state->file_scroll = (LDKUIPoint){0};
+    state->reveal_scroll_pending = false;
+    state->last_click_ticks = 0;
+    state->last_click_package = NULL;
+    memset(&state->selected_file, 0, sizeof(state->selected_file));
   }
-  ldk_ui_spacer(ui);
+  ldk_ui_pop_id(ui);
 
+  // Leave room for the search field even in a narrow explorer pane.
+  float toolbar_width = ui->current_layout->content_rect.w;
+  float zoom_width = fminf(160.0f, toolbar_width * 0.4f);
   ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
-  ldk_ui_set_next_width(ui, ldk_ui_px(160.0f));
+  ldk_ui_set_next_width(ui, ldk_ui_px(zoom_width));
   ldk_ui_set_next_weight(ui, 0.0f);
   state->icon_size = ldk_ui_slider_input(
       ui, state->icon_size, PROJECT_EXPLORER_MIN_ICON_SIZE, 72.0f);
   ldk_ui_end_horizontal(ui);
+
+  // A slash selects a path relative to the displayed root; ./ is local.
+  // Keep the query stable while activation may reset the search.
+  char query[sizeof(state->search.filter)];
+  memcpy(query, state->search.filter, sizeof(query));
+  const char *search_query = s_project_explorer_search_query(state, query);
+  const char *filter = search_query;
+  XFSPath package_root = {0};
+  ProjectExplorerDirectorySnapshot *snapshot = NULL;
+  bool package_backed = state->selected_package >= 0;
+  if (package_backed &&
+      (u32)state->selected_package < x_array_count(state->package_mounts))
+  {
+    ProjectExplorerPackageMount *mount =
+        x_array_get(state->package_mounts, (u32)state->selected_package);
+    snapshot = ldki_editor_file_explorer_search_snapshot(
+        &state->directory_cache, &package_root,
+        &state->selected_package_directory, mount->package, search_query, &filter);
+  }
+  else if (!package_backed)
+  {
+    snapshot = ldki_editor_file_explorer_search_snapshot(
+        &state->directory_cache, &state->root, &state->selected_directory,
+        NULL, search_query, &filter);
+  }
+  XFSPath view_directory = snapshot ? snapshot->path : (XFSPath){0};
 
   //
   // File area content
@@ -2575,42 +2750,33 @@ static void s_project_explorer_files_draw(LDKEditorContext *editor,
   LDKUIRect file_view_rect = ui->clip_rect;
   bool drop_surface_hit = false;
 
-  ProjectExplorerDirectorySnapshot *snapshot = NULL;
-  if (state->selected_package >= 0 &&
-      (u32)state->selected_package < x_array_count(state->package_mounts))
+  state->search_selection_visible = false;
+  bool right_click_handled = false;
+  if (snapshot)
   {
-    ProjectExplorerPackageMount *mount =
-        x_array_get(state->package_mounts, (u32)state->selected_package);
-    snapshot = ldki_editor_file_explorer_directory_snapshot_get(
-        &state->directory_cache, &state->selected_package_directory,
-        mount->package);
+    right_click_handled = s_project_explorer_entries_draw(
+        editor, state, ui, snapshot->dirs, snapshot->files, folder_icon,
+        file_icon, filter, &drop_surface_hit);
   }
   else
   {
-    snapshot = ldki_editor_file_explorer_directory_snapshot_get(
-        &state->directory_cache, &state->selected_directory, NULL);
+    ldki_editor_search_count_set(&state->search, 0);
+    ldk_ui_label(ui, query[0] ? "Folder not found." : "Folder unavailable.");
   }
 
-  bool right_click_handled = snapshot
-      ? s_project_explorer_entries_draw(editor, state, ui, snapshot->dirs,
-            snapshot->files, folder_icon, file_icon, &drop_surface_hit)
-      : false;
-
-  if (!drop_surface_hit && s_project_explorer_rect_button_up(
+  if (snapshot && !drop_surface_hit && s_project_explorer_rect_button_up(
           ui, file_view_rect, LDK_MOUSE_BUTTON_LEFT))
   {
-    const XFSPath *directory = state->selected_package < 0
-        ? &state->selected_directory : &state->root;
-    (void)s_project_explorer_drop_commit(editor, state, ui, directory,
-        state->selected_package >= 0);
+    (void)s_project_explorer_drop_commit(editor, state, ui, &view_directory,
+        package_backed);
   }
 
-  if (state->selected_package < 0 && !right_click_handled &&
+  if (snapshot && !package_backed && !right_click_handled &&
       s_project_explorer_rect_button_down(
           ui, file_view_rect, LDK_MOUSE_BUTTON_RIGHT))
   {
     ProjectExplorerEntry directory_entry = {0};
-    directory_entry.path = state->selected_directory;
+    directory_entry.path = view_directory;
     x_fs_path_basename(&directory_entry.path, &directory_entry.name);
     s_project_explorer_on_right_click(
         ui, state, &directory_entry, true, PROJECT_EXPLORER_SURFACE_TREE);
@@ -2722,6 +2888,12 @@ void ldki_editor_file_explorer_delete_selected(LDKEditorContext *editor)
 
   if (!editor || !state->root_available || state->rename_active ||
       state->selected_package >= 0)
+  {
+    return;
+  }
+
+  if (s_project_explorer_search_active(state) &&
+      (!state->selected_file.length || !state->search_selection_visible))
   {
     return;
   }

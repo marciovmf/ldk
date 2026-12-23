@@ -67,6 +67,12 @@ ProjectExplorerDirectorySnapshot *
 ldki_editor_file_explorer_directory_snapshot_get(
     ProjectExplorerDirectoryCache *cache, const XFSPath *path,
     LDKPackage *package);
+/* Resolve an exact directory prefix from the displayed root, then return
+ * the final (possibly partial) entry name to filter in that snapshot. */
+ProjectExplorerDirectorySnapshot *
+ldki_editor_file_explorer_search_snapshot(ProjectExplorerDirectoryCache *cache,
+    const XFSPath *root, const XFSPath *current, LDKPackage *package,
+    const char *query, const char **filter);
 bool ldki_editor_file_explorer_directory_cache_update(
     ProjectExplorerDirectoryCache *cache, const XFSPath *root);
 

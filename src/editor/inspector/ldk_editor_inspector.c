@@ -5,6 +5,7 @@
 #include "ldk_editor_inspector_private.h"
 #include "../ldk_editor_callbacks_internal.h"
 #include "../ldk_editor_console.h"
+#include "../ldk_editor_search.h"
 #include "../ldk_editor_entity_ops.h"
 #include "../file_explorer/ldk_editor_file_explorer.h"
 #include "../ldk_editor_hierarchy_viewer.h"
@@ -1305,6 +1306,7 @@ static bool s_editor_inspector_system_draw(
 static void s_editor_inspector_add_component_draw(
     LDKEditorContext *editor, LDKECS *ecs, LDKGame *game, LDKEntity entity)
 {
+  static LDKEditorSearch search;
   const LDKUIId popup_id = 0x41434D50u;
   LDKUIContext *ui;
   LDKUIRect button_rect;
@@ -1329,6 +1331,8 @@ static void s_editor_inspector_add_component_draw(
         button_rect.x,
         button_rect.y + button_rect.h,
     };
+    ldki_editor_search_reset(&search);
+    search.focus_requested = true;
     ldk_ui_open_popup_at(ui, popup_id, popup_position);
   }
 
@@ -1337,16 +1341,16 @@ static void s_editor_inspector_add_component_draw(
           ? button_rect.w - LDK_UI_DEFAULT_PADDING * 2.0f
           : 0.0f;
 
-  if (!ldk_ui_begin_popup(ui, popup_id))
+  if (!ldki_editor_search_popup_begin(ui, &search, popup_id,
+          popup_content_width))
   {
     return;
   }
 
   if (!game->metadata_count || !game->metadata_get)
   {
-    ldk_ui_set_next_width(ui, ldk_ui_px(popup_content_width));
     ldk_ui_label(ui, "Component metadata unavailable.");
-    ldk_ui_end_popup(ui);
+    ldki_editor_search_popup_end(ui, &search, popup_id, 0);
     return;
   }
 
@@ -1383,10 +1387,14 @@ static void s_editor_inspector_add_component_draw(
       continue;
     }
 
-    ++available_count;
+    if (!ldki_editor_search_matches(component_name, search.filter))
+    {
+      continue;
+    }
+
+    u32 index = available_count++;
     ldk_ui_push_id_u32(ui, component_type);
-    ldk_ui_set_next_width(ui, ldk_ui_px(popup_content_width));
-    if (ldk_ui_button_flat(ui, component_name))
+    if (ldki_editor_search_popup_item(ui, &search, component_name, index))
     {
       u32 first_component = ldk_entity_component_count(&ecs->entity, entity);
       void *component = ldk_ecs_component_add(entity, component_type, NULL);
@@ -1439,11 +1447,11 @@ static void s_editor_inspector_add_component_draw(
 
   if (!added && available_count == 0)
   {
-    ldk_ui_set_next_width(ui, ldk_ui_px(popup_content_width));
-    ldk_ui_label(ui, "No components available.");
+    ldk_ui_label(ui, search.filter[0] ? "No matching components."
+                                     : "No components available.");
   }
 
-  ldk_ui_end_popup(ui);
+  ldki_editor_search_popup_end(ui, &search, popup_id, available_count);
 }
 
 void ldki_editor_inspector_show(LDKEditorContext *editor)

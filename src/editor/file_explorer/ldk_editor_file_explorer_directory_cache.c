@@ -1,4 +1,5 @@
 #include "ldk_editor_file_explorer_private.h"
+#include "../ldk_editor_search.h"
 #include <module/ldk_asset_source.h>
 #include <ldk_profiler.h>
 #include <stdint.h>
@@ -338,6 +339,72 @@ ldki_editor_file_explorer_directory_snapshot_get(
 
   return x_array_get(cache->snapshots,
       x_array_count(cache->snapshots) - 1u);
+}
+
+ProjectExplorerDirectorySnapshot *
+ldki_editor_file_explorer_search_snapshot(ProjectExplorerDirectoryCache *cache,
+    const XFSPath *root, const XFSPath *current, LDKPackage *package,
+    const char *query, const char **filter)
+{
+  const char *separator = strpbrk(query, "/\\");
+  *filter = query;
+  if (!separator)
+  {
+    return ldki_editor_file_explorer_directory_snapshot_get(
+        cache, current, package);
+  }
+
+  /* Path searches are rooted at the filesystem or package root. Walk only
+   * the explicitly named directory components, reusing cached snapshots.
+   * Never traverse the whole tree on every keystroke. */
+  XFSPath directory = *root;
+  const char *segment = query;
+  while (separator)
+  {
+    size_t length = (size_t)(separator - segment);
+    *filter = separator + 1;
+    if (length)
+    {
+      if (length == 1 && segment[0] == '.')
+      {
+        if (segment == query) directory = *current;
+      }
+      else
+      {
+        if ((length == 2 && segment[0] == '.' && segment[1] == '.') ||
+            length >= sizeof(directory.buf))
+          return NULL;
+
+        char name[sizeof(directory.buf)];
+        memcpy(name, segment, length);
+        name[length] = 0;
+
+        ProjectExplorerDirectorySnapshot *snapshot =
+            ldki_editor_file_explorer_directory_snapshot_get(
+                cache, &directory, package);
+        if (!snapshot) return NULL;
+        const ProjectExplorerEntry *match = NULL;
+        for (u32 i = 0; i < x_array_count(snapshot->dirs); ++i)
+        {
+          const ProjectExplorerEntry *entry = x_array_get(snapshot->dirs, i);
+          if (!strcmp(entry->name.buf, name))
+          {
+            match = entry;
+            break;
+          }
+          if (!match && strlen(entry->name.buf) == length &&
+              ldki_editor_search_matches(entry->name.buf, name))
+            match = entry;
+        }
+        if (!match) return NULL;
+        directory = match->path;
+      }
+    }
+    segment = separator + 1;
+    separator = strpbrk(segment, "/\\");
+  }
+  return ldki_editor_file_explorer_directory_snapshot_get(
+      cache, &directory, package);
 }
 
 bool ldki_editor_file_explorer_directory_cache_update(

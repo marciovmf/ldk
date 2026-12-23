@@ -3,6 +3,7 @@
 #include "../inspector/ldk_editor_inspector.h"
 #include "ldk_editor_schematics_presentation.h"
 #include "../ldk_editor_ui.h"
+#include "../ldk_editor_search.h"
 #include "../ldk_editor_hierarchy_viewer.h"
 #include "../ldk_editor_console.h"
 #include "../ldk_editor_asset_field.h"
@@ -2759,25 +2760,6 @@ static float s_editor_schematics_remaining_height(const LDKUIContext *ui)
       layout->cursor.y);
 }
 
-static bool s_editor_schematics_filter_matches(const char *name, const char *filter)
-{
-  if (!filter[0])
-    return true;
-  for (; *name; ++name)
-  {
-    const char *a = name;
-    const char *b = filter;
-    while (*a && *b && tolower((unsigned char)*a) == tolower((unsigned char)*b))
-    {
-      ++a;
-      ++b;
-    }
-    if (!*b)
-      return true;
-  }
-  return false;
-}
-
 static bool s_editor_schematics_variable_name_available(const LDKEditorSchematics *graph,
     const char *name)
 {
@@ -3348,14 +3330,14 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
   for (u32 g = 0; g < sizeof(builtin_groups) / sizeof(builtin_groups[0]); ++g)
   {
     const char *category = builtin_groups[g];
-    bool category_match = s_editor_schematics_filter_matches(category, filter);
+    bool category_match = ldki_editor_search_matches(category, filter);
     u32 group_matches = 0;
     for (u32 k = 0; k < LDK_SCRIPT_NODE_COUNT; ++k)
     {
       if (graph->active_function && (k == LDK_SCRIPT_NODE_ON_EVENT || k == LDK_SCRIPT_NODE_SCENE_START)) continue;
       const char *name = s_editor_schematics_builtin_label((LDKScriptNodeKind)k);
       if (name && !strcmp(category, s_editor_schematics_builtin_category((LDKScriptNodeKind)k)) &&
-          (category_match || s_editor_schematics_filter_matches(name, filter))) ++group_matches;
+          (category_match || ldki_editor_search_matches(name, filter))) ++group_matches;
     }
     if (!group_matches) continue;
     matches += group_matches;
@@ -3368,7 +3350,7 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
         if (graph->active_function && (k == LDK_SCRIPT_NODE_ON_EVENT || k == LDK_SCRIPT_NODE_SCENE_START)) continue;
         const char *name = s_editor_schematics_builtin_label((LDKScriptNodeKind)k);
         if (!name || strcmp(category, s_editor_schematics_builtin_category((LDKScriptNodeKind)k)) ||
-            (!category_match && !s_editor_schematics_filter_matches(name, filter))) continue;
+            (!category_match && !ldki_editor_search_matches(name, filter))) continue;
         ldk_ui_push_id_u32(ui, k);
         bool variable = k == LDK_SCRIPT_NODE_VARIABLE_GET || k == LDK_SCRIPT_NODE_VARIABLE_SET;
         bool event_node = k == LDK_SCRIPT_NODE_ON_EVENT || k == LDK_SCRIPT_NODE_TRIGGER_EVENT;
@@ -3437,7 +3419,7 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
           snprintf(label, sizeof(label), "%s / %s", base ? base + 1 : name, f->name);
         }
         else snprintf(label, sizeof(label), "%s", f->name);
-        if (!s_editor_schematics_filter_matches(label, filter)) continue;
+        if (!ldki_editor_search_matches(label, filter)) continue;
         ++matches;
         ldk_ui_push_id_u32(ui, f->id);
         ldk_ui_begin_disabled(ui, readonly || f->id == graph->active_function);
@@ -3485,10 +3467,10 @@ static void s_editor_schematics_catalog_nodes_show(LDKEditorSchematics *graph,
       const char *category = s_editor_schematics_callable_category(meta);
       char friendly[LDK_FUNCTION_NAME_CAPACITY + 32u];
       s_editor_schematics_friendly_name(meta->name, friendly, sizeof(friendly));
-      if (!s_editor_schematics_filter_matches(category, filter) &&
-          !s_editor_schematics_filter_matches(s_editor_schematics_category(meta), filter) &&
-          !s_editor_schematics_filter_matches(meta->name, filter) &&
-          !s_editor_schematics_filter_matches(label ? label : friendly, filter)) continue;
+      if (!ldki_editor_search_matches(category, filter) &&
+          !ldki_editor_search_matches(s_editor_schematics_category(meta), filter) &&
+          !ldki_editor_search_matches(meta->name, filter) &&
+          !ldki_editor_search_matches(label ? label : friendly, filter)) continue;
       if (kind != LDK_SCRIPT_CALLABLE_NATIVE)
       {
         if (included[kind]) continue;
