@@ -7,69 +7,80 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdx/stdx_ini.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <stdx/stdx_thread.h>
+#endif
 
-static bool s_editor_cmake_version_is_supported(const char *cmake_path)
+bool ldki_editor_cmake_path_validate(const char *path, XFSPath *out_path)
 {
-  char command[X_SMALLSTR_MAX_LENGTH + 32];
-  char version_text[128];
-  i32 major;
-  i32 minor;
-
-  snprintf(command, sizeof(command), "\"%s\" --version", cmake_path);
-
-  ldk_log_info("Checking CMake version\n%s\n", command);
-  FILE *process = _popen(command, "r");
-  if (!process)
+  XFSPath candidate = {0};
+  LDKOSProcessDesc desc = {0};
+  LDKOSProcessResult result = {0};
+  char version[256] = {0};
+  char chunk[512];
+  size_t used = 0, count;
+  i32 major, minor;
+  if (!path || !out_path || !x_fs_path_set(&candidate, path) ||
+      !x_fs_path_is_absolute(&candidate))
     return false;
-
-  bool output_read = fgets(version_text, sizeof(version_text), process) != NULL;
-
-  i32 exit_code = _pclose(process);
-  if (!output_read || exit_code != 0)
-    return false;
-
-  if (sscanf(version_text, "cmake version %d.%d", &major, &minor) != 2)
-    return false;
-
-  return major > 4 || (major == 4 && minor >= 3);
+  x_fs_path_normalize(&candidate);
+  if (!x_fs_path_is_file(&candidate)) return false;
+  desc.executable = candidate.buf;
+  desc.arguments = "--version";
+  LDKOSProcess *process = ldk_os_process_start(&desc, &result);
+  if (!process) return false;
+  u64 start = ldk_os_time_ticks_get();
+  bool ok = false;
+  for (;;)
+  {
+    while ((count = ldk_os_process_output_read(process, chunk, sizeof(chunk))) != 0)
+    {
+      size_t copy = count < sizeof(version) - 1 - used ? count : sizeof(version) - 1 - used;
+      memcpy(version + used, chunk, copy);
+      used += copy;
+      if (ldk_os_time_ticks_interval_get_seconds(start, ldk_os_time_ticks_get()) >= 5.0) break;
+    }
+    if (!ldk_os_process_poll(process, &result)) break;
+    if (result.completed)
+    {
+      while (used < sizeof(version) - 1 &&
+          (count = ldk_os_process_output_read(process, version + used,
+              sizeof(version) - 1 - used)) != 0) used += count;
+      ok = result.exit_code == 0 &&
+          sscanf(version, "cmake version %d.%d", &major, &minor) == 2 &&
+          (major > 4 || (major == 4 && minor >= 3));
+      break;
+    }
+    if (ldk_os_time_ticks_interval_get_seconds(start, ldk_os_time_ticks_get()) >= 5.0) break;
+#if defined(_WIN32)
+    Sleep(1);
+#else
+    x_thread_sleep_ms(1);
+#endif
+  }
+  if (!result.completed) ldk_os_process_cancel(process);
+  ldk_os_process_destroy(process);
+  if (ok) *out_path = candidate;
+  return ok;
 }
 
-/**
- * Returns the path to a supported CMake executable.
- *
- * An empty path is returned if CMake cannot be found or the user cancels
- * the file dialog.
- */
-XFSPath ldki_editor_cmake_path_get(LDKWindow owner)
+void ldki_editor_cmake_discover(LDKEditorContext *editor)
 {
-  XFSPath cmake_path = {0};
-
-  if (x_fs_executable_find("cmake", &cmake_path) &&
-      s_editor_cmake_version_is_supported(cmake_path.buf))
-  {
-    return cmake_path;
-  }
-
-  while (true)
-  {
-    bool selected = ldk_os_dialog_show_open_file(owner,
-        "Locate CMake 4.3 or newer", "CMake executable\0cmake.exe\0\0",
-        &cmake_path);
-
-    if (!selected)
-      return (XFSPath){0};
-
-    x_fs_path_normalize(&cmake_path);
-
-    if (x_fs_path_is_file(&cmake_path) &&
-        s_editor_cmake_version_is_supported(cmake_path.buf))
-    {
-      return cmake_path;
-    }
-
-    ldk_os_dialog_show_error(owner, "Unsupported CMake",
-        "The selected executable is not CMake 4.3 or newer.");
-  }
+  XFSPath found = {0}, validated = {0};
+  XIni ini = {0};
+  XIniError error = {0};
+  if (editor->cmake_path.length != 0 ||
+      !x_fs_executable_find("cmake", &found) ||
+      !ldki_editor_cmake_path_validate(found.buf, &validated)) return;
+  if (!x_ini_load_file(editor->editor_config_path.buf, &ini, &error)) return;
+  bool saved = x_ini_set(&ini, ".editor", "cmake_path", validated.buf) &&
+      x_ini_write_file(editor->editor_config_path.buf, &ini, &error);
+  x_ini_free(&ini);
+  if (saved) editor->cmake_path = validated;
+  else ldk_log_warning("Failed to persist detected CMake path.\n");
 }
 
 const char *ldki_editor_cmake_native_arch_get(void)
@@ -96,16 +107,11 @@ static bool s_editor_project_build_desc_init(LDKEditorContext *editor,
   }
 
   if (editor->cmake_path.length == 0 ||
-      !x_fs_path_is_file(&editor->cmake_path) ||
-      !s_editor_cmake_version_is_supported(editor->cmake_path.buf))
+      !x_fs_path_is_absolute(&editor->cmake_path) ||
+      !x_fs_path_is_file(&editor->cmake_path))
   {
-    editor->cmake_path = ldki_editor_cmake_path_get(editor->window);
-  }
-
-  if (editor->cmake_path.length == 0)
-  {
-    ldk_os_dialog_show_error(editor->window, "CMake not found",
-        "CMake 4.3 or newer is required to build a project.");
+    ldk_os_dialog_show_error(editor->window, "CMake not configured",
+        "Configure CMake 4.3 or newer in Editor Settings > Build Tools.");
     return false;
   }
 

@@ -1,4 +1,5 @@
 #include "ldk_editor_settings.h"
+#include "ldk_editor_build.h"
 #include "ldk_editor_color_picker.h"
 #include "ldk_editor_internal.h"
 #include "ldk_editor_console.h"
@@ -27,6 +28,7 @@ typedef struct LDKEditorSettingsDraft
   char camera_near_clip[32];
   char camera_far_clip[32];
   char font_path[X_FS_PATH_MAX_LENGTH];
+  char cmake_path[X_FS_PATH_MAX_LENGTH];
   rgba32 debug_color;
   rgba32 collider_color;
   rgba32 collider_selected_color;
@@ -80,6 +82,7 @@ static void s_editor_settings_draft_reset(
 
   memset(draft, 0, sizeof(*draft));
   draft->initialized = true;
+  snprintf(draft->cmake_path, sizeof(draft->cmake_path), "%s", editor->cmake_path.buf);
   draft->restore_last_project = editor->restore_last_project;
   draft->open_folders_single_click =
       editor->file_explorer_open_folders_single_click;
@@ -217,6 +220,17 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
     return false;
   }
 
+  XFSPath cmake_path = editor->cmake_path;
+  if (strcmp(draft->cmake_path, editor->cmake_path.buf) != 0)
+  {
+    if (editor->project_build.active ||
+        !ldki_editor_cmake_path_validate(draft->cmake_path, &cmake_path))
+    {
+      ldki_editor_log_error(editor, "Cannot change CMake during a build or select an invalid executable. CMake 4.3 or newer is required.");
+      return false;
+    }
+  }
+
   old_font_path = editor->editor_font;
   old_font = editor->font;
   old_font_instance = editor->font_instance;
@@ -256,7 +270,8 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
     }
   }
 
-  ok = x_ini_set_bool(&ini, ".editor", "restore_last_project",
+  ok = x_ini_set(&ini, ".editor", "cmake_path", cmake_path.buf) &&
+       x_ini_set_bool(&ini, ".editor", "restore_last_project",
            draft->restore_last_project) &&
        x_ini_set_bool(&ini, ".editor",
            "file_explorer_open_folders_single_click",
@@ -324,6 +339,8 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
     return false;
   }
 
+  editor->cmake_path = cmake_path;
+  snprintf(draft->cmake_path, sizeof(draft->cmake_path), "%s", cmake_path.buf);
   editor->restore_last_project = draft->restore_last_project;
   editor->file_explorer_open_folders_single_click =
       draft->open_folders_single_click;
@@ -540,6 +557,7 @@ void ldki_editor_settings_show(LDKEditor *opaque_editor, void *data)
   static bool look_and_feel_expanded = true;
   static bool camera_expanded = true;
   static bool general_expanded = true;
+  static bool build_tools_expanded = true;
   static bool program_expanded[LDK_EDITOR_FILE_ASSOCIATION_CAPACITY] = {0};
   static bool expansion_initialized = false;
   LDKEditorContext *editor = (LDKEditorContext *)opaque_editor;
@@ -614,6 +632,17 @@ void ldki_editor_settings_show(LDKEditor *opaque_editor, void *data)
   }
   ldk_ui_end_area(ui);
 
+  ldk_ui_set_next_height(ui, ldk_ui_px(0.0f));
+  ldk_ui_spacer(ui);
+  build_tools_expanded = ldk_ui_begin_area(ui, "Build Tools", build_tools_expanded);
+  if (build_tools_expanded)
+  {
+    if (s_editor_settings_browse_row(editor, "CMake executable",
+        draft.cmake_path, (u32)sizeof(draft.cmake_path), "Locate CMake 4.3 or newer",
+        "Programs\0*.exe\0All Files\0*.*\0\0") & LDK_UI_INPUT_BOX_CHANGED)
+      draft.dirty = true;
+  }
+  ldk_ui_end_area(ui);
   ldk_ui_set_next_height(ui, ldk_ui_px(0.0f));
   ldk_ui_spacer(ui);
   bool external_programs_open = ldk_ui_begin_area(
@@ -824,7 +853,7 @@ void ldki_editor_settings_show(LDKEditor *opaque_editor, void *data)
     {
       ldki_editor_log_error(editor,
           "Failed to save editor settings. Check UI scale, font settings, and "
-          "camera values.");
+          "camera values and CMake configuration.");
     }
     else
     {
@@ -1004,6 +1033,7 @@ bool ldki_editor_config_load_from_ini(
   const char *last_scene;
   rgba32 legacy_selection_color;
 
+  x_fs_path_set(&editor->cmake_path, x_ini_get(ini, EDITOR, "cmake_path", ""));
   editor->editor_font_size = x_ini_get_i32(ini, EDITOR, "font_size", 18);
   if (editor->editor_font_size < 6 || editor->editor_font_size > 96)
   {

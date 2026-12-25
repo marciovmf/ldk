@@ -688,7 +688,7 @@ static i32 s_editor_main(const char *project_file_path)
   ldki_editor_dock_layout_load(NULL);
 
   ldki_editor_set_title(editor);
-  editor->cmake_path = ldki_editor_cmake_path_get(editor->window);
+  ldki_editor_cmake_discover(editor);
   ldk_log_info("CMake path is %s\n", editor->cmake_path.buf);
 
   // Command-line project paths take precedence over the restore setting.
