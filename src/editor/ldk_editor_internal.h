@@ -286,6 +286,7 @@ typedef struct LDKEditorFileAssociation
   char program[X_FS_PATH_MAX_LENGTH];
   char arguments[LDK_EDITOR_FILE_ASSOCIATION_ARGUMENTS_CAPACITY];
   char extensions[LDK_EDITOR_FILE_ASSOCIATION_EXTENSIONS_CAPACITY];
+  bool source_editor;
 } LDKEditorFileAssociation;
 
 typedef struct LDKEditorSceneCatalog
@@ -505,11 +506,15 @@ typedef struct LDKEditorContext
   float editor_camera_near_clip;
   float editor_camera_far_clip;
   bool file_explorer_open_folders_single_click;
-  char source_viewer_path[X_FS_PATH_MAX_LENGTH];
-  char source_viewer_args[LDK_EDITOR_FILE_ASSOCIATION_ARGUMENTS_CAPACITY];
   LDKEditorFileAssociation
       file_associations[LDK_EDITOR_FILE_ASSOCIATION_CAPACITY];
   u32 file_association_count;
 } LDKEditorContext;
+
+/* Launch a configured external program for a file and optional source line. */
+const LDKEditorFileAssociation *ldki_editor_source_editor_get(
+    const LDKEditorContext *editor);
+bool ldki_editor_external_program_launch(LDKEditorContext *editor,
+    const LDKEditorFileAssociation *association, const char *file, u32 line);
 
 #endif // LDK_EDITOR_INTERNAL

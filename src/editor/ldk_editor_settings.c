@@ -27,8 +27,6 @@ typedef struct LDKEditorSettingsDraft
   char camera_near_clip[32];
   char camera_far_clip[32];
   char font_path[X_FS_PATH_MAX_LENGTH];
-  char source_viewer_path[X_FS_PATH_MAX_LENGTH];
-  char source_viewer_args[LDK_EDITOR_FILE_ASSOCIATION_ARGUMENTS_CAPACITY];
   rgba32 debug_color;
   rgba32 collider_color;
   rgba32 collider_selected_color;
@@ -106,10 +104,6 @@ static void s_editor_settings_draft_reset(
   draft->debug_line_width = editor->debug_line_width;
   draft->selection_line_width = editor->selection_line_width;
   draft->selection_pulse_seconds = editor->selection_pulse_seconds;
-  snprintf(draft->source_viewer_path, sizeof(draft->source_viewer_path),
-      "%s", editor->source_viewer_path);
-  snprintf(draft->source_viewer_args, sizeof(draft->source_viewer_args),
-      "%s", editor->source_viewer_args);
   draft->file_association_count = editor->file_association_count;
   memcpy(draft->file_associations, editor->file_associations,
       sizeof(draft->file_associations));
@@ -292,11 +286,10 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
        x_ini_set_f32(&ini, ".editor", "selection_line_width",
            draft->selection_line_width) &&
        x_ini_set_f32(&ini, ".editor", "selection_pulse_seconds",
-           draft->selection_pulse_seconds) &&
-       x_ini_set(&ini, ".editor", "source_viewer_path",
-           draft->source_viewer_path) &&
-       x_ini_set(&ini, ".editor", "source_viewer_args",
-           draft->source_viewer_args);
+           draft->selection_pulse_seconds);
+
+  (void)x_ini_remove(&ini, ".editor", "source_viewer_path");
+  (void)x_ini_remove(&ini, ".editor", "source_viewer_args");
 
   for (u32 i = 0; ok && i < draft->file_association_count; ++i)
   {
@@ -308,7 +301,8 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
     ok = x_ini_set(&ini, section, "name", association->name) &&
          x_ini_set(&ini, section, "program", association->program) &&
          x_ini_set(&ini, section, "arguments", association->arguments) &&
-         x_ini_set(&ini, section, "extensions", association->extensions);
+         x_ini_set(&ini, section, "extensions", association->extensions) &&
+         x_ini_set_bool(&ini, section, "source_editor", association->source_editor);
   }
 
   if (ok)
@@ -354,10 +348,6 @@ static bool s_editor_settings_save(LDKEditorContext *editor,
   {
     x_fs_path_normalize(&editor->editor_font);
   }
-  snprintf(editor->source_viewer_path, sizeof(editor->source_viewer_path),
-      "%s", draft->source_viewer_path);
-  snprintf(editor->source_viewer_args, sizeof(editor->source_viewer_args),
-      "%s", draft->source_viewer_args);
   editor->file_association_count = draft->file_association_count;
   memcpy(editor->file_associations, draft->file_associations,
       sizeof(editor->file_associations));
@@ -646,20 +636,27 @@ void ldki_editor_settings_show(LDKEditor *opaque_editor, void *data)
 
   if (external_programs_open)
   {
-    u32 viewer_result = s_editor_settings_browse_row(editor,
-        "Source viewer path", draft.source_viewer_path,
-        (u32)sizeof(draft.source_viewer_path), "Choose Source Viewer",
-        "Programs\0*.exe\0All Files\0*.*\0\0");
-    viewer_result |= s_editor_settings_input_row(editor,
-        "Source viewer args", draft.source_viewer_args,
-        (u32)sizeof(draft.source_viewer_args));
-    if ((viewer_result & LDK_UI_INPUT_BOX_CHANGED) != 0)
+    const char *tools[LDK_EDITOR_FILE_ASSOCIATION_CAPACITY + 1u];
+    u32 selected = 0;
+    tools[0] = "None";
+    for (u32 i = 0; i < draft.file_association_count; ++i)
     {
+      const LDKEditorFileAssociation *tool = &draft.file_associations[i];
+      tools[i + 1u] = tool->name[0] ? tool->name : "New program";
+      if (tool->source_editor) selected = i + 1u;
+    }
+    s_editor_settings_row_begin(editor, "Source Editor");
+    u32 next = ldk_ui_combo_box(ui, tools,
+        draft.file_association_count + 1u, selected);
+    ldk_ui_end_horizontal(ui);
+    if (next != selected && next <= draft.file_association_count)
+    {
+      for (u32 i = 0; i < draft.file_association_count; ++i)
+        draft.file_associations[i].source_editor = (next == i + 1u);
       draft.dirty = true;
     }
-    ldk_ui_label(ui, "Use %file% and %line% in Source viewer args.");
     ldk_ui_label(ui,
-        "Use %file% in Arguments. Extensions may be separated by spaces, "
+        "Use %file% and %line% in Arguments. Extensions may be separated by spaces, "
         "commas, or semicolons.");
 
     for (u32 i = 0; i < draft.file_association_count; ++i)
@@ -1132,6 +1129,7 @@ bool ldki_editor_config_load_from_ini(
   memset(editor->file_associations, 0, sizeof(editor->file_associations));
   editor->file_association_count = 0;
 
+  bool source_editor_found = false;
   const char *association_prefix = ".file_association.";
   size_t association_prefix_length = strlen(association_prefix);
   for (i32 section_i = 0; section_i < x_ini_section_count(ini) &&
@@ -1161,6 +1159,10 @@ bool ldki_editor_config_load_from_ini(
         x_ini_get(ini, section, "arguments", ""));
     snprintf(association->extensions, sizeof(association->extensions), "%s",
         x_ini_get(ini, section, "extensions", ""));
+
+    association->source_editor = !source_editor_found &&
+        x_ini_get_bool(ini, section, "source_editor", false);
+    if (association->source_editor) source_editor_found = true;
 
     legacy_command = x_ini_get(ini, section, "command", NULL);
     if (association->program[0] == 0 && legacy_command != NULL)

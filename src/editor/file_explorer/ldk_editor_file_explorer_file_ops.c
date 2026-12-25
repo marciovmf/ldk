@@ -124,7 +124,7 @@ static const LDKEditorFileAssociation *s_project_explorer_association_find(
 }
 
 static bool s_project_explorer_arguments_expand(const char *arguments,
-    const char *path, char *out, size_t capacity)
+    const char *path, u32 line, char *out, size_t capacity)
 {
   static const char placeholder[] = "%file%";
   size_t used = 0;
@@ -136,8 +136,17 @@ static bool s_project_explorer_arguments_expand(const char *arguments,
     return false;
   }
 
+  out[0] = 0;
   while (*cursor != 0)
   {
+    if (strncmp(cursor, "%line%", 6) == 0)
+    {
+      int written = snprintf(out + used, capacity - used, "%u", line ? line : 1u);
+      if (written < 0 || (size_t)written >= capacity - used) return false;
+      used += (size_t)written;
+      cursor += 6;
+      continue;
+    }
     if (strncmp(cursor, placeholder, sizeof(placeholder) - 1u) == 0)
     {
       int written = snprintf(out + used, capacity - used, "\"%s\"", path);
@@ -172,25 +181,42 @@ static bool s_project_explorer_arguments_expand(const char *arguments,
   return true;
 }
 
-static bool s_project_explorer_association_launch(LDKEditorContext *editor,
-    const LDKEditorFileAssociation *association, const XFSPath *path)
+const LDKEditorFileAssociation *ldki_editor_source_editor_get(
+    const LDKEditorContext *editor)
+{
+  if (editor == NULL) return NULL;
+  for (u32 i = 0; i < editor->file_association_count; ++i)
+  {
+    const LDKEditorFileAssociation *tool = &editor->file_associations[i];
+    if (tool->source_editor && tool->program[0]) return tool;
+  }
+  return NULL;
+}
+
+bool ldki_editor_external_program_launch(LDKEditorContext *editor,
+    const LDKEditorFileAssociation *association, const char *file, u32 line)
 {
   char arguments[LDK_EDITOR_FILE_ASSOCIATION_ARGUMENTS_CAPACITY +
                  X_FS_PATH_MAX_LENGTH * 2u + 32u];
+  XFSPath path = {0};
   XFSPath working_directory = {0};
   LDKOSProcessDesc process_desc = {0};
   LDKOSProcessResult result;
 
-  if (editor == NULL || association == NULL || path == NULL ||
+  if (editor == NULL || association == NULL || file == NULL || file[0] == 0 ||
       association->program[0] == 0 ||
       !s_project_explorer_arguments_expand(
-          association->arguments, path->buf, arguments, sizeof(arguments)))
+          association->arguments, file, line, arguments, sizeof(arguments)))
   {
     ldki_editor_log_error(editor, "Invalid file association.");
     return false;
   }
 
-  x_fs_path_dirname(path, &working_directory);
+  if (x_fs_path_is_absolute_cstr(file))
+  {
+    x_fs_path_set(&path, file);
+    x_fs_path_dirname(&path, &working_directory);
+  }
   process_desc.executable = association->program;
   process_desc.arguments = arguments;
   process_desc.working_directory =
@@ -220,7 +246,7 @@ bool ldki_editor_file_explorer_file_open(
       s_project_explorer_association_find(editor, path);
   if (association != NULL)
   {
-    return s_project_explorer_association_launch(editor, association, path);
+    return ldki_editor_external_program_launch(editor, association, path->buf, 1u);
   }
 
   return ldki_editor_file_explorer_open_default(editor, path->buf);
