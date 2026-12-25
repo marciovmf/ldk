@@ -74,7 +74,10 @@ extern "C" {
     LDK_SHADER_WATER_PASS,
     LDK_SHADER_BLOOM_EXTRACT_PASS,
     LDK_SHADER_POST_PROCESS_COMPOSITE_PASS,
-    LDK_SHADER_SSAO_PASS
+    LDK_SHADER_SSAO_PASS,
+    LDK_SHADER_VEGETATION_DITHER_PASS,
+    LDK_SHADER_VEGETATION_DITHER_UNLIT_PASS,
+    LDK_SHADER_SHADOW_PASS_VEGETATION_DITHER
   } LDKShader;
 
   /** @group ldk.module.renderer */
@@ -503,6 +506,7 @@ extern "C" {
     LDKRHIShaderModule cutout_instanced_vertex_shader_module;
     LDKRHIShaderModule vegetation_vertex_shader_module;
     LDKRHIShaderModule vegetation_instanced_vertex_shader_module;
+    LDKRHIShaderModule vegetation_dither_fragment_shader_module;
     LDKRHIBindingsLayout bindings_layout;
     LDKRHIPipeline pipeline;
     LDKRHIPipeline cutout_pipeline;
@@ -512,6 +516,8 @@ extern "C" {
     LDKRHIPipeline vegetation_unlit_pipeline;
     LDKRHIPipeline vegetation_instanced_pipeline;
     LDKRHIPipeline vegetation_unlit_instanced_pipeline;
+    LDKRHIPipeline vegetation_dither_pipeline;
+    LDKRHIPipeline vegetation_dither_instanced_pipeline;
     LDKRHIBuffer camera_buffer;
     LDKRHIBuffer object_buffer;
     LDKRHIBuffer material_buffer;
@@ -542,8 +548,10 @@ extern "C" {
     LDKRHIShaderModule textured_unlit_cutout_fragment_shader_module;
     LDKRHIShaderModule vegetation_vertex_shader_module;
     LDKRHIShaderModule vegetation_instanced_vertex_shader_module;
+    LDKRHIShaderModule vegetation_dither_fragment_shader_module;
     LDKRHIShaderModule vegetation_fragment_shader_module;
     LDKRHIShaderModule vegetation_unlit_fragment_shader_module;
+    LDKRHIShaderModule vegetation_dither_unlit_fragment_shader_module;
     LDKRHIShaderModule terrain_vertex_shader_module;
     LDKRHIShaderModule terrain_fragment_shader_module;
     LDKRHIBindingsLayout bindings_layout;
@@ -576,6 +584,10 @@ extern "C" {
     LDKRHIPipeline vegetation_unlit_pipeline;
     LDKRHIPipeline vegetation_instanced_pipeline;
     LDKRHIPipeline vegetation_unlit_instanced_pipeline;
+    LDKRHIPipeline vegetation_dither_pipeline;
+    LDKRHIPipeline vegetation_dither_instanced_pipeline;
+    LDKRHIPipeline vegetation_dither_unlit_pipeline;
+    LDKRHIPipeline vegetation_dither_unlit_instanced_pipeline;
     LDKRHIPipeline terrain_pipeline;
     LDKRHIBuffer camera_buffer;
     LDKRHIBuffer object_buffer;
@@ -949,6 +961,14 @@ extern "C" {
     float vegetation_wind_direction;
     float vegetation_interaction_recovery_time;
     bool vegetation;
+    /* Instance color is the blade root, material color is the tip, and
+     * the vertex color's red channel is the gradient weight. */
+    bool vegetation_instance_bottom_color;
+    /* Opt-in procedural vegetation coverage; independent of color alpha. */
+    bool vegetation_dithered_opacity;
+    float vegetation_bottom_opacity;
+    /* Normalized local height of the fade, 0 disables it. */
+    float vegetation_bottom_fade_range;
     /* Mesh-backed vegetation keeps texture UVs independent from wind weight. */
     bool vegetation_textured;
     bool vegetation_mesh_height;

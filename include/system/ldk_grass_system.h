@@ -57,6 +57,9 @@
  * - Supply normals and valid triangle indices. If has_tangents is true,
  *   initialize each vertex tangent; tangent.w = 0 disables its bend-normal
  *   contribution. Vertex colors use `LDK_RGBA32()` for rgba32 inputs.
+ *   In terrain-bottom-color mode the callback receives black and white
+ *   instead of the authored colors: the red channel is the blend weight
+ *   between the sampled root and configured tip color.
  * - Do not allocate RHI/Renderer resources inside the generator.
  *
  * Example: a minimal two-sided ribbon. In the game's C source, include
@@ -319,6 +322,15 @@ typedef struct LDKGrassTypeDesc
   u32 bottom_color;
   //@inspect widget=COLOR
   u32 top_color;
+  /** Use the terrain's blended surface palette as the root color.
+   * For procedural blades only; takes precedence over Noise Color.
+   * Falls back to bottom_color when no terrain can be sampled. */
+  bool use_terrain_bottom_color;
+  /* Root coverage (local Y = 0). Default: 1 (fully opaque). */
+  float bottom_opacity;
+  /* Normalized local Y at which coverage becomes 1; 0 disables fade.
+   * Range [0,1], default 0.25. */
+  float bottom_fade_range;
   bool use_noise_color;
   bool use_custom_noise_palette;
   //@inspect widget=COLOR

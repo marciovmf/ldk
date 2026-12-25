@@ -2850,11 +2850,22 @@ static void s_terrain_vegetation_type_inspector(LDKEditorContext *editor,
         &type.bottom_color, false, NULL);
     changed |= ldk_editor_ui_row_color(editor, "Top Color", 1u,
         &type.top_color, false, NULL);
-    changed |= s_terrain_vegetation_bool_row(editor, "Noise Color",
-        &type.use_noise_color);
-    changed |= s_terrain_vegetation_bool_row(editor, "Custom Noise Palette",
-        &type.use_custom_noise_palette);
-    if (type.use_custom_noise_palette)
+    changed |= s_terrain_vegetation_bool_row(editor,
+        "First Color Is Terrain Color", &type.use_terrain_bottom_color);
+    changed |= s_terrain_vegetation_float_row(editor, "Bottom Opacity",
+        &type.bottom_opacity, 0.0f, 1.0f);
+    changed |= s_terrain_vegetation_float_row(editor, "Bottom Fade Range",
+        &type.bottom_fade_range, 0.0f, 1.0f);
+    /* Both modes use the instance color buffer. Preserve the authored noise
+     * settings while terrain color is selected, so disabling it restores them. */
+    if (!type.use_terrain_bottom_color)
+    {
+      changed |= s_terrain_vegetation_bool_row(editor, "Noise Color",
+          &type.use_noise_color);
+      changed |= s_terrain_vegetation_bool_row(editor, "Custom Noise Palette",
+          &type.use_custom_noise_palette);
+    }
+    if (!type.use_terrain_bottom_color && type.use_custom_noise_palette)
     {
       changed |= ldk_editor_ui_row_color(editor, "Noise Color 0", 1u,
           &type.noise_color_stop_0_color, false, NULL);

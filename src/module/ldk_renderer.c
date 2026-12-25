@@ -1026,7 +1026,7 @@ typedef struct LDKRendererMeshMaterialParams
   LDKRHIColor emission_color;
   /* Normal map strength, metallic, AO strength, emission fog resistance. */
   float surface_detail[4];
-  float reveal_material[4]; /* Enabled in x. */
+  float reveal_material[4]; /* Reveal x, vegetation root color y, root opacity z, fade range w. */
   /* min height, blend width, texture weight, unused. */
   float terrain_range[LDK_RENDERER_TERRAIN_SURFACE_COUNT][4];
   float terrain_color[LDK_RENDERER_TERRAIN_SURFACE_COUNT][4];
@@ -1091,7 +1091,8 @@ typedef struct LDKRendererShadowMaterialParams
 {
   float color_alpha;
   float alpha_cutoff;
-  float padding[2];
+  float vegetation_opacity;
+  float vegetation_fade_range;
   float vegetation[4];
   float uv_transform[4];
   float vegetation_interaction[4];
@@ -1103,6 +1104,10 @@ LDK_STATIC_ASSERT(sizeof(LDKRendererShadowMaterialParams) == 80,
 LDK_STATIC_ASSERT(
     offsetof(LDKRendererShadowMaterialParams, alpha_cutoff) == 4,
     shadow_material_alpha_cutoff_std140_offset);
+LDK_STATIC_ASSERT(offsetof(LDKRendererShadowMaterialParams, vegetation_opacity) == 8,
+    shadow_material_vegetation_opacity_std140_offset);
+LDK_STATIC_ASSERT(offsetof(LDKRendererShadowMaterialParams, vegetation_fade_range) == 12,
+    shadow_material_vegetation_fade_range_std140_offset);
 LDK_STATIC_ASSERT(offsetof(LDKRendererShadowMaterialParams, vegetation) == 16,
     shadow_material_vegetation_std140_offset);
 LDK_STATIC_ASSERT(

@@ -78,11 +78,71 @@ static int test_terrain_surface_rgba8_rgba16(void)
   return 0;
 }
 
+static int test_terrain_surface_palette_elevation_slope(void)
+{
+  LDKTerrain t;
+  rgba32 color = 0u;
+  Vec3 up = {0.0f, 1.0f, 0.0f};
+  ldk_terrain_init(&t);
+  t.surface_count = 3u;
+  t.height_scale = 10.0f;
+  t.surfaces[0].color = 0x000000ffu;
+  t.surfaces[1].color = 0xffffffffu;
+  t.surfaces[1].min_height = 0.6f;
+  t.surfaces[1].blend_width = 0.2f;
+  t.surfaces[2].color = 0xff0000ffu;
+  t.surfaces[2].use_slope = true;
+  t.surfaces[2].min_slope_degrees = 45.0f;
+  ASSERT_TRUE(ldk_terrain_surface_color_sample(&t, NULL, 0, 0, 2, up, &color));
+  ASSERT_EQ(color, 0x000000ffu);
+  ASSERT_TRUE(ldk_terrain_surface_color_sample(&t, NULL, 0, 0, 5, up, &color));
+  /* A 50% blend in linear RGB is sRGB 188, not 128. */
+  ASSERT_EQ(color, 0xbcbcbcffu);
+  ASSERT_TRUE(ldk_terrain_surface_color_sample(&t, NULL, 0, 0, 7, up, &color));
+  ASSERT_EQ(color, 0xffffffffu);
+  Vec3 steep = {1.0f, 0.1f, 0.0f};
+  ASSERT_TRUE(ldk_terrain_surface_color_sample(&t, NULL, 0, 0, 7,
+      steep, &color));
+  ASSERT_EQ(color, 0xff0000ffu);
+  ASSERT_FALSE(ldk_terrain_surface_color_sample(&t, NULL, 100, 0, 0, up, &color));
+  return 0;
+}
+
+static int test_terrain_surface_palette_paint(void)
+{
+  LDKTerrain t;
+  rgba32 color = 0u;
+  Vec3 up = {0.0f, 1.0f, 0.0f};
+  ldk_terrain_init(&t);
+  t.width = 2u;
+  t.height = 1u;
+  t.surface_count = 2u;
+  t.surfaces[0].color = 0x000000ffu;
+  t.surfaces[1].color = 0xffffffffu;
+  /* Only the right cell is painted; the unpainted half stays procedural. */
+  t.surfaces[1].min_height = 1.0f;
+  u8 paint[16] = {0};
+  paint[8u + 1u] = 255u;
+  ASSERT_TRUE(ldk_terrain_surface_color_sample(&t, paint, -0.5f, 0, 0, up, &color));
+  ASSERT_EQ(color, 0x000000ffu);
+  ASSERT_TRUE(ldk_terrain_surface_color_sample(&t, paint, 0.5f, 0, 0, up, &color));
+  ASSERT_EQ(color, 0xffffffffu);
+  ASSERT_TRUE(ldk_terrain_surface_color_sample(&t, paint, 0, 0, 0, up, &color));
+  ASSERT_EQ(color, 0xbcbcbcffu);
+  /* Overlapping painted layers normalize to their relative weights. */
+  paint[8u] = 255u;
+  ASSERT_TRUE(ldk_terrain_surface_color_sample(&t, paint, 1.0f, 0, 0, up, &color));
+  ASSERT_EQ(color, 0xbcbcbcffu);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] = {
       X_TEST(test_terrain_surface_flat),
       X_TEST(test_terrain_surface_rgba8_rgba16),
+      X_TEST(test_terrain_surface_palette_elevation_slope),
+      X_TEST(test_terrain_surface_palette_paint),
   };
   return x_tests_run(tests, sizeof(tests) / sizeof(tests[0]), NULL);
 }

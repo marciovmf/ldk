@@ -36,6 +36,24 @@ static int test_terrain_defaults_and_roundtrip(void)
   ASSERT_EQ(terrain.surface_count, 1u);
   ASSERT_EQ(terrain.heightmap_path.length, 0u);
   LDKGrassTypeDesc grass = s_vegetation_type("Tall Grass");
+  ASSERT_FALSE(grass.use_terrain_bottom_color);
+  ASSERT_TRUE(grass.bottom_opacity == 1.0f);
+  ASSERT_TRUE(grass.bottom_fade_range == 0.25f);
+  grass.bottom_opacity = -0.1f;
+  ASSERT_FALSE(ldk_terrain_vegetation_layer_add(&terrain,
+      &grass, 0.7f, 123u, &layer_id));
+  grass.bottom_opacity = 1.1f;
+  ASSERT_FALSE(ldk_terrain_vegetation_layer_add(&terrain,
+      &grass, 0.7f, 123u, &layer_id));
+  grass.bottom_opacity = 0.25f;
+  grass.bottom_fade_range = -0.1f;
+  ASSERT_FALSE(ldk_terrain_vegetation_layer_add(&terrain,
+      &grass, 0.7f, 123u, &layer_id));
+  grass.bottom_fade_range = 1.1f;
+  ASSERT_FALSE(ldk_terrain_vegetation_layer_add(&terrain,
+      &grass, 0.7f, 123u, &layer_id));
+  grass.bottom_fade_range = 0.5f;
+  grass.use_terrain_bottom_color = true;
   ASSERT_TRUE(ldk_terrain_vegetation_layer_add(&terrain,
       &grass, 0.7f, 123u, &layer_id));
   ASSERT_EQ(layer_id, 1u);
@@ -54,6 +72,46 @@ static int test_terrain_defaults_and_roundtrip(void)
   ASSERT_EQ(restored.vegetation_layer_count, 1u);
   ASSERT_EQ(restored.vegetation_layers[0].id, layer_id);
   ASSERT_EQ(restored.vegetation_layers[0].seed, 123u);
+  ASSERT_TRUE(restored.vegetation_layers[0].type.use_terrain_bottom_color);
+  ASSERT_TRUE(restored.vegetation_layers[0].type.bottom_opacity == 0.25f);
+  ASSERT_TRUE(restored.vegetation_layers[0].type.bottom_fade_range == 0.5f);
+  ASSERT_TRUE(strstr(text, "        top_opacity:") == NULL);
+  /* The previous implementation saved top_opacity. It must now be ignored. */
+  const char *obsolete = "        top_opacity: 0.0\n";
+  const char *bottom_entry = strstr(text, "        bottom_opacity:");
+  ASSERT_TRUE(bottom_entry != NULL);
+  size_t prefix = (size_t)(bottom_entry - text);
+  char *previous = malloc(strlen(text) + strlen(obsolete) + 1u);
+  ASSERT_TRUE(previous != NULL);
+  memcpy(previous, text, prefix);
+  strcpy(previous + prefix, obsolete);
+  strcat(previous, bottom_entry);
+  ASSERT_TRUE(ldk_terrain_from_tml(&restored, previous));
+  ASSERT_TRUE(restored.vegetation_layers[0].type.bottom_opacity == 0.25f);
+  ASSERT_TRUE(restored.vegetation_layers[0].type.bottom_fade_range == 0.5f);
+  free(previous);
+  /* Scenes saved before the fade range existed keep the fixed 25% fade. */
+  char *range = strstr(text, "        bottom_fade_range:");
+  ASSERT_TRUE(range != NULL);
+  char *after_range = strchr(range, '\n') + 1u;
+  memmove(range, after_range, strlen(after_range) + 1u);
+  ASSERT_TRUE(ldk_terrain_from_tml(&restored, text));
+  ASSERT_TRUE(restored.vegetation_layers[0].type.bottom_opacity == 0.25f);
+  ASSERT_TRUE(restored.vegetation_layers[0].type.bottom_fade_range == 0.25f);
+  /* Scenes saved before these settings existed keep the original behavior. */
+  char *entry = strstr(text, "        bottom_opacity:");
+  ASSERT_TRUE(entry != NULL);
+  char *after = strchr(entry, '\n') + 1u;
+  memmove(entry, after, strlen(after) + 1u);
+  char *flag = strstr(text, "        use_terrain_bottom_color: true\n");
+  ASSERT_TRUE(flag != NULL);
+  char *after_flag = strchr(flag, '\n') + 1u;
+  memmove(flag, after_flag, strlen(after_flag) + 1u);
+  LDKTerrain legacy;
+  ASSERT_TRUE(ldk_terrain_from_tml(&legacy, text));
+  ASSERT_FALSE(legacy.vegetation_layers[0].type.use_terrain_bottom_color);
+  ASSERT_TRUE(legacy.vegetation_layers[0].type.bottom_opacity == 1.0f);
+  ASSERT_TRUE(legacy.vegetation_layers[0].type.bottom_fade_range == 0.25f);
   ASSERT_TRUE(strcmp(x_smallstr_cstr(
       &restored.vegetation_layers[0].type.name), "Tall Grass") == 0);
   ASSERT_TRUE(restored.vegetation_layers[0].density_scale > 0.69f &&

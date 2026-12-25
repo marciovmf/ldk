@@ -83,6 +83,9 @@ typedef struct LDKGrassResolvedDesc
   float tilt_direction;
   rgba32 bottom_color;
   rgba32 top_color;
+  bool use_terrain_bottom_color;
+  float bottom_opacity;
+  float bottom_fade_range;
   bool use_noise_color;
   bool use_custom_noise_palette;
   u32 noise_color_stop_0_color;
@@ -148,6 +151,13 @@ typedef struct LDKGrassPatchEntry
   u32 instance_capacity;
   u32 instance_offset;
   u32 lod_selected_count;
+  /* Cached packed terrain colors, aligned with the dense instance array.
+   * [0, terrain_color_count) is valid for terrain_color_hash. Appends
+   * preserve this prefix; swap-removal moves the matching color too. */
+  u32 *terrain_colors;
+  u32 terrain_color_capacity;
+  u32 terrain_color_count;
+  u64 terrain_color_hash;
   u32 batch_index;
   u32 version;
   Vec3 bounds_min;
@@ -167,6 +177,9 @@ typedef struct LDKGrassBatch
   LDKAssetPath material_paths[LDK_GRASS_MESH_MATERIAL_SLOT_COUNT];
   rgba32 bottom_color;
   rgba32 top_color;
+  bool use_terrain_bottom_color;
+  float bottom_opacity;
+  float bottom_fade_range;
   bool use_noise_color;
   bool use_custom_noise_palette;
   u32 noise_color_stop_0_color;
@@ -1095,6 +1108,10 @@ static bool s_type_desc_is_valid(const LDKGrassTypeDesc *desc)
           rhi[axis] < rlo[axis]) return false;
   }
   return
+         isfinite(desc->bottom_opacity) && desc->bottom_opacity >= 0.0f &&
+         desc->bottom_opacity <= 1.0f &&
+         isfinite(desc->bottom_fade_range) && desc->bottom_fade_range >= 0.0f &&
+         desc->bottom_fade_range <= 1.0f &&
          isfinite(desc->density) && desc->density >= 0.0f &&
          isfinite(desc->clumping) && desc->clumping >= 0.0f &&
          desc->clumping <= 1.0f &&
@@ -1260,7 +1277,13 @@ static bool s_resolved_desc_build(const LDKGrassSystem *system,
   out_desc->max_tilt = type->kind != LDK_GRASS_LAYER_VEGETATION ? 0.0f :
       deg_to_rad(system->max_tilt_degrees);
   out_desc->tilt_direction = deg_to_rad(system->tilt_direction_degrees);
-  out_desc->use_noise_color =
+  out_desc->use_terrain_bottom_color = type->use_terrain_bottom_color &&
+      type->kind == LDK_GRASS_LAYER_VEGETATION;
+  out_desc->bottom_opacity = type->kind == LDK_GRASS_LAYER_VEGETATION
+      ? type->bottom_opacity : 1.0f;
+  out_desc->bottom_fade_range = type->kind == LDK_GRASS_LAYER_VEGETATION
+      ? type->bottom_fade_range : 0.0f;
+  out_desc->use_noise_color = !out_desc->use_terrain_bottom_color &&
       type->use_noise_color && s_grass.color_noise_image != NULL;
   out_desc->use_custom_noise_palette = type->use_custom_noise_palette;
   out_desc->noise_color_stop_0_color = type->use_custom_noise_palette
@@ -1697,6 +1720,9 @@ static bool s_batch_compatible(
          s_shape_equal(&batch->shape, &desc->shape) &&
          batch->bottom_color == desc->bottom_color &&
          batch->top_color == desc->top_color &&
+         batch->use_terrain_bottom_color == desc->use_terrain_bottom_color &&
+         batch->bottom_opacity == desc->bottom_opacity &&
+         batch->bottom_fade_range == desc->bottom_fade_range &&
          batch->use_noise_color == desc->use_noise_color &&
          batch->noise_color_stop_0_color == desc->noise_color_stop_0_color &&
          batch->noise_color_stop_1_color == desc->noise_color_stop_1_color &&
@@ -1842,6 +1868,9 @@ static u32 s_batch_find_or_add(const LDKGrassResolvedDesc *desc)
       sizeof(batch->material_paths));
   batch->bottom_color = desc->bottom_color;
   batch->top_color = desc->top_color;
+  batch->use_terrain_bottom_color = desc->use_terrain_bottom_color;
+  batch->bottom_opacity = desc->bottom_opacity;
+  batch->bottom_fade_range = desc->bottom_fade_range;
   batch->use_noise_color = desc->use_noise_color;
   batch->noise_color_stop_0_color = desc->noise_color_stop_0_color;
   batch->noise_color_stop_1_color = desc->noise_color_stop_1_color;
@@ -2668,6 +2697,73 @@ static u32 s_noise_color_at(const LDKGrassBatch *batch, float x, float z)
           ? (n - stop2) / (1.0f - stop2) : 1.0f);
 }
 
+static void s_patch_terrain_colors_release(LDKGrassPatchEntry *entry)
+{
+  free(entry->terrain_colors);
+  entry->terrain_colors = NULL;
+  entry->terrain_color_capacity = 0u;
+  entry->terrain_color_count = 0u;
+  entry->terrain_color_hash = 0u;
+}
+
+/* Recompute only colors that are missing or invalidated. In particular,
+ * a density-only cut does not change the terrain palette or the positions
+ * of surviving instances, even though their batch needs re-uploading. */
+static bool s_patch_terrain_colors_refresh(LDKGrassPatchEntry *entry,
+    const LDKGrassBatch *batch)
+{
+  const u32 count = entry->instance_count;
+  if (entry->terrain_color_count == count) return true;
+  LDK_ASSERT(entry->terrain_color_count < count);
+
+  if (count > entry->terrain_color_capacity)
+  {
+    if (!s_allocation_size_is_valid(count, sizeof(*entry->terrain_colors)))
+      return false;
+    u32 *colors = realloc(entry->terrain_colors,
+        (size_t)count * sizeof(*colors));
+    if (!colors) return false;
+    entry->terrain_colors = colors;
+    entry->terrain_color_capacity = count;
+  }
+
+  const LDKTerrainComponent *terrain = NULL;
+  Mat4 inverse = {0};
+  if (!x_handle_is_null(entry->desc.terrain_entity))
+  {
+    LDKEntity entity = entry->desc.terrain_entity;
+    const LDKTerrainComponent *component =
+        ldk_ecs_component_get_const(entity, LDK_COMPONENT_TYPE_TERRAIN);
+    Mat4 world;
+    bool inverse_ok = false;
+    if (component && ldk_ecs_component_is_enabled(entity,
+            LDK_COMPONENT_TYPE_TERRAIN) &&
+        ldk_scenegraph_update_entity(entity) &&
+        ldk_transform_get_world_matrix(entity, &world))
+    {
+      inverse = mat4_inverse_full(world, &inverse_ok);
+      if (inverse_ok) terrain = component;
+    }
+  }
+
+  for (u32 j = entry->terrain_color_count; j < count; ++j)
+  {
+    const Mat4 *m = &entry->instances[j];
+    u32 color = batch->bottom_color;
+    if (terrain && entry->terrain_normals)
+    {
+      Vec3 local = mat4_mul_point(inverse,
+          vec3_make(m->m[12], m->m[13], m->m[14]));
+      (void)ldk_terrain_surface_color_sample(&terrain->terrain,
+          terrain->surface_paint, local.x, local.z, m->m[13],
+          entry->terrain_normals[j], &color);
+    }
+    entry->terrain_colors[j] = color;
+  }
+  entry->terrain_color_count = count;
+  return true;
+}
+
 static bool s_batch_rebuild(u32 batch_index)
 {
   LDKGrassBatch *batch;
@@ -2715,13 +2811,23 @@ static bool s_batch_rebuild(u32 batch_index)
     }
     memcpy(batch->instances + write_index, entry->instances,
         (size_t)entry->instance_count * sizeof(*entry->instances));
-    for (u32 j = 0u; j < entry->instance_count; ++j)
+    if (batch->use_terrain_bottom_color)
     {
-      const Mat4 *m = &entry->instances[j];
-      batch->instance_colors[write_index + j] =
-          batch->use_noise_color && s_grass.color_noise_image
-              ? s_noise_color_at(batch, m->m[12], m->m[14])
-              : 0xffffffffu;
+      if (!s_patch_terrain_colors_refresh(entry, batch))
+        return false;
+      memcpy(batch->instance_colors + write_index, entry->terrain_colors,
+          (size_t)entry->instance_count * sizeof(*entry->terrain_colors));
+    }
+    else
+    {
+      for (u32 j = 0u; j < entry->instance_count; ++j)
+      {
+        const Mat4 *m = &entry->instances[j];
+        batch->instance_colors[write_index + j] =
+            batch->use_noise_color && s_grass.color_noise_image
+                ? s_noise_color_at(batch, m->m[12], m->m[14])
+                : 0xffffffffu;
+      }
     }
     write_index += entry->instance_count;
   }
@@ -3424,7 +3530,9 @@ static bool s_batch_mesh_create(LDKGrassBatch *batch, LDKGrassBladeLOD lod)
       return false;
     }
 
-    if (!generator(&batch->shape, batch->bottom_color, batch->top_color,
+    if (!generator(&batch->shape,
+            batch->use_terrain_bottom_color ? 0x000000ffu : batch->bottom_color,
+            batch->use_terrain_bottom_color ? 0xffffffffu : batch->top_color,
             lod, &custom_mesh))
     {
       ldk_mesh_data_destroy(&custom_mesh);
@@ -3507,38 +3615,50 @@ static bool s_batch_mesh_create(LDKGrassBatch *batch, LDKGrassBladeLOD lod)
     return true;
   }
 
+  /* In terrain-color mode the same mesh generators produce a scalar
+   * blend weight (black -> white) instead of a baked color. This also
+   * preserves the non-linear color profiles of thorns and plumes. */
+  LDKGrassBatch weight_style;
+  const LDKGrassBatch *style = batch;
+  if (batch->use_terrain_bottom_color)
+  {
+    weight_style = *batch;
+    weight_style.bottom_color = 0x000000ffu;
+    weight_style.top_color = 0xffffffffu;
+    style = &weight_style;
+  }
   memset(vertices, 0, sizeof(vertices));
   switch (batch->shape.topology)
   {
   case LDK_GRASS_BLADE_TOPOLOGY_RIBBON:
-    s_ribbon_mesh_write(batch, lod, 0.0f, vertices, &vertex_count,
+    s_ribbon_mesh_write(style, lod, 0.0f, vertices, &vertex_count,
         indices, &index_count);
     break;
   case LDK_GRASS_BLADE_TOPOLOGY_CROSSED_RIBBONS:
-    s_ribbon_mesh_write(batch, lod, 0.0f, vertices, &vertex_count,
+    s_ribbon_mesh_write(style, lod, 0.0f, vertices, &vertex_count,
         indices, &index_count);
-    s_ribbon_mesh_write(batch, lod, LDK_GRASS_PI * 0.5f, vertices,
+    s_ribbon_mesh_write(style, lod, LDK_GRASS_PI * 0.5f, vertices,
         &vertex_count, indices, &index_count);
     break;
   case LDK_GRASS_BLADE_TOPOLOGY_TRIPLE_RIBBONS:
-    s_ribbon_mesh_write(batch, lod, 0.0f, vertices, &vertex_count,
+    s_ribbon_mesh_write(style, lod, 0.0f, vertices, &vertex_count,
         indices, &index_count);
-    s_ribbon_mesh_write(batch, lod, LDK_GRASS_PI / 3.0f, vertices,
+    s_ribbon_mesh_write(style, lod, LDK_GRASS_PI / 3.0f, vertices,
         &vertex_count, indices, &index_count);
-    s_ribbon_mesh_write(batch, lod, LDK_GRASS_PI * 2.0f / 3.0f, vertices,
+    s_ribbon_mesh_write(style, lod, LDK_GRASS_PI * 2.0f / 3.0f, vertices,
         &vertex_count, indices, &index_count);
     break;
   case LDK_GRASS_BLADE_TOPOLOGY_RADIAL:
     s_radial_mesh_write(
-        batch, lod, vertices, &vertex_count, indices, &index_count);
+        style, lod, vertices, &vertex_count, indices, &index_count);
     break;
   case LDK_GRASS_BLADE_TOPOLOGY_THORNY_STEM:
     s_thorny_stem_mesh_write(
-        batch, lod, vertices, &vertex_count, indices, &index_count);
+        style, lod, vertices, &vertex_count, indices, &index_count);
     break;
   case LDK_GRASS_BLADE_TOPOLOGY_PLUMED_STEM:
     s_plumed_stem_mesh_write(
-        batch, lod, vertices, &vertex_count, indices, &index_count);
+        style, lod, vertices, &vertex_count, indices, &index_count);
     break;
   default:
     return false;
@@ -3663,7 +3783,7 @@ static bool s_batch_material_sync(LDKGrassBatch *batch)
   desc.texture = ldk_renderer_texture_null();
   desc.normal_map = ldk_renderer_texture_null();
   desc.specular_map = ldk_renderer_texture_null();
-  desc.color = 0xffffffffu;
+  desc.color = batch->use_terrain_bottom_color ? batch->top_color : 0xffffffffu;
   desc.alpha_mode = LDK_MATERIAL_ALPHA_MODE_OPAQUE;
   desc.alpha_cutoff = 0.5f;
   desc.specular = batch->specular;
@@ -3676,6 +3796,11 @@ static bool s_batch_material_sync(LDKGrassBatch *batch)
   desc.vegetation_interaction_recovery_time =
       batch->interaction_recovery_time;
   desc.vegetation = true;
+  desc.vegetation_instance_bottom_color = batch->use_terrain_bottom_color;
+  desc.vegetation_dithered_opacity =
+      batch->bottom_opacity < 1.0f && batch->bottom_fade_range > 0.0f;
+  desc.vegetation_bottom_opacity = batch->bottom_opacity;
+  desc.vegetation_bottom_fade_range = batch->bottom_fade_range;
   batch->material = ldk_renderer_material_create(s_grass.renderer, &desc);
   return ldk_renderer_material_is_valid(s_grass.renderer, batch->material);
 }
@@ -3946,6 +4071,7 @@ static bool s_config_rebuild(LDKGrassSystem *system)
 
     free(entry->instances);
     free(entry->terrain_normals);
+    s_patch_terrain_colors_release(entry);
     s_terrain_candidate_index_destroy(entry->candidate_index);
     entry->candidate_index = NULL;
     entry->instances = NULL;
@@ -4015,6 +4141,8 @@ void ldk_grass_type_desc_defaults(LDKGrassTypeDesc *out_desc)
       LDK_GRASS_INTERACTION_DEFAULT_RECOVERY_TIME;
   out_desc->bottom_color = 0x35502affu;
   out_desc->top_color = 0x89a95cffu;
+  out_desc->bottom_opacity = 1.0f;
+  out_desc->bottom_fade_range = 0.25f;
   out_desc->noise_color_stop_0_color = 0xcac279ffu;
   out_desc->noise_color_stop_1_color = 0xa6ba6affu;
   out_desc->noise_color_stop_2_color = 0x70ab56ffu;
@@ -4168,6 +4296,7 @@ bool ldk_grass_update(LDKGrassPatch patch,
   old_batch_index = entry->batch_index;
   free(entry->instances);
   free(entry->terrain_normals);
+  s_patch_terrain_colors_release(entry);
   s_terrain_candidate_index_destroy(entry->candidate_index);
   entry->desc = *desc;
   entry->type = *type;
@@ -4202,6 +4331,7 @@ bool ldk_grass_remove(LDKGrassPatch patch)
   batch_index = entry->batch_index;
   free(entry->instances);
   free(entry->terrain_normals);
+  s_patch_terrain_colors_release(entry);
   s_terrain_candidate_index_destroy(entry->candidate_index);
   entry->instances = NULL;
   entry->terrain_normals = NULL;
@@ -4238,6 +4368,7 @@ void ldk_grass_clear(void)
 
     free(entry->instances);
     free(entry->terrain_normals);
+    s_patch_terrain_colors_release(entry);
     s_terrain_candidate_index_destroy(entry->candidate_index);
     entry->instances = NULL;
     entry->terrain_normals = NULL;
@@ -4315,6 +4446,7 @@ typedef struct LDKGrassTerrainSource
   LDKTerrain terrain;
   const LDKTerrainComponent *component;
   u64 revision;
+  u64 color_hash;
   Mat4 world;
 } LDKGrassTerrainSource;
 
@@ -4356,6 +4488,34 @@ static bool s_terrain_source_collect(LDKEntity entity, void *user)
   source->component = component;
   source->revision = component->revision;
   source->world = world;
+  /* Only palette/paint inputs affect this color cache; density edits and
+   * unrelated metadata must not force a second batch refresh. */
+  u64 hash = UINT64_C(14695981039346656037);
+#define COLOR_HASH(x) s_hash_bytes(&hash, &(x), sizeof(x))
+  COLOR_HASH(component->surface_paint_revision);
+  COLOR_HASH(component->heightmap_revision);
+  COLOR_HASH(world);
+  COLOR_HASH(source->terrain.width);
+  COLOR_HASH(source->terrain.height);
+  COLOR_HASH(source->terrain.cell_size);
+  COLOR_HASH(source->terrain.center_on_origin);
+  COLOR_HASH(source->terrain.origin_x);
+  COLOR_HASH(source->terrain.origin_z);
+  COLOR_HASH(source->terrain.height_offset);
+  COLOR_HASH(source->terrain.height_scale);
+  COLOR_HASH(source->terrain.surface_count);
+  for (u32 i = 0u; i < source->terrain.surface_count; ++i)
+  {
+    const LDKTerrainSurface *surface = &source->terrain.surfaces[i];
+    COLOR_HASH(surface->color);
+    COLOR_HASH(surface->min_height);
+    COLOR_HASH(surface->blend_width);
+    COLOR_HASH(surface->use_slope);
+    COLOR_HASH(surface->min_slope_degrees);
+    COLOR_HASH(surface->slope_blend_degrees);
+  }
+#undef COLOR_HASH
+  source->color_hash = hash ? hash : 1u;
   return true;
 }
 
@@ -4717,6 +4877,7 @@ static bool s_terrain_layer_patches_reproject(
       instance->m[13] = new_position.y;
       instance->m[14] = new_position.z;
       entry->terrain_normals[i] = new_normal;
+      entry->terrain_color_count = 0u;
       changed = true;
     }
     if (changed)
@@ -4744,6 +4905,18 @@ static void s_terrain_patch_candidate_remove(LDKGrassPatchEntry *entry,
   if (slot == UINT32_MAX) return;
   LDK_ASSERT(slot < entry->instance_count);
   const u32 last = --entry->instance_count;
+  if (slot < entry->terrain_color_count)
+  {
+    if (last < entry->terrain_color_count)
+    {
+      entry->terrain_colors[slot] = entry->terrain_colors[last];
+      entry->terrain_color_count = last;
+    }
+    else
+    {
+      entry->terrain_color_count = slot;
+    }
+  }
   if (slot != last)
   {
     const u32 moved_id = index->slot_candidates[last];
@@ -5184,6 +5357,7 @@ static bool s_terrain_layer_patches_density_refresh(
         entry->instance_capacity = combined_count;
       }
       u32 out = 0u;
+      u32 cached = 0u;
       for (u32 i = 0u; i < entry->instance_count; ++i)
       {
         const Mat4 *matrix = &entry->instances[i];
@@ -5195,8 +5369,14 @@ static bool s_terrain_layer_patches_density_refresh(
           entry->instances[out] = *matrix;
           entry->terrain_normals[out] = entry->terrain_normals[i];
         }
+        if (i < entry->terrain_color_count)
+        {
+          entry->terrain_colors[out] = entry->terrain_colors[i];
+          ++cached;
+        }
         ++out;
       }
+      entry->terrain_color_count = cached;
       if (new_count)
       {
         memcpy(entry->instances + out, new_instances,
@@ -5210,6 +5390,7 @@ static bool s_terrain_layer_patches_density_refresh(
       {
         free(entry->instances);
         free(entry->terrain_normals);
+        s_patch_terrain_colors_release(entry);
         entry->instances = NULL;
         entry->terrain_normals = NULL;
         entry->instance_capacity = 0u;
@@ -5229,6 +5410,34 @@ static bool s_terrain_layer_patches_density_refresh(
   if (out_candidates) *out_candidates = generated_count;
   if (out_indexed) *out_indexed = indexed;
   return true;
+}
+
+/* Surface painting deliberately does not bump the general terrain revision.
+ * Track palette/paint independently for both authored and programmatic
+ * terrain-linked patches. Rebuild only the affected render batches, not
+ * the placement scatter. The regular batch rebuild also invalidates LOD. */
+static void s_terrain_colors_sync(const LDKGrassTerrainCollection *list)
+{
+  for (u32 i = 0u; i < s_grass.patch_count; ++i)
+  {
+    LDKGrassPatchEntry *entry = &s_grass.patches[i];
+    if (!entry->alive || entry->batch_index >= s_grass.batch_count ||
+        !s_grass.batches[entry->batch_index].use_terrain_bottom_color)
+      continue;
+    u64 hash = 0u;
+    for (u32 n = 0u; n < list->count; ++n)
+      if (s_entity_equal(entry->desc.terrain_entity, list->sources[n].entity))
+      {
+        hash = list->sources[n].color_hash;
+        break;
+      }
+    if (entry->terrain_color_hash != hash)
+    {
+      entry->terrain_color_hash = hash;
+      entry->terrain_color_count = 0u;
+      s_grass.batches[entry->batch_index].dirty = true;
+    }
+  }
 }
 
 static bool s_terrain_patches_sync(const LDKGrassSystem *system)
@@ -5254,6 +5463,7 @@ static bool s_terrain_patches_sync(const LDKGrassSystem *system)
   }
   if (hash == s_grass.terrain_sync_hash)
   {
+    s_terrain_colors_sync(&list);
     free(list.sources);
     return true;
   }
@@ -5441,6 +5651,7 @@ static bool s_terrain_patches_sync(const LDKGrassSystem *system)
         component->vegetation_density->dirty_valid[i] = false;
   }
   s_grass.terrain_sync_hash = hash;
+  s_terrain_colors_sync(&list);
   free(list.sources);
   return true;
 }

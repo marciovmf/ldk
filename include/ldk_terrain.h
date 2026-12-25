@@ -126,6 +126,18 @@ LDK_API bool ldk_terrain_surface_sample(const LDKTerrain *terrain,
     const LDKImageInfo *heightmap_info, float x, float z,
     float *out_height, Vec3 *out_normal);
 
+/** Sample the main surface palette, not the atlas, color noise or lighting.
+ * x/z are terrain-local coordinates; height and normal are world-space,
+ * matching the terrain fragment shader's surface-selection rules.
+ * surface_paint is the optional width*height*8 interleaved R8 paint buffer
+ * from TerrainComponent. Returns an opaque sRGB RGBA32 color, with blending
+ * performed in linear RGB. No GPU resources or engine module are required.
+ * @group ldk.terrain
+ */
+LDK_API bool ldk_terrain_surface_color_sample(const LDKTerrain *terrain,
+    const u8 *surface_paint, float x, float z, float world_height,
+    Vec3 world_normal, rgba32 *out_color);
+
 /** Initialize a terrain from an already loaded image (RGBA8/RGBA16).
  * The image is borrowed, not retained. A nonempty logical path may name
  * an external image in the AssetSource; NULL/empty selects embedded data,

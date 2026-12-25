@@ -52,6 +52,10 @@ static bool s_terrain_grass_type_valid(const LDKTerrainVegetationLayer *layer)
   return x_smallstr_length(&type->name) > 0u &&
       type->blade_preset >= LDK_GRASS_BLADE_PRESET_THIN &&
       type->blade_preset <= LDK_GRASS_BLADE_PRESET_CUSTOM_7 &&
+      isfinite(type->bottom_opacity) && type->bottom_opacity >= 0.0f &&
+      type->bottom_opacity <= 1.0f &&
+      isfinite(type->bottom_fade_range) && type->bottom_fade_range >= 0.0f &&
+      type->bottom_fade_range <= 1.0f &&
       isfinite(type->density) && type->density >= 0.0f &&
       isfinite(type->clumping) && type->clumping >= 0.0f &&
       type->clumping <= 1.0f &&
@@ -349,6 +353,136 @@ bool ldk_terrain_surface_sample(const LDKTerrain *terrain,
     *out_normal = len > 1e-8f
         ? vec3_mul(n, 1.0f / len) : vec3_make(0.0f, 1.0f, 0.0f);
   }
+  return true;
+}
+
+/* Mirror the terrain shader's sequential elevation/slope blends, then
+ * apply the bilinearly filtered paint weights. Accumulate weights first so
+ * unblended samples return their exact original packed color cheaply. */
+static float s_surface_color_blend(float value, float threshold, float width)
+{
+  if (width <= 0.000001f) return value >= threshold ? 1.0f : 0.0f;
+  float t = fmaxf(0.0f, fminf(1.0f,
+      (value - (threshold - width)) / width));
+  return t * t * (3.0f - 2.0f * t);
+}
+
+static float s_surface_color_linear(u32 channel)
+{
+  float v = (float)channel / 255.0f;
+  return v <= 0.04045f ? v / 12.92f :
+      powf((v + 0.055f) / 1.055f, 2.4f);
+}
+
+static u32 s_surface_color_srgb(float v)
+{
+  v = fmaxf(0.0f, fminf(1.0f, v));
+  v = v <= 0.0031308f ? v * 12.92f :
+      1.055f * powf(v, 1.0f / 2.4f) - 0.055f;
+  return (u32)lroundf(v * 255.0f);
+}
+
+bool ldk_terrain_surface_color_sample(const LDKTerrain *terrain,
+    const u8 *surface_paint, float x, float z, float world_height,
+    Vec3 world_normal, rgba32 *out_color)
+{
+  if (!terrain || !out_color || !terrain->width || !terrain->height ||
+      !terrain->surface_count ||
+      terrain->surface_count > LDK_TERRAIN_SURFACE_COUNT ||
+      !isfinite(terrain->cell_size) || terrain->cell_size <= 0.0f ||
+      !isfinite(x) || !isfinite(z) || !isfinite(world_height) ||
+      !isfinite(world_normal.x) || !isfinite(world_normal.y) ||
+      !isfinite(world_normal.z) ||
+      (surface_paint && (u64)terrain->width * terrain->height > SIZE_MAX / 8u))
+    return false;
+
+  float ox, oz;
+  ldki_terrain_grid_origin(terrain, terrain->width, terrain->height, &ox, &oz);
+  float gx = (x - ox) / terrain->cell_size;
+  float gz = (z - oz) / terrain->cell_size;
+  if (!isfinite(gx) || !isfinite(gz) || gx < 0.0f || gz < 0.0f ||
+      gx > (float)terrain->width || gz > (float)terrain->height)
+    return false;
+
+  float weights[LDK_TERRAIN_SURFACE_COUNT] = {1.0f};
+  float slope = 0.0f;
+  bool slope_sampled = false;
+  for (u32 pass = 0u; pass < 2u; ++pass)
+  {
+    for (u32 i = 1u; i < terrain->surface_count; ++i)
+    {
+      const LDKTerrainSurface *s = &terrain->surfaces[i];
+      if (s->use_slope != (pass == 1u)) continue;
+      if (pass == 1u && !slope_sampled)
+      {
+        slope_sampled = true;
+        float length = vec3_len(world_normal);
+        slope = length > 1e-8f
+            ? acosf(fmaxf(0.0f, fminf(1.0f, world_normal.y / length))) *
+                (180.0f / STDXM_PI) : 0.0f;
+      }
+      float t = pass == 1u
+          ? s_surface_color_blend(slope, s->min_slope_degrees,
+                s->slope_blend_degrees)
+          : s_surface_color_blend(world_height,
+                terrain->height_offset + s->min_height * terrain->height_scale,
+                s->blend_width * terrain->height_scale);
+      if (t <= 0.0f) continue;
+      for (u32 k = 0u; k < terrain->surface_count; ++k)
+        weights[k] *= 1.0f - t;
+      weights[i] += t;
+    }
+  }
+
+  if (surface_paint)
+  {
+    /* GPU paint texture uses linear filtering and clamp-to-edge. Its texel
+     * centers are at (cell + 0.5), unlike the heightmap vertices. */
+    float px = fmaxf(0.0f, fminf((float)(terrain->width - 1u), gx - 0.5f));
+    float pz = fmaxf(0.0f, fminf((float)(terrain->height - 1u), gz - 0.5f));
+    u32 x0 = (u32)floorf(px), z0 = (u32)floorf(pz);
+    u32 x1 = x0 < terrain->width - 1u ? x0 + 1u : x0;
+    u32 z1 = z0 < terrain->height - 1u ? z0 + 1u : z0;
+    float tx = px - (float)x0, tz = pz - (float)z0;
+    const u8 *a = surface_paint + ((size_t)z0 * terrain->width + x0) * 8u;
+    const u8 *b = surface_paint + ((size_t)z0 * terrain->width + x1) * 8u;
+    const u8 *c = surface_paint + ((size_t)z1 * terrain->width + x0) * 8u;
+    const u8 *d = surface_paint + ((size_t)z1 * terrain->width + x1) * 8u;
+    float paint[LDK_TERRAIN_SURFACE_COUNT] = {0};
+    float total = 0.0f;
+    for (u32 i = 0u; i < terrain->surface_count; ++i)
+    {
+      float low = (float)a[i] + ((float)b[i] - (float)a[i]) * tx;
+      float high = (float)c[i] + ((float)d[i] - (float)c[i]) * tx;
+      paint[i] = (low + (high - low) * tz) / 255.0f;
+      total += paint[i];
+    }
+    if (total > 0.0f)
+    {
+      float strength = fminf(total, 1.0f);
+      for (u32 i = 0u; i < terrain->surface_count; ++i)
+        weights[i] = weights[i] * (1.0f - strength) +
+            paint[i] * (strength / total);
+    }
+  }
+
+  float rgb[3] = {0};
+  for (u32 i = 0u; i < terrain->surface_count; ++i)
+  {
+    if (weights[i] <= 0.0f) continue;
+    rgba32 color = terrain->surfaces[i].color;
+    if (weights[i] >= 1.0f)
+    {
+      *out_color = (color & 0xffffff00u) | 0xffu;
+      return true;
+    }
+    for (u32 k = 0u; k < 3u; ++k)
+      rgb[k] += weights[i] *
+          s_surface_color_linear((color >> (24u - k * 8u)) & 255u);
+  }
+  *out_color = (s_surface_color_srgb(rgb[0]) << 24u) |
+      (s_surface_color_srgb(rgb[1]) << 16u) |
+      (s_surface_color_srgb(rgb[2]) << 8u) | 0xffu;
   return true;
 }
 
@@ -948,8 +1082,11 @@ static bool s_terrain_to_tml_internal(const LDKTerrain *terrain,
     s_write_float_entry(out, "        wind_strength: ", type->wind_strength);
     s_write_float_entry(out, "        interaction_recovery_time: ",
         type->interaction_recovery_time);
+    s_write_float_entry(out, "        bottom_opacity: ", type->bottom_opacity);
+    s_write_float_entry(out, "        bottom_fade_range: ", type->bottom_fade_range);
     x_strbuilder_append_format(out, "        bottom_color: %u\n"
         "        top_color: %u\n"
+        "        use_terrain_bottom_color: %s\n"
         "        use_noise_color: %s\n"
         "        use_custom_noise_palette: %s\n"
         "        noise_color_stop_0_color: %u\n"
@@ -957,6 +1094,7 @@ static bool s_terrain_to_tml_internal(const LDKTerrain *terrain,
         "        noise_color_stop_2_color: %u\n"
         "        noise_color_stop_3_color: %u\n",
         type->bottom_color, type->top_color,
+        type->use_terrain_bottom_color ? "true" : "false",
         type->use_noise_color ? "true" : "false",
         type->use_custom_noise_palette ? "true" : "false",
         type->noise_color_stop_0_color,
@@ -1284,6 +1422,15 @@ static bool s_terrain_from_tml_node_internal(LDKTerrain *terrain,
         s_read_u32(doc, settings, "noise_color_stop_3_color",
             &type->noise_color_stop_3_color);
     type->blade_preset = (LDKGrassBladePreset)preset;
+    if (valid && tml_node_find_entry(doc, settings, "use_terrain_bottom_color"))
+      valid = s_read_bool(doc, settings, "use_terrain_bottom_color",
+          &type->use_terrain_bottom_color);
+    if (valid && tml_node_find_entry(doc, settings, "bottom_opacity"))
+      valid = s_read_float(doc, settings, "bottom_opacity", &type->bottom_opacity);
+    if (valid && tml_node_find_entry(doc, settings, "bottom_fade_range"))
+      valid = s_read_float(doc, settings, "bottom_fade_range",
+          &type->bottom_fade_range);
+    /* Ignore obsolete top_opacity: only the root may be faded. */
     /* Old files used decoration: true; the old single cutout texture is
      * intentionally not a material and has no meaning for arbitrary meshes. */
     if (valid && tml_node_find_entry(doc, settings, "kind"))

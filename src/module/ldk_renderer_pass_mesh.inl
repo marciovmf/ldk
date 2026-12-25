@@ -102,7 +102,15 @@ static bool s_renderer_mesh_pass_create_shaders(LDKRendererMeshPass* pass)
   pass->vegetation_unlit_fragment_shader_module =
       ldk_rhi_create_builtin_shader_module(pass->rhi,
           LDK_SHADER_VEGETATION_UNLIT_PASS, LDK_RHI_SHADER_STAGE_FRAGMENT);
-  if (pass->vegetation_vertex_shader_module == LDK_RHI_INVALID_RESOURCE ||
+  pass->vegetation_dither_fragment_shader_module =
+      ldk_rhi_create_builtin_shader_module(pass->rhi,
+          LDK_SHADER_VEGETATION_DITHER_PASS, LDK_RHI_SHADER_STAGE_FRAGMENT);
+  pass->vegetation_dither_unlit_fragment_shader_module =
+      ldk_rhi_create_builtin_shader_module(pass->rhi,
+          LDK_SHADER_VEGETATION_DITHER_UNLIT_PASS, LDK_RHI_SHADER_STAGE_FRAGMENT);
+  if (pass->vegetation_dither_fragment_shader_module == LDK_RHI_INVALID_RESOURCE ||
+      pass->vegetation_dither_unlit_fragment_shader_module == LDK_RHI_INVALID_RESOURCE ||
+      pass->vegetation_vertex_shader_module == LDK_RHI_INVALID_RESOURCE ||
       pass->vegetation_fragment_shader_module == LDK_RHI_INVALID_RESOURCE ||
       pass->vegetation_unlit_fragment_shader_module == LDK_RHI_INVALID_RESOURCE)
   {
@@ -236,6 +244,8 @@ static void s_renderer_mesh_pass_disable_instancing(
       pass->rhi, pass->vertex_color_unlit_instanced_pipeline);
   ldk_rhi_pipeline_destroy(pass->rhi, pass->vertex_color_instanced_pipeline);
   ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_unlit_instanced_pipeline);
+  ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_dither_instanced_pipeline);
+  ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_dither_unlit_instanced_pipeline);
   ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_instanced_pipeline);
   ldk_rhi_shader_module_destroy(pass->rhi, pass->instanced_vertex_shader_module);
   ldk_rhi_shader_module_destroy(
@@ -252,6 +262,8 @@ static void s_renderer_mesh_pass_disable_instancing(
   pass->vertex_color_unlit_instanced_pipeline = LDK_RHI_INVALID_RESOURCE;
   pass->vertex_color_instanced_pipeline = LDK_RHI_INVALID_RESOURCE;
   pass->vegetation_unlit_instanced_pipeline = LDK_RHI_INVALID_RESOURCE;
+  pass->vegetation_dither_instanced_pipeline = LDK_RHI_INVALID_RESOURCE;
+  pass->vegetation_dither_unlit_instanced_pipeline = LDK_RHI_INVALID_RESOURCE;
   pass->vegetation_instanced_pipeline = LDK_RHI_INVALID_RESOURCE;
   pass->instanced_vertex_shader_module = LDK_RHI_INVALID_RESOURCE;
   pass->vegetation_instanced_vertex_shader_module = LDK_RHI_INVALID_RESOURCE;
@@ -328,6 +340,18 @@ static bool s_renderer_mesh_pass_create_pipeline(LDKRendererMeshPass* pass)
   desc.fragment_shader_module = pass->vegetation_unlit_fragment_shader_module;
   pass->vegetation_unlit_pipeline = ldk_rhi_pipeline_create(pass->rhi, &desc);
   if (pass->vegetation_unlit_pipeline == LDK_RHI_INVALID_RESOURCE)
+  {
+    return false;
+  }
+  desc.fragment_shader_module = pass->vegetation_dither_fragment_shader_module;
+  pass->vegetation_dither_pipeline = ldk_rhi_pipeline_create(pass->rhi, &desc);
+  if (pass->vegetation_dither_pipeline == LDK_RHI_INVALID_RESOURCE)
+  {
+    return false;
+  }
+  desc.fragment_shader_module = pass->vegetation_dither_unlit_fragment_shader_module;
+  pass->vegetation_dither_unlit_pipeline = ldk_rhi_pipeline_create(pass->rhi, &desc);
+  if (pass->vegetation_dither_unlit_pipeline == LDK_RHI_INVALID_RESOURCE)
   {
     return false;
   }
@@ -530,6 +554,20 @@ static bool s_renderer_mesh_pass_create_pipeline(LDKRendererMeshPass* pass)
   pass->vegetation_unlit_instanced_pipeline =
       ldk_rhi_pipeline_create(pass->rhi, &desc);
   if (pass->vegetation_unlit_instanced_pipeline == LDK_RHI_INVALID_RESOURCE)
+  {
+    s_renderer_mesh_pass_disable_instancing(pass);
+    return true;
+  }
+  desc.fragment_shader_module = pass->vegetation_dither_fragment_shader_module;
+  pass->vegetation_dither_instanced_pipeline = ldk_rhi_pipeline_create(pass->rhi, &desc);
+  if (pass->vegetation_dither_instanced_pipeline == LDK_RHI_INVALID_RESOURCE)
+  {
+    s_renderer_mesh_pass_disable_instancing(pass);
+    return true;
+  }
+  desc.fragment_shader_module = pass->vegetation_dither_unlit_fragment_shader_module;
+  pass->vegetation_dither_unlit_instanced_pipeline = ldk_rhi_pipeline_create(pass->rhi, &desc);
+  if (pass->vegetation_dither_unlit_instanced_pipeline == LDK_RHI_INVALID_RESOURCE)
   {
     s_renderer_mesh_pass_disable_instancing(pass);
     return true;
@@ -1085,7 +1123,9 @@ static void s_renderer_mesh_pass_terminate(LDKRendererMeshPass* pass)
         pass->rhi, pass->vertex_color_unlit_instanced_pipeline);
     ldk_rhi_pipeline_destroy(pass->rhi, pass->vertex_color_instanced_pipeline);
     ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_unlit_instanced_pipeline);
-  ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_instanced_pipeline);
+    ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_dither_instanced_pipeline);
+    ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_dither_unlit_instanced_pipeline);
+    ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_instanced_pipeline);
     ldk_rhi_pipeline_destroy(pass->rhi, pass->textured_unlit_blend_pipeline);
     ldk_rhi_pipeline_destroy(pass->rhi, pass->textured_blend_pipeline);
     ldk_rhi_pipeline_destroy(
@@ -1105,6 +1145,8 @@ static void s_renderer_mesh_pass_terminate(LDKRendererMeshPass* pass)
     ldk_rhi_pipeline_destroy(pass->rhi, pass->vertex_color_pipeline);
     ldk_rhi_pipeline_destroy(pass->rhi, pass->terrain_pipeline);
     ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_unlit_pipeline);
+    ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_dither_pipeline);
+    ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_dither_unlit_pipeline);
     ldk_rhi_pipeline_destroy(pass->rhi, pass->vegetation_pipeline);
     ldk_rhi_bindings_layout_destroy(pass->rhi, pass->bindings_layout);
     ldk_rhi_shader_module_destroy(
@@ -1131,6 +1173,10 @@ static void s_renderer_mesh_pass_terminate(LDKRendererMeshPass* pass)
         pass->rhi, pass->terrain_vertex_shader_module);
     ldk_rhi_shader_module_destroy(
         pass->rhi, pass->vegetation_unlit_fragment_shader_module);
+    ldk_rhi_shader_module_destroy(
+        pass->rhi, pass->vegetation_dither_fragment_shader_module);
+    ldk_rhi_shader_module_destroy(
+        pass->rhi, pass->vegetation_dither_unlit_fragment_shader_module);
     ldk_rhi_shader_module_destroy(
         pass->rhi, pass->vegetation_fragment_shader_module);
     ldk_rhi_shader_module_destroy(
@@ -1181,7 +1227,8 @@ static bool s_renderer_mesh_pass_material_is_lit(
 
 static LDKRHIPipeline s_renderer_mesh_pass_pipeline(
     const LDKRendererMeshPass* pass,
-    LDKRendererMaterialSelection selection, u32 flags, bool instanced)
+    LDKRendererMaterialSelection selection, u32 flags, bool instanced,
+    bool vegetation_dithered_opacity)
 {
   bool overlay = (flags & LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY) != 0;
   if (overlay)
@@ -1242,9 +1289,15 @@ static LDKRHIPipeline s_renderer_mesh_pass_pipeline(
       return instanced ? pass->textured_unlit_blend_instanced_pipeline
                        : pass->textured_unlit_blend_pipeline;
     case LDK_RENDERER_MATERIAL_SELECTION_VEGETATION:
+      if (vegetation_dithered_opacity)
+        return instanced ? pass->vegetation_dither_instanced_pipeline
+                         : pass->vegetation_dither_pipeline;
       return instanced ? pass->vegetation_instanced_pipeline
                        : pass->vegetation_pipeline;
     case LDK_RENDERER_MATERIAL_SELECTION_VEGETATION_UNLIT:
+      if (vegetation_dithered_opacity)
+        return instanced ? pass->vegetation_dither_unlit_instanced_pipeline
+                         : pass->vegetation_dither_unlit_pipeline;
       return instanced ? pass->vegetation_unlit_instanced_pipeline
                        : pass->vegetation_unlit_pipeline;
     case LDK_RENDERER_MATERIAL_SELECTION_TERRAIN:
@@ -1539,6 +1592,11 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
   material_params.alpha_cutoff = material->desc.alpha_cutoff;
   material_params.reveal_material[0] =
       material->desc.occlusion_reveal ? 1.0f : 0.0f;
+  /* y is reserved for the procedural vegetation root-color mode. */
+  material_params.reveal_material[1] =
+      material->desc.vegetation_instance_bottom_color ? 1.0f : 0.0f;
+  material_params.reveal_material[2] = material->desc.vegetation_bottom_opacity;
+  material_params.reveal_material[3] = material->desc.vegetation_bottom_fade_range;
   material_params.vegetation[0] = material->desc.vegetation_curvature;
   material_params.vegetation[1] = material->desc.vegetation_wind_strength;
   material_params.vegetation[2] = material->desc.vegetation_wind_speed;
@@ -1655,7 +1713,8 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
       pass->rhi->functions.draw_indexed_instanced != NULL)
   {
     LDKRHIPipeline pipeline = s_renderer_mesh_pass_pipeline(
-        pass, material->selection, first->flags, true);
+        pass, material->selection, first->flags, true,
+        material->desc.vegetation_dithered_opacity);
     if (pipeline != LDK_RHI_INVALID_RESOURCE)
     {
       LDKRendererMeshObjectParams object = {0};
@@ -1715,7 +1774,8 @@ static void s_renderer_mesh_pass_draw_run(LDKRenderer* renderer,
   }
 
   LDKRHIPipeline pipeline = s_renderer_mesh_pass_pipeline(
-      pass, material->selection, first->flags, false);
+      pass, material->selection, first->flags, false,
+        material->desc.vegetation_dithered_opacity);
   if (pipeline == LDK_RHI_INVALID_RESOURCE)
   {
     return;

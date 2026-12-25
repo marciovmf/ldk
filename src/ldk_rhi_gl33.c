@@ -1931,6 +1931,10 @@ static char const* ldk_rhi_gl33_builtin_shader_source(u32 shader, u32 stage)
     }
   }
 
+  if (shader == LDK_SHADER_SHADOW_PASS_VEGETATION_DITHER &&
+      stage == LDK_RHI_SHADER_STAGE_FRAGMENT)
+    return LDK_RHI_GL33_SHADOW_PASS_VEGETATION_DITHER_FRAGMENT_SHADER;
+
   if (shader == LDK_SHADER_SHADOW_PASS_VEGETATION ||
       shader == LDK_SHADER_SHADOW_PASS_VEGETATION_INSTANCED)
   {
@@ -1998,6 +2002,14 @@ static char const* ldk_rhi_gl33_builtin_shader_source(u32 shader, u32 stage)
   {
     return LDK_RHI_GL33_VEGETATION_PASS_FRAGMENT_SHADER;
   }
+
+  if (shader == LDK_SHADER_VEGETATION_DITHER_PASS &&
+      stage == LDK_RHI_SHADER_STAGE_FRAGMENT)
+    return LDK_RHI_GL33_VEGETATION_PASS_FRAGMENT_SHADER_DITHER;
+
+  if (shader == LDK_SHADER_VEGETATION_DITHER_UNLIT_PASS &&
+      stage == LDK_RHI_SHADER_STAGE_FRAGMENT)
+    return LDK_RHI_GL33_VEGETATION_PASS_UNLIT_FRAGMENT_SHADER_DITHER;
 
   if (shader == LDK_SHADER_VEGETATION_UNLIT_PASS &&
       stage == LDK_RHI_SHADER_STAGE_FRAGMENT)

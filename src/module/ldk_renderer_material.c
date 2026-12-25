@@ -734,6 +734,19 @@ static LDKRendererRenderKey s_renderer_material_render_key(
 static bool s_renderer_material_desc_is_valid(
     LDKRenderer* renderer, LDKRendererMaterialDesc const* desc)
 {
+  if (desc && desc->vegetation_dithered_opacity &&
+      (!desc->vegetation || desc->terrain || desc->vegetation_textured ||
+       desc->vegetation_mesh_height || desc->tree_wind ||
+       (desc->type != LDK_MATERIAL_TYPE_VERTEX_COLOR &&
+        desc->type != LDK_MATERIAL_TYPE_VERTEX_COLOR_UNLIT) ||
+       desc->alpha_mode != LDK_MATERIAL_ALPHA_MODE_OPAQUE ||
+       !isfinite(desc->vegetation_bottom_opacity) ||
+       desc->vegetation_bottom_opacity < 0.0f ||
+       desc->vegetation_bottom_opacity > 1.0f ||
+       !isfinite(desc->vegetation_bottom_fade_range) ||
+       desc->vegetation_bottom_fade_range < 0.0f ||
+       desc->vegetation_bottom_fade_range > 1.0f))
+    return false;
   if (desc && desc->terrain)
   {
     if (desc->terrain_surface_count == 0u ||
@@ -926,6 +939,13 @@ LDKResourceMaterial ldk_renderer_material_create(
   resource->desc.vegetation_interaction_recovery_time =
       desc->vegetation_interaction_recovery_time;
   resource->desc.vegetation = desc->vegetation;
+  resource->desc.vegetation_instance_bottom_color =
+      desc->vegetation && desc->vegetation_instance_bottom_color;
+  resource->desc.vegetation_dithered_opacity = desc->vegetation_dithered_opacity &&
+      desc->vegetation_bottom_opacity < 1.0f &&
+      desc->vegetation_bottom_fade_range > 0.0f;
+  resource->desc.vegetation_bottom_opacity = desc->vegetation_bottom_opacity;
+  resource->desc.vegetation_bottom_fade_range = desc->vegetation_bottom_fade_range;
   resource->desc.vegetation_textured = desc->vegetation_textured;
   resource->desc.vegetation_mesh_height = desc->vegetation_mesh_height;
   resource->desc.tree_wind = desc->tree_wind;

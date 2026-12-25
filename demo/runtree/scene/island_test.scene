@@ -766,8 +766,11 @@ scene:
                     curvature: 0.5
                     wind_strength: 0.0
                     interaction_recovery_time: 0.0
+                    bottom_opacity: 0.0
+                    bottom_fade_range: 0.25
                     bottom_color: 3603797759
                     top_color: 2744809727
+                    use_terrain_bottom_color: false
                     use_noise_color: false
                     use_custom_noise_palette: false
                     noise_color_stop_0_color: 0
@@ -807,8 +810,11 @@ scene:
                     curvature: 0.0
                     wind_strength: 0.171109781
                     interaction_recovery_time: 16.0
+                    bottom_opacity: 0.0
+                    bottom_fade_range: 0.25
                     bottom_color: 3201866751
                     top_color: 3201866751
+                    use_terrain_bottom_color: true
                     use_noise_color: true
                     use_custom_noise_palette: true
                     noise_color_stop_0_color: 1266361343
@@ -848,8 +854,11 @@ scene:
                     curvature: 0.5
                     wind_strength: 0.380340666
                     interaction_recovery_time: 16.0
+                    bottom_opacity: 1.0
+                    bottom_fade_range: 0.25
                     bottom_color: 2074292735
                     top_color: 2074292735
+                    use_terrain_bottom_color: false
                     use_noise_color: true
                     use_custom_noise_palette: true
                     noise_color_stop_0_color: 3941590015
@@ -889,8 +898,11 @@ scene:
                     curvature: 0.15886496
                     wind_strength: 0.00849212985
                     interaction_recovery_time: 0.636288345
+                    bottom_opacity: 0.0
+                    bottom_fade_range: 0.25
                     bottom_color: 1505008383
                     top_color: 1729237759
+                    use_terrain_bottom_color: true
                     use_noise_color: true
                     use_custom_noise_palette: true
                     noise_color_stop_0_color: 3165736447
@@ -930,8 +942,11 @@ scene:
                     curvature: 0.085592851
                     wind_strength: 0.0199999996
                     interaction_recovery_time: 2.0
+                    bottom_opacity: 1.0
+                    bottom_fade_range: 0.25
                     bottom_color: 1130446591
                     top_color: 1922456575
+                    use_terrain_bottom_color: false
                     use_noise_color: false
                     use_custom_noise_palette: false
                     noise_color_stop_0_color: 3401742847
@@ -971,8 +986,11 @@ scene:
                     curvature: 0.0799999982
                     wind_strength: 0.0799999982
                     interaction_recovery_time: 2.5
+                    bottom_opacity: 1.0
+                    bottom_fade_range: 0.25
                     bottom_color: 4294967295
                     top_color: 4294967295
+                    use_terrain_bottom_color: false
                     use_noise_color: false
                     use_custom_noise_palette: false
                     noise_color_stop_0_color: 3401742847

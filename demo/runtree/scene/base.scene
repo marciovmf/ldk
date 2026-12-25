@@ -94,17 +94,19 @@ scene:
                     name: "grass"
                     blade_preset: 0
                     density: 10.0
-                    clumping: 0.406575352
-                    clump_radius: 7.5616436
+                    clumping: 0.0205902569
+                    clump_radius: 0.0
                     min_height: 0.483783066
                     max_height: 1.43557668
                     use_noise_height: false
                     blade_width: 0.100000001
                     curvature: 0.0799999982
-                    wind_strength: 0.248024657
+                    wind_strength: 0.413177758
                     interaction_recovery_time: 6.02373028
+                    bottom_opacity: 0.0
                     bottom_color: 894446335
-                    top_color: 2309577983
+                    top_color: 2632547583
+                    use_terrain_bottom_color: true
                     use_noise_color: true
                     use_custom_noise_palette: true
                     noise_color_stop_0_color: 1601913855
@@ -146,8 +148,10 @@ scene:
                     curvature: 0.0799999982
                     wind_strength: 0.0599999987
                     interaction_recovery_time: 2.5
+                    bottom_opacity: 1.0
                     bottom_color: 4294967295
                     top_color: 4294967295
+                    use_terrain_bottom_color: false
                     use_noise_color: false
                     use_custom_noise_palette: false
                     noise_color_stop_0_color: 3401742847
@@ -189,8 +193,10 @@ scene:
                     curvature: 0.0799999982
                     wind_strength: 0.0599999987
                     interaction_recovery_time: 2.5
+                    bottom_opacity: 1.0
                     bottom_color: 4294967295
                     top_color: 4294967295
+                    use_terrain_bottom_color: false
                     use_noise_color: false
                     use_custom_noise_palette: false
                     noise_color_stop_0_color: 3401742847
@@ -232,8 +238,10 @@ scene:
                     curvature: 0.0799999982
                     wind_strength: 0.0599999987
                     interaction_recovery_time: 2.5
+                    bottom_opacity: 1.0
                     bottom_color: 4294967295
                     top_color: 4294967295
+                    use_terrain_bottom_color: false
                     use_noise_color: false
                     use_custom_noise_palette: false
                     noise_color_stop_0_color: 3401742847
@@ -255,9 +263,9 @@ scene:
       components:
         - type: 4294967294 # LDKTransform
           fields:
-            local_position: 0.00000000, 6.17019646, 9.13088940
+            local_position: 0.00000000, 6.17019653, 9.13088894
             local_scale: 1.00000000, 1.00000000, 1.00000000
-            local_rotation: -0.208459900, 0.00000000, 0.00000000, 0.978030915
+            local_rotation: -0.208459899, 0.00000000, 0.00000000, 0.978030920
         - type: 4294967293 # LDKCamera
           fields:
             projection: 0
@@ -283,6 +291,7 @@ scene:
             blur_enabled: false
             blur_mode: 0
             dof_focus_distance: 37.0819855
+            dof_focus_target: -1
             dof_focus_range: 5.00000000
             dof_near_transition: 5.72960663
             dof_far_transition: 17.1531639
@@ -333,24 +342,25 @@ scene:
             retro_dither_horizontal_band_enabled: false
             retro_dither_band_half_height: 0.229645014
             ssao_enabled: false
-            ssao_radius: 0.500000000
-            ssao_intensity: 1.00000000
+            ssao_radius: 1.32797337
+            ssao_intensity: 1.29367816
             ssao_bias: 0.0250000004
-            ssao_half_resolution: true
+            ssao_half_resolution: false
         - type: 4294967275 # LDKSpringArmComponent
           fields:
             target: 4
-            pivot_offset: 0.0, 0.8, 0.0
-            length: 10.0
-            rotation: -0.208459900, 0.0, 0.0, 0.978030915
+            pivot_offset: 0.00000000, 0.800000012, 0.00000000
+            length: 10.0000000
+            rotation: -0.208459899, 0.00000000, 0.00000000, 0.978030920
             inherit_target_rotation: false
-            position_damping: 10.0
-            rotation_damping: 0.0
+            orbit_step: 0.00000000
+            position_damping: 10.0000000
+            rotation_damping: 0.00000000
             collision_enabled: true
-            collision_radius: 0.2
+            collision_radius: 0.200000003
             collision_layer_mask: 65535
-            collision_margin: 0.05
-            collision_recovery_speed: 10.0
+            collision_margin: 0.0500000007
+            collision_recovery_speed: 10.0000000
     - entity: 2
       parent: -1
       flags: 0
@@ -431,11 +441,27 @@ scene:
             mesh_index: 0
         - type: 4294967273 # LDKCharacterMovement
           fields:
-            speed: 4.0
-            acceleration: 20.0
+            speed: 4.00000000
+            acceleration: 20.0000000
+            rotation_mode: 0
+            rotation_speed: 720.000000
+            facing_yaw_offset: 0.00000000
             collision_layer_mask: 65535
             collision_margin: 0.00999999978
             max_step_height: 0.300000012
+            blocker_decorations:
+              - layer_name: "tree_01"
+                radius: 0.300000012
+                height: 3.00000000
+                response: 0
+              - layer_name: "tree_02"
+                radius: 0.300000012
+                height: 3.00000000
+                response: 0
+              - layer_name: "tree_03"
+                radius: 0.300000012
+                height: 3.00000000
+                response: 0
             use_gravity: true
             gravity_scale: 1.00000000
             terminal_velocity: 50.0000000
@@ -444,24 +470,20 @@ scene:
             ground_snap_distance: 0.200000003
             max_slope_angle: 45.0000000
             slide_on_steep_slopes: true
-            blocker_decorations:
-              - layer_name: "tree_01"
-                radius: 0.30
-                height: 3.0
-                response: 0
-              - layer_name: "tree_02"
-                radius: 0.30
-                height: 3.0
-                response: 0
-              - layer_name: "tree_03"
-                radius: 0.30
-                height: 3.0
-                response: 0
         - type: 4294967267 # LDKCharacterController
           fields:
+            movement_space: 0
+            camera: -1
             move_action: "LDK.Character.Move"
             jump_action: "LDK.Character.Jump"
-            jump_speed: 5.0
+            jump_speed: 5.00000000
+            orbit_left_action: ""
+            orbit_right_action: ""
+            look_action: ""
+            look_sensitivity: 0.200000003
+            min_pitch: -85.0000000
+            max_pitch: 85.0000000
+            look_yaw_character: false
   systems:
     - id: "0x05047ea6f003fb8f"
       data:

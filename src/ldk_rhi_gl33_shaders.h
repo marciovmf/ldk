@@ -487,6 +487,7 @@
   "};\n" \
   "#endif\n" \
   "out vec2 v_uv;\n" \
+  "out float v_blade_height;\n" \
   "out vec3 v_normal;\n" \
   "out vec3 v_world_position;\n" \
   "out vec4 v_color;\n" \
@@ -504,6 +505,7 @@
   "      a_tangent, u_vegetation, u_vegetation_interaction,\n" \
   "      u_terrain_info, u_camera_position.w, vegetation_bend, vegetation_height);\n" \
   "  v_uv = a_uv;\n" \
+  "  v_blade_height = a_position.y;\n" \
   "  v_normal = ldk_vegetation_normal(world, a_normal, vegetation_bend,\n" \
   "      vegetation_height, abs(a_tangent.w));\n" \
   "  v_world_position = position;\n" \
@@ -513,6 +515,11 @@
   "#else\n" \
   "  v_instance_color = u_instance_color;\n" \
   "#endif\n" \
+  "  if (u_reveal_material.y > 0.5)\n" \
+  "  {\n" \
+  "    v_color = mix(v_instance_color, u_material_color, a_color.r);\n" \
+  "    v_instance_color = vec4(1.0);\n" \
+  "  }\n" \
   "  gl_Position = u_projection * u_view * vec4(position, 1.0);\n" \
   "}\n"
 
@@ -586,6 +593,7 @@
   "  vec4 u_vegetation_interaction;\n" \
   "  vec4 u_decoration;\n" \
   "};\n" \
+  "out float v_blade_height;\n" \
   "void main()\n" \
   "{\n" \
   "#ifdef LDK_INSTANCED\n" \
@@ -598,8 +606,36 @@
   "  vec3 position = ldk_vegetation_position(world, a_position, a_uv,\n" \
   "      a_tangent, u_vegetation, u_vegetation_interaction,\n" \
   "      u_decoration, u_animation.x, vegetation_bend, vegetation_height);\n" \
+  "  v_blade_height = a_position.y;\n" \
   "  gl_Position = u_light_view_projection * vec4(position, 1.0);\n" \
   "}\n"
+
+#define LDK_GL33_VEGETATION_OPACITY_GLSL \
+  "void ldk_vegetation_opacity(float root_opacity, float fade_range, float height)\n" \
+  "{\n" \
+  "  // Height is normalized, undeformed local mesh Y, not the wind UV.\n" \
+  "  // Only the configured bottom portion participates in the fade.\n" \
+  "  if (fade_range <= 0.0 || height >= fade_range || root_opacity >= 1.0) return;\n" \
+  "  float coverage = mix(root_opacity, 1.0, smoothstep(0.0, fade_range, height));\n" \
+  "  ivec2 cell = ivec2(gl_FragCoord.xy) % 4;\n" \
+  "  float threshold = (LDK_RETRO_BAYER_4X4[cell.y * 4 + cell.x] + 0.5) / 16.0;\n" \
+  "  if (coverage < threshold) discard;\n" \
+  "}\n"
+
+#define LDK_RHI_GL33_SHADOW_PASS_VEGETATION_DITHER_FRAGMENT_SHADER \
+  "#version 330 core\n" \
+  LDK_GL33_BAYER_4X4_GLSL \
+  LDK_GL33_VEGETATION_OPACITY_GLSL \
+  "in float v_blade_height;\n" \
+  "layout(std140) uniform LDK_UBO_2\n" \
+  "{\n" \
+  "  vec4 u_cutout;\n" \
+  "  vec4 u_vegetation;\n" \
+  "  vec4 u_uv_transform;\n" \
+  "  vec4 u_vegetation_interaction;\n" \
+  "  vec4 u_decoration;\n" \
+  "};\n" \
+  "void main() { ldk_vegetation_opacity(u_cutout.z, u_cutout.w, v_blade_height); }\n"
 
 #define LDK_RHI_GL33_SHADOW_PASS_FRAGMENT_SHADER \
   "#version 330 core\n" \
@@ -1065,10 +1101,13 @@
   "      emission, u_surface_detail.w), color.a);\n" \
   "}\n"
 
-#define LDK_RHI_GL33_VEGETATION_PASS_FRAGMENT_SHADER \
-  "#version 330 core\n" LDK_GL33_LIGHTING_GLSL \
+#define LDK_RHI_GL33_VEGETATION_PASS_FRAGMENT_SHADER_BODY \
+  LDK_GL33_LIGHTING_GLSL \
   "in vec3 v_normal;\n" \
   "in vec2 v_uv;\n" \
+  "#ifdef LDK_VEGETATION_DITHER\n" \
+  "in float v_blade_height;\n" \
+  "#endif\n" \
   "in vec4 v_color;\n" \
   "in vec4 v_instance_color;\n" \
   "layout(std140) uniform LDK_UBO_2\n" \
@@ -1086,15 +1125,22 @@
   "uniform sampler2D LDK_TEXTURE_3;\n" \
   "out vec4 out_color;\n" \
   LDK_GL33_OCCLUSION_REVEAL_GLSL \
+  "#ifdef LDK_VEGETATION_DITHER\n" \
+  LDK_GL33_VEGETATION_OPACITY_GLSL \
+  "#endif\n" \
   "void main()\n" \
   "{\n" \
   "  ldk_occlusion_reveal(u_reveal_material.x);\n" \
+  "#ifdef LDK_VEGETATION_DITHER\n" \
+  "  ldk_vegetation_opacity(u_reveal_material.z, u_reveal_material.w, v_blade_height);\n" \
+  "#endif\n" \
   "  vec3 normal = v_normal / max(length(v_normal), 1e-6);\n" \
   "  if (!gl_FrontFacing)\n" \
   "    normal = -normal;\n" \
   "  vec3 diffuse;\n" \
   "  vec3 specular;\n" \
-  "  vec4 color = v_color * u_material_color * v_instance_color;\n" \
+  "  vec4 tint = u_reveal_material.y > 0.5 ? vec4(1.0) : u_material_color;\n" \
+  "  vec4 color = v_color * tint * v_instance_color;\n" \
   "  if (u_terrain_info.w > 0.5)\n" \
   "  {\n" \
   "    color *= texture(LDK_TEXTURE_3, v_uv);\n" \
@@ -1108,9 +1154,18 @@
   "      emission, u_surface_detail.w), color.a);\n" \
   "}\n"
 
-#define LDK_RHI_GL33_VEGETATION_PASS_UNLIT_FRAGMENT_SHADER \
-  "#version 330 core\n" LDK_GL33_LIGHTING_GLSL \
+#define LDK_RHI_GL33_VEGETATION_PASS_FRAGMENT_SHADER \
+  "#version 330 core\n" LDK_RHI_GL33_VEGETATION_PASS_FRAGMENT_SHADER_BODY
+
+#define LDK_RHI_GL33_VEGETATION_PASS_FRAGMENT_SHADER_DITHER \
+  "#version 330 core\n#define LDK_VEGETATION_DITHER\n" LDK_RHI_GL33_VEGETATION_PASS_FRAGMENT_SHADER_BODY
+
+#define LDK_RHI_GL33_VEGETATION_PASS_UNLIT_FRAGMENT_SHADER_BODY \
+  LDK_GL33_LIGHTING_GLSL \
   "in vec2 v_uv;\n" \
+  "#ifdef LDK_VEGETATION_DITHER\n" \
+  "in float v_blade_height;\n" \
+  "#endif\n" \
   "in vec4 v_color;\n" \
   "in vec4 v_instance_color;\n" \
   "layout(std140) uniform LDK_UBO_2\n" \
@@ -1128,10 +1183,17 @@
   "uniform sampler2D LDK_TEXTURE_3;\n" \
   "out vec4 out_color;\n" \
   LDK_GL33_OCCLUSION_REVEAL_GLSL \
+  "#ifdef LDK_VEGETATION_DITHER\n" \
+  LDK_GL33_VEGETATION_OPACITY_GLSL \
+  "#endif\n" \
   "void main()\n" \
   "{\n" \
   "  ldk_occlusion_reveal(u_reveal_material.x);\n" \
-  "  vec4 color = v_color * u_material_color * v_instance_color;\n" \
+  "#ifdef LDK_VEGETATION_DITHER\n" \
+  "  ldk_vegetation_opacity(u_reveal_material.z, u_reveal_material.w, v_blade_height);\n" \
+  "#endif\n" \
+  "  vec4 tint = u_reveal_material.y > 0.5 ? vec4(1.0) : u_material_color;\n" \
+  "  vec4 color = v_color * tint * v_instance_color;\n" \
   "  if (u_terrain_info.w > 0.5)\n" \
   "  {\n" \
   "    color *= texture(LDK_TEXTURE_3, v_uv);\n" \
@@ -1151,6 +1213,12 @@
   "  }\n" \
   "  out_color = vec4(ldk_apply_fog(color.rgb * shadow), color.a);\n" \
   "}\n"
+
+#define LDK_RHI_GL33_VEGETATION_PASS_UNLIT_FRAGMENT_SHADER \
+  "#version 330 core\n" LDK_RHI_GL33_VEGETATION_PASS_UNLIT_FRAGMENT_SHADER_BODY
+
+#define LDK_RHI_GL33_VEGETATION_PASS_UNLIT_FRAGMENT_SHADER_DITHER \
+  "#version 330 core\n#define LDK_VEGETATION_DITHER\n" LDK_RHI_GL33_VEGETATION_PASS_UNLIT_FRAGMENT_SHADER_BODY
 
 #define LDK_RHI_GL33_MESH_PASS_UNLIT_FRAGMENT_SHADER \
   "#version 330 core\n" LDK_GL33_MESH_FOG_GLSL \
