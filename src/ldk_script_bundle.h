@@ -11,6 +11,8 @@
 typedef struct LDKScriptUnit
 {
   const char *path;
+  /* Legacy raw byte count/hash, or tagged semantic fingerprint.
+   * See ldk_script_fingerprint.h; the binary layout is unchanged. */
   u32 source_size, source_hash;
   const LDKCompiledScript *native;
   bool (*bind)(void *state, u32 id, const LDKFunctionValue *value);

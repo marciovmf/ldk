@@ -2,6 +2,7 @@
 #define LDK_SCRIPT_TEST_COMPILE_H
 
 #include "ldk_script_bundle.h"
+#include "ldk_script_fingerprint.h"
 #include "ldk_script_test_config.h"
 #include <ldk_os.h>
 #include <stdx/stdx_string.h>
@@ -267,8 +268,8 @@ static bool s_test_bundle_build(void)
       if (!strcmp((*unit)->path, asset)) break;
     }
     if (!fixture || fixture->unit || !(*unit)->native ||
-        (*unit)->source_size != fixture->script.size ||
-        (*unit)->source_hash != x_cstr_hash((const char *)fixture->script.data))
+        !ldki_script_unit_source_matches(*unit, (const char *)fixture->script.data,
+            fixture->script.size))
       goto failed;
     fixture->unit = *unit;
     ++count;

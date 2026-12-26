@@ -1,5 +1,7 @@
 #include "ldk_script_catalog.h"
 #include "ldk_script_emit.h"
+#include "ldk_script_native_emit.h"
+#include "ldk_script_fingerprint.h"
 #include <ldk_package.h>
 #include <module/ldk_asset_source.h>
 #include <stdx/stdx_string.h>
@@ -15,6 +17,8 @@ static void s_usage(void)
       "usage: ldk_script_compiler [--engine header...] [--game source...]\n"
       "       [--catalog] [--deps] --check file.script [more.script...]\n"
       "   or: ldk_script_compiler [same options] --emit-c file.script out.c\n"
+      "       --emit-native-c: standalone preview; --emit-native-unit: native bundle unit\n"
+      "       --emit-auto-c: native when supported, otherwise legacy bundle unit\n"
       "       [--name symbol_suffix] [--inputs manifest]\n"
       "       [--asset runtree/relative/path.script]\n"
       "       [--root runtree --registry project.ldk] [--units manifest] "
@@ -404,7 +408,7 @@ static bool s_validate_imports(
 
 static bool s_process(const char *path, bool deps, const char *output,
     const char *name, const char *asset, const char *root, const XIni *registry,
-    const ScriptUnits *units, const char *depfile)
+    const ScriptUnits *units, const char *depfile, int native)
 {
   LDKScript graph = {0};
   LDKPreparedScript prepared = {0};
@@ -435,8 +439,9 @@ static bool s_process(const char *path, bool deps, const char *output,
       if (!ldk_package_path_is_valid(relative))
         ok = ldki_script_error(&result, "Invalid script asset path.");
       unit.asset = relative;
-      unit.size = (u32)size;
-      unit.hash = x_cstr_hash(text);
+      LDKScriptFingerprint fingerprint = ldki_script_fingerprint(&graph);
+      unit.size = fingerprint.size;
+      unit.hash = fingerprint.hash;
     }
   }
   free(text);
@@ -498,7 +503,24 @@ static bool s_process(const char *path, bool deps, const char *output,
   if (ok && !ldki_script_prepare(&graph, &prepared))
     ok = ldki_script_error(&result, "Cannot prepare script graph.");
   if (ok && output)
-    ok = ldki_script_emit_c(&graph, &prepared, name, output, &unit, &result);
+  {
+    if (native == 1)
+      ok = ldki_script_emit_native_c(&graph, &prepared, name, output, &result);
+    else if (native)
+    {
+      bool unsupported = false;
+      ok = ldki_script_emit_native_unit(&graph, &prepared, name, output, &unit,
+          &result, &unsupported);
+      if (!ok && unsupported && native == 3)
+      {
+        fprintf(stderr, "%s: legacy C fallback: %s\n", path, result.error);
+        result.error[0] = 0;
+        ok = ldki_script_emit_c(&graph, &prepared, name, output, &unit, &result);
+      }
+    }
+    else
+      ok = ldki_script_emit_c(&graph, &prepared, name, output, &unit, &result);
+  }
   // TODO: Add a --verbose argument and enable this if the argument is passed
   //if (ok)
   //{
@@ -522,6 +544,7 @@ static bool s_process(const char *path, bool deps, const char *output,
 int main(int argc, char **argv)
 {
   bool catalog = false, deps = false, ok = true;
+  int native = 0; /* legacy, preview, strict native unit, automatic */
   const char **engine = NULL, **game = NULL, **scripts = NULL;
   const char *output = NULL, *name = NULL, *asset = NULL, *manifest = NULL;
   const char *root = NULL, *registry_path = NULL, *depfile = NULL,
@@ -565,8 +588,13 @@ int main(int argc, char **argv)
       scripts = paths + start;
       script_count = (u32)(i - start);
     }
-    else if (!strcmp(option, "--emit-c") && !scripts && i - start == 2)
+    else if ((!strcmp(option, "--emit-c") || !strcmp(option, "--emit-native-c") ||
+        !strcmp(option, "--emit-native-unit") || !strcmp(option, "--emit-auto-c")) &&
+        !scripts && i - start == 2)
     {
+      native = !strcmp(option, "--emit-native-c") ? 1 :
+          !strcmp(option, "--emit-native-unit") ? 2 :
+          !strcmp(option, "--emit-auto-c") ? 3 : 0;
       scripts = paths + start;
       script_count = 1;
       output = paths[start + 1];
@@ -594,7 +622,7 @@ int main(int argc, char **argv)
     if (!extension || strcmp(extension, ".script"))
       ok = false;
   }
-  if (!ok || ((name || asset || depfile) && !output) || (!!root != !!registry_path) || (manifest && (engine || game)) ||
+  if (!ok || (native == 1 && (units_path || depfile)) || ((name || asset || depfile) && !output) || (!!root != !!registry_path) || (manifest && (engine || game)) ||
       (!scripts && (!catalog || deps)))
   {
     s_usage();
@@ -673,7 +701,7 @@ int main(int argc, char **argv)
     for (u32 i = 0; i < script_count; ++i)
       if (!s_process(scripts[i], deps, output, name ? name : "script", asset,
               root, registry_path ? &registry : NULL,
-              units_path ? &units : NULL, depfile))
+              units_path ? &units : NULL, depfile, native))
         ok = false;
   s_units_clear(&units);
   x_ini_free(&registry);

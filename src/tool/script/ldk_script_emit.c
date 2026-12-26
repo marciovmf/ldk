@@ -1,4 +1,5 @@
 #include "ldk_script_emit.h"
+#include "ldk_script_native_emit.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1311,6 +1312,23 @@ static bool s_unit(ScriptEmitter *e, const char *name, const char *header,
 
 static bool s_replace(const char *temporary, const char *path)
 {
+  FILE *a = fopen(temporary, "rb"), *b = fopen(path, "rb");
+  bool same = a && b;
+  if (same)
+  {
+    unsigned char x[4096], y[4096];
+    for (;;)
+    {
+      size_t nx = fread(x, 1, sizeof(x), a);
+      size_t ny = fread(y, 1, sizeof(y), b);
+      if (nx != ny || memcmp(x, y, nx) || ferror(a) || ferror(b))
+      { same = false; break; }
+      if (nx < sizeof(x)) break;
+    }
+  }
+  if (a) fclose(a);
+  if (b) fclose(b);
+  if (same) return remove(temporary) == 0;
 #ifdef _WIN32
   return MoveFileExA(temporary, path, MOVEFILE_REPLACE_EXISTING) != 0;
 #else
@@ -1318,10 +1336,11 @@ static bool s_replace(const char *temporary, const char *path)
 #endif
 }
 
-bool ldki_script_emit_c(const LDKScript *graph,
+static bool s_emit(const LDKScript *graph,
     const LDKPreparedScript *prepared, const char *name, const char *path,
-    const LDKScriptEmission *unit, LDKScriptResult *result)
+    const LDKScriptEmission *unit, LDKScriptResult *result, bool *unsupported)
 {
+  if (unsupported) *unsupported = false;
   if (!result)
     return false;
   const char *allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -1375,7 +1394,9 @@ bool ldki_script_emit_c(const LDKScript *graph,
           "Cannot create temporary output '%s'.", temporary);
     else
     {
-      ok = s_unit(&e, name, header + (base - path), unit);
+      ok = unsupported ?
+          ldki_script_emit_native_body(graph, prepared, name, e.file, unit, result, unsupported) :
+          s_unit(&e, name, header + (base - path), unit);
       bool failed = ferror(e.file) != 0;
       if (fclose(e.file) != 0)
         failed = true;
@@ -1397,6 +1418,7 @@ bool ldki_script_emit_c(const LDKScript *graph,
       }
       if (failed || (ok && !s_replace(temporary, path)))
       {
+        if (unsupported) *unsupported = false;
         snprintf(result->error, sizeof(result->error),
             "Cannot write C output '%s'.", path);
         ok = false;
@@ -1415,4 +1437,18 @@ bool ldki_script_emit_c(const LDKScript *graph,
   free(e.body_flags);
   free(e.order);
   return ok;
+}
+
+bool ldki_script_emit_c(const LDKScript *graph,
+    const LDKPreparedScript *prepared, const char *name, const char *path,
+    const LDKScriptEmission *unit, LDKScriptResult *result)
+{
+  return s_emit(graph, prepared, name, path, unit, result, NULL);
+}
+
+bool ldki_script_emit_native_unit(const LDKScript *graph,
+    const LDKPreparedScript *prepared, const char *name, const char *path,
+    const LDKScriptEmission *unit, LDKScriptResult *result, bool *unsupported)
+{
+  return s_emit(graph, prepared, name, path, unit, result, unsupported);
 }

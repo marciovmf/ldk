@@ -1,3 +1,5 @@
+option(OPTION_LDK_NATIVE_SCRIPT_EMISSION "Generate direct native C for supported game scripts" ON)
+
 function(ldk_script_inputs output)
   set(files ${LDK_ENGINE_METADATA_INPUTS} "[game]" ${ARGN})
   list(JOIN files "\n" content)
@@ -27,12 +29,14 @@ function(ldk_script_defaults)
   target_compile_definitions(ldk_script_compiler PRIVATE LDK_SCRIPT_DEFAULT_CATALOG)
 endfunction()
 
-function(ldk_script_sources target root inputs)
+function(ldk_script_sources target root inputs emit_mode)
   set(dir "${CMAKE_CURRENT_BINARY_DIR}/scripts/${target}/$<CONFIG>")
   set(index "")
   set(units "")
   set(manifest "${dir}/ldk_script_units.txt")
+  set(mode_file "${dir}/ldk_script_emitter.txt")
   set(sources)
+  file(GENERATE OUTPUT "${mode_file}" CONTENT "${emit_mode}\n")
   set(game_registry)
   if(OPTION_GAME_DIR AND root STREQUAL "${OPTION_GAME_DIR}/runtree")
     ldk_game_project_file_resolve(game_registry)
@@ -71,13 +75,11 @@ function(ldk_script_sources target root inputs)
     string(APPEND index "LDK_SCRIPT_UNIT(${name})\n")
     add_custom_command(OUTPUT "${output}" "${header}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${dir}"
-      #COMMAND ${CMAKE_COMMAND} -E echo "Compiling visual script: ${asset}"
-      #COMMAND ${CMAKE_COMMAND} -E echo "\"$<TARGET_FILE:ldk_script_compiler>\" --inputs \"${inputs}\" --emit-c \"${root}/${asset}\" \"${output}\" --asset \"${asset}\" --name \"${name}\"${import_log} --units \"${manifest}\" --depfile \"${depfile}\""
       COMMAND $<TARGET_FILE:ldk_script_compiler> --inputs "${inputs}"
-        --emit-c "${root}/${asset}" "${output}" --asset "${asset}"
+        ${emit_mode} "${root}/${asset}" "${output}" --asset "${asset}"
         --name "${name}" ${import_args} --units "${manifest}" --depfile "${depfile}"
       DEPFILE "${depfile}"
-      DEPENDS ldk_script_compiler "${root}/${asset}" "${inputs}" "${manifest}" ${import_registry}
+      DEPENDS ldk_script_compiler "${root}/${asset}" "${inputs}" "${manifest}" "${mode_file}" ${import_registry}
         ${LDK_ENGINE_METADATA_INPUTS} ${GAME_METADATA_INPUTS}
       COMMENT "Compiling script ${asset} for ${target}"
       VERBATIM)
@@ -111,21 +113,24 @@ function(ldk_game_scripts game type output)
     "{\"${root}/\", \"${inputs}\"}")
 
   if(type STREQUAL "SHARED")
-    # The editor copies this DLL at Play time. No game import library is needed.
-    add_library(scripts SHARED)
-    set_target_properties(scripts PROPERTIES PREFIX "" OUTPUT_NAME "scripts")
-    target_compile_definitions(scripts PRIVATE LDK_SCRIPTS_DLL LDK_EDITOR)
-    ldk_target_output_dirs(scripts RUNTIME "${output}" LIBRARY "${output}"
-      ARCHIVE "${output}")
-    add_dependencies(${game} scripts)
-    set(target scripts)
+    # Scripts are translation units of the game module, not a second DLL.
+    target_compile_definitions(${game} PRIVATE LDK_SCRIPTS_DLL)
+    if(MSVC)
+      target_link_options(${game} PRIVATE
+        "$<$<CONFIG:Debug,RelWithDebInfo>:/INCREMENTAL;/OPT:NOREF;/OPT:NOICF>")
+    endif()
+    set(target ${game})
   else()
     # The engine's explicit reference to ldk_scripts_get pulls the index and
     # every referenced script out of the game archive, even with dead stripping.
     target_compile_definitions(ldk_monolithic PRIVATE LDK_STATIC_SCRIPTS)
     set(target ${game})
   endif()
-  ldk_script_sources(${target} "${root}" "${inputs}" ${assets})
+  set(emit_mode --emit-c)
+  if(OPTION_LDK_NATIVE_SCRIPT_EMISSION)
+    set(emit_mode --emit-auto-c)
+  endif()
+  ldk_script_sources(${target} "${root}" "${inputs}" "${emit_mode}" ${assets})
 endfunction()
 
 function(ldk_script_bundle_test)
@@ -140,7 +145,7 @@ function(ldk_script_bundle_test)
   add_executable(test_ldk_script_bundle src/tests/test_ldk_script_bundle.c)
   target_link_libraries(test_ldk_script_bundle PRIVATE ldk_script_model)
   target_compile_definitions(test_ldk_script_bundle PRIVATE LDK_STATIC_SCRIPTS)
-  ldk_script_sources(test_ldk_script_bundle "${LDK_ROOT_DIR}" "${inputs}" ${assets})
+  ldk_script_sources(test_ldk_script_bundle "${LDK_ROOT_DIR}" "${inputs}" --emit-c ${assets})
   add_custom_target(test_script_bundle ALL
     COMMAND $<TARGET_FILE:test_ldk_script_bundle>
       "${LDK_ROOT_DIR}/demo/demo.c" ${LDK_ENGINE_METADATA_INPUTS}

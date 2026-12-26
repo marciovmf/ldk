@@ -176,6 +176,13 @@ const LDKMetaFunction *ldki_script_catalog_native(const LDKFunctionMeta *meta)
   return NULL;
 }
 
+bool ldki_script_catalog_native_is_game(const LDKMetaFunction *function)
+{
+  for (u32 i = 0; i < s_game.function_count; ++i)
+    if (&s_game.functions[i] == function) return true;
+  return false;
+}
+
 const LDKScriptPropertyCallable *ldki_script_catalog_property(
     const LDKFunctionMeta *meta)
 {

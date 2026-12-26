@@ -1,4 +1,5 @@
 #include "ldk_script_bundle.h"
+#include "ldk_script_fingerprint.h"
 #include "tool/script/ldk_script_catalog.h"
 #include <stdx/stdx_string.h>
 
@@ -399,8 +400,7 @@ static bool s_check(const LDKScriptUnit *unit)
   LDKScript graph = {0};
   LDKScriptResult result = {0};
   bool ok = ldk_meta_read_file(unit->path, &text, &size) &&
-            size == unit->source_size &&
-            x_cstr_hash(text) == unit->source_hash &&
+            ldki_script_unit_source_matches(unit, text, size) &&
             ldk_script_from_tml(text, &graph, &result);
   if (ok)
     ok = unit->native && unit->bind && unit->native->initialize && unit->native->read;

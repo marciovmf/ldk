@@ -24,6 +24,7 @@
 #include <component/ldk_camera.h>
 
 #include "ldk_script_test_compile.h"
+#include "../ldk_script_ui_canvas.h"
 
 static bool s_current_script_version(const char *text)
 {
@@ -71,6 +72,54 @@ static bool s_example(LDKScript *script)
   script->links[3] = (LDKScriptLink){8, 3, LDK_SCRIPT_PIN_FLOAT_OUT, 4, LDK_SCRIPT_PIN_FLOAT_A};
   script->link_count = 4;
   return true;
+}
+
+/* A presentation-only edit must not invalidate compiled code. Use the actual
+ * save/load path (including migration of the old Scene.Start node). */
+static int test_script_semantic_fingerprint(void)
+{
+  LDKScript graph = {0}, loaded = {0};
+  LDKScriptResult result = {0};
+  ScriptTestBytes original = {0}, edited = {0};
+  ASSERT_TRUE(s_example(&graph));
+  ASSERT_TRUE(s_test_graph_bytes(&graph, &result, &original));
+  ASSERT_TRUE(ldk_script_from_tml((const char *)original.data, &loaded, &result));
+  LDKScriptFingerprint identity = ldki_script_fingerprint(&loaded);
+  LDKScriptUnit unit = {.source_size = identity.size, .source_hash = identity.hash};
+  LDKScriptUnit legacy = {.source_size = (u32)original.size,
+      .source_hash = x_cstr_hash((const char *)original.data)};
+  ASSERT_TRUE(ldki_script_unit_source_matches(&unit, (const char *)original.data, original.size));
+  ASSERT_TRUE(ldki_script_unit_source_matches(&legacy, (const char *)original.data, original.size));
+
+  loaded.nodes[0].x += 150.25f;
+  loaded.nodes[1].y -= 600.0f;
+  ASSERT_TRUE(ldk_script_reserve_groups(&loaded, 1));
+  loaded.group_count = 1;
+  loaded.groups[0] = (LDKScriptGroup){.id = 90, .folded = true, .title = "Visual only",
+      .description = "x: 999 is not a node coordinate here"};
+  loaded.nodes[2].editor_group = 90;
+  loaded.editor_next_id = 100;
+  ASSERT_TRUE(s_test_graph_bytes(&loaded, &result, &edited));
+  ASSERT_TRUE(ldki_script_unit_source_matches(&unit, (const char *)edited.data, edited.size));
+  ASSERT_FALSE(ldki_script_unit_source_matches(&legacy, (const char *)edited.data, edited.size));
+  free(edited.data); edited = (ScriptTestBytes){0};
+
+  /* A reachable constant change and a link change must invalidate the unit. */
+  loaded.nodes[1].value = 42.0f;
+  ASSERT_TRUE(s_test_graph_bytes(&loaded, &result, &edited));
+  ASSERT_FALSE(ldki_script_unit_source_matches(&unit, (const char *)edited.data, edited.size));
+  free(edited.data); edited = (ScriptTestBytes){0};
+  loaded.nodes[1].value = 21.0f;
+  loaded.links[3].from_node = 2;
+  ASSERT_TRUE(s_test_graph_bytes(&loaded, &result, &edited));
+  ASSERT_FALSE(ldki_script_unit_source_matches(&unit, (const char *)edited.data, edited.size));
+  ASSERT_FALSE(ldki_script_unit_source_matches(&unit, "invalid", 7));
+
+  free(original.data);
+  free(edited.data);
+  ldk_script_clear(&loaded);
+  ldk_script_clear(&graph);
+  return 0;
 }
 
 static int test_script_empty_roundtrip(void)
@@ -3870,6 +3919,76 @@ static int test_script_ui_scopes(void)
   return 0;
 }
 
+static int test_script_ui_viewport_fit(void)
+{
+  LDKScript *graph = s_fixture_create();
+  ASSERT_TRUE(graph);
+  ASSERT_TRUE(s_timer_test_event_node(graph, 1, LDK_EVENT_SCENE_UI_NAME));
+  s_ui_test_window(graph, 2);
+  s_ui_test_window(graph, 3);
+  strcpy(graph->nodes[2].literals[0], "Lower");
+  strcpy(graph->nodes[2].literals[1], "20,300,400,220");
+  s_array_test_exec(graph, 1, 2);
+  s_array_test_exec(graph, 2, 3);
+  LDKScriptResult result = {0};
+  if (s_test_fixture_run(graph))
+  {
+    LDKScriptInstance *instance = s_test_instance_create(graph, &result);
+    ASSERT_TRUE(instance && ldk_script_instance_start(instance, &result));
+    LDKUIContext ui = {0};
+    LDKScriptUICanvas canvas = {0};
+    ASSERT_TRUE(s_ui_test_initialize(&ui));
+    LDKKeyboardState keyboard = {0};
+    const LDKUIRect viewports[] = {{0,0,640,480},{0,0,240,160},{0,0,800,600}};
+    for (u32 frame = 0; frame < 3; ++frame)
+    {
+      LDKUIRect viewport = viewports[frame];
+      LDKMouseState mouse = {0};
+      mouse.cursor.x = 20;
+      mouse.cursor.y = 40;
+      ldki_script_ui_canvas_begin(&canvas, &ui, 0.016f, &mouse, &keyboard, NULL, viewport);
+      ASSERT_TRUE(ldk_script_instance_ui(instance, &ui, 0.016f, &result));
+      ASSERT_TRUE(s_ui_test_balanced(&ui));
+      const float scale = frame == 1 ? 3.25f : 1.0f;
+      ASSERT_TRUE(ui.viewport.w == viewport.w * scale);
+      ASSERT_TRUE(ui.viewport.h == viewport.h * scale);
+      ASSERT_TRUE(canvas.physical_viewport.w == viewport.w);
+      ASSERT_TRUE(canvas.physical_viewport.h == viewport.h);
+      ASSERT_TRUE(mouse.cursor.x == (i32)(20 * scale));
+      ASSERT_TRUE(mouse.cursor.y == (i32)(40 * scale));
+      u32 seen = 0;
+      for (u32 i = 0; i < x_array_ldk_ui_window_count(ui.windows); ++i)
+      {
+        const LDKUIWindow *window = x_array_ldk_ui_window_get(ui.windows,i);
+        if (window->last_frame_seen != ui.frame_index) continue;
+        LDKUIRect r = window->rect;
+        if (!strcmp(window->title,"Lower"))
+        {
+          ASSERT_TRUE(r.x == 20 && r.y == 300 && r.w == 400 && r.h == 220);
+          seen |= 1u;
+        }
+        else if (!strcmp(window->title,"HUD"))
+        {
+          ASSERT_TRUE(r.x == 10 && r.y == 20 && r.w == 300 && r.h == 200);
+          seen |= 2u;
+        }
+        /* The fixture context is not the engine game context. Feed its
+         * authored rectangles into the same private canvas explicitly. */
+        ASSERT_TRUE(ldki_script_ui_canvas_add_window(&canvas, &r));
+        if (frame != 0)
+          ASSERT_TRUE(r.x+r.w <= ui.viewport.w && r.y+r.h <= ui.viewport.h);
+      }
+      ASSERT_EQ(seen,3u);
+      ASSERT_TRUE(canvas.bounds.w == 420 && canvas.bounds.h == 520);
+      ldk_ui_end_frame(&ui);
+    }
+    ldk_ui_terminate(&ui);
+    s_test_instance_destroy(instance);
+  }
+  s_fixture_destroy(graph);
+  return 0;
+}
+
 static int test_script_ui_error_cleanup(void)
 {
   LDKScript *graph = s_fixture_create();
@@ -4505,6 +4624,7 @@ static int test_script_variable_id_highwater(void)
   TEST(test_script_scene_associations) \
   TEST(test_script_ui_catalog) \
   FIXTURE(test_script_ui_scopes) \
+  FIXTURE(test_script_ui_viewport_fit) \
   FIXTURE(test_script_ui_error_cleanup) \
   TEST(test_script_ui_stable_ids) \
   TEST(test_script_timer_catalog) \
@@ -4518,6 +4638,7 @@ static int test_script_variable_id_highwater(void)
   TEST(test_script_collection_types) \
   FIXTURE(test_script_dynamic_arrays) \
   FIXTURE(test_script_dynamic_string_array) \
+  TEST(test_script_semantic_fingerprint) \
   TEST(test_script_empty_roundtrip) \
   TEST(test_script_roundtrip) \
   TEST(test_script_editor_groups) \

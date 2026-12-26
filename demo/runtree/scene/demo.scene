@@ -57,6 +57,7 @@ scene:
             blur_enabled: false
             blur_mode: 0
             dof_focus_distance: 15.0000000
+            dof_focus_target: -1
             dof_focus_range: 5.00000000
             dof_near_transition: 8.00000000
             dof_far_transition: 20.0000000
@@ -118,6 +119,7 @@ scene:
             length: 5.00000000
             rotation: 0.00000000, 0.00000000, 0.00000000, 1.00000000
             inherit_target_rotation: false
+            orbit_step: 0.00000000
             position_damping: 0.00000000
             rotation_damping: 0.00000000
             collision_enabled: true

@@ -1,5 +1,6 @@
 #include "ldk_script_internal.h"
 #include "ldk_script_runtime.h"
+#include "ldk_script_ui_canvas.h"
 #include <ldk.h>
 #include <module/ldk_asset_manager.h>
 #include <module/ldk_ecs.h>
@@ -376,8 +377,13 @@ static LDKCompiledScriptError s_ui_execute(u32 id, u32 kind,
     }
     u32 flags = args[2].boolean ? LDK_UI_WINDOW_TITLE_BAR : LDK_UI_WINDOW_NONE;
     flags |= args[3].boolean ? LDK_UI_WINDOW_NO_BG : LDK_UI_WINDOW_BORDER;
-    ldk_ui_begin_window_fixed(
-        ui, args[0].string, (LDKUIRect){rect.x, rect.y, rect.z, rect.w}, flags);
+    LDKUIRect requested = {rect.x, rect.y, rect.z, rect.w};
+    if (!ldki_script_ui_canvas_add_window(ldki_script_ui_canvas_for(ui), &requested))
+    {
+      ok = false;
+      break;
+    }
+    ldk_ui_begin_window_fixed(ui, args[0].string, requested, flags);
     ok = x_array_ldk_ui_window_stack_entry_count(ui->window_stack) ==
              windows + 1u &&
          x_array_ldk_ui_layout_count(ui->layout_stack) == layouts + 1u;

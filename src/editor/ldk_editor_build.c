@@ -1,10 +1,12 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_build.h"
+#include "../ldk_project_cmake_cache.h"
 #include "ldk_editor_console.h"
 #include "dock/ldk_editor_dock.h"
 #include "project/ldk_editor_project_create.h"
 #include "ldk_editor_game_module.h"
 #include <ldk_os.h>
+#include <ldk_game.h>
 #include <ldk_package.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -933,6 +935,32 @@ bool ldki_editor_project_build_update(LDKEditorContext *editor,
   return true;
 }
 
+/* A normal build uses the existing generated build system. CMake itself
+ * regenerates it when its input files change. */
+static bool s_editor_project_configure_required(const LDKProject *project,
+    const char *config, bool launcher)
+{
+  XFSPath workspace = project->cmake_root_path, cache_path = {0};
+  if (launcher)
+  {
+    char path[X_FS_PATH_MAX_LENGTH];
+    int n = snprintf(path, sizeof(path), "%s_launcher", workspace.buf);
+    if (n < 0 || (size_t)n >= sizeof(path)) return true;
+    x_fs_path_set(&workspace, path);
+  }
+  if (!x_fs_path(&cache_path, workspace.buf, "CMakeCache.txt")) return true;
+  FILE *cache = fopen(cache_path.buf, "rb");
+  if (!cache) return true;
+  char abi[32];
+  snprintf(abi, sizeof(abi), "%u", (unsigned int)LDK_GAME_ABI_VERSION);
+  const char *platform = !strncmp(project->cmake_generator.buf, "Visual Studio ", 14)
+      ? project->cmake_arch.buf : "";
+  bool required = ldki_project_cmake_cache_requires_configure(cache,
+      project->cmake_generator.buf, platform, config, launcher ? NULL : abi);
+  fclose(cache);
+  return required;
+}
+
 bool ldki_editor_project_build_begin(
     LDKEditorContext *editor, const LDKEditorProjectAction *action)
 {
@@ -1070,7 +1098,9 @@ bool ldki_editor_project_build_begin(
     build->project_file_path = editor->project.project_file_path;
     if (action->type == LDK_EDITOR_PROJECT_ACTION_RELEASE)
     {
-      build->stage = LDK_EDITOR_PROJECT_BUILD_STAGE_RELEASE_CONFIGURE;
+      build->stage = s_editor_project_configure_required(&build->project, config, true)
+          ? LDK_EDITOR_PROJECT_BUILD_STAGE_RELEASE_CONFIGURE
+          : LDK_EDITOR_PROJECT_BUILD_STAGE_RELEASE_BUILD;
     }
     else if (action->type == LDK_EDITOR_PROJECT_ACTION_CLEAN)
     {
@@ -1078,7 +1108,9 @@ bool ldki_editor_project_build_begin(
     }
     else
     {
-      build->stage = LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_CONFIGURE;
+      build->stage = s_editor_project_configure_required(&build->project, config, false)
+          ? LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_CONFIGURE
+          : LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_BUILD;
     }
   }
 

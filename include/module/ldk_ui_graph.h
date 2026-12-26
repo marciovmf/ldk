@@ -47,6 +47,14 @@ extern "C"
     bool selected; /* Transient membership in the box selection. */
     bool vertical_execution; /* Execution inputs at top, outputs at bottom. */
     u32 group_id; /* Optional presentation-only membership. */
+    /* Optional region presentation. No graph semantics or serialization. */
+    u32 region_parent;
+    u32 region_manual_parent; /* Optional editor hint for unconnected nodes. */
+    u32 region_completed_pin;
+    u32 region_depth;
+    float region_left; /* Distance from the node anchor to the expanded left edge. */
+    float region_width, region_height;
+    bool region, region_folded, region_hidden;
   } LDKUIGraphNode;
 
   typedef struct LDKUIGraphGroup
@@ -134,6 +142,7 @@ extern "C"
     bool context_output;
     u32 context_group; /* Right-clicked group background or header. */
     u32 context_node; /* Right-clicked node body or header. */
+    u32 region_toggle; /* Region title expand/collapse requested. */
   } LDKUIGraphResult;
 
   /** Draw existing explicit-rectangle UI widgets inside the node body.

@@ -1,0 +1,26 @@
+script:
+  version: 14
+  editor_next_id: 4
+  nodes:
+    - id: 1
+      x: 0
+      y: 0
+      kind: "OnEvent"
+      function: "Scene.Start"
+      signature: 3785029463
+    - id: 2
+      x: 0
+      y: 0
+      kind: "Function"
+      function: "ldk_script_scene_fog_set"
+      signature: 2099266079
+      input_0: true
+      input_1: 4294967295
+      input_2: 0.1
+      input_3: 2
+  links:
+    - id: 3
+      from_node: 1
+      from_pin: 2
+      to_node: 2
+      to_pin: 1

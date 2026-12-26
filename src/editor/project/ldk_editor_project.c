@@ -496,31 +496,6 @@ static bool s_project_switch(
   return false;
 }
 
-static bool s_editor_project_cmake_root_can_clean(const LDKProject *project)
-{
-  XFSPath relative = {0};
-
-  if (project == NULL || project->project_root_path.length == 0 ||
-      project->cmake_root_path.length == 0 ||
-      x_fs_path_compare(
-          &project->project_root_path, &project->cmake_root_path) == 0 ||
-      x_fs_path_compare(&project->source_root_path, &project->cmake_root_path) ==
-          0 ||
-      x_fs_path_compare(&project->run_root_path, &project->cmake_root_path) ==
-          0 ||
-      x_fs_path_compare(&project->cache_path, &project->cmake_root_path) == 0 ||
-      x_fs_path_relative_to(&project->project_root_path,
-          &project->cmake_root_path, &relative) == 0 ||
-      relative.length == 0 || strcmp(relative.buf, ".") == 0 ||
-      strcmp(relative.buf, "..") == 0 || strncmp(relative.buf, "../", 3) == 0 ||
-      strncmp(relative.buf, "..\\", 3) == 0)
-  {
-    return false;
-  }
-
-  return true;
-}
-
 bool ldki_editor_project_settings_apply(
     LDKEditorContext *editor, const LDKProject *project)
 {
@@ -547,17 +522,8 @@ bool ldki_editor_project_settings_apply(
                       strcmp(editor->project.cmake_arch.buf,
                           updated.cmake_arch.buf) != 0;
 
-  if (generator_changed && x_fs_path_exists(&editor->project.cmake_root_path))
-  {
-    if (!s_editor_project_cmake_root_can_clean(&editor->project) ||
-        !x_fs_directory_delete_recursive(editor->project.cmake_root_path.buf))
-    {
-      ldki_editor_log_error(
-          editor, "Failed to safely reset the CMake build directory.");
-      return false;
-    }
-  }
-
+  /* Saving settings must not recursively erase the workspace. The next
+   * configure checks its actual CMake cache (including launcher builds). */
   if (!ldk_project_save(&updated))
   {
     return false;
@@ -566,6 +532,9 @@ bool ldki_editor_project_settings_apply(
   editor->project = updated;
   ldk_log_info("Project saved: '%s'.\n",
       editor->project.project_file_path.buf);
+  if (generator_changed)
+    ldk_log_info("CMake generator/platform updated. The next build will "
+        "reconfigure incompatible CMake caches.\n");
 
   if (!ldk_engine_render_resolution_set(
           editor->project.project_resolution_width,

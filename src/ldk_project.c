@@ -7,6 +7,7 @@
 
 #ifdef LDK_EDITOR
 #include <ldk_os.h>
+#include "ldk_project_cmake_cache.h"
 #include <stdx/stdx_filesystem.h>
 #include <stdx/stdx_ini.h>
 #include <stdx/stdx_strbuilder.h>
@@ -612,6 +613,41 @@ static bool s_project_generator_supports_platform(const char *generator)
   return generator != NULL && strncmp(generator, "Visual Studio ", 14) == 0;
 }
 
+/* Use CMake itself to reset only its cache/metadata, and only when the
+ * requested generator or platform actually conflicts with the cache.
+ * Both editor and synchronous project builds use the same policy. */
+static void s_project_configure_arguments(XStrBuilder *arguments,
+    const LDKProject *project, const LDKProjectBuildDesc *desc,
+    const XFSPath *workspace)
+{
+  XFSPath cache_path = {0};
+  bool fresh = false;
+  const char *platform = s_project_generator_supports_platform(
+      project->cmake_generator.buf) ? project->cmake_arch.buf : "";
+  if (x_fs_path(&cache_path, workspace->buf, "CMakeCache.txt"))
+  {
+    FILE *cache = fopen(cache_path.buf, "rb");
+    if (cache)
+    {
+      fresh = ldki_project_cmake_cache_mismatch(cache,
+          project->cmake_generator.buf, platform);
+      fclose(cache);
+    }
+  }
+  if (fresh)
+    ldk_log_info("[Project] CMake generator/platform changed. "
+        "Reconfiguring '%s' with --fresh (%s, platform: %s).\n",
+        workspace->buf, project->cmake_generator.buf,
+        platform[0] ? platform : "<default>");
+  x_strbuilder_append_format(arguments, "%s-S \"%s\" -B \"%s\"",
+      fresh ? "--fresh " : "", desc->ldk_root_path, workspace->buf);
+  if (!s_string_is_empty(project->cmake_generator.buf))
+    x_strbuilder_append_format(arguments, " -G \"%s\"",
+        project->cmake_generator.buf);
+  if (platform[0])
+    x_strbuilder_append_format(arguments, " -A \"%s\"", platform);
+}
+
 static bool s_project_process_succeeded(LDKOSProcessResult result)
 {
   return result.started && result.completed && result.exit_code == 0;
@@ -815,8 +851,7 @@ bool ldk_project_load(LDKProject *project, const char *project_file_path)
   cmake_root =
       x_ini_get(&ini, ".project", "project_cmake_root", "workspace");
   run_root = x_ini_get(&ini, ".project", "project_run_root", "runtree");
-  cmake_generator = x_ini_get(&ini, ".project", "project_cmake_generator",
-      LDK_PROJECT_DEFAULT_CMAKE_GENERATOR);
+  cmake_generator = x_ini_get(&ini, ".project", "project_cmake_generator", "");
   cmake_arch = x_ini_get(&ini, ".project", "project_cmake_arch", "");
   build_config = x_ini_get(&ini, ".project", "project_build_config",
       LDK_PROJECT_DEFAULT_CONFIG);
@@ -870,6 +905,24 @@ bool ldk_project_load(LDKProject *project, const char *project_file_path)
       &project->cmake_root_path, &project->project_root_path, cmake_root);
   s_project_resolve_path(
       &project->run_root_path, &project->project_root_path, run_root);
+  /* Existing externally configured workspaces are the default for legacy manifests. */
+  if (s_string_is_empty(project->cmake_generator.buf))
+  {
+    XFSPath cache_path = {0};
+    char generator[256], platform[256];
+    FILE *cache = x_fs_path(&cache_path, project->cmake_root_path.buf, "CMakeCache.txt")
+        ? fopen(cache_path.buf, "rb") : NULL;
+    if (ldki_project_cmake_cache_get(cache, "CMAKE_GENERATOR", generator, sizeof(generator)) && generator[0])
+    {
+      x_smallstr_from_cstr(&project->cmake_generator, generator);
+      if (s_string_is_empty(project->cmake_arch.buf) &&
+          ldki_project_cmake_cache_get(cache, "CMAKE_GENERATOR_PLATFORM", platform, sizeof(platform)))
+        x_smallstr_from_cstr(&project->cmake_arch, platform);
+    }
+    else
+      x_smallstr_from_cstr(&project->cmake_generator, LDK_PROJECT_DEFAULT_CMAKE_GENERATOR);
+    if (cache) fclose(cache);
+  }
   s_project_set_derived_paths(project, project->build_config.buf);
 
   x_ini_free(&ini);
@@ -1290,21 +1343,7 @@ bool ldk_project_generate_game_module(
     return false;
   }
 
-  x_strbuilder_append_format(arguments, "-S \"%s\" -B \"%s\"",
-      desc->ldk_root_path, x_fs_path_cstr(&project->cmake_root_path));
-
-  if (!s_string_is_empty(project->cmake_generator.buf))
-  {
-    x_strbuilder_append_format(
-        arguments, " -G \"%s\"", project->cmake_generator.buf);
-  }
-
-  if (!s_string_is_empty(project->cmake_arch.buf) &&
-      s_project_generator_supports_platform(project->cmake_generator.buf))
-  {
-    x_strbuilder_append_format(
-        arguments, " -A \"%s\"", project->cmake_arch.buf);
-  }
+  s_project_configure_arguments(arguments, project, desc, &project->cmake_root_path);
 
   x_strbuilder_append_format(arguments,
       " -DOPTION_LDK_PROJECT_BUILD_CONFIG=\"%s\""
@@ -1406,21 +1445,7 @@ LDKOSProcess *ldk_project_generate_game_module_start(
     return NULL;
   }
 
-  x_strbuilder_append_format(arguments, "-S \"%s\" -B \"%s\"",
-      desc->ldk_root_path, x_fs_path_cstr(&project->cmake_root_path));
-
-  if (!s_string_is_empty(project->cmake_generator.buf))
-  {
-    x_strbuilder_append_format(
-        arguments, " -G \"%s\"", project->cmake_generator.buf);
-  }
-
-  if (!s_string_is_empty(project->cmake_arch.buf) &&
-      s_project_generator_supports_platform(project->cmake_generator.buf))
-  {
-    x_strbuilder_append_format(
-        arguments, " -A \"%s\"", project->cmake_arch.buf);
-  }
+  s_project_configure_arguments(arguments, project, desc, &project->cmake_root_path);
 
   x_strbuilder_append_format(arguments,
       " -DOPTION_LDK_PROJECT_BUILD_CONFIG=\"%s\""
@@ -1563,21 +1588,7 @@ bool ldk_project_generate_game_launcher(
     return false;
   }
 
-  x_strbuilder_append_format(arguments, "-S \"%s\" -B \"%s\"",
-      desc->ldk_root_path, x_fs_path_cstr(&launcher_cmake_root));
-
-  if (!s_string_is_empty(project->cmake_generator.buf))
-  {
-    x_strbuilder_append_format(
-        arguments, " -G \"%s\"", project->cmake_generator.buf);
-  }
-
-  if (!s_string_is_empty(project->cmake_arch.buf) &&
-      s_project_generator_supports_platform(project->cmake_generator.buf))
-  {
-    x_strbuilder_append_format(
-        arguments, " -A \"%s\"", project->cmake_arch.buf);
-  }
+  s_project_configure_arguments(arguments, project, desc, &launcher_cmake_root);
 
   x_strbuilder_append_format(arguments,
       " -DOPTION_LDK_PROJECT_BUILD_CONFIG=\"%s\""
@@ -1682,21 +1693,7 @@ LDKOSProcess *ldk_project_generate_game_launcher_start(
     return NULL;
   }
 
-  x_strbuilder_append_format(arguments, "-S \"%s\" -B \"%s\"",
-      desc->ldk_root_path, x_fs_path_cstr(&launcher_cmake_root));
-
-  if (!s_string_is_empty(project->cmake_generator.buf))
-  {
-    x_strbuilder_append_format(
-        arguments, " -G \"%s\"", project->cmake_generator.buf);
-  }
-
-  if (!s_string_is_empty(project->cmake_arch.buf) &&
-      s_project_generator_supports_platform(project->cmake_generator.buf))
-  {
-    x_strbuilder_append_format(
-        arguments, " -A \"%s\"", project->cmake_arch.buf);
-  }
+  s_project_configure_arguments(arguments, project, desc, &launcher_cmake_root);
 
   x_strbuilder_append_format(arguments,
       " -DOPTION_LDK_PROJECT_BUILD_CONFIG=\"%s\""

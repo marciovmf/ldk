@@ -654,6 +654,7 @@ endif()
 add_executable(ldk_script_compiler EXCLUDE_FROM_ALL
   src/tool/script/ldk_script_main.c
   src/tool/script/ldk_script_emit.h src/tool/script/ldk_script_emit.c
+  src/tool/script/ldk_script_native_emit.h src/tool/script/ldk_script_native_emit.c
   src/ldk_script_compiled.h
 )
 target_link_libraries(ldk_script_compiler PRIVATE ldk_script_model)
@@ -1444,7 +1445,9 @@ endif()
 
 # --- TESTS ------------------------------------------------------------------
 if (OPTION_BUILD_TESTS AND TARGET ldk)
+  ldk_test_build(TARGET test_ldk_project_cmake_cache SOURCES src/tests/test_ldk_project_cmake_cache.c)
   ldk_test_build(TARGET test_ldk_editor_schematics_layout SOURCES src/tests/test_ldk_editor_schematics_layout.c)
+  ldk_test_build(TARGET test_ldk_editor_schematics_regions SOURCES src/tests/test_ldk_editor_schematics_regions.c)
   ldk_test_build(TARGET test_ldk_editor_undo SOURCES src/tests/test_ldk_editor_undo.c src/editor/undo/ldk_editor_undo.c)
   target_include_directories(test_ldk_editor_undo PRIVATE "${LDK_ROOT_DIR}/src/editor")
   ldk_test_build(TARGET test_stdx_hashtable SOURCES src/tests/test_stdx_hashtable.c)

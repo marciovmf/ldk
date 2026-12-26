@@ -87,13 +87,46 @@ LDKUISize ldk_ui_graph_node_size(const LDKUIGraphNode *node)
       s_ui_graph_top_band(node) + s_ui_graph_bottom_band(node)};
 }
 
-static LDKUIRect s_ui_graph_node_rect(const LDKUIGraphNode *node,
+static LDKUIRect s_ui_graph_anchor_rect(const LDKUIGraphNode *node,
     const LDKUIGraphState *state, LDKUIRect canvas)
 {
   float z = state->zoom;
   LDKUISize size = ldk_ui_graph_node_size(node);
   return (LDKUIRect){canvas.x + state->pan.x + node->position.x * z,
       canvas.y + state->pan.y + node->position.y * z, size.w * z, size.h * z};
+}
+
+/* Keep the compact parameter block, its pins and the hit targets attached
+ * to the visible left edge. The authored node position remains the layout
+ * anchor, so leftward expansion does not move its descendants. */
+static LDKUIRect s_ui_graph_node_rect(const LDKUIGraphNode *node,
+    const LDKUIGraphState *state, LDKUIRect canvas)
+{
+  LDKUIRect rect = s_ui_graph_anchor_rect(node, state, canvas);
+  if (node->region && !node->region_folded)
+    rect.x -= fmaxf(0.0f, node->region_left) * state->zoom;
+  return rect;
+}
+
+static LDKUIRect s_ui_graph_region_rect(const LDKUIGraphNode *node,
+    const LDKUIGraphState *state, LDKUIRect canvas)
+{
+  LDKUIRect rect = s_ui_graph_anchor_rect(node, state, canvas);
+  if (node->region && !node->region_folded)
+  {
+    float left = fmaxf(0.0f, node->region_left) * state->zoom;
+    rect.x -= left;
+    rect.w = fmaxf(rect.w + left, node->region_width * state->zoom);
+    rect.h = fmaxf(rect.h, node->region_height * state->zoom);
+  }
+  return rect;
+}
+
+static LDKUIRect s_ui_graph_header_rect(const LDKUIGraphNode *node,
+    const LDKUIGraphState *state, LDKUIRect canvas)
+{
+  LDKUIRect r = s_ui_graph_region_rect(node,state,canvas);
+  return (LDKUIRect){r.x,r.y+s_ui_graph_top_band(node)*state->zoom,r.w,S_GRAPH_HEADER*state->zoom};
 }
 
 static LDKUIGraphGroup *s_ui_graph_group_find(const LDKUIGraphState *state, u32 id)
@@ -106,18 +139,19 @@ static LDKUIGraphGroup *s_ui_graph_group_find(const LDKUIGraphState *state, u32 
 static bool s_ui_graph_hidden(const LDKUIGraphState *state, const LDKUIGraphNode *node)
 {
   const LDKUIGraphGroup *group = s_ui_graph_group_find(state, node->group_id);
-  return group && group->folded;
+  return node->region_hidden || (group && group->folded);
 }
 
 static bool s_ui_graph_group_rect(const LDKUIGraphGroup *group, LDKUIGraphNode *nodes,
     u32 count, const LDKUIGraphState *state, LDKUIRect canvas, LDKUIRect *out)
 {
+  if (!group) return false;
   bool found = false;
   float left = 0, top = 0, right = 0, bottom = 0;
   for (u32 i = 0; i < count; ++i)
   {
-    if (nodes[i].group_id != group->id) continue;
-    LDKUIRect r = s_ui_graph_node_rect(&nodes[i], state, canvas);
+    if (nodes[i].group_id != group->id || nodes[i].region_hidden) continue;
+    LDKUIRect r = s_ui_graph_region_rect(&nodes[i], state, canvas);
     left = found ? fminf(left, r.x) : r.x;
     top = found ? fminf(top, r.y) : r.y;
     right = found ? fmaxf(right, r.x+r.w) : r.x+r.w;
@@ -190,6 +224,38 @@ static void s_ui_graph_box_commit(LDKUIGraphState *state, LDKUIGraphNode *nodes,
   state->box_selection = state->selected_node != 0;
 }
 
+static bool s_ui_graph_region_descendant(LDKUIGraphNode *nodes, u32 count,
+    const LDKUIGraphNode *node, u32 ancestor)
+{
+  for (u32 depth = 0; node && node->region_parent && depth < count; ++depth)
+  {
+    if (node->region_parent == ancestor) return true;
+    node = s_ui_graph_node_find(nodes, count, node->region_parent);
+  }
+  return false;
+}
+
+/* Grow the visible rectangles in the drag frame. The editor recomputes
+ * the exact bounds (including shrinking and sibling reflow) on the next frame. */
+static void s_ui_graph_grow_region_ancestors(LDKUIGraphNode *nodes, u32 count,
+    LDKUIGraphNode *node)
+{
+  LDKUIGraphState unit = {.zoom = 1.0f};
+  for (u32 depth = 0; node && node->region_parent && depth < count; ++depth)
+  {
+    LDKUIGraphNode *parent = s_ui_graph_node_find(nodes, count, node->region_parent);
+    if (!parent || !parent->region || parent->region_folded) break;
+    LDKUIRect child = s_ui_graph_region_rect(node, &unit, (LDKUIRect){0});
+    LDKUIRect region = s_ui_graph_region_rect(parent, &unit, (LDKUIRect){0});
+    float left = fminf(region.x, child.x - 24.0f);
+    float right = fmaxf(region.x + region.w, child.x + child.w + 24.0f);
+    parent->region_left = parent->position.x - left;
+    parent->region_width = right - left;
+    parent->region_height = fmaxf(region.h, child.y + child.h + 40.0f - parent->position.y);
+    node = parent;
+  }
+}
+
 static bool s_ui_graph_move_selected(LDKUIGraphState *state,
     LDKUIGraphNode *nodes, u32 count, float dx, float dy)
 {
@@ -197,10 +263,39 @@ static bool s_ui_graph_move_selected(LDKUIGraphState *state,
   bool moved = false;
   for (u32 i = 0; i < count; ++i)
   {
-    if (!s_ui_graph_selected(state, &nodes[i])) continue;
-    nodes[i].position.x += dx / state->zoom;
-    nodes[i].position.y += dy / state->zoom;
-    moved = true;
+    LDKUIGraphNode *node = &nodes[i];
+    if (node->region_hidden || !s_ui_graph_selected(state, node)) continue;
+    bool ancestor_selected = false;
+    LDKUIGraphNode *parent = s_ui_graph_node_find(nodes, count, node->region_parent);
+    LDKUIGraphNode *p = parent;
+    for (u32 depth = 0; p && depth < count; ++depth)
+    {
+      if (s_ui_graph_selected(state, p)) { ancestor_selected = true; break; }
+      p = s_ui_graph_node_find(nodes, count, p->region_parent);
+    }
+    if (ancestor_selected) continue;
+    float x = dx / state->zoom, y = dy / state->zoom;
+    if (parent)
+    {
+      /* Horizontal movement is unrestricted; the left/right bounds follow
+       * the child. Keep only the upper limit to protect the scope header. */
+      LDKUISize ps = ldk_ui_graph_node_size(parent);
+      y = fmaxf(y, fminf(0.0f, parent->position.y + ps.h + 24.0f - node->position.y));
+    }
+    node->position.x += x;
+    node->position.y += y;
+    if (node->region)
+      for (u32 j = 0; j < count; ++j)
+        if (j != i && s_ui_graph_region_descendant(nodes, count, &nodes[j], node->id))
+        {
+          nodes[j].position.x += x;
+          nodes[j].position.y += y;
+        }
+    if (x != 0 || y != 0)
+    {
+      s_ui_graph_grow_region_ancestors(nodes, count, node);
+      moved = true;
+    }
   }
   return moved;
 }
@@ -224,11 +319,19 @@ static LDKUIPoint s_ui_graph_pin_position(const LDKUIGraphNode *node,
     u32 count = s_ui_graph_exec_count(node, output);
     /* A fixed lane measured from the left edge gives aligned execution
      * columns straight connections even when node widths differ. */
-    float lane = s_ui_minf(S_GRAPH_EXEC_LANE * state->zoom, rect.w / (float)(count + 1u));
+    float lane = s_ui_minf((node->region ? 24.0f : S_GRAPH_EXEC_LANE) * state->zoom, rect.w / (float)(count + 1u));
     float x = lane;
     if (count > 1u)
       x += (rect.w - 2.0f * lane) * (float)row / (float)(count - 1u);
-    return (LDKUIPoint){rect.x + x, rect.y + (output ? rect.h : 0.0f)};
+    float y = output ? rect.h : 0.0f;
+    if (node->region && !node->region_folded && output && pin->id == node->region_completed_pin)
+    {
+      x = lane;
+      y = node->region_height * state->zoom;
+    }
+    else if (node->region && !node->region_folded && node->region_completed_pin && output)
+      x = lane;
+    return (LDKUIPoint){rect.x + x, rect.y + y};
   }
   return (LDKUIPoint){rect.x + (output ? rect.w : 0.0f),
       rect.y + (s_ui_graph_top_band(node) + S_GRAPH_HEADER + S_GRAPH_PAD +
@@ -322,7 +425,10 @@ static u32 s_ui_graph_node_at(LDKUIGraphNode *nodes, u32 count,
   {
     if (s_ui_graph_hidden(state, &nodes[i - 1u])) continue;
     LDKUIRect rect = s_ui_graph_node_rect(&nodes[i - 1u], state, canvas);
-    if (s_ui_rect_contains(&rect, cursor.x, cursor.y)) return nodes[i - 1u].id;
+    LDKUIRect header = s_ui_graph_header_rect(&nodes[i-1u],state,canvas);
+    if (s_ui_rect_contains(&rect, cursor.x, cursor.y) ||
+        (nodes[i-1u].region && s_ui_rect_contains(&header,cursor.x,cursor.y)))
+      return nodes[i - 1u].id;
   }
   return 0;
 }
@@ -442,7 +548,7 @@ static bool s_ui_graph_link_positions(LDKUIGraphNode *nodes, u32 count,
 {
   LDKUIGraphNode *from = s_ui_graph_node_find(nodes, count, link->from.node);
   LDKUIGraphNode *to = s_ui_graph_node_find(nodes, count, link->to.node);
-  if (!from || !to) return false;
+  if (!from || !to || from->region_hidden || to->region_hidden) return false;
   bool ah = s_ui_graph_hidden(state, from), bh = s_ui_graph_hidden(state, to);
   if (ah && bh && from->group_id == to->group_id) return false;
   if (!s_ui_graph_pin_find(nodes, count, link->from, state, canvas, a, av) ||
@@ -603,27 +709,75 @@ static void s_ui_graph_draw_node(LDKUIContext *ctx, LDKUIId id,
 {
   float z = state->zoom;
   LDKUIRect rect = s_ui_graph_node_rect(node, state, canvas);
-  LDKUIRect header = {rect.x, rect.y + s_ui_graph_top_band(node) * z,
-      rect.w, S_GRAPH_HEADER * z};
+  LDKUIRect header = s_ui_graph_header_rect(node,state,canvas);
   float radius = s_ui_maxf(4.0f, 5.0f * z);
   float extent = z < S_GRAPH_DETAIL_ZOOM ? 0.0f : radius + 3.0f;
   LDKUIRect bounds = {rect.x - extent, rect.y - extent,
       rect.w + 2.0f * extent, rect.h + 2.0f * extent};
   LDKUIRect visible = s_ui_rect_intersect(&bounds, &clip);
-  if (visible.w <= 0 || visible.h <= 0)
-    return;
+  LDKUIRect region = s_ui_graph_region_rect(node,state,canvas);
+  LDKUIRect full = {region.x-extent,region.y-extent,region.w+2*extent,region.h+2*extent};
+  LDKUIRect full_visible = s_ui_rect_intersect(&full,&clip);
+  if (full_visible.w <= 0 || full_visible.h <= 0) return;
   if (!disabled)
-    s_ui_add_hit_candidate(ctx, id, bounds, visible);
+  {
+    if (visible.w > 0 && visible.h > 0) s_ui_add_hit_candidate(ctx,id,bounds,visible);
+    if (node->region)
+    {
+      LDKUIRect head_clip = s_ui_rect_intersect(&header,&clip);
+      if (head_clip.w > 0 && head_clip.h > 0) s_ui_add_hit_candidate(ctx,id,header,head_clip);
+    }
+  }
   s_ui_render_quad(ctx, rect, ctx->theme.colors[LDK_UI_COLOR_CONTROL_BG], clip, 0);
-  s_ui_render_quad(ctx, header, node->highlight ? node->highlight :
-      ctx->theme.colors[LDK_UI_COLOR_TITLE_BAR], clip, 0);
   bool selected = s_ui_graph_selected(state, node);
-  s_ui_render_border(ctx, rect, fminf(selected ? 2.0f : 1.0f, fminf(rect.w, rect.h)*0.5f),
-      ctx->theme.colors[selected ? LDK_UI_COLOR_FOCUS : LDK_UI_COLOR_CONTROL_BORDER], clip);
+  rgba32 border_color = ctx->theme.colors[selected ? LDK_UI_COLOR_FOCUS : LDK_UI_COLOR_CONTROL_BORDER];
+  rgba32 title_color = node->highlight ? node->highlight : ctx->theme.colors[LDK_UI_COLOR_TITLE_BAR];
+  if (node->region && !node->region_folded)
+  {
+    /* Keep the header continuous; the original node border must not cut
+       through the expanded title bar. The parameter area remains compact. */
+    s_ui_render_quad(ctx, header, title_color, clip, 0);
+    if (selected) s_ui_render_border(ctx, region, 2.0f, border_color, clip);
+  }
+  else
+  {
+    s_ui_render_quad(ctx, header, title_color, clip, 0);
+    s_ui_render_border(ctx, rect, fminf(selected ? 2.0f : 1.0f, fminf(rect.w, rect.h)*0.5f),
+        border_color, clip);
+  }
   if (z < S_GRAPH_DETAIL_ZOOM) return;
   s_ui_graph_text_color(ctx, node->title, (LDKUIRect){header.x + S_GRAPH_PAD * z,
-      header.y, header.w - S_GRAPH_PAD * 2.0f * z, header.h}, z, false, clip,
+      header.y, header.w - (S_GRAPH_PAD * 2.0f + (node->region ? 24.0f : 0.0f)) * z, header.h}, z, false, clip,
       node->highlight ? 0xFFFFFFFFu : ctx->theme.colors[LDK_UI_COLOR_TEXT]);
+  if (node->region)
+  {
+    LDKUIIcon chev = s_ui_theme_icon(ctx, node->region_folded ?
+        LDK_UI_THEME_ICON_TREE_NODE_COLLAPSED : LDK_UI_THEME_ICON_TREE_NODE_EXPANDED);
+    LDKUIRect header_clip = s_ui_rect_intersect(&header, &clip);
+    float cx = header.x + header.w - 13.0f*z, cy = header.y + header.h*0.5f;
+    if (s_ui_icon_valid(chev))
+    {
+      float scale = fminf(1.0f, fminf(20.0f/chev.size.w, 20.0f/chev.size.h))*z;
+      LDKUIRect icon_rect = {cx-chev.size.w*scale*0.5f, cy-chev.size.h*scale*0.5f,
+          chev.size.w*scale, chev.size.h*scale};
+      s_ui_render_icon(ctx, chev, icon_rect,
+          s_ui_render_icon_color(ctx, chev, LDK_UI_CONTROL_VISUAL_STATE_IDLE), header_clip);
+    }
+    else
+    {
+      /* A theme without an atlas still gets an actual chevron, not text. */
+      float d = 4.0f*z;
+      LDKUIPoint a = {cx-d, cy-d}, b = {cx, cy+d}, c = {cx+d, cy-d};
+      if (node->region_folded)
+      {
+        a = (LDKUIPoint){cx-d, cy-d}; b = (LDKUIPoint){cx+d, cy};
+        c = (LDKUIPoint){cx-d, cy+d};
+      }
+      rgba32 color = ctx->theme.colors[LDK_UI_COLOR_ICON_TINT];
+      s_ui_graph_line(ctx, a, b, fmaxf(1.0f, 1.5f*z), color, header_clip);
+      s_ui_graph_line(ctx, b, c, fmaxf(1.0f, 1.5f*z), color, header_clip);
+    }
+  }
   for (u32 p = 0; p < node->pin_count; ++p)
   {
     const LDKUIGraphPin *pin = &node->pins[p];
@@ -647,11 +801,11 @@ static void s_ui_graph_draw_node(LDKUIContext *ctx, LDKUIId id,
       if (pin->output || count > 1u)
       {
         /* Label cells do not overlap neighboring execution labels. */
-        float lane = s_ui_minf(S_GRAPH_EXEC_LANE * z, rect.w / (float)(count + 1u));
+        float lane = s_ui_minf((node->region ? 24.0f : S_GRAPH_EXEC_LANE) * z, rect.w / (float)(count + 1u));
         float step = count > 1u ? (rect.w - 2.0f * lane) / (float)(count - 1u) : rect.w;
         float left = s_ui_maxf(rect.x + 2.0f * z, pos.x - step * 0.5f);
         float right = s_ui_minf(rect.x + rect.w - 2.0f * z, pos.x + step * 0.5f);
-        if (count == 1u) right = rect.x + rect.w - 2.0f * z;
+        if (count == 1u || (node->region && node->region_completed_pin && !node->region_folded)) right = rect.x + rect.w - 2.0f * z;
         LDKUIRect label = {left,
             pin->output ? pos.y - S_GRAPH_EXEC_FOOTER * z : pos.y,
             s_ui_maxf(0.0f, right - left), (S_GRAPH_EXEC_FOOTER - 4.0f) * z};
@@ -957,7 +1111,7 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
       for (u32 i = 0; i < node_count; ++i)
       {
         if (s_ui_graph_hidden(state, &nodes[i])) continue;
-        LDKUIRect r = s_ui_graph_node_rect(&nodes[i], &unit, origin);
+        LDKUIRect r = s_ui_graph_region_rect(&nodes[i], &unit, origin);
         left = fminf(left, r.x);
         top = fminf(top, r.y);
         right = fmaxf(right, r.x+r.w);
@@ -1147,8 +1301,16 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
             LDKUIGraphNode *node = &nodes[i - 1u];
             if (s_ui_graph_hidden(state, node)) continue;
             LDKUIRect rect = s_ui_graph_node_rect(node, state, canvas);
-            if (!s_ui_rect_contains(&rect, cursor.x, cursor.y)) continue;
+            LDKUIRect header = s_ui_graph_header_rect(node,state,canvas);
+            bool in_header = node->region && s_ui_rect_contains(&header,cursor.x,cursor.y);
+            if (!s_ui_rect_contains(&rect, cursor.x, cursor.y) && !in_header) continue;
             content = true;
+            if (in_header && state->zoom >= S_GRAPH_DETAIL_ZOOM &&
+                cursor.x >= header.x + header.w - 26.0f * state->zoom)
+            {
+              result.region_toggle = node->id;
+              break;
+            }
             if (!s_ui_graph_selected(state, node))
               s_ui_graph_select_one(state, nodes, node_count, node->id);
             else
@@ -1429,6 +1591,20 @@ LDKUIGraphResult ldk_ui_graph_ex(LDKUIContext *ctx, LDKUIGraphState *state,
             (LDKUIRect){rect.x + 8.0f*z, rect.y + 30.0f*z, rect.w - 16.0f*z, 30.0f*z}, z, false, clip);
     }
   }
+  u32 region_depth = 0;
+  for (u32 i = 0; i < node_count; ++i)
+    if (nodes[i].region && nodes[i].region_depth > region_depth) region_depth = nodes[i].region_depth;
+  for (u32 depth = 0; depth <= region_depth; ++depth)
+    for (u32 i = 0; i < node_count; ++i)
+    {
+      LDKUIGraphNode *node = &nodes[i];
+      if (!node->region || node->region_folded || node->region_depth != depth ||
+          s_ui_graph_hidden(state, node)) continue;
+      LDKUIRect rect = s_ui_graph_region_rect(node, state, canvas);
+      rgba32 color = node->highlight ? node->highlight : ctx->theme.colors[LDK_UI_COLOR_FOCUS];
+      s_ui_render_quad(ctx, rect, (color & 0xFFFFFF00u) | 0x18u, clip, 0);
+      s_ui_render_border(ctx, rect, 1.0f, (color & 0xFFFFFF00u) | 0xA0u, clip);
+    }
   for (u32 i = 0; i < link_count; ++i)
   {
     LDKUIPoint a, b;

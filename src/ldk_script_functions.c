@@ -1,4 +1,5 @@
 #include "ldk_script_runtime.h"
+#include "ldk_script_ui_canvas.h"
 #include "ldk_engine_internal.h"
 #include <ldk.h>
 #include <ldk_scene.h>
@@ -1497,6 +1498,10 @@ void ldk_script_ui_disabled(bool disabled)
 Vec2 ldk_script_ui_viewport(void)
 {
   LDKUIContext *ui = ldki_script_ui_context();
+  /* Return the real viewport, not the fitted canvas: feeding the latter
+     back into an authored layout would make its size drift each frame. */
+  LDKScriptUICanvas *canvas = ldki_script_ui_canvas_for(ui);
+  if (canvas) return (Vec2){canvas->physical_viewport.w, canvas->physical_viewport.h};
   return ui ? (Vec2){ui->viewport.w, ui->viewport.h} : (Vec2){0};
 }
 void ldki_script_ui_capture_set(bool mouse, bool keyboard)

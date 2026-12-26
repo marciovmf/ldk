@@ -1,0 +1,250 @@
+#!/bin/bash
+set -e
+if [ "$#" -ne 1 ]; then
+  echo "usage: $0 /path/to/third_person_controller.script" >&2; exit 2
+fi
+controller="$(realpath "$1")"
+cd "$(dirname "$0")/../../.."
+testdir="$(mktemp -d)"
+trap 'rm -rf "$testdir"' EXIT
+common='src/ldk_script.c src/ldk_script_operators.c src/ldk_script_io.c src/ldk_script_validate.c src/ldk_script_schema.c src/ldk_value_serialization.c src/ldk_asset_path.c src/ldk_script_prepare.c'
+comet="$(find src/tool/comet -name '*.c' ! -name ldk_comet_main.c) src/tool/ldk_script_nodes.c src/tool/script/ldk_script_stdx.c src/tool/script/ldk_script_catalog.c"
+flags='-std=gnu11 -DLDK_MONOLITHIC -Iinclude -Isrc -include stddef.h'
+engine="$(find include/component include/system -name '*.h' | sort) include/module/ldk_audio.h include/module/ldk_ecs.h include/module/ldk_scenegraph.h include/module/ldk_asset_manager.h include/ldk_mesh_asset.h include/ldk_material_asset.h include/ldk_skybox_asset.h include/ldk_script.h include/ldk_input_action.h src/ldk_script_math.h include/ldk_mesh_geometry.h"
+gcc $flags -Wall -Wformat=2 src/tool/script/ldk_script_main.c src/tool/script/ldk_script_emit.c src/tool/script/ldk_script_native_emit.c $common $comet -lm -o "$testdir"/compiler >"$testdir"/gcc.log 2>&1 || { cat "$testdir"/gcc.log; exit 1; }
+"$testdir"/compiler --emit-native-c "$controller" "$testdir"/controller.c --name controller --asset asset/script/third_person_controller.script --engine $engine
+"$testdir"/compiler --emit-c "$controller" "$testdir"/controller_old.c --name controller_old --asset asset/script/third_person_controller.script --engine $engine
+gcc $flags -Werror=implicit-function-declaration -c "$testdir"/controller.c -o "$testdir"/controller.o
+gcc $flags -c "$testdir"/controller_old.c -o "$testdir"/controller_old.o
+"$testdir"/compiler --emit-native-c src/tests/ldk_script_local_functions.script "$testdir"/local.c --name local --engine $engine
+gcc $flags -Werror=implicit-function-declaration -c "$testdir"/local.c -o "$testdir"/local.o
+cat > "$testdir"/run_local.c <<'LOCAL'
+#include "local.c"
+int main(void)
+{
+  local_State state;
+  local_init(&state);
+  local_on_scene_start_1(&state);
+  return 0;
+}
+LOCAL
+gcc $flags "$testdir"/run_local.c -o "$testdir"/run_local
+test "$("$testdir"/run_local)" = 14
+"$testdir"/compiler --emit-native-c src/tests/native_c/scene_fog.script "$testdir"/fog.c --name fog --engine $engine
+grep -q 'ldk_script_scene_fog_set(' "$testdir"/fog.c
+gcc $flags -Werror=implicit-function-declaration -fsyntax-only "$testdir"/fog.c
+gcc $flags -I"$testdir" src/tests/native_c/test_controller.c "$testdir"/controller_old.c $common $comet -lm -o "$testdir"/test_controller
+"$testdir"/test_controller
+# Existing generator regression tests
+for fixture in emission local_functions; do
+  name=fixture; if [ "$fixture" = local_functions ]; then name=local; fi
+  "$testdir"/compiler --emit-c "src/tests/ldk_script_$fixture.script" "$testdir/$fixture.c" --name "$name" --engine $engine
+  gcc $flags "src/tests/test_ldk_script_$fixture.c" "$testdir/$fixture.c" -lm -o "$testdir/test_$fixture"
+  "$testdir/test_$fixture"
+done
+# Ensure unsupported lowering does not replace a prior output.
+printf 'sentinel' > "$testdir"/rejected.c
+if "$testdir"/compiler --emit-native-c src/tests/ldk_script_emission.script "$testdir"/rejected.c --name rejected --engine $engine; then
+  echo "unexpected success for persistent string writes"; exit 1
+fi
+test "$(cat "$testdir"/rejected.c)" = sentinel
+test ! -e "$testdir"/rejected.c.tmp
+if "$testdir"/compiler --emit-native-c src/tests/ldk_script_legacy_character_move.script "$testdir"/rejected.c --name rejected --engine $engine; then
+  echo "unexpected success for symbolic reference"; exit 1
+fi
+test "$(cat "$testdir"/rejected.c)" = sentinel
+test ! -e "$testdir"/rejected.c.tmp
+echo "Unsupported nodes preserve existing output"
+# Stage 2: real bundle units, including a fallback, linked into one module.
+cp "$controller" "$testdir/controller.script"
+cp src/tests/ldk_script_emission.script "$testdir/fallback.script"
+printf 'controller_native\t%s/controller.script\nfallback\t%s/fallback.script\n' "$testdir" "$testdir" > "$testdir/units.txt"
+emit_native() {
+  "$testdir/compiler" --emit-auto-c "$testdir/controller.script" "$testdir/controller_native.c" --name controller_native --asset asset/script/third_person_controller.script --units "$testdir/units.txt" --depfile "$testdir/controller_native.d" --engine $engine
+}
+"$testdir/compiler" --emit-native-unit "$testdir/controller.script" "$testdir/strict.c" --name strict --asset asset/script/third_person_controller.script --engine $engine
+gcc $flags -Werror=implicit-function-declaration -fsyntax-only "$testdir/strict.c"
+emit_native
+grep -q 'ldk_character_controller_move(' "$testdir/controller_native.c"
+if grep -q 'host->invoke' "$testdir/controller_native.c"; then exit 1; fi
+grep -q 'controller.script' "$testdir/controller_native.d"
+grep -q 'ldk_unit_controller_native' "$testdir/controller_native.c"
+test -f "$testdir/controller_native.h"
+# A no-op re-emission must not touch the C or header.
+stat -c '%y' "$testdir/controller_native.c" "$testdir/controller_native.h" > "$testdir/timestamps"
+sleep 1
+emit_native
+stat -c '%y' "$testdir/controller_native.c" "$testdir/controller_native.h" > "$testdir/timestamps2"
+cmp "$testdir/timestamps" "$testdir/timestamps2"
+"$testdir/compiler" --emit-auto-c "$testdir/fallback.script" "$testdir/fallback.c" --name fallback --asset fallback.script --units "$testdir/units.txt" --depfile "$testdir/fallback.d" --engine $engine 2>"$testdir/fallback.log"
+grep -q 'legacy C fallback' "$testdir/fallback.log"
+grep -q 'ScriptExecution' "$testdir/fallback.c"
+# The strict mode must not replace a successful compatibility output.
+cp "$testdir/fallback.c" "$testdir/fallback.saved"
+if "$testdir/compiler" --emit-native-unit "$testdir/fallback.script" "$testdir/fallback.c" --name fallback --asset fallback.script --engine $engine; then
+  echo 'strict native unit unexpectedly succeeded'; exit 1
+fi
+cmp "$testdir/fallback.c" "$testdir/fallback.saved"
+test ! -e "$testdir/fallback.c.tmp"
+# I/O errors must fail, not trigger fallback.
+if "$testdir/compiler" --emit-auto-c "$controller" "$testdir/missing/output.c" --engine $engine 2>"$testdir/io.log"; then
+  echo 'unexpected success on missing output directory'; exit 1
+fi
+if grep -q 'legacy C fallback' "$testdir/io.log"; then exit 1; fi
+# One actual dynamic module with a native and a legacy unit.
+printf 'LDK_SCRIPT_UNIT(controller_native)\nLDK_SCRIPT_UNIT(fallback)\n' > "$testdir/ldk_script_units.inc"
+gcc $flags -fPIC -Werror=implicit-function-declaration -c "$testdir/controller_native.c" -o "$testdir/controller_native.o"
+gcc $flags -fPIC -c "$testdir/fallback.c" -o "$testdir/fallback.o"
+gcc $flags -fPIC -I"$testdir" -c src/ldk_script_bundle.c -o "$testdir/bundle.o"
+gcc -shared "$testdir/controller_native.o" "$testdir/fallback.o" "$testdir/bundle.o" -lm -o "$testdir/game.so"
+gcc $flags -DLDK_TEST_NATIVE_UNIT -rdynamic src/tests/native_c/test_controller.c "$testdir/controller_old.c" $common $comet -L"$testdir" -Wl,-rpath,"$testdir" -l:game.so -lm -o "$testdir/test_integrated"
+"$testdir/test_integrated"
+# Print still uses the host callback, including nested local functions.
+"$testdir/compiler" --emit-native-unit src/tests/ldk_script_local_functions.script "$testdir/local_unit.c" --name local_unit --engine $engine
+cat > "$testdir/run_local_unit.c" <<'LOCAL'
+#include "ldk_script_bundle.h"
+#include <stdlib.h>
+#include <string.h>
+extern const LDKScriptUnit ldk_unit_local_unit;
+static float printed;
+static void capture(float v, void *u) { (void)u; printed = v; }
+int main(void)
+{
+  const LDKCompiledScript *c = ldk_unit_local_unit.native;
+  void *s = malloc(c->state_size);
+  c->initialize(s);
+  LDKTypedEvent event = {.signature=c->entries[0].signature};
+  strcpy(event.name,c->entries[0].name);
+  LDKCompiledScriptError error = c->entries[0].run(s,&event,capture,NULL,NULL,NULL);
+  free(s);
+  return error.message || printed != 14;
+}
+LOCAL
+gcc $flags "$testdir/run_local_unit.c" "$testdir/local_unit.c" -o "$testdir/run_local_unit"
+"$testdir/run_local_unit"
+# Whitespace and node positions must not regenerate even the C timestamp.
+stat -c '%y' "$testdir/controller_native.c" "$testdir/controller_native.h" > "$testdir/layout_before"
+cp "$testdir/controller_native.c" "$testdir/native.saved"
+sed -i '0,/      x: /s/      x: .*/      x: 12345/' "$testdir/controller.script"
+printf '\n' >> "$testdir/controller.script"
+sleep 1
+emit_native
+cmp "$testdir/controller_native.c" "$testdir/native.saved"
+stat -c '%y' "$testdir/controller_native.c" "$testdir/controller_native.h" > "$testdir/layout_after"
+cmp "$testdir/layout_before" "$testdir/layout_after"
+# A functional edit updates its own translation unit, not the other unit.
+stat -c '%y' "$testdir/fallback.c" "$testdir/fallback.h" "$testdir/controller_native.h" > "$testdir/unchanged"
+sed -i '0,/input_0: "TPC.Move"/s/input_0: "TPC.Move"/input_0: "TPC.MoveChanged"/' "$testdir/controller.script"
+sleep 1
+emit_native
+if cmp -s "$testdir/controller_native.c" "$testdir/native.saved"; then
+  echo 'semantic source fingerprint did not change'; exit 1
+fi
+stat -c '%y' "$testdir/fallback.c" "$testdir/fallback.h" "$testdir/controller_native.h" > "$testdir/unchanged2"
+cmp "$testdir/unchanged" "$testdir/unchanged2"
+echo 'Native unit and compatibility fallback, semantic hashes and incremental output timestamps OK'
+# Game functions use the same DLL, with no reflective invoker or exported wrapper.
+mkdir -p "$testdir/project/include/custom"
+cat > "$testdir/project/include/custom/game_node.h" <<'GAME'
+#ifndef GAME_NODE_H
+#define GAME_NODE_H
+#include <ldk_script.h>
+//@node category=Game
+bool game_fog(bool enabled, u32 color, float density, float start);
+#endif
+GAME
+game_header="$testdir/project/include/custom/game_node.h"
+signature=$("$testdir/compiler" --catalog --engine $engine --game "$game_header" | awk -F '\t' '$1=="game_fog"{print $2}')
+test -n "$signature"
+sed -e 's/ldk_script_scene_fog_set/game_fog/' -e "s/2099266079/$signature/" src/tests/native_c/scene_fog.script > "$testdir/game_node.script"
+"$testdir/compiler" --emit-native-unit "$testdir/game_node.script" "$testdir/game_node.c" --name game_node --engine $engine --game "$game_header"
+grep -q 'game_fog(' "$testdir/game_node.c"
+cat > "$testdir/game_node_test.c" <<'GAME'
+#include "ldk_script_bundle.h"
+#include <stdlib.h>
+#include <string.h>
+extern const LDKScriptUnit ldk_unit_game_node;
+static bool called;
+bool game_fog(bool enabled, u32 color, float density, float start)
+{
+  called = enabled && color == 4294967295u && density == .1f && start == 2.0f;
+  return called;
+}
+int main(void)
+{
+  const LDKCompiledScript *c = ldk_unit_game_node.native;
+  void *s = malloc(c->state_size);
+  c->initialize(s);
+  LDKTypedEvent ev = {.signature=c->entries[0].signature};
+  strcpy(ev.name,c->entries[0].name);
+  LDKCompiledScriptError error = c->entries[0].run(s,&ev,NULL,NULL,NULL,NULL);
+  free(s);
+  return error.message || !called;
+}
+GAME
+gcc $flags -Werror=implicit-function-declaration "$testdir/game_node_test.c" "$testdir/game_node.c" -lm -o "$testdir/game_node_test"
+"$testdir/game_node_test"
+echo 'Native call to game implementation verified'
+# Public/imported units must retain the existing ABI and dependent headers.
+mkdir -p "$testdir/imports"
+fixture="$(realpath src/tests/script_imports)"
+for unit in caller library facade; do
+  printf '%s\t%s/%s.script\n' "$unit" "$fixture" "$unit"
+done > "$testdir/imports/units.txt"
+for unit in caller library facade; do
+  "$testdir/compiler" --emit-auto-c "$fixture/$unit.script" "$testdir/imports/$unit.c" --name "$unit" --asset "$unit.script" --root "$fixture" --registry "$fixture/test.ldk" --units "$testdir/imports/units.txt" --depfile "$testdir/imports/$unit.d" --engine $engine 2>"$testdir/imports/$unit.log"
+  grep -q 'legacy C fallback' "$testdir/imports/$unit.log"
+done
+gcc $flags -I"$testdir/imports" src/tests/test_ldk_script_imports.c "$testdir/imports/caller.c" "$testdir/imports/library.c" "$testdir/imports/facade.c" -lm -o "$testdir/test_imports"
+"$testdir/test_imports"
+# Exercise actual object compilation and relinking incrementally under GNU make.
+# This is a portable build surrogate, not a claim about MSVC link timings.
+printf 'int game_user_code(void) { return 7; }\n' > "$testdir/game_user.c"
+cat > "$testdir/Makefile" <<MAKE
+CC = gcc
+CFLAGS = $flags -I$testdir -I$(pwd)/include -I$(pwd)/src -fPIC
+all: game.so
+game.so: controller_native.o fallback.o bundle.o game_user.o
+	\$(CC) -shared \$^ -lm -o \$@
+bundle.o: $(pwd)/src/ldk_script_bundle.c ldk_script_units.inc
+	\$(CC) \$(CFLAGS) -c \$< -o \$@
+MAKE
+make -s -C "$testdir"
+stat -c '%y' "$testdir/fallback.o" "$testdir/bundle.o" "$testdir/game_user.o" > "$testdir/obj.times"
+stat -c '%y' "$testdir/controller_native.o" "$testdir/game.so" > "$testdir/changed.times"
+printf '\n' >> "$testdir/controller.script"
+sleep 1
+emit_native
+make -s -C "$testdir"
+stat -c '%y' "$testdir/controller_native.o" "$testdir/game.so" > "$testdir/layout_obj.times"
+cmp "$testdir/changed.times" "$testdir/layout_obj.times"
+sed -i '0,/input_0: "TPC.MoveChanged"/s/input_0: "TPC.MoveChanged"/input_0: "TPC.MoveAgain"/' "$testdir/controller.script"
+sleep 1
+emit_native
+make -s -C "$testdir"
+stat -c '%y' "$testdir/fallback.o" "$testdir/bundle.o" "$testdir/game_user.o" > "$testdir/obj.times2"
+stat -c '%y' "$testdir/controller_native.o" "$testdir/game.so" > "$testdir/changed.times2"
+cmp "$testdir/obj.times" "$testdir/obj.times2"
+if cmp -s "$testdir/changed.times" "$testdir/changed.times2"; then exit 1; fi
+echo 'Incremental build: changed script object and game.so relinked, other objects untouched'
+# Persistent strings: use the actual native instance runtime and STDX arena,
+# and the engine's string API. Link only the relevant functions on GNU/Linux.
+"$testdir/compiler" --emit-native-unit src/tests/native_c/persistent_strings.script "$testdir/strings.c" --name strings --asset persistent_strings.script --engine $engine
+grep -q 'ldk_script_string_concat(' "$testdir/strings.c"
+if grep -q 'host->invoke' "$testdir/strings.c"; then exit 1; fi
+cat > "$testdir/strings_stdx.c" <<'STDX'
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#define X_IMPL_ARENA
+#define X_IMPL_STRBUILDER
+#define X_IMPL_STRING
+#include <stdx/stdx_arena.h>
+#include <stdx/stdx_strbuilder.h>
+#include <stdx/stdx_string.h>
+STDX
+# Rename the general resource cleanup symbol so the harness can stub unrelated
+# asset/audio cleanup while still exercising the true instance destructor.
+gcc $flags -DLDK_EDITOR -ffunction-sections -fdata-sections -Dldki_script_resources_clear=unused_resource_cleanup -c src/ldk_script_functions.c -o "$testdir/string_functions.o"
+gcc $flags -ffunction-sections -fdata-sections src/tests/native_c/test_persistent_strings.c "$testdir/strings.c" "$testdir/strings_stdx.c" "$testdir/string_functions.o" -Wl,--gc-sections -lm -o "$testdir/test_strings"
+"$testdir/test_strings"
