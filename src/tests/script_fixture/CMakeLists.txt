@@ -31,14 +31,17 @@ foreach(name IN LISTS units)
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ldk_script_units.inc"
   CONTENT "${index}" @ONLY)
-add_library(fixture SHARED ${sources} "${LDK_ROOT}/src/ldk_script_bundle.c")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fixture_math.c"
+  CONTENT "#define X_IMPL_MATH\n#include <stdx/stdx_math.h>\n" @ONLY)
+add_library(fixture SHARED "${CMAKE_CURRENT_BINARY_DIR}/fixture_math.c" ${sources} "${LDK_ROOT}/src/ldk_script_bundle.c")
 set_target_properties(fixture PROPERTIES PREFIX ""
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/out/$<CONFIG>"
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/out/$<CONFIG>")
 target_compile_features(fixture PRIVATE c_std_11)
-target_compile_definitions(fixture PRIVATE LDK_SCRIPTS_DLL LDK_EDITOR)
+target_compile_definitions(fixture PRIVATE LDK_SCRIPTS_DLL LDK_EDITOR LDK_SHAREDLIB)
 target_include_directories(fixture PRIVATE "${LDK_ROOT}/include"
   "${LDK_ROOT}/src" "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(fixture PRIVATE "${LDK_TEST_ENGINE_LIBRARY}")
 if(UNIX)
   target_link_libraries(fixture PRIVATE m)
 endif()

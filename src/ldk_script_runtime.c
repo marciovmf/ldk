@@ -214,49 +214,6 @@ void ldki_script_ui_node_pop(LDKUIContext *ui)
   ldk_ui_pop_id(ui);
 }
 
-const char *ldki_script_runtime_invoke(u32 node_id, const LDKFunctionMeta *meta,
-    const LDKFunctionValue *args, LDKFunctionValue *results)
-{
-  LDKUIContext *ui = ldki_script_ui_context();
-  bool ui_call = !strncmp(meta->name, "ldk_script_ui_", sizeof("ldk_script_ui_") - 1u) &&
-      strcmp(meta->name, "ldk_script_ui_mouse_captured") &&
-      strcmp(meta->name, "ldk_script_ui_keyboard_captured");
-  if (ui_call && !ui)
-    return "Game UI nodes require Scene.UI";
-  if (ui_call && !ui->current_layout &&
-      (!strcmp(meta->name, "ldk_script_ui_label") || !strcmp(meta->name, "ldk_script_ui_button") ||
-       !strcmp(meta->name, "ldk_script_ui_checkbox") || !strcmp(meta->name, "ldk_script_ui_toggle") ||
-       !strcmp(meta->name, "ldk_script_ui_slider") || !strcmp(meta->name, "ldk_script_ui_text_input") ||
-       !strcmp(meta->name, "ldk_script_ui_image") || !strcmp(meta->name, "ldk_script_ui_progress") ||
-       !strcmp(meta->name, "ldk_script_ui_spacer") || !strcmp(meta->name, "ldk_script_ui_separator")))
-    return "UI widget requires an active window or layout";
-  if (ui_call && !ldki_script_ui_node_push(ui, node_id))
-    return "cannot allocate UI ID scope";
-  LDKScriptRuntime *owner = ldki_script_runtime_current();
-  u32 previous_node = owner ? owner->active_node : 0;
-  if (owner) owner->active_node = node_id;
-  bool invoked = ldki_script_callable_invoke(meta, args, results);
-  if (owner) owner->active_node = previous_node;
-  if (ui_call) ldki_script_ui_node_pop(ui);
-  if (owner && owner->string_error) return "temporary string allocation failed";
-  if (!invoked) return "native invocation failed";
-  /* An asset or scene may be released by the next node. Stabilize borrowed
-   * native text once. Results already in this dispatch arena stay in place. */
-  if (owner && meta->invoke && meta->return_type == LDK_FIELD_STRING)
-  {
-    const char *text = results[0].string;
-    if (!text || !*text)
-      results[0].string = "";
-    else if (!owner->strings || !x_arena_has_pointer(owner->strings, (void *)text))
-    {
-      results[0].string = ldki_script_string_copy(text);
-      if (!results[0].string)
-        return "cannot snapshot native string result";
-    }
-  }
-  return NULL;
-}
-
 static u64 s_timer_next_id;
 static u64 s_collection_next_id;
 
@@ -396,22 +353,28 @@ static void s_native_print(float value, void *user)
   ldk_log_info("[Script] Print: %.9g\n", (double)value);
 }
 
-static const char *s_native_invoke(u32 node_id, const char *name, u32 signature,
-    const LDKFunctionValue *args, LDKFunctionValue *results)
-{
-  const LDKFunctionMeta *meta = ldki_script_lookup(name);
-  if (!meta || meta->event || meta->signature != signature)
-    return "incompatible native callable";
-  memset(results, 0, sizeof(*results) * LDK_FUNCTION_OUTPUT_CAPACITY);
-  return ldki_script_runtime_invoke(node_id, meta, args, results);
-}
-
 /* Direct native string APIs may return an empty string after allocation
  * failure; preserve the runtime's failure flag at the next snapshot. */
-static const char *s_native_copy_string(const char *text)
+u32 ldk_script_native_node_enter(u32 key)
+{
+  LDKScriptRuntime *runtime = ldki_script_runtime_current();
+  u32 previous = runtime ? runtime->active_node : 0;
+  if (runtime) runtime->active_node = key;
+  return previous;
+}
+
+void ldk_script_native_node_leave(u32 previous)
+{
+  LDKScriptRuntime *runtime = ldki_script_runtime_current();
+  if (runtime) runtime->active_node = previous;
+}
+
+const char *ldk_script_native_copy_string(const char *text)
 {
   LDKScriptRuntime *runtime = ldki_script_runtime_current();
   if (runtime && runtime->string_error) return NULL;
+  if (!text || !*text) return "";
+  if (runtime && runtime->strings && x_arena_has_pointer(runtime->strings, (void *)text)) return text;
   return ldki_script_string_copy(text);
 }
 
@@ -434,29 +397,10 @@ static const char *s_instance_store_string(LDKScriptInstance *instance,
   return ldki_script_slot_set(&entry->slot, value) ? entry->slot.value.string : NULL;
 }
 
-static const char *s_native_store_string(u32 id, const char *text)
+const char *ldk_script_native_store_string(u32 id, const char *text)
 {
   return s_instance_store_string(s_current_instance, id, text);
 }
-
-static LDKCompiledScriptError s_native_scope(u32 node_id, u32 kind,
-    LDKTypeRef type, const LDKFunctionValue *args, LDKFunctionValue *out,
-    u32 *steps, LDKCompiledScriptBody body, void *user)
-{
-  return ldki_script_scope_execute(node_id, kind, type, args, out, steps,
-      body, user);
-}
-
-static const LDKCompiledScriptHost s_native_host = {
-  .invoke = s_native_invoke,
-  .emit = ldk_event_emit,
-  .pin_get = ldk_script_pin_value_get,
-  .pin_set = ldk_script_pin_value_set,
-  .copy_string = s_native_copy_string,
-  .store_string = s_native_store_string,
-  .collection = ldki_script_collection_execute,
-  .scope = s_native_scope,
-};
 
 static bool s_instance_dispatch(LDKScriptInstance *instance,
     const LDKTypedEvent *event, LDKScriptResult *result)
@@ -483,7 +427,7 @@ static bool s_instance_dispatch(LDKScriptInstance *instance,
     bool ui_entry = ui && !strcmp(event->name, LDK_EVENT_SCENE_UI_NAME);
     bool pushed = !ui_entry || ldki_script_ui_id_push(ui, handler->node_id);
     LDKCompiledScriptError error = pushed ?
-        handler->run(instance->state, event, s_native_print, NULL, &s_native_host, steps) :
+        handler->run(instance->state, event, s_native_print, NULL, steps) :
         (LDKCompiledScriptError){handler->node_id, "cannot allocate UI entry scope"};
     if (ui_entry && pushed)
     {

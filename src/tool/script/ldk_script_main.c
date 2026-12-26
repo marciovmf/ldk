@@ -18,7 +18,7 @@ static void s_usage(void)
       "       [--catalog] [--deps] --check file.script [more.script...]\n"
       "   or: ldk_script_compiler [same options] --emit-c file.script out.c\n"
       "       --emit-native-c: standalone preview; --emit-native-unit: native bundle unit\n"
-      "       --emit-auto-c: native when supported, otherwise legacy bundle unit\n"
+      "       --emit-auto-c: alias for strict native bundle unit\n"
       "       [--name symbol_suffix] [--inputs manifest]\n"
       "       [--asset runtree/relative/path.script]\n"
       "       [--root runtree --registry project.ldk] [--units manifest] "
@@ -506,20 +506,8 @@ static bool s_process(const char *path, bool deps, const char *output,
   {
     if (native == 1)
       ok = ldki_script_emit_native_c(&graph, &prepared, name, output, &result);
-    else if (native)
-    {
-      bool unsupported = false;
-      ok = ldki_script_emit_native_unit(&graph, &prepared, name, output, &unit,
-          &result, &unsupported);
-      if (!ok && unsupported && native == 3)
-      {
-        fprintf(stderr, "%s: legacy C fallback: %s\n", path, result.error);
-        result.error[0] = 0;
-        ok = ldki_script_emit_c(&graph, &prepared, name, output, &unit, &result);
-      }
-    }
     else
-      ok = ldki_script_emit_c(&graph, &prepared, name, output, &unit, &result);
+      ok = ldki_script_emit_native_unit(&graph, &prepared, name, output, &unit, &result);
   }
   // TODO: Add a --verbose argument and enable this if the argument is passed
   //if (ok)
@@ -544,7 +532,7 @@ static bool s_process(const char *path, bool deps, const char *output,
 int main(int argc, char **argv)
 {
   bool catalog = false, deps = false, ok = true;
-  int native = 0; /* legacy, preview, strict native unit, automatic */
+  int native = 0; /* native bundle unit or standalone preview */
   const char **engine = NULL, **game = NULL, **scripts = NULL;
   const char *output = NULL, *name = NULL, *asset = NULL, *manifest = NULL;
   const char *root = NULL, *registry_path = NULL, *depfile = NULL,
@@ -592,9 +580,7 @@ int main(int argc, char **argv)
         !strcmp(option, "--emit-native-unit") || !strcmp(option, "--emit-auto-c")) &&
         !scripts && i - start == 2)
     {
-      native = !strcmp(option, "--emit-native-c") ? 1 :
-          !strcmp(option, "--emit-native-unit") ? 2 :
-          !strcmp(option, "--emit-auto-c") ? 3 : 0;
+      native = !strcmp(option, "--emit-native-c") ? 1 : 0;
       scripts = paths + start;
       script_count = 1;
       output = paths[start + 1];

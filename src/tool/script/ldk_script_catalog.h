@@ -12,6 +12,7 @@ void ldki_script_catalog_close(void);
 u32 ldki_script_catalog_count(void);
 const LDKFunctionMeta *ldki_script_catalog_get(u32 index);
 const LDKMetaFunction *ldki_script_catalog_native(const LDKFunctionMeta *meta);
+const LDKMetaState *ldki_script_catalog_native_state(const LDKMetaFunction *function);
 bool ldki_script_catalog_native_is_game(const LDKMetaFunction *function);
 const LDKScriptPropertyCallable *ldki_script_catalog_property(
     const LDKFunctionMeta *meta);

@@ -10,7 +10,7 @@
 #else
 extern const LDKScriptBundle *ldk_scripts_get(void);
 #endif
-extern const LDKScriptUnit ldk_unit_controller_old;
+extern const LDKScriptUnit ldk_unit_controller_reference;
 typedef struct Trace {
   unsigned define, bind, move, get_rotation, set_rotation, orbit, capture;
   Vec3 displacement;
@@ -20,7 +20,7 @@ typedef struct Trace {
 } Trace;
 static Trace trace;
 static bool moving, rotation_ok, mouse_captured, key;
-static unsigned invocations;
+
 bool ldk_script_input_action_define_axis2d(const char *a, bool delta)
 { (void)a; (void)delta; ++trace.define; return true; }
 bool ldk_script_input_action_bind_key(const char *a,const char *k,Vec2 scale)
@@ -48,40 +48,11 @@ bool ldk_script_world_rotation_get(LDKEntity e,Quat *r)
 { (void)e; ++trace.get_rotation; if (rotation_ok) *r=quat_id(); return rotation_ok; }
 bool ldk_script_world_rotation_set(LDKEntity e,Quat r)
 { (void)e; ++trace.set_rotation; trace.rotation=r; return true; }
-#define CALL(n,member,expr) if (!strcmp(name,#n)) { out[0].member=(expr); return NULL; }
-static const char *invoke(u32 id,const char *name,u32 sig,const LDKFunctionValue *a,LDKFunctionValue *out)
-{
-  (void)id; (void)sig; ++invocations;
-  memset(out,0,sizeof(*out)*LDK_FUNCTION_OUTPUT_CAPACITY);
-  CALL(ldk_script_input_action_define_axis2d,boolean,ldk_script_input_action_define_axis2d(a[0].string,a[1].boolean))
-  CALL(ldk_script_input_action_bind_key,boolean,ldk_script_input_action_bind_key(a[0].string,a[1].string,a[2].vec2))
-  CALL(ldk_script_input_action_bind_joystick_stick,boolean,ldk_script_input_action_bind_joystick_stick(a[0].string,a[1].uint32,a[2].boolean,a[3].vec2,a[4].f32))
-  CALL(ldk_script_input_action_bind_mouse_delta,boolean,ldk_script_input_action_bind_mouse_delta(a[0].string,a[1].vec2))
-  CALL(ldk_input_action_axis2d_get,vec2,ldk_input_action_axis2d_get(a[0].string))
-  CALL(ldk_input_mouse_capture_is_active,boolean,ldk_input_mouse_capture_is_active())
-  CALL(ldk_script_key_down,boolean,ldk_script_key_down(a[0].string))
-  CALL(ldk_script_mouse_down,boolean,ldk_script_mouse_down(a[0].string))
-  CALL(ldk_input_mouse_capture_set,boolean,ldk_input_mouse_capture_set(a[0].boolean))
-  CALL(ldk_spring_arm_set_orbit,boolean,ldk_spring_arm_set_orbit(a[0].entity,a[1].f32,a[2].f32))
-  CALL(ldk_character_controller_move,boolean,ldk_character_controller_move(a[0].entity,a[1].vec3))
-  CALL(ldk_script_world_rotation_set,boolean,ldk_script_world_rotation_set(a[0].entity,a[1].quat))
-  if (!strcmp(name,"ldk_script_world_rotation_get")) {out[0].boolean=ldk_script_world_rotation_get(a[0].entity,&out[1].quat);return NULL;}
-  CALL(float_clamp,f32,float_clamp(a[0].f32,a[1].f32,a[2].f32))
-  CALL(vec2_add,vec2,vec2_add(a[0].vec2,a[1].vec2))
-  CALL(vec3_len2,f32,vec3_len2(a[0].vec3))
-  CALL(vec3_mul,vec3,vec3_mul(a[0].vec3,a[1].f32))
-  CALL(quat_axis_angle,quat,quat_axis_angle(a[0].vec3,a[1].f32))
-  CALL(quat_from_to,quat,quat_from_to(a[0].vec3,a[1].vec3))
-  CALL(quat_slerp,quat,quat_slerp(a[0].quat,a[1].quat,a[2].f32))
-  CALL(quat_mul_vec3,vec3,quat_mul_vec3(a[0].quat,a[1].vec3))
-  return "unknown callable";
-}
-static const LDKCompiledScriptHost host={.invoke=invoke,.pin_get=ldk_script_pin_value_get,.pin_set=ldk_script_pin_value_set};
 #define CHECK(x) do {if(!(x)){fprintf(stderr,"Fail line %d: %s\n",__LINE__,#x);return 1;}}while(0)
 
 int main(void)
 {
-  const LDKScriptUnit *unit = &ldk_unit_controller_old;
+  const LDKScriptUnit *unit = &ldk_unit_controller_reference;
 #ifdef LDK_TEST_NATIVE_UNIT
   const LDKScriptBundle *bundle = ldk_scripts_get();
   CHECK(bundle && bundle->abi == LDKI_SCRIPT_BUNDLE_ABI);
@@ -89,7 +60,7 @@ int main(void)
   CHECK(bundle->event_size == sizeof(LDKTypedEvent));
   CHECK(bundle->units[0] && bundle->units[1] && !bundle->units[2]);
   const LDKScriptUnit *direct = bundle->units[0];
-  CHECK(!strcmp(bundle->units[1]->path, "fallback.script"));
+  CHECK(!strcmp(bundle->units[1]->path, "secondary.script"));
   CHECK(direct->source_size == unit->source_size && direct->source_hash == unit->source_hash);
   CHECK(!strcmp(direct->path, "asset/script/third_person_controller.script"));
   CHECK(direct->native->entry_count == unit->native->entry_count);
@@ -102,12 +73,12 @@ int main(void)
   controller_State state;
   controller_init(&state);
 #endif
-  void *legacy = calloc(1, unit->native->state_size);
-  CHECK(legacy);
-  unit->native->initialize(legacy);
+  void *reference = calloc(1, unit->native->state_size);
+  CHECK(reference);
+  unit->native->initialize(reference);
   LDKFunctionValue ent = {.type=LDK_FIELD_ENTITY,.entity={.index=4,.version=1}};
-  CHECK(unit->bind(legacy,1086,&ent));
-  CHECK(unit->bind(legacy,1082,&ent));
+  CHECK(unit->bind(reference,1086,&ent));
+  CHECK(unit->bind(reference,1082,&ent));
 #ifdef LDK_TEST_NATIVE_UNIT
   CHECK(direct->bind(state,1086,&ent));
   CHECK(direct->bind(state,1082,&ent));
@@ -142,24 +113,23 @@ int main(void)
 #ifdef LDK_TEST_NATIVE_UNIT
     CHECK(direct->native->entries[idx].signature == code->entries[idx].signature);
     CHECK(direct->native->entries[idx].node_id == code->entries[idx].node_id);
-    unsigned before = invocations;
     u32 native_steps = 0;
-    LDKCompiledScriptError direct_error=direct->native->entries[idx].run(state,&ev,NULL,NULL,&host,&native_steps);
-    CHECK(!direct_error.message && native_steps && before==invocations);
+    LDKCompiledScriptError direct_error=direct->native->entries[idx].run(state,&ev,NULL,NULL,&native_steps);
+    CHECK(!direct_error.message && native_steps);
     Trace actual=trace;
     LDKTypedEvent invalid=ev;
     invalid.signature ^= 1u;
-    CHECK(direct->native->entries[idx].run(state,&invalid,NULL,NULL,&host,NULL).message);
+    CHECK(direct->native->entries[idx].run(state,&invalid,NULL,NULL,NULL).message);
     CHECK(!memcmp(&actual,&trace,sizeof trace));
     memset(&trace,0,sizeof trace);
 #endif
     u32 steps=0;
-    LDKCompiledScriptError err=code->entries[idx].run(legacy,&ev,NULL,NULL,&host,&steps);
+    LDKCompiledScriptError err=code->entries[idx].run(reference,&ev,NULL,NULL,&steps);
     CHECK(!err.message);
     CHECK(!memcmp(&actual,&trace,sizeof trace));
     LDKFunctionValue orbit={0},look={0},speed={0},turn={0};
-    CHECK(code->read(legacy,300,&orbit) && code->read(legacy,301,&look));
-    CHECK(code->read(legacy,302,&speed) && code->read(legacy,303,&turn));
+    CHECK(code->read(reference,300,&orbit) && code->read(reference,301,&look));
+    CHECK(code->read(reference,302,&speed) && code->read(reference,303,&turn));
 #ifdef LDK_TEST_NATIVE_UNIT
     LDKFunctionValue n[4] = {0};
     CHECK(direct->native->read(state,300,&n[0]) && direct->native->read(state,301,&n[1]));
@@ -173,12 +143,12 @@ int main(void)
     CHECK(speed.f32==state.v_move_speed && turn.f32==state.v_turn_response);
 #endif
   }
-  free(legacy);
+  free(reference);
 #ifdef LDK_TEST_NATIVE_UNIT
   free(state); free(other);
-  puts("Single game module native unit: start + 16 updates match legacy; bindings, event validation, instance isolation, no host invoke.");
+  puts("Single game module native unit: start + 16 updates match independent unit; bindings, event validation, instance isolation, direct API calls.");
 #else
-  puts("Native preview matches legacy emitter: one start + 16 updates, identical traces and persistent numeric variables.");
+  puts("Native preview matches reference emitter: one start + 16 updates, identical traces and persistent numeric variables.");
 #endif
   return 0;
 }

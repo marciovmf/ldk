@@ -15,7 +15,8 @@
 #include <stdx/stdx_thread.h>
 #endif
 
-static bool s_test_process(const char *executable, const char *args)
+static bool s_test_process_expect(const char *executable, const char *args,
+    const char *diagnostic)
 {
   LDKOSProcessDesc desc = {.executable = executable,
       .arguments = args,
@@ -64,7 +65,14 @@ static bool s_test_process(const char *executable, const char *args)
     ldk_os_process_destroy(process);
   }
   bool ok = polled && captured && result.started &&
-      result.completed && !result.exit_code;
+      result.completed && result.exit_code == (diagnostic ? 1u : 0u);
+  if (ok && diagnostic)
+  {
+    size_t length = strlen(diagnostic);
+    ok = false;
+    for (size_t i = 0; length <= size && i <= size - length; ++i)
+      if (!memcmp(output + i, diagnostic, length)) { ok = true; break; }
+  }
   if (!ok)
   {
     fprintf(stderr, "\nScript fixture process failed: %s %s\n"
@@ -77,6 +85,11 @@ static bool s_test_process(const char *executable, const char *args)
   }
   free(output);
   return ok;
+}
+
+static bool s_test_process(const char *executable, const char *args)
+{
+  return s_test_process_expect(executable, args, NULL);
 }
 
 typedef struct ScriptTestBytes

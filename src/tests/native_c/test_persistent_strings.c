@@ -30,8 +30,7 @@ static const char *read_text(LDKScriptInstance *instance, u32 id)
   return value.string;
 }
 
-static LDKCompiledScriptError run(LDKScriptInstance *instance, u32 index,
-    const LDKCompiledScriptHost *host)
+static LDKCompiledScriptError run(LDKScriptInstance *instance, u32 index)
 {
   const LDKCompiledScriptEntry *entry = &instance->native->entries[index];
   LDKTypedEvent event = {.signature = entry->signature};
@@ -42,7 +41,7 @@ static LDKCompiledScriptError run(LDKScriptInstance *instance, u32 index,
     event.args[0] = (LDKFunctionValue){.type = LDK_FIELD_FLOAT, .f32 = .016f};
   }
   s_current_instance = instance;
-  LDKCompiledScriptError error = entry->run(instance->state, &event, NULL, NULL, host, NULL);
+  LDKCompiledScriptError error = entry->run(instance->state, &event, NULL, NULL, NULL);
   /* Match dispatch lifetime: no temporary string survives this boundary. */
   x_arena_destroy(instance->runtime.strings);
   instance->runtime.strings = NULL;
@@ -52,18 +51,8 @@ static LDKCompiledScriptError run(LDKScriptInstance *instance, u32 index,
   return error;
 }
 
-static const char *fail_store(u32 id, const char *text)
-{
-  if (id == 70 && !strcmp(text, "changed")) return NULL;
-  return s_native_store_string(id, text);
-}
-
 int main(void)
 {
-  LDKCompiledScriptHost host = {
-    .copy_string = s_native_copy_string,
-    .store_string = s_native_store_string
-  };
   LDKScriptInstance *a = create(), *b = create();
   assert(!strcmp(read_text(a, 70), "before"));
   assert(!strcmp(read_text(a, 71), "initial mirror"));
@@ -77,15 +66,14 @@ int main(void)
   memset(source, '!', sizeof(source)-1);
   assert(!strcmp(read_text(a, 70), "bound"));
   assert(!strcmp(read_text(b, 70), "before"));
-  assert(run(a, 0, NULL).message);
-  assert(!run(a, 0, &host).message);
+  assert(!run(a, 0).message);
   assert(!strcmp(read_text(a, 70), "changed"));
   assert(!strcmp(read_text(a, 71), "bound!"));
-  assert(!run(b, 0, &host).message);
+  assert(!run(b, 0).message);
   assert(!strcmp(read_text(b, 71), "before!"));
 
   for (u32 j = 0; j < 256; ++j)
-    assert(!run(a, 1, &host).message);
+    assert(!run(a, 1).message);
   assert(strlen(read_text(a, 70)) == 7 + 256);
   assert(!strcmp(read_text(a, 71), "bound!"));
   assert(!strcmp(read_text(b, 70), "changed"));
@@ -99,27 +87,21 @@ int main(void)
 
   /* Direct builder aliasing, including pointer into the same allocation. */
   s_current_instance = b;
-  const char *original = s_native_store_string(99, "abcdef");
-  assert(original && !strcmp(s_native_store_string(99, original), "abcdef"));
-  assert(!strcmp(s_native_store_string(99, original + 2), "cdef"));
-  assert(!strcmp(s_native_store_string(99, ""), ""));
+  const char *original = ldk_script_native_store_string(99, "abcdef");
+  assert(original && !strcmp(ldk_script_native_store_string(99, original), "abcdef"));
+  assert(!strcmp(ldk_script_native_store_string(99, original + 2), "cdef"));
+  assert(!strcmp(ldk_script_native_store_string(99, ""), ""));
   s_current_instance = NULL;
 
   LDKScriptInstance *failed = create();
-  host.store_string = fail_store;
-  LDKCompiledScriptError error = run(failed, 0, &host);
-  assert(error.message && error.node_id == 11);
-  assert(!strcmp(read_text(failed, 70), "before!"));
-  assert(!strcmp(read_text(failed, 71), "initial mirror"));
-  host.store_string = s_native_store_string;
   /* Exhaust the temporary string limit without allocating gigabytes. The
    * failing snapshot must stop the entry and leave the old value intact. */
   failed->runtime.string_bytes = LDKI_SCRIPT_STRING_LIMIT;
-  error = run(failed, 1, &host);
+  LDKCompiledScriptError error = run(failed, 1);
   assert(error.message && error.node_id == 22);
-  assert(!strcmp(read_text(failed, 70), "before!"));
-  assert(!run(failed, 0, &host).message);
-  assert(!strcmp(read_text(failed, 71), "before!!"));
+  assert(!strcmp(read_text(failed, 70), "before"));
+  assert(!run(failed, 0).message);
+  assert(!strcmp(read_text(failed, 71), "before!"));
   ldk_script_instance_destroy(failed);
   ldk_script_instance_destroy(a);
   assert(!strcmp(read_text(b, 71), "before!"));

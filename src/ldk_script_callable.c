@@ -252,12 +252,10 @@ static bool s_property_to_result(const LDKComponentFieldMeta *field,
   return true;
 }
 
-bool ldki_script_callable_invoke(const LDKFunctionMeta *meta, const LDKFunctionValue *args,
+static bool s_property_invoke(const LDKFunctionMeta *meta, const LDKFunctionValue *args,
     LDKFunctionValue *out)
 {
-  if (!meta || !out) return false;
-  if (meta->invoke)
-    return ldk_function_invoke_outputs(meta, args, meta->parameter_count, out, LDK_FUNCTION_OUTPUT_CAPACITY);
+  if (!meta || meta->invoke || !out) return false;
   if (!s_property_catalog_build()) return false;
   const LDKScriptPropertyCallable *entry = NULL;
   for (u32 i = 0; i < s_properties.count; ++i)
@@ -299,6 +297,14 @@ bool ldki_script_callable_invoke(const LDKFunctionMeta *meta, const LDKFunctionV
   bool ok = entry->component_type ? ldk_property_get(entity, entry->component_type, entry->field->name, &value) :
       ldk_property_system_get(entry->system_id, entry->field->name, &value);
   return ok && s_property_to_result(entry->field, &value, out);
+}
+
+bool ldk_script_native_property(const char *name, u32 signature,
+    const LDKFunctionValue *args, LDKFunctionValue *out)
+{
+  const LDKFunctionMeta *meta = ldk_script_callable_find(name);
+  return meta && !meta->invoke && meta->signature == signature &&
+      s_callable_entry(meta) && s_property_invoke(meta,args,out);
 }
 
 /* Input adapters take persistent identifiers as strings, just like reflected

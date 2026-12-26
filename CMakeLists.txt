@@ -691,7 +691,7 @@ if (EXISTS "${LDK_ROOT_DIR}/demo/demo.c")
 endif()
 
 if (OPTION_BUILD_TESTS)
-  if (demo_scripts)
+  if(NOT OPTION_BUILD_SCRIPT_TOOLS_ONLY)
     ldk_script_bundle_test()
   endif()
   add_executable(test_ldk_script_model src/tests/test_ldk_script_model.c)

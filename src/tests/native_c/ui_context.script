@@ -1,0 +1,327 @@
+script:
+  version: 14
+  functions:
+    - id: 100
+      name: "Draw details"
+      inputs: 0
+      outputs: 1
+      out_0_name: "Result"
+      out_0_type: 3
+  nodes:
+    - id: 1
+      kind: "OnEvent"
+      x: 0
+      y: 0
+      function: "Scene.UI"
+      signature: 2766608113
+    - id: 2
+      kind: "UIWindow"
+      x: 0
+      y: 0
+      input_0: "Native UI"
+      input_1: 10, 20, 300, 200
+      input_2: true
+    - id: 3
+      kind: "UIHorizontal"
+      x: 0
+      y: 0
+    - id: 4
+      kind: "UIPanel"
+      x: 0
+      y: 0
+      input_0: "Details"
+      input_1: true
+    - id: 5
+      kind: "UIScrollview"
+      x: 0
+      y: 0
+      input_0: 0, 0
+      input_1: false
+      split_5: 1
+    - id: 6
+      kind: "LocalCall"
+      x: 0
+      y: 0
+      callee: 100
+    - id: 7
+      kind: "Print"
+      x: 0
+      y: 0
+    - id: 8
+      kind: "Branch"
+      x: 0
+      y: 0
+    - id: 9
+      kind: "Print"
+      x: 0
+      y: 0
+      input_0: 1
+    - id: 10
+      kind: "Print"
+      x: 0
+      y: 0
+      input_0: 0
+    - id: 11
+      kind: "Print"
+      x: 0
+      y: 0
+      input_0: 99
+    - id: 15
+      kind: "Print"
+      x: 0
+      y: 0
+    - id: 12
+      kind: "FloatGreater"
+      x: 0
+      y: 0
+      input_1: 0.5
+    - id: 13
+      kind: "Branch"
+      x: 0
+      y: 0
+    - id: 14
+      kind: "UIWindow"
+      x: 0
+      y: 0
+      input_0: "Invalid nested"
+      input_1: 10, 20, 300, 200
+    - id: 20
+      kind: "OnEvent"
+      x: 0
+      y: 0
+      function: "Scene.Start"
+      signature: 3785029463
+    - id: 21
+      kind: "Function"
+      x: 0
+      y: 0
+      function: "ldk_audio_master_volume_set"
+      signature: 4114084626
+      input_0: 0.4
+    - id: 22
+      kind: "Function"
+      x: 0
+      y: 0
+      function: "ldk_asset_manager_audio_load_shared"
+      signature: 2174509104
+      input_0: "asset/test.wav"
+    - id: 23
+      kind: "Function"
+      x: 0
+      y: 0
+      function: "ldk_audio_master_volume_get"
+      signature: 2646132956
+    - id: 24
+      kind: "Print"
+      x: 0
+      y: 0
+    - id: 30
+      kind: "FunctionEntry"
+      x: 0
+      y: 0
+      function_id: 100
+    - id: 31
+      kind: "UIVertical"
+      x: 0
+      y: 0
+      function_id: 100
+    - id: 32
+      kind: "UITextColor"
+      x: 0
+      y: 0
+      function_id: 100
+      input_0: 16711935
+    - id: 33
+      kind: "Function"
+      x: 0
+      y: 0
+      function_id: 100
+      function: "ldk_script_ui_label"
+      signature: 1849680992
+      input_0: "Details"
+    - id: 34
+      kind: "Function"
+      x: 0
+      y: 0
+      function_id: 100
+      function: "ldk_script_ui_progress"
+      signature: 3331804929
+      input_0: 0.75
+    - id: 35
+      kind: "Return"
+      x: 0
+      y: 0
+      function_id: 100
+      input_0: 7
+    - id: 36
+      kind: "Function"
+      x: 0
+      y: 0
+      function_id: 100
+      function: "ldk_script_ui_text_input"
+      signature: 2886127963
+      input_0: "Edit"
+    - id: 40
+      kind: "OnEvent"
+      x: 0
+      y: 0
+      function: "Scene.Update"
+      signature: 249121864
+    - id: 41
+      kind: "Function"
+      x: 0
+      y: 0
+      function: "ldk_script_ui_button"
+      signature: 949993280
+      input_0: "Outside UI"
+  links:
+    - id: 1000
+      from_node: 1
+      from_pin: 2
+      to_node: 2
+      to_pin: 1
+    - id: 1001
+      from_node: 2
+      from_pin: 7
+      to_node: 3
+      to_pin: 1
+    - id: 1002
+      from_node: 3
+      from_pin: 7
+      to_node: 4
+      to_pin: 1
+    - id: 1003
+      from_node: 4
+      from_pin: 7
+      to_node: 5
+      to_pin: 1
+    - id: 1004
+      from_node: 5
+      from_pin: 7
+      to_node: 6
+      to_pin: 1
+    - id: 1005
+      from_node: 5
+      from_pin: 2
+      to_node: 15
+      to_pin: 1
+    - id: 1006
+      from_node: 5
+      from_pin: 261
+      to_node: 15
+      to_pin: 3
+    - id: 1007
+      from_node: 6
+      from_pin: 2
+      to_node: 7
+      to_pin: 1
+    - id: 1008
+      from_node: 6
+      from_pin: 32
+      to_node: 7
+      to_pin: 3
+    - id: 1009
+      from_node: 4
+      from_pin: 2
+      to_node: 8
+      to_pin: 1
+    - id: 1010
+      from_node: 4
+      from_pin: 5
+      to_node: 8
+      to_pin: 3
+    - id: 1011
+      from_node: 8
+      from_pin: 2
+      to_node: 9
+      to_pin: 1
+    - id: 1012
+      from_node: 8
+      from_pin: 8
+      to_node: 10
+      to_pin: 1
+    - id: 1013
+      from_node: 2
+      from_pin: 2
+      to_node: 11
+      to_pin: 1
+    - id: 1014
+      from_node: 3
+      from_pin: 2
+      to_node: 13
+      to_pin: 1
+    - id: 1015
+      from_node: 1
+      from_pin: 96
+      to_node: 12
+      to_pin: 3
+    - id: 1016
+      from_node: 12
+      from_pin: 5
+      to_node: 13
+      to_pin: 3
+    - id: 1017
+      from_node: 13
+      from_pin: 2
+      to_node: 14
+      to_pin: 1
+    - id: 1018
+      from_node: 20
+      from_pin: 2
+      to_node: 21
+      to_pin: 1
+    - id: 1019
+      from_node: 21
+      from_pin: 2
+      to_node: 22
+      to_pin: 1
+    - id: 1020
+      from_node: 22
+      from_pin: 2
+      to_node: 23
+      to_pin: 1
+    - id: 1021
+      from_node: 23
+      from_pin: 2
+      to_node: 24
+      to_pin: 1
+    - id: 1022
+      from_node: 23
+      from_pin: 32
+      to_node: 24
+      to_pin: 3
+    - id: 1023
+      from_node: 30
+      from_pin: 2
+      to_node: 31
+      to_pin: 1
+    - id: 1024
+      from_node: 31
+      from_pin: 7
+      to_node: 32
+      to_pin: 1
+    - id: 1025
+      from_node: 32
+      from_pin: 7
+      to_node: 33
+      to_pin: 1
+    - id: 1026
+      from_node: 33
+      from_pin: 2
+      to_node: 36
+      to_pin: 1
+    - id: 1027
+      from_node: 36
+      from_pin: 2
+      to_node: 34
+      to_pin: 1
+    - id: 1028
+      from_node: 34
+      from_pin: 2
+      to_node: 35
+      to_pin: 1
+    - id: 1029
+      from_node: 40
+      from_pin: 2
+      to_node: 41
+      to_pin: 1

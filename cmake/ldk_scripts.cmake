@@ -1,4 +1,3 @@
-option(OPTION_LDK_NATIVE_SCRIPT_EMISSION "Generate direct native C for supported game scripts" ON)
 
 function(ldk_script_inputs output)
   set(files ${LDK_ENGINE_METADATA_INPUTS} "[game]" ${ARGN})
@@ -126,29 +125,24 @@ function(ldk_game_scripts game type output)
     target_compile_definitions(ldk_monolithic PRIVATE LDK_STATIC_SCRIPTS)
     set(target ${game})
   endif()
-  set(emit_mode --emit-c)
-  if(OPTION_LDK_NATIVE_SCRIPT_EMISSION)
-    set(emit_mode --emit-auto-c)
-  endif()
+  set(emit_mode --emit-native-unit)
   ldk_script_sources(${target} "${root}" "${inputs}" "${emit_mode}" ${assets})
 endfunction()
 
 function(ldk_script_bundle_test)
-  set(GAME_METADATA_INPUTS "${LDK_ROOT_DIR}/demo/demo.c")
   set(inputs "${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/bundle_test.txt")
   ldk_script_inputs("${inputs}" ${GAME_METADATA_INPUTS})
   set(assets "src/tests/ldk_script_emission.script" "src/tests/ldk_script_scopes.script" "src/tests/ldk_script_legacy_character_move.script")
-  foreach(script IN LISTS demo_scripts)
-    file(RELATIVE_PATH asset "${LDK_ROOT_DIR}" "${script}")
-    list(APPEND assets "${asset}")
-  endforeach()
   add_executable(test_ldk_script_bundle src/tests/test_ldk_script_bundle.c)
-  target_link_libraries(test_ldk_script_bundle PRIVATE ldk_script_model)
-  target_compile_definitions(test_ldk_script_bundle PRIVATE LDK_STATIC_SCRIPTS)
+  # Native units link against ldk.dll. Windows searches the executable directory
+  # for DLLs before PATH; keep this test beside the engine, like ldk_test_build.
+  ldk_target_output_dirs(test_ldk_script_bundle RUNTIME "${LDK_OUTPUT_DIR}")
+  target_link_libraries(test_ldk_script_bundle PRIVATE ldk_script_model ldk)
+  target_compile_definitions(test_ldk_script_bundle PRIVATE LDK_STATIC_SCRIPTS LDK_SHAREDLIB)
   ldk_script_sources(test_ldk_script_bundle "${LDK_ROOT_DIR}" "${inputs}" --emit-c ${assets})
   add_custom_target(test_script_bundle ALL
     COMMAND $<TARGET_FILE:test_ldk_script_bundle>
-      "${LDK_ROOT_DIR}/demo/demo.c" ${LDK_ENGINE_METADATA_INPUTS}
+      ${LDK_ENGINE_METADATA_INPUTS}
     DEPENDS test_ldk_script_bundle
     WORKING_DIRECTORY "${LDK_ROOT_DIR}"
     VERBATIM)
@@ -175,6 +169,7 @@ function(ldk_script_runtime_test target)
     COMMAND ${CMAKE_COMMAND} -S "${LDK_ROOT_DIR}/src/tests/script_fixture"
       -B "${dir}" ${generator} "-DCMAKE_BUILD_TYPE=$<CONFIG>"
       "-DLDK_ROOT=${LDK_ROOT_DIR}"
+      "-DLDK_TEST_ENGINE_LIBRARY=$<TARGET_LINKER_FILE:ldk>"
       "-DLDK_TEST_COMPILER=$<TARGET_FILE:ldk_script_compiler>"
       "-DLDK_TEST_INPUTS=${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt"
     VERBATIM)

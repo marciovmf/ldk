@@ -190,3 +190,8 @@ const LDKScriptPropertyCallable *ldki_script_catalog_property(
     if (&s_properties.items[i].meta == meta) return &s_properties.items[i];
   return NULL;
 }
+
+const LDKMetaState *ldki_script_catalog_native_state(const LDKMetaFunction *function)
+{
+  return ldki_script_catalog_native_is_game(function) ? &s_game : &s_engine;
+}

@@ -1,233 +1,128 @@
-# Offline script compiler
+# Native script compiler
 
-`ldk_script_compiler` reads, validates and prepares visual
-scripts without loading LDK, a game DLL, a scene or any assets. It uses Comet
-to read annotated declarations. Its C generators are the sole execution backends; both produce the same bundle ABI.
-Building either engine target from source (`ldk` or `ldk_monolithic`) also builds
-the compiler. A game build compiles every .script below its runtree, using
-the engine and game metadata inputs for that target.
-## Editor and launcher builds
+`ldk_script_compiler` validates and lowers .script graphs to C11 without
+loading the engine, a game DLL, scene, or assets. Comet supplies metadata,
+not a graph executor.
 
-Build the engine and editor once after applying this change. A game built
-against an older prebuilt engine cannot use the new module loader.
+## Build and loading
 
-- Building the game DLL compiles the script units into game.dll. The editor
-  resolves the bundle from its already loaded private game module. Scene Stop
-  destroys script instances without unloading the game DLL.
-- The launcher links the generated units through game_static. A direct
-  reference to the registry keeps every unit reachable in the final link.
-- The registry uses normalized paths relative to the project runtree.
-  Scene GUIDs are resolved through Asset Source first. Keep project GUID
-  mappings and package metadata. Missing or incompatible compiled units fail
-  scene startup; the launcher never executes a TML graph.
-- Save script edits before Play. With Build on Play enabled, the existing
-  game build also rebuilds changed script units. Otherwise rebuild the game
-  target manually. An attached dirty graph or a changed source
-  compared with its compiled unit prevents Play, rather than running stale C.
-- Unsupported direct-native nodes use the existing compatibility emitter. Invalid
-  graphs, I/O errors and graphs unsupported by both emitters fail the build.
-  Node execution highlighting is not available in the compiled path yet.
-- CMake watches additions and removals below runtree. The compiler writes
-  one translation unit per asset under `scripts/<target>/<config>/`. The generated name includes
-  the sanitized script basename and a relative-path hash, for example
-  `s_third_person_controller_<hash>.c`. Relative path hashes distinguish equal
-  filenames in different directories. A change to a declaration input
-  invalidates generated scripts that use its catalog.
-## Stage 2: direct native C in the game target
+The game DLL and game_static compile the generated sources as independent
+translation units of the same game target. There is no script DLL, compiled
+script host, interpreter, compatibility emitter or fallback. A failed
+lowering is a build error; a failed emission leaves the previous C output
+untouched. Rebuild the engine, editor, game and launcher together for game
+ABI 30 / script bundle ABI 5. Old generated files and prebuilt binaries
+are incompatible. Reconfigure once to update the existing build graph.
 
-The default game and game_static build uses `--emit-auto-c`. The output is
-the actual source compiled into that target, not a second preview or DLL.
-The bundle ABI, scene-owned instances, bindings, event names, signatures,
-entry order, source fingerprint and lifecycle dispatch are unchanged.
-Direct C bodies call the annotated API with typed arguments and ordinary
-C control flow; only the adapter at the end uses LDKCompiledScript and
-LDKScriptUnit. Comet and the Event System are unchanged. In particular,
-scripts do **not** register a second set of event callbacks.
+The existing Event System, scene registrations, lifecycle order, instance
+ownership, scene bindings, timers and resource disposal remain in the
+runtime. Generated TriggerEvent calls the Event System directly. The runtime
+runs the generated entry for a matching typed event; scripts do not install
+a second set of lifecycle callbacks. The bundle contains metadata, state
+initializers and entry points, not a graph executor or native invocation table.
 
-The CMake cache option `OPTION_LDK_NATIVE_SCRIPT_EMISSION` (default ON) switches
-both game targets back to the compatibility emitter when OFF. Reconfigure
-CMake after installing the changes. The emitter mode is a generated dependency
-so switching the option regenerates units. Unchanged .c and .h contents
-retain their timestamps. Each .script still has an independent custom command,
-dependency file, translation unit and object. The bundle index only changes
-when the script list changes. The existing MSVC incremental link options
-for Debug and RelWithDebInfo remain enabled; actual incremental linking depends
-on the selected toolchain and flags.
-
-The editor game sources are in:
+The compiler writes one .c and .h per asset into:
 
     <build>/scripts/game/<configuration>/s_<script-name>_<path-hash>.c
 
-The launcher uses `scripts/game_static/<configuration>/`.
-`ldk_script_units.txt` in the same directory maps generated names to source
-paths. The file begins with "Generated native C" for direct units, or
-"Generated by ldk_script_compiler" for compatibility units.
+The launcher uses scripts/game_static/<configuration>/. The file
+ldk_script_units.txt maps generated names to source paths. View Generated C
+Code uses that existing compiled-output path. Identical generated files
+retain timestamps, including after layout-only script edits. CMake continues
+to track source, metadata, generated headers and depfiles; changes to one
+script compile one changed object plus impacted dependencies. Existing
+MSVC incremental link flags remain enabled for Debug and RelWithDebInfo.
 
-Limitations of this first native backend:
+## Native lowering
 
-- Private nonrecursive local functions, typed persistent variables, direct
-  scalar/vector API calls, events, sequences, branches, and ordinary expressions
-  are supported. Numeric scene overrides and entity bindings use the same ABI.
-- Public/imported functions, collections, UI calls/scopes, synthetic property
-  calls, symbolic reference **literals**, native string out-parameters and
-  other unsupported lowerings fall back per script. Public headers remain
-  available for compatibility imports. Asset variables use the existing resolve
-  callback. Native Print uses the existing runtime print callback.
-- Persistent string defaults point to immutable generated literals. Each scene
-  binding or first assignment creates one instance-owned STDX string builder
-  keyed by variable ID; subsequent writes reuse its storage. The existing
-  instance destructor releases it. Reads and native string results are
-  snapshotted into the existing dispatch arena, including local function
-  arguments and returns, so later mutations cannot invalidate them.
-  Allocation errors abort the current entry, preserving earlier assignments.
-  The standalone preview has no instance host and still rejects string writes.
-- The direct path follows C evaluation order and floating-point semantics:
-  non-finite intermediate results are not diagnosed as in compatibility C.
-  Integer arithmetic and dynamic/zero divisors are not emitted directly yet.
-  The acyclic native handlers reserve a conservative expanded step budget
-  at entry, unlike the exact per-node accounting in compatibility C.
-- Native calls need visible C declarations and linkable symbols; external game
-  headers should be in the metadata inputs and their declarations linkable
-  from the game target. The usual STDX math implementation supplied by the
-  game template (or the monolithic engine) is used. A C compiler/linker error
-  is not silently retried by another backend.
-- Use `--emit-native-unit` to require direct lowering and see the unsupported
-  diagnostic instead of falling back. `--emit-native-c` remains the standalone
-  prototype without the bundle ABI. Compatibility mode is `--emit-c`.
+- Events, sequences, branches, typed persistent variables, private/public
+  local functions, imports, returns, Print, scalar/vector/matrix operations,
+  symbolic references and checked arithmetic.
+- ForRange, ForEachEntity, ForEachComponent and ArrayForEach emit C loops.
+  Entity/array iteration takes a snapshot before executing its body. The
+  engine filters deleted and editor-only entities and releases snapshots
+  on success, error or early Return. Array mutations cannot invalidate
+  snapshot values.
+- Fixed-size C arrays and dynamic collections are distinct. Dynamic
+  collections retain their per-instance runtime ownership. Their dedicated
+  collection operation service does not look up or invoke native function
+  metadata.
+- UI scopes are lexical regions; generated C closes the active scopes
+  even on errors and Return. UI IDs include local call-site keys and loop
+  keys. Implicit engine modules are resolved through ldk_module_get.
+- Ordinary native API calls use their named C functions. Special signatures
+  (fixed arrays by value, pointer/count inputs, mutable pointer inputs and
+  pure multi-output functions) get static, per-call-site C adapters generated
+  from Comet declarations. The adapters invoke the concrete C function
+  directly; no runtime lookup or function-pointer dispatch is used.
+- Synthetic property/asset-path nodes retain the existing property metadata
+  and validation service because these field operations are reflected by
+  design. It rejects ordinary native functions. There is no generic fallback.
+- Persistent String storage is instance-owned, using a STDX string builder
+  keyed by variable ID. Dynamic temporary strings use the dispatch arena.
+  Scene bindings, snapshots and destruction retain their previous ownership.
+- Symbolic entity/asset literals are resolved during initialization; an
+  unresolved literal fails only when an executed statement evaluates it.
+  Asset variable initialization failures still prevent instance creation.
 
-Regression test (Linux / GCC / GNU make):
+## CLI
+
+- --emit-native-unit input.script output.c: strict native bundle.
+- --emit-c and --emit-auto-c: synonyms for strict native bundle, no fallback.
+- --emit-native-c: standalone preview using the same emitter, without
+  bundle/instance services; not a substitute for the production backend.
+- --inputs: generated metadata manifest; --engine / --game: explicit
+  annotated files. --root / --registry / --units resolve script imports.
+- --asset supplies the exact runtree-relative path, --name chooses the
+  generated symbol suffix, --depfile records dependencies.
+- --check validates, --catalog prints the callable catalog, --deps reports
+  graph dependencies. A check alone does not compile or link an engine API.
+
+## Validation and limitations of this migration
+
+Portable regression command, run from the project root:
 
     bash src/tests/native_c/test.sh /path/to/third_person_controller.script
 
-The test compiles the tool, compares the standalone and bundle-native
-controller against compatibility C (start + 16 update combinations),
-checks binding and instance isolation, links mixed units into one shared
-module, verifies direct calls bypass host.invoke, tests callback Print,
-strict rejection/fallback, imported/public function compatibility and I/O errors,
-checks direct calls to game C functions, and checks incremental output
-and object timestamps. The persistent string test uses real STDX and engine
-string functions, exercises scene binding storage, 256 updates, aliasing,
-instance isolation and error propagation. It stubs unrelated resource cleanup
-and drives bundle callbacks directly. This is not a Windows/MSVC editor
-integration test.
+The test exercises the supplied third_person_controller.script and the
+repository fixtures: start + 16 update combinations, direct API calls,
+event signature validation, instance isolation, public/imported functions and
+TriggerEvent argument transport, strings (including 256 updates and aliasing),
+UI scope unwinding and module access, bounded arrays, dynamic array snapshot
+mutation, ranges, entity/component iteration, unresolved references, special
+C API signatures, strict rejection/I/O failures, semantic hashes and
+incremental GNU make object compilation/relinking. The script-model
+regression executable also passed with comet_fixture.h.
 
-## Command line
+The source snapshot contains src/, include/, cmake/ and CMakeLists.txt,
+not the demo game/runtree or required external dependencies. This test
+environment has GCC and GNU make, but no CMake or Visual Studio. The complete
+Windows engine/editor/game build, actual renderer, full test_ldk_script suite
+and testbed demo scripts have NOT been run. In particular, actual reflected
+property access, UICombo interaction, every annotated callable, matrix split
+combinations and actual Event System dispatch are not exhaustively exercised.
+The bundle smoke test now checks the engine fixtures independently of the
+optional demo; demo scripts compile with their actual game target, where
+their native symbols are available. Controller/scope execution tests moved
+from host mocks to the portable native test suite.
 
-CMake generates metadata input lists in the build tree. With no explicit
-input groups the compiler selects the configured game's list by runtree,
-the built-in demo list for demo scripts, or the engine list elsewhere.
-Keep the build tree available. Pass --inputs with the path to
-script_inputs/<configuration>/game.txt or game_static.txt to select
-a particular build explicitly. Each manifest contains engine paths, a
-[game] line and then game paths, one per line. Explicit --engine and
---game groups bypass automatic discovery.
+The emitter uses lexical result lifetimes. Reading an iterator output outside
+its Body is a runtime error on the executed path, including after an empty
+loop. Active scopes are unwound. Other execution results that escape a
+conditional/loop body or are read before their producing node may still be
+rejected instead of receiving the previous runtime validity error.
+This is a remaining coverage issue; no compatibility fallback is supplied.
+The current entry budget is conservative: expanded static cost is reserved
+and dynamic statements/loop iterations also consume steps, so budget
+exhaustion can occur sooner than under the old per-node executor. Native
+symbols must be linkable; game functions declared only in .c can have a
+generated extern prototype but private static functions and types visible
+only within that translation unit need an appropriate header/export or
+non-static definition. The standalone preview intentionally cannot execute
+instance-owned services. Generated source and public headers are individually
+replaced atomically, not a two-file filesystem transaction. A successful
+translation does not prove a platform-specific link succeeds.
 
-From the LDK root after building RelWithDebInfo, these commands exercise
-both the engine input actions and a game event.
-
-```bat
-bin\RelWithDebInfo\ldk_script_compiler.exe --emit-c demo\runtree\asset\script\third_person_controller.script controller.c --name controller
-bin\RelWithDebInfo\ldk_script_compiler.exe --emit-c demo\runtree\test.script test.c --name test
-```
-
-Except in standalone preview mode, the result defines ldk_unit_<suffix> and ldk_compiled_<suffix>.
-The build supplies --asset with the exact path relative to the runtree.
-
-Each input group accepts a space-separated list of paths. Enclose individual
-paths containing spaces in quotes. Give each group at most once.
-
-- `--engine` supplies annotated engine files.
-- `--game` supplies annotated game files. Their declarations can use types
-  and systems from the engine group. Supply the actual metadata inputs.
-  Comet does not follow C includes.
-- `--catalog` prints tab-separated names, signatures, event and pure flags,
-  return types, categories and typed pins. It can run without `--check`.
-- `--check` loads one or more files, validates the graph and reports the
-  counts of nodes, links, event entries and literal bindings.
-- `--emit-c input.script output.c` validates one script and writes C11.
-  Use it instead of `--check`. The destination directory must exist. The tool
-  creates `output.c.tmp` exclusively and replaces the output on success.
-- `--emit-native-unit input.script output.c` emits direct C plus the bundle ABI.
-- `--emit-auto-c input.script output.c` attempts native C and logs a per-script
-  compatibility fallback if the lowering is unsupported.
-- `--emit-native-c input.script output.c` emits only the standalone preview;
-  unlike bundle modes it does not accept `--units` or `--depfile`.
-- `--name` chooses the suffix of the generated symbol. It defaults to `script`
-  and accepts 1 to 63 ASCII letters, digits or underscores. Give each script
-  a distinct suffix when linking several scripts.
-- `--deps` lists nodes in dependency order, including each incoming data
-  or execution link with its original node and pin IDs. Native declarations
-  include their source file and line. Conditional branches, loops and event
-  dispatch still determine the runtime execution order.
-
-The exit status is 0 for success, 1 for catalog, graph or emission errors and 2 for
-invalid command syntax. A failed graph does not stop the remaining checks.
-A successful check verifies the structure, types and saved signatures.
-Existence of referenced entities, assets and native implementations is
-checked later by the runtime or linker.
-## Existing compatibility C and bundle ABI
-- Allocate `state_size` bytes with malloc for each instance, call `initialize`
-  once and free the allocation when the instance ends. Read variables by
-  saved ID with `read`. String literals are immutable and live until the
-  module unloads. The runtime snapshots dynamic strings into the dispatch
-  arena and owns persistent variable strings separately. Entity variables
-  start null and can be bound by the scene. The optional resolve callback
-  initializes asset variables and reference literals against the running
-  scene and asset source. Unresolved literals fail only when evaluated,
-  while an unresolved asset variable fails instance initialization.
-- The host selects entries by name and signature in saved order. Pass the
-  matching `LDKTypedEvent` to each entry's `run` function. An optional callback
-  receives Print values. The host supplies the live callable lookup, dispatch,
-  split pin, string, collection and scope services. A non-null error message identifies the failed
-  node and stops that entry. Earlier assignments remain visible.
-- Supported entries include scene lifecycle, custom events and Timer.Elapsed.
-  Sequence runs its output chains in pin order, Branch selects a chain,
-  and TriggerEvent enqueues a notification via the Event System. Reflected
-  function nodes call existing Comet invokers (including out parameters) or
-  the script property adapters, after checking the saved signature.
-  Inputs support Float, String, GetVariable, typed literals, split pins and
-  built-in operators. Supported variable types are float, i32, u32, u64,
-  bool, String, Entity, vectors, quaternions, matrices, assets, bounded
-  native arrays and dynamic collections.
-- ForRange, ForEachEntity, ForEachComponent and ArrayForEach run compiled
-  Body callbacks through the shared scope service. Entity and collection
-  snapshots permit mutation during iteration. The compiler emits explicit
-  validity resets for values produced inside Body. Scene.UI scopes use the
-  shared runtime UI service, including stable item IDs and
-  guaranteed scope cleanup on errors. No native handler traverses graph
-  nodes or links at runtime.
-- Each statement evaluates data dependencies on demand, in pin order. Shared
-  producers are reused within that statement. The next statement reads the
-  current variable values. The compiler bounds nesting and code expansion.
-  The runtime enforces an execution step budget.
-- C emission rejects unsupported nodes even if disconnected, as well
-  as graphs that cannot be lowered within the code generation limits.
-  The broader `--check` command still validates these graphs. Rebuild both
-  engine and game modules after the stage 1 ABI/loading changes.
-## Ownership and extension points
-
-The standalone `ldk_script_model` library and the engine compile the same
-`LDK_SCRIPT_MODEL_SOURCES`. Each target provides its own `ldki_script_lookup`.
-The engine uses the live callable catalog. The tool builds an immutable
-catalog with no native invokers and supports one open catalog per process.
-
-1. Open the catalog with `ldki_script_catalog_open`. Keep source paths alive.
-   For a resolved node use `ldki_script_catalog_native` to retrieve the
-   original C signature, parameter mapping, context and array counts.
-   Use `ldki_script_catalog_property` for the owner and field identity of
-   synthetic callables. Offline component IDs are Comet IDs. The engine
-   maps built-in IDs to the ECS when it binds live fields.
-2. Load into a zero-initialized `LDKScript` with `ldki_script_from_tml_ordered`.
-   Its optional order array contains graph indices, independent of saved IDs.
-   Pass NULL when only validation is needed.
-3. Call `ldki_script_prepare` with a validated graph and zeroed storage.
-   `LDKPreparedScript` borrows the graph and catalog. It stores event entries,
-   variable indices, links, split member chains and typed literal text.
-   Each input uses a one-based index. A bit in `literal_mask` selects the
-   literal table, otherwise the index identifies a link. Zero means unbound.
-   Preparation is compiler-only execution planning; the runtime owns only
-   compiled state and resolved references. Preparation preserves the saved
-   order of execution links.
-4. Free the order array, call `ldki_script_prepared_clear` even after failed
-   preparation, then `ldk_script_clear`. Close the catalog only after releasing
-   every graph that uses it.
+The retired interpreter .c and .h are delivered as empty replacement files
+with a retirement comment so a ZIP overlay actually removes their code.
+They can be deleted from the source tree; no CMake target referenced them.

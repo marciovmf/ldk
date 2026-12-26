@@ -25,7 +25,7 @@ int main(void)
   {
     float value = 0.0f;
     LDKCompiledScriptError error =
-        script->entries[0].run(state, &event, s_print, &value, NULL, NULL);
+        script->entries[0].run(state, &event, s_print, &value, NULL);
     if (error.message || value != 14.0f)
     {
       fprintf(stderr, "Local function: %s (%f)\n",

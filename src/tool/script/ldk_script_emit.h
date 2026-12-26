@@ -11,12 +11,8 @@ typedef struct LDKScriptEmission
 } LDKScriptEmission;
 
 /* The validated graph and its prepared bindings must remain alive. */
-bool ldki_script_emit_c(const LDKScript *graph,
-    const LDKPreparedScript *prepared, const char *name, const char *path,
-    const LDKScriptEmission *unit, LDKScriptResult *result);
-
 bool ldki_script_emit_native_unit(const LDKScript *graph,
     const LDKPreparedScript *prepared, const char *name, const char *path,
-    const LDKScriptEmission *unit, LDKScriptResult *result, bool *unsupported);
+    const LDKScriptEmission *unit, LDKScriptResult *result);
 
 #endif /* LDK_TOOL_SCRIPT_EMIT_H */

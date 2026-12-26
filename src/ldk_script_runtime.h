@@ -58,9 +58,6 @@ typedef struct LDKScriptRuntime
 #define LDKI_SCRIPT_COLLECTION_STORAGE_LIMIT (64u * 1024u * 1024u)
 
 LDKScriptRuntime *ldki_script_runtime_current(void);
-/* NULL on success, otherwise a diagnostic for the calling node. */
-const char *ldki_script_runtime_invoke(u32 node_id, const LDKFunctionMeta *meta,
-    const LDKFunctionValue *args, LDKFunctionValue *results);
 void ldki_script_resources_clear(LDKScriptRuntime *instance);
 void ldki_script_runtime_debug_submit(LDKScriptRuntime *instance,
     bool has_main_camera);
@@ -74,12 +71,6 @@ LDKFunctionValue ldki_script_collection_create(LDKTypeRef type);
 void ldki_script_collection_clear(LDKScriptCollection *entry);
 bool ldki_script_collection_destroy(LDKScriptCollection *entry);
 
-/* Built-in operations shared by compiled scripts. The body
- * callback is synchronous and may mutate the collection or UI state. */
-const char *ldki_script_collection_execute(u32 kind, LDKTypeRef type,
-    const LDKFunctionValue *args, LDKFunctionValue *out);
-LDKCompiledScriptError ldki_script_scope_execute(u32 node_id, u32 kind,
-    LDKTypeRef type, const LDKFunctionValue *args, LDKFunctionValue *out,
-    u32 *steps, LDKCompiledScriptBody body, void *user);
+/* Collection operations are declared in ldk_script_compiled.h. */
 
 #endif /* LDK_SCRIPT_RUNTIME_H */

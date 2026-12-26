@@ -5,7 +5,7 @@
 #include <ldk_script.h>
 
 /* Bump when changing the module contract. */
-#define LDKI_SCRIPT_BUNDLE_ABI 4u
+#define LDKI_SCRIPT_BUNDLE_ABI 5u
 #define LDKI_SCRIPT_BUNDLE_SYMBOL "ldk_scripts_get"
 
 typedef struct LDKScriptUnit

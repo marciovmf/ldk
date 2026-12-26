@@ -98,7 +98,7 @@ script:
       y: 1725.04297
       function: "ldk_script_ui_button"
       signature: 949993280
-      input_0: "Math / branch!"
+      input_0: "Math / branch"
     - id: 10
       kind: "Branch"
       x: 7273.82129

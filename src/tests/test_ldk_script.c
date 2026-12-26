@@ -442,11 +442,28 @@ static int test_script_reflected_effect_order(void)
   graph.links[1] = (LDKScriptLink){5, 2, LDK_SCRIPT_PIN_FUNCTION_RESULT, 3, LDK_SCRIPT_PIN_FLOAT_A};
   graph.link_count = 2;
   LDKScriptResult result;
-  if (s_test_fixture_run(&graph))
-  {
-    ASSERT_FALSE(s_test_scene_start(&graph, &result));
-    ASSERT_TRUE(strstr(result.error, "before function execution") != NULL);
-  }
+  ASSERT_TRUE(ldk_script_validate(&graph, &result));
+  /* An effectful function must execute before its result is consumed.
+   * Native lowering rejects this graph; it must not enter the positive bundle. */
+  const char *path = LDK_TEST_DIR "/rejected_effect_order.script";
+  const char *output = LDK_TEST_DIR "/rejected_effect_order.c";
+  ASSERT_TRUE(ldk_script_save_file(path, &graph, &result));
+  remove(output);
+  remove(LDK_TEST_DIR "/rejected_effect_order.h");
+  ASSERT_TRUE(s_test_process_expect(LDK_TEST_COMPILER,
+      "--inputs \"" LDK_TEST_INPUTS "\" --emit-c \"" LDK_TEST_DIR
+      "/rejected_effect_order.script\" \"" LDK_TEST_DIR
+      "/rejected_effect_order.c\" --name rejected_effect_order",
+      "node 2 (Function): execution result is not available in this lexical scope"));
+  ScriptTestBytes generated = {0};
+  bool emitted = s_test_read(output, &generated);
+  free(generated.data);
+  ASSERT_FALSE(emitted);
+  generated = (ScriptTestBytes){0};
+  emitted = s_test_read(LDK_TEST_DIR "/rejected_effect_order.h", &generated);
+  free(generated.data);
+  ASSERT_FALSE(emitted);
+  remove(path);
   const LDKFunctionMeta *load = ldk_function_metadata_find("ldk_asset_manager_prefab_load_shared");
   ASSERT_TRUE(load != NULL);
   ASSERT_EQ(load->parameter_count, 1u);
@@ -1212,10 +1229,22 @@ static int test_script_range_branch(void)
   loaded->links[loaded->link_count++] = (LDKScriptLink){20, 5, LDK_SCRIPT_PIN_FLOAT_OUT, 8, LDK_SCRIPT_PIN_FLOAT_A};
   /* This graph is structurally valid but must fail at runtime. Collect it
    * just like the successful variants above. */
+  prints.count = 0;
   if (s_test_fixture_run(loaded))
   {
     ASSERT_FALSE(s_run_loop(loaded, &result, &prints));
-    ASSERT_TRUE(strstr(result.error, "outside its Body") != NULL);
+    ASSERT_TRUE(strstr(result.error, "Node 2: iterator output read outside its Body") != NULL);
+    ASSERT_EQ(prints.count, 0u);
+  }
+  strcpy(loaded->nodes[1].literals[1], "5");
+  prints.count = 0;
+  if (s_test_fixture_run(loaded))
+  {
+    ASSERT_FALSE(s_run_loop(loaded, &result, &prints));
+    ASSERT_TRUE(strstr(result.error, "Node 2: iterator output read outside its Body") != NULL);
+    ASSERT_EQ(prints.count, 4u);
+    ASSERT_TRUE(prints.values[0] == 1 && prints.values[1] == 2 &&
+        prints.values[2] == 99 && prints.values[3] == 99);
   }
   s_fixture_destroy(loaded);
   s_fixture_destroy(graph);
@@ -4645,7 +4674,7 @@ static int test_script_variable_id_highwater(void)
   FIXTURE(test_script_execute) \
   FIXTURE(test_script_invalid) \
   FIXTURE(test_script_reflected_functions) \
-  FIXTURE(test_script_reflected_effect_order) \
+  TEST(test_script_reflected_effect_order) \
   FIXTURE(test_script_inline_literals) \
   FIXTURE(test_script_multiple_outputs) \
   TEST(test_script_compound_members) \
