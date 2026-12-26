@@ -150,6 +150,13 @@ LDK_GAME_API bool game_register_systems(void)
   return true;
 }
 
+/* Also enforce the ABI at compilation, using the headers actually included
+ * by this translation unit. Standalone builds without an editor remain valid. */
+#if defined(LDK_EXPECTED_GAME_ABI_VERSION) && \
+    LDK_EXPECTED_GAME_ABI_VERSION != LDK_GAME_ABI_VERSION
+#error "Game headers do not match the running engine ABI. Rebuild and restart the editor."
+#endif
+
 LDK_GAME_API u32 game_abi_version(void)
 {
   return LDK_GAME_ABI_VERSION;

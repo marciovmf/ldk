@@ -1,6 +1,8 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_build.h"
 #include "ldk_editor_console.h"
+#include "dock/ldk_editor_dock.h"
+#include "project/ldk_editor_project_create.h"
 #include "ldk_editor_game_module.h"
 #include <ldk_os.h>
 #include <ldk_package.h>
@@ -12,75 +14,328 @@
 #include <windows.h>
 #else
 #include <stdx/stdx_thread.h>
+#include <unistd.h>
 #endif
+
+/*
+ * Resolve CMake paths independently of PATHEXT and shell aliases. CMake must
+ * be a directly launchable executable, not a .cmd/.bat wrapper.
+ */
+static bool s_editor_cmake_path_absolute(const char *path)
+{
+  if (!path || !path[0])
+    return false;
+#if defined(_WIN32)
+  return (path[0] == '\\' && path[1] == '\\') ||
+      (path[0] && path[1] == ':' &&
+       (path[2] == '\\' || path[2] == '/'));
+#else
+  return path[0] == '/';
+#endif
+}
+
+static bool s_editor_cmake_path_resolve(const char *path, XFSPath *out_path)
+{
+  if (!path || !path[0] || !out_path)
+    return false;
+
+#if defined(_WIN32)
+  wchar_t input[X_FS_PATH_MAX_LENGTH];
+  wchar_t absolute[X_FS_PATH_MAX_LENGTH];
+  DWORD length;
+  DWORD attributes;
+  int utf8_length;
+
+  /* ldk_os_process_start uses UTF-8 paths converted to UTF-16. Use the same
+   * encoding here rather than testing an ANSI representation of the path. */
+  if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1,
+          input, (int)(sizeof(input) / sizeof(input[0]))))
+    return false;
+
+  length = GetFullPathNameW(input, (DWORD)(sizeof(absolute) / sizeof(absolute[0])),
+      absolute, NULL);
+  if (!length || length >= (sizeof(absolute) / sizeof(absolute[0])))
+    return false;
+
+  attributes = GetFileAttributesW(absolute);
+  if (attributes == INVALID_FILE_ATTRIBUTES ||
+      (attributes & FILE_ATTRIBUTE_DIRECTORY))
+    return false;
+
+  utf8_length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+      absolute, -1, out_path->buf, (int)sizeof(out_path->buf), NULL, NULL);
+  if (!utf8_length)
+    return false;
+
+  out_path->length = (size_t)utf8_length - 1;
+  return true;
+#else
+  XFSPath candidate = {0};
+  if (s_editor_cmake_path_absolute(path))
+  {
+    if (!x_fs_path_set(&candidate, path))
+      return false;
+  }
+  else
+  {
+    if (!getcwd(candidate.buf, sizeof(candidate.buf)))
+      return false;
+    candidate.length = strlen(candidate.buf);
+    if (!x_fs_path_join(&candidate, path))
+      return false;
+  }
+  x_fs_path_normalize(&candidate);
+  if (!x_fs_path_is_file(&candidate) || access(candidate.buf, X_OK) != 0)
+    return false;
+  *out_path = candidate;
+  return true;
+#endif
+}
 
 bool ldki_editor_cmake_path_validate(const char *path, XFSPath *out_path)
 {
   XFSPath candidate = {0};
   LDKOSProcessDesc desc = {0};
   LDKOSProcessResult result = {0};
-  char version[256] = {0};
+  char version[512] = {0};
   char chunk[512];
   size_t used = 0, count;
-  i32 major, minor;
-  if (!path || !out_path || !x_fs_path_set(&candidate, path) ||
-      !x_fs_path_is_absolute(&candidate))
+  i32 major = 0, minor = 0;
+  bool ok = false;
+
+  if (!out_path || !s_editor_cmake_path_absolute(path))
+  {
+    ldk_log_error("[CMake] Expected an absolute executable path, got '%s'.\n",
+        path ? path : "<null>");
     return false;
-  x_fs_path_normalize(&candidate);
-  if (!x_fs_path_is_file(&candidate)) return false;
+  }
+
+  if (!s_editor_cmake_path_resolve(path, &candidate))
+  {
+    ldk_log_error("[CMake] Executable does not exist, cannot be accessed, "
+        "or its path is too long: '%s'.\n", path);
+    return false;
+  }
+
+  ldk_log_info("[CMake] Validating '%s' with --version.\n", candidate.buf);
   desc.executable = candidate.buf;
   desc.arguments = "--version";
   LDKOSProcess *process = ldk_os_process_start(&desc, &result);
-  if (!process) return false;
+  if (!process)
+  {
+    ldk_log_error("[CMake] Could not launch '%s --version' (OS error %u).\n",
+        candidate.buf, result.os_error);
+    return false;
+  }
+
   u64 start = ldk_os_time_ticks_get();
-  bool ok = false;
   for (;;)
   {
     while ((count = ldk_os_process_output_read(process, chunk, sizeof(chunk))) != 0)
     {
-      size_t copy = count < sizeof(version) - 1 - used ? count : sizeof(version) - 1 - used;
+      size_t available = sizeof(version) - 1 - used;
+      size_t copy = count < available ? count : available;
       memcpy(version + used, chunk, copy);
       used += copy;
-      if (ldk_os_time_ticks_interval_get_seconds(start, ldk_os_time_ticks_get()) >= 5.0) break;
+      version[used] = '\0';
+      if (ldk_os_time_ticks_interval_get_seconds(
+              start, ldk_os_time_ticks_get()) >= 5.0)
+        break;
     }
-    if (!ldk_os_process_poll(process, &result)) break;
+
+    if (!ldk_os_process_poll(process, &result))
+    {
+      ldk_log_error("[CMake] Version process polling failed for '%s' "
+          "(OS error %u).\n", candidate.buf, result.os_error);
+      break;
+    }
+
     if (result.completed)
     {
       while (used < sizeof(version) - 1 &&
           (count = ldk_os_process_output_read(process, version + used,
-              sizeof(version) - 1 - used)) != 0) used += count;
-      ok = result.exit_code == 0 &&
-          sscanf(version, "cmake version %d.%d", &major, &minor) == 2 &&
-          (major > 4 || (major == 4 && minor >= 3));
+              sizeof(version) - 1 - used)) != 0)
+        used += count;
+      version[used] = '\0';
+
+      if (result.exit_code != 0)
+      {
+        ldk_log_error("[CMake] '%s --version' exited with code %u. Output: %s\n",
+            candidate.buf, result.exit_code, version);
+      }
+      else if (sscanf(version, " cmake version %d.%d", &major, &minor) != 2)
+      {
+        ldk_log_error("[CMake] Could not parse the version of '%s'. Output: %s\n",
+            candidate.buf, version[0] ? version : "<no output>");
+      }
+      else if (major < 4 || (major == 4 && minor < 3))
+      {
+        ldk_log_error("[CMake] '%s' reports %d.%d; CMake 4.3 or newer is required.\n",
+            candidate.buf, major, minor);
+      }
+      else
+      {
+        ldk_log_info("[CMake] Accepted version %d.%d at '%s'.\n",
+            major, minor, candidate.buf);
+        ok = true;
+      }
       break;
     }
-    if (ldk_os_time_ticks_interval_get_seconds(start, ldk_os_time_ticks_get()) >= 5.0) break;
+
+    if (ldk_os_time_ticks_interval_get_seconds(
+            start, ldk_os_time_ticks_get()) >= 5.0)
+    {
+      ldk_log_error("[CMake] '%s --version' timed out after 5 seconds.\n",
+          candidate.buf);
+      break;
+    }
 #if defined(_WIN32)
     Sleep(1);
 #else
     x_thread_sleep_ms(1);
 #endif
   }
-  if (!result.completed) ldk_os_process_cancel(process);
+
+  if (!result.completed)
+    ldk_os_process_cancel(process);
   ldk_os_process_destroy(process);
-  if (ok) *out_path = candidate;
+
+  if (ok)
+    *out_path = candidate;
   return ok;
+}
+
+/* Resolve the default command through the editor process's inherited PATH.
+ * On Windows request the actual .exe, regardless of PATHEXT. */
+static bool s_editor_cmake_find_on_path(XFSPath *out_path)
+{
+  XFSPath found = {0};
+  XFSPath absolute = {0};
+
+#if defined(_WIN32)
+  DWORD capacity = GetEnvironmentVariableW(L"PATH", NULL, 0);
+  if (!capacity)
+  {
+    ldk_log_warning("[CMake] The editor process has no readable PATH.\n");
+    return false;
+  }
+
+  wchar_t *path = malloc((size_t)capacity * sizeof(*path));
+  if (!path)
+  {
+    ldk_log_error("[CMake] Failed to allocate PATH buffer.\n");
+    return false;
+  }
+
+  DWORD length = GetEnvironmentVariableW(L"PATH", path, capacity);
+  if (!length || length >= capacity)
+  {
+    free(path);
+    ldk_log_warning("[CMake] Failed to read the editor process's PATH.\n");
+    return false;
+  }
+
+  wchar_t executable[X_FS_PATH_MAX_LENGTH];
+  DWORD executable_capacity = (DWORD)(sizeof(executable) / sizeof(executable[0]));
+  /* Pass PATH explicitly: do not search the current directory or other
+   * Windows default search locations before PATH. */
+  length = SearchPathW(path, L"cmake.exe", NULL, executable_capacity,
+      executable, NULL);
+  DWORD search_error = length == 0 ? GetLastError() : 0;
+  free(path);
+
+  if (!length || length >= executable_capacity)
+  {
+    ldk_log_warning("[CMake] cmake.exe was not found on the PATH inherited "
+        "by this editor process, or its path is too long (OS error %u).\n",
+        (u32)search_error);
+    return false;
+  }
+
+  int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+      executable, -1, found.buf, (int)sizeof(found.buf), NULL, NULL);
+  if (!bytes)
+  {
+    ldk_log_error("[CMake] The discovered executable path cannot be stored "
+        "as UTF-8 (OS error %u).\n", (u32)GetLastError());
+    return false;
+  }
+  found.length = (size_t)bytes - 1;
+#else
+  if (!x_fs_executable_find("cmake", &found))
+  {
+    ldk_log_warning("[CMake] cmake was not found on the PATH inherited "
+        "by this editor process.\n");
+    return false;
+  }
+#endif
+
+  if (!s_editor_cmake_path_resolve(found.buf, &absolute))
+  {
+    ldk_log_error("[CMake] PATH resolved to an inaccessible executable: '%s'.\n",
+        found.buf);
+    return false;
+  }
+
+  ldk_log_info("[CMake] PATH resolved to '%s'.\n", absolute.buf);
+  return ldki_editor_cmake_path_validate(absolute.buf, out_path);
 }
 
 void ldki_editor_cmake_discover(LDKEditorContext *editor)
 {
-  XFSPath found = {0}, validated = {0};
+  XFSPath validated = {0};
   XIni ini = {0};
   XIniError error = {0};
-  if (editor->cmake_path.length != 0 ||
-      !x_fs_executable_find("cmake", &found) ||
-      !ldki_editor_cmake_path_validate(found.buf, &validated)) return;
-  if (!x_ini_load_file(editor->editor_config_path.buf, &ini, &error)) return;
-  bool saved = x_ini_set(&ini, ".editor", "cmake_path", validated.buf) &&
-      x_ini_write_file(editor->editor_config_path.buf, &ini, &error);
+
+  if (!editor)
+    return;
+
+  if (editor->cmake_path.length != 0)
+  {
+    ldk_log_info("[CMake] Using saved executable '%s'.\n",
+        editor->cmake_path.buf);
+    return;
+  }
+
+  ldk_log_info("[CMake] No saved path. Searching the editor's PATH.\n");
+  if (!s_editor_cmake_find_on_path(&validated))
+    return;
+
+  /* The executable is already validated. Failure to persist the setting
+   * must not prevent this editor session from using it. */
+  editor->cmake_path = validated;
+  ldk_log_info("[CMake] Active executable: '%s'.\n", validated.buf);
+
+  if (!x_ini_load_file(editor->editor_config_path.buf, &ini, &error))
+  {
+    ldk_log_warning("[CMake] Cannot read settings '%s' to persist discovery: %s. "
+        "Using the detected CMake for this session.\n",
+        editor->editor_config_path.buf,
+        error.message ? error.message : "unknown INI error");
+    x_ini_free(&ini);
+    return;
+  }
+
+  if (!x_ini_set(&ini, ".editor", "cmake_path", validated.buf))
+  {
+    ldk_log_warning("[CMake] Failed to update .editor/cmake_path in '%s'. "
+        "Using the detected CMake for this session.\n",
+        editor->editor_config_path.buf);
+  }
+  else if (!x_ini_write_file(editor->editor_config_path.buf, &ini, &error))
+  {
+    ldk_log_warning("[CMake] Cannot save settings '%s': %s. "
+        "Using the detected CMake for this session.\n",
+        editor->editor_config_path.buf,
+        error.message ? error.message : "unknown INI error");
+  }
+  else
+  {
+    ldk_log_info("[CMake] Saved executable to '%s'.\n",
+        editor->editor_config_path.buf);
+  }
+
   x_ini_free(&ini);
-  if (saved) editor->cmake_path = validated;
-  else ldk_log_warning("Failed to persist detected CMake path.\n");
 }
 
 const char *ldki_editor_cmake_native_arch_get(void)
@@ -98,25 +353,65 @@ const char *ldki_editor_cmake_native_arch_get(void)
 #endif
 }
 
+static void s_editor_project_create_trace(LDKEditorContext *editor,
+    const char *stage, const char *detail)
+{
+  const char *message = detail != NULL ? detail : "";
+  (void)editor;
+  ldk_log_info("[Project Creation] %s%s%s\n", stage,
+      message[0] != 0 ? ": " : "", message);
+}
+
+static void s_editor_project_create_error(LDKEditorContext *editor,
+    const char *stage, const char *detail)
+{
+  const char *message = detail != NULL ? detail : "";
+  char text[1024];
+  snprintf(text, sizeof(text), "[Project Creation] %s%s%s", stage,
+      message[0] != 0 ? ": " : "", message);
+  ldki_editor_log_error(editor, text);
+}
+
 static bool s_editor_project_build_desc_init(LDKEditorContext *editor,
     const char *config, LDKProjectBuildDesc *out_desc)
 {
   if (editor == NULL || out_desc == NULL)
   {
+    ldk_log_error("[Project Creation] Build descriptor initialization failed: invalid editor or output descriptor.\n");
     return false;
   }
 
-  if (editor->cmake_path.length == 0 ||
-      !x_fs_path_is_absolute(&editor->cmake_path) ||
-      !x_fs_path_is_file(&editor->cmake_path))
+  ldk_log_info("[Project Creation] Validating build tools: CMake='%s'; engine root='%s'.\n",
+      editor->cmake_path.buf, editor->engine_root.buf);
+
+  if (editor->cmake_path.length == 0)
+    ldki_editor_cmake_discover(editor);
+
+  if (editor->cmake_path.length == 0)
   {
-    ldk_os_dialog_show_error(editor->window, "CMake not configured",
-        "Configure CMake 4.3 or newer in Editor Settings > Build Tools.");
+    ldki_editor_log_error(editor,
+        "[CMake] No valid CMake executable was configured or found on PATH. "
+        "Configure CMake 4.3 or newer in Editor Settings > Build Tools. "
+        "See the preceding discovery diagnostics.");
     return false;
   }
+
+  XFSPath resolved = {0};
+  if (!s_editor_cmake_path_absolute(editor->cmake_path.buf) ||
+      !s_editor_cmake_path_resolve(editor->cmake_path.buf, &resolved))
+  {
+    s_editor_project_create_error(editor,
+        "Configured CMake path is invalid or inaccessible",
+        editor->cmake_path.buf);
+    return false;
+  }
+
+  editor->cmake_path = resolved;
 
   if (editor->engine_root.length == 0)
   {
+    s_editor_project_create_error(editor, "Engine path validation failed",
+        "Engine root path is empty.");
     return false;
   }
 
@@ -125,6 +420,10 @@ static bool s_editor_project_build_desc_init(LDKEditorContext *editor,
   out_desc->ldk_root_path = x_fs_path_cstr(&editor->engine_root);
   out_desc->config = config;
   out_desc->new_console = false;
+  s_editor_project_create_trace(editor, "Build tools validated",
+      out_desc->cmake_path);
+  ldk_log_info("[Project Creation] Engine root: '%s'; configuration: '%s'.\n",
+      out_desc->ldk_root_path, config != NULL ? config : "<null>");
   return true;
 }
 
@@ -141,7 +440,7 @@ static const char *s_editor_project_build_config(
     return build->project.build_config.buf;
   }
 
-  return "Debug";
+  return LDK_PROJECT_DEFAULT_CONFIG;
 }
 
 static const char *s_editor_project_build_stage_label(
@@ -334,7 +633,14 @@ static bool s_editor_project_build_stage_start(LDKEditorContext *editor)
   if (!s_editor_project_build_log_begin(build))
   {
     ldki_editor_log_warning(editor, "Failed to create build log file.");
+    if (build->action_type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+      s_editor_project_create_trace(editor, "Build log creation failed",
+          "The process will still be attempted, but its output may not be saved to a log file.");
   }
+
+  if (build->action_type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+    s_editor_project_create_trace(editor, "Starting stage",
+        s_editor_project_build_stage_label(build->stage));
 
   if (editor->console_sb != NULL)
   {
@@ -411,9 +717,17 @@ static bool s_editor_project_build_stage_start(LDKEditorContext *editor)
       x_strbuilder_append_format(editor->console_sb,
           "Failed to start process. OS error: %u\n", process_result.os_error);
     }
+    ldk_log_error("[Project Creation] Failed to start '%s'. OS error: %u.\n",
+        s_editor_project_build_stage_label(build->stage), process_result.os_error);
+    if (build->action_type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+      s_editor_project_create_error(editor, "Stage process failed to start",
+          s_editor_project_build_stage_label(build->stage));
     return false;
   }
 
+  if (build->action_type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+    s_editor_project_create_trace(editor, "Stage process started",
+        s_editor_project_build_stage_label(build->stage));
   return true;
 }
 
@@ -553,6 +867,9 @@ bool ldki_editor_project_build_update(LDKEditorContext *editor,
 
   if (process_result.exit_code != 0)
   {
+    if (build->action_type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+      s_editor_project_create_error(editor, "Stage failed",
+          s_editor_project_build_stage_label(build->stage));
     if (editor->console_sb != NULL)
     {
       x_strbuilder_append_format(editor->console_sb,
@@ -567,6 +884,10 @@ bool ldki_editor_project_build_update(LDKEditorContext *editor,
         editor, LDK_EDITOR_JOB_STATUS_FAILED);
     return false;
   }
+
+  if (build->action_type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+    s_editor_project_create_trace(editor, "Stage completed",
+        s_editor_project_build_stage_label(build->stage));
 
   switch (build->stage)
   {
@@ -585,6 +906,9 @@ bool ldki_editor_project_build_update(LDKEditorContext *editor,
   case LDK_EDITOR_PROJECT_BUILD_STAGE_RELEASE_BUILD:
     if (!s_editor_project_build_output_validate(build))
     {
+      if (build->action_type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+        s_editor_project_create_error(editor, "Game build output validation failed",
+            "The build process exited successfully, but the expected game module was not found.");
       *completion = s_editor_project_build_report_finish(
           editor, LDK_EDITOR_JOB_STATUS_FAILED);
       return false;
@@ -620,16 +944,40 @@ bool ldki_editor_project_build_begin(
 
   if (editor == NULL || action == NULL || editor->project_build.active)
   {
+    ldk_log_error("[Project Creation] Cannot begin operation: invalid editor/action or another build is active.\n");
     return false;
   }
 
-  config = action->type == LDK_EDITOR_PROJECT_ACTION_RELEASE
-               ? "Release"
-               : editor->project.loaded && editor->project.build_config.buf[0]
-                   ? editor->project.build_config.buf
-                   : "Debug";
+  if (action->type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+  {
+    s_editor_project_create_trace(editor, "Creation requested",
+        action->project_name.buf);
+    ldk_log_info("[Project Creation] Destination: '%s'; generator: '%s'; architecture: '%s'.\n",
+        action->project_root_path.buf, action->cmake_generator.buf,
+        action->cmake_arch.buf);
+  }
+
+  if (action->type == LDK_EDITOR_PROJECT_ACTION_RELEASE)
+  {
+    config = "Release";
+  }
+  else if (action->type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+  {
+    config = LDK_PROJECT_DEFAULT_CONFIG;
+    ldk_log_info("[Project Creation] Editor build '%s': using project configuration '%s'.\n",
+        LDK_BUILD_TYPE, config);
+  }
+  else
+  {
+    config = editor->project.loaded && editor->project.build_config.buf[0]
+                 ? editor->project.build_config.buf
+                 : LDK_PROJECT_DEFAULT_CONFIG;
+  }
   if (!s_editor_project_build_desc_init(editor, config, &build_desc))
   {
+    if (action->type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+      s_editor_project_create_error(editor, "Creation aborted",
+          "Build descriptor initialization failed; no project files were created.");
     return false;
   }
 
@@ -645,21 +993,67 @@ bool ldki_editor_project_build_begin(
     create_desc.cmake_generator = action->cmake_generator.buf;
     create_desc.cmake_arch = action->cmake_arch.buf;
 
-    if (!ldk_project_create(&create_desc))
-    {
-      return false;
-    }
-
     x_fs_path(&project_file_path, action->project_root_path.buf,
         action->project_name.buf);
     x_fs_path_change_extension(&project_file_path, "ldk");
     x_fs_path_normalize(&project_file_path);
 
+    bool resume = ldki_editor_project_create_window_can_resume(&project_file_path);
+    if (!resume)
+    {
+      s_editor_project_create_trace(editor, "Creating project structure",
+          action->project_root_path.buf);
+      if (!ldk_project_create(&create_desc))
+      {
+        s_editor_project_create_error(editor, "Project structure creation failed",
+            "ldk_project_create() returned false. Check preceding [Project] diagnostics for the failing filesystem or file-generation step.");
+        return false;
+      }
+      ldki_editor_project_create_window_mark_generated(&project_file_path);
+      s_editor_project_create_trace(editor, "Project structure created",
+          "Initial directories and project files were generated.");
+    }
+    else
+    {
+      s_editor_project_create_trace(editor, "Retrying existing generated project",
+          project_file_path.buf);
+    }
+
+    s_editor_project_create_trace(editor, "Loading generated project descriptor",
+        project_file_path.buf);
     if (!ldk_project_load(&build->project, project_file_path.buf))
     {
+      s_editor_project_create_error(editor, "Project descriptor load failed",
+          project_file_path.buf);
       *build = (LDKEditorProjectBuild){0};
       return false;
     }
+    if (resume &&
+        (strcmp(build->project.cmake_generator.buf, create_desc.cmake_generator) ||
+         strcmp(build->project.cmake_arch.buf, create_desc.cmake_arch)))
+    {
+      s_editor_project_create_error(editor, "Cannot change generator of a partially created project",
+          "Retry with the original generator, or choose a new project directory.");
+      *build = (LDKEditorProjectBuild){0};
+      return false;
+    }
+
+    /* The engine writes the manifest using its own compile-time default.
+     * Startup verifies the editor and engine were built in the same config;
+     * enforce that contract here as well, before launching CMake. */
+    if (strcmp(build->project.build_config.buf, config) != 0)
+    {
+      ldk_log_error("[Project Creation] Configuration mismatch: editor requested '%s', generated project uses '%s'. Rebuild engine and editor together.\n",
+          config, build->project.build_config.buf);
+      s_editor_project_create_error(editor, "Project configuration mismatch",
+          "The generated project does not match the running editor build.");
+      *build = (LDKEditorProjectBuild){0};
+      return false;
+    }
+    s_editor_project_create_trace(editor, "Project descriptor loaded",
+        "Project metadata and derived paths are valid.");
+    ldk_log_info("[Project Creation] Generated project configuration: '%s'.\n",
+        build->project.build_config.buf);
 
     build->project_file_path = project_file_path;
     build->stage = LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_CONFIGURE;
@@ -688,12 +1082,23 @@ bool ldki_editor_project_build_begin(
     }
   }
 
-  if (action->type != LDK_EDITOR_PROJECT_ACTION_CLEAN &&
-      !ldk_project_write_runtime_ini(&build->project))
+  if (action->type != LDK_EDITOR_PROJECT_ACTION_CLEAN)
   {
-    ldk_project_unload(&build->project);
-    *build = (LDKEditorProjectBuild){0};
-    return false;
+    if (action->type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+      s_editor_project_create_trace(editor, "Writing runtime configuration",
+          build->project.runtime_ini_path.buf);
+    if (!ldk_project_write_runtime_ini(&build->project))
+    {
+      if (action->type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+        s_editor_project_create_error(editor, "Runtime configuration failed",
+            "Could not write runtree/game.ini.");
+      ldk_project_unload(&build->project);
+      *build = (LDKEditorProjectBuild){0};
+      return false;
+    }
+    if (action->type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+      s_editor_project_create_trace(editor, "Runtime configuration written",
+          "runtree/game.ini created successfully.");
   }
 
   if (action->type == LDK_EDITOR_PROJECT_ACTION_CLEAN)
@@ -703,8 +1108,18 @@ bool ldki_editor_project_build_begin(
 
   build->active = true;
   editor->jobs_popup_open_requested = true;
+  if (action->type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+  {
+    if (!ldki_editor_window_show(LDK_EDITOR_WINDOW_CONSOLE))
+      ldki_editor_log_warning(editor, "Could not focus the editor console.");
+    s_editor_project_create_trace(editor, "Starting initial CMake configure",
+        build->project.project_root_path.buf);
+  }
   if (!s_editor_project_build_stage_start(editor))
   {
+    if (action->type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+      s_editor_project_create_error(editor, "Initial CMake configure could not start",
+          "See the build-tool validation and process-start diagnostics above.");
     LDKEditorProjectActionType action_type = build->action_type;
     s_editor_job_history_push(
         editor, build->action_type, LDK_EDITOR_JOB_STATUS_FAILED);

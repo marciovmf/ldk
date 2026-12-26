@@ -2,6 +2,31 @@ cmake_minimum_required(VERSION 4.3)
 
 project("ldk")
 
+# The editor passes the configuration from its project manifest independently
+# of the CMake generator. Only single-config generators use CMAKE_BUILD_TYPE;
+# multi-config generators select the actual configuration via --config.
+get_property(_ldk_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if (DEFINED OPTION_LDK_PROJECT_BUILD_CONFIG AND
+    NOT "${OPTION_LDK_PROJECT_BUILD_CONFIG}" STREQUAL "")
+  if (_ldk_multi_config)
+    if (NOT "${OPTION_LDK_PROJECT_BUILD_CONFIG}" IN_LIST CMAKE_CONFIGURATION_TYPES)
+      message(FATAL_ERROR
+        "Requested LDK configuration '${OPTION_LDK_PROJECT_BUILD_CONFIG}' "
+        "is unavailable in '${CMAKE_GENERATOR}'. "
+        "Available configurations: ${CMAKE_CONFIGURATION_TYPES}")
+    endif()
+    message(STATUS "LDK project configuration: ${OPTION_LDK_PROJECT_BUILD_CONFIG} "
+      "(multi-config generator: ${CMAKE_GENERATOR}; selected at build time via --config)")
+  else()
+    set(CMAKE_BUILD_TYPE "${OPTION_LDK_PROJECT_BUILD_CONFIG}"
+      CACHE STRING "LDK build configuration" FORCE)
+    message(STATUS "LDK project configuration: ${CMAKE_BUILD_TYPE} "
+      "(single-config generator: ${CMAKE_GENERATOR})")
+  endif()
+elseif (NOT _ldk_multi_config AND NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING "LDK build configuration" FORCE)
+endif()
+
 # --- MSVC RUNTIME -----------------------------------------------------------
 # LDK DLL boundaries may pass CRT-owned objects between modules. Keep every
 # configuration on the same dynamic release CRT (/MD), including Debug.
@@ -1252,8 +1277,14 @@ if (OPTION_BUILD_EDITOR)
     src/editor/ldk_ui_drag_n_drop.h
     src/editor/ldk_ui_drag_n_drop.c
   )
-  set_target_properties(ldk_editor PROPERTIES OUTPUT_NAME "ldk")
-  set_target_properties(ldk_editor PROPERTIES PDB_NAME "ldk_editor")
+  # ldk_editor exports its ABI/configuration getters. On Windows this
+  # executable has its own import library; never overwrite the engine's ldk.lib.
+  set_target_properties(ldk_editor PROPERTIES
+    OUTPUT_NAME "ldk"
+    ENABLE_EXPORTS ON
+    ARCHIVE_OUTPUT_NAME "ldk_editor"
+    PDB_NAME "ldk_editor"
+  )
   add_dependencies(ldk_editor comet ldk_box) # make sure the tools are built
   add_dependencies(ldk_editor ldk_editor_build_info)
   ldk_target_defaults(ldk_editor)
@@ -1295,6 +1326,37 @@ endif()
 
 # --- GAME MODULE ------------------------------------------------------------
 if (OPTION_BUILD_GAME)
+
+  # Editor-initiated builds pass the ABI compiled into the running engine,
+  # not a value read from the headers on disk. Catch an out-of-date engine
+  # before compiling a DLL that the editor will reject.
+  if (OPTION_LDK_USE_PREBUILT AND DEFINED OPTION_LDK_EXPECTED_GAME_ABI)
+    set(_ldk_game_abi_header "${LDK_ROOT_DIR}/include/ldk_game.h")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+      "${_ldk_game_abi_header}")
+    file(STRINGS "${_ldk_game_abi_header}" _ldk_game_abi_define
+      REGEX "^#[ 	]*define[ 	]+LDK_GAME_ABI_VERSION[ 	]+[0-9]+[uU]?([ 	]|$)")
+    string(REGEX MATCH
+      "^#[ 	]*define[ 	]+LDK_GAME_ABI_VERSION[ 	]+([0-9]+)[uU]?([ 	]|$)"
+      _ldk_game_abi_match "${_ldk_game_abi_define}")
+    set(_ldk_game_abi "${CMAKE_MATCH_1}")
+    if ("${_ldk_game_abi_match}" STREQUAL "")
+      message(FATAL_ERROR
+        "Could not read LDK_GAME_ABI_VERSION from '${_ldk_game_abi_header}'.")
+    endif()
+    if (NOT "${_ldk_game_abi}" STREQUAL "${OPTION_LDK_EXPECTED_GAME_ABI}")
+      message(FATAL_ERROR
+        "Incompatible game DLL ABI: the running engine expects ABI "
+        "${OPTION_LDK_EXPECTED_GAME_ABI}, but the game headers declare ABI "
+        "${_ldk_game_abi}.\n"
+        "Header: ${_ldk_game_abi_header}\n"
+        "Rebuild engine and editor from the same LDK source tree, restart "
+        "the editor, then configure and build the game again.")
+    endif()
+    message(STATUS "Game ABI validated against running engine: ${_ldk_game_abi}")
+    list(APPEND LDK_GAME_DEFINITIONS
+      "LDK_EXPECTED_GAME_ABI_VERSION=${OPTION_LDK_EXPECTED_GAME_ABI}")
+  endif()
 
   # Includes game metadata source
   list(APPEND LDK_GAME_SOURCES )

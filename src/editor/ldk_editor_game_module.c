@@ -226,6 +226,10 @@ bool ldki_editor_project_game_module_load(LDKEditorContext *editor)
     return false;
   }
 
+  ldk_log_info("[Project] Loading game module for configuration '%s': "
+               "'%s' -> '%s'.\n",
+      editor->project.build_config.buf, editor->project.game_dll_path.buf,
+      editor_game_dll_path.buf);
   if (!x_fs_file_copy(
           editor->project.game_dll_path.buf, editor_game_dll_path.buf))
   {

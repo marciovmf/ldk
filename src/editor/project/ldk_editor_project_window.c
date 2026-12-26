@@ -126,7 +126,7 @@ static float s_editor_project_label_width_clamp(
   return width;
 }
 
-static void s_editor_project_row_begin(
+void ldki_editor_project_row_begin(
     LDKEditorContext *editor, const char *label)
 {
   LDKUIContext *ui = &editor->ui;
@@ -178,7 +178,7 @@ static u32 s_editor_project_input_row_typed(LDKEditorContext *editor,
   LDKUIContext *ui = &editor->ui;
   u32 result;
 
-  s_editor_project_row_begin(editor, label);
+  ldki_editor_project_row_begin(editor, label);
   result = ldk_ui_input_box_typed(ui, buffer, buffer_size, input_type);
   ldk_ui_end_horizontal(ui);
   return result;
@@ -198,7 +198,7 @@ static void s_editor_project_read_only_row(
   char buffer[X_FS_PATH_MAX_LENGTH];
 
   snprintf(buffer, sizeof(buffer), "%s", value != NULL ? value : "");
-  s_editor_project_row_begin(editor, label);
+  ldki_editor_project_row_begin(editor, label);
   ldk_ui_set_next_disabled(ui, true);
   ldk_ui_input_box(ui, buffer, (u32)sizeof(buffer));
   ldk_ui_end_horizontal(ui);
@@ -220,7 +220,7 @@ static u32 s_editor_project_icon_row(LDKEditorContext *editor,
 {
   u32 result;
 
-  s_editor_project_row_begin(editor, "Icon");
+  ldki_editor_project_row_begin(editor, "Icon");
   result = ldk_ui_input_box(ui, buffer, buffer_size);
   ldk_ui_set_next_weight(ui, 0.0f);
   if (ldk_ui_button(ui, "..."))
@@ -343,7 +343,7 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
         LDK_UI_INPUT_TYPE_INTEGER);
 
     static const char *const modes[] = {"Pillarbox", "Expand"};
-    s_editor_project_row_begin(editor, "Presentation Mode");
+    ldki_editor_project_row_begin(editor, "Presentation Mode");
     u32 mode_index = ldk_ui_combo_box(ui, modes, 2u,
         draft.presentation_mode_index);
     ldk_ui_end_horizontal(ui);
@@ -354,7 +354,7 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
     }
 
     static const char *const filters[] = {"Linear", "Nearest"};
-    s_editor_project_row_begin(editor, "Presentation Filter");
+    ldki_editor_project_row_begin(editor, "Presentation Filter");
     u32 filter_index = ldk_ui_combo_box(ui, filters, 2u,
         draft.presentation_filter_index);
     ldk_ui_end_horizontal(ui);
@@ -382,7 +382,7 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
 
     ldk_ui_begin_disabled(ui, !can_modify);
 
-    s_editor_project_row_begin(editor, "Build type");
+    ldki_editor_project_row_begin(editor, "Build type");
     new_build_type = ldk_ui_combo_box(ui, ldki_editor_project_build_types_get(),
         ldki_editor_project_build_type_count(),
         draft.build_type_index);
@@ -396,7 +396,7 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
       draft.dirty = true;
     }
 
-    s_editor_project_row_begin(editor, "CMake generator");
+    ldki_editor_project_row_begin(editor, "CMake generator");
     new_generator = ldk_ui_combo_box(ui, ldki_editor_project_generator_labels_get(),
         ldki_editor_project_generator_count(),
         draft.generator_index);
@@ -424,7 +424,7 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
       s_editor_project_read_only_row(editor, "Game DLL", game_dll_path.buf);
     }
 
-    s_editor_project_row_begin(editor, "");
+    ldki_editor_project_row_begin(editor, "");
     ldk_ui_set_next_disabled(ui, !can_modify);
     if (ldk_ui_button(ui, "Clean Build") &&
         ldk_os_dialog_show_yes_no(editor->window, "Clean Build",

@@ -63,6 +63,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#endif
 
 static void s_editor_confirm_quit(LDKEditorContext *editor);
 
@@ -498,6 +501,93 @@ void ldk_editor_quit(LDKEditor *editor)
   s_editor_confirm_quit((LDKEditorContext *)editor);
 }
 
+/* The exported value belongs to the compiled editor, not the current
+ * source tree or the engine DLL. */
+X_PLAT_EXPORT u32 ldk_editor_abi_get(void)
+{
+  return LDK_GAME_ABI_VERSION;
+}
+
+X_PLAT_EXPORT const char *ldk_editor_build_config_get(void)
+{
+  return LDK_BUILD_TYPE;
+}
+
+static bool s_editor_abi_validate(void)
+{
+  u32 editor_abi = ldk_editor_abi_get();
+  u32 engine_abi = 0u;
+  const char *editor_config = ldk_editor_build_config_get();
+  const char *engine_config = NULL;
+  typedef const char *(*LDKBuildConfigGetFn)(void);
+#if defined(_WIN32)
+  /* Dynamic lookup intentionally handles older ldk.dll binaries that do not
+   * yet export the ABI getter, without an unresolved static import. */
+  HMODULE engine = GetModuleHandleW(L"ldk.dll");
+  LDKGameABIVersionFunc get_engine_abi = engine
+      ? (LDKGameABIVersionFunc)GetProcAddress(
+            engine, "ldk_engine_game_abi_version_get")
+      : NULL;
+  LDKBuildConfigGetFn get_engine_config = engine
+      ? (LDKBuildConfigGetFn)GetProcAddress(
+            engine, "ldk_engine_build_config_get")
+      : NULL;
+#else
+  LDKGameABIVersionFunc get_engine_abi = ldk_engine_game_abi_version_get;
+  LDKBuildConfigGetFn get_engine_config = ldk_engine_build_config_get;
+#endif
+  if (get_engine_abi)
+  {
+    engine_abi = get_engine_abi();
+  }
+  if (get_engine_config)
+  {
+    engine_config = get_engine_config();
+  }
+  if (get_engine_abi && engine_abi == editor_abi &&
+      engine_config && strcmp(editor_config, engine_config) == 0)
+  {
+    return true;
+  }
+
+  char message[512];
+  if (!get_engine_abi)
+  {
+    snprintf(message, sizeof(message),
+        "The loaded engine DLL does not export its ABI version. "
+        "Editor ABI: %u (build: %s). "
+        "Rebuild engine and editor together, then restart.",
+        (unsigned int)editor_abi, LDK_BUILD_TYPE);
+  }
+  else if (engine_abi != editor_abi)
+  {
+    snprintf(message, sizeof(message),
+        "Incompatible editor/engine ABI: editor expects %u (build: %s), "
+        "but the loaded engine reports %u. "
+        "Rebuild engine and editor together, then restart.",
+        (unsigned int)editor_abi, editor_config, (unsigned int)engine_abi);
+  }
+  else if (!engine_config)
+  {
+    snprintf(message, sizeof(message),
+        "The loaded engine DLL does not export its build configuration. "
+        "Editor build: %s. Rebuild engine and editor together, then restart.",
+        editor_config);
+  }
+  else
+  {
+    snprintf(message, sizeof(message),
+        "Editor/engine build configuration mismatch: editor '%s', engine '%s'. "
+        "Rebuild engine and editor in the same configuration, then restart.",
+        editor_config, engine_config);
+  }
+
+  /* The editor console does not exist until the engine is initialized. */
+  fprintf(stderr, "%s\n", message);
+  ldk_os_dialog_show_error(NULL, "LDK binary compatibility", message);
+  return false;
+}
+
 static i32 s_editor_main(const char *project_file_path)
 {
   LDKEditorContext *editor = s_editor_instance();
@@ -684,6 +774,12 @@ static i32 s_editor_main(const char *project_file_path)
     return 1;
   }
 
+  ldk_log_info(
+      "Editor/engine ABI validated: %u; build configuration: %s; "
+      "default project configuration: %s.\n",
+      (unsigned int)ldk_editor_abi_get(), ldk_editor_build_config_get(),
+      LDK_PROJECT_DEFAULT_CONFIG);
+
   // load layout
   ldki_editor_dock_layout_load(NULL);
 
@@ -731,6 +827,11 @@ int main(i32 argc, char **argv)
   else
   {
     printf("Usage:\n%s [project_file]\n", argv[0]);
+    return 1;
+  }
+
+  if (!s_editor_abi_validate())
+  {
     return 1;
   }
 

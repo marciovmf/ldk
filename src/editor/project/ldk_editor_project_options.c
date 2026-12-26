@@ -1,4 +1,5 @@
 #include "ldk_editor_project_options.h"
+#include <ldk_project.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -24,6 +25,7 @@ static const char *const s_editor_project_build_types[] = {
     "Debug",
     "Release",
     "RelWithDebInfo",
+    "MinSizeRel",
 };
 
 u32 ldki_editor_project_generator_count(void)
@@ -84,6 +86,14 @@ u32 ldki_editor_project_build_type_index_get(const char *build_type)
       {
         return i;
       }
+    }
+  }
+
+  for (u32 i = 0; i < ldki_editor_project_build_type_count(); ++i)
+  {
+    if (strcmp(LDK_PROJECT_DEFAULT_CONFIG, s_editor_project_build_types[i]) == 0)
+    {
+      return i;
     }
   }
 

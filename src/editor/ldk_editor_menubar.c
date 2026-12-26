@@ -99,14 +99,16 @@ static const char *s_editor_about_quote_get(void)
 static void s_editor_about_show(LDKEditorContext *editor)
 {
   const char prefix[] =
-      "LDK Engine " LDK_EDITOR_VERSION_TEXT "\n\n"
       "Branch: " LDK_EDITOR_GIT_BRANCH "\n"
       "Commit: " LDK_EDITOR_GIT_COMMIT "\n"
       "Working tree: " LDK_EDITOR_GIT_WORKING_TREE "\n\n"
       "Copyright (c) Marcio (marciovmf).\n\n";
-  char message[sizeof(prefix) + 128];
-  snprintf(message, sizeof(message), "%s%s", prefix,
-      s_editor_about_quote_get());
+  char message[sizeof(prefix) + 256];
+  snprintf(message, sizeof(message),
+      "LDK Engine " LDK_EDITOR_VERSION_TEXT "\n"
+      "ABI: %u\nBuild configuration: %s\n\n%s%s",
+      (unsigned int)ldk_editor_abi_get(), ldk_editor_build_config_get(),
+      prefix, s_editor_about_quote_get());
 
   (void)ldk_os_dialog_show_ok(editor->window, "About LDK", message);
 }
@@ -291,7 +293,10 @@ static void s_editor_menu_bar(LDKEditorContext *editor)
   const float spacing = LDK_UI_DEFAULT_SPACING;
   const float caption_width = fminf(ldki_editor_bar_control_height(ui) + 12.0f,
       fmaxf(0.0f, (row_width - 9.0f * spacing) / 5.0f));
-  const char *about_label = "LDK v" LDK_EDITOR_VERSION_TEXT;
+  char about_label[128];
+  snprintf(about_label, sizeof(about_label),
+      "LDK v" LDK_EDITOR_VERSION_TEXT "-ABI-%u-%s",
+      (unsigned int)ldk_editor_abi_get(), ldk_editor_build_config_get());
   const float about_width = s_editor_menu_button_width(ui, about_label);
   float menu_widths[] = {
       s_editor_menu_button_width(ui, "FILE"),

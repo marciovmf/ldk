@@ -12,6 +12,8 @@ typedef struct LDKEditorProjectBuildResult
   XSmallstr project_name;
 } LDKEditorProjectBuildResult;
 
+X_PLAT_EXPORT u32 ldk_editor_abi_get(void);
+X_PLAT_EXPORT const char *ldk_editor_build_config_get(void);
 const char *ldki_editor_cmake_native_arch_get(void);
 bool ldki_editor_package_build_request(
     LDKEditorContext *editor, const char *arguments);

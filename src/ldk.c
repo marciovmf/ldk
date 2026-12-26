@@ -1114,6 +1114,16 @@ bool ldk_game_instance_load_static(void)
 }
 #endif
 
+u32 ldk_engine_game_abi_version_get(void)
+{
+  return LDK_GAME_ABI_VERSION;
+}
+
+const char *ldk_engine_build_config_get(void)
+{
+  return LDK_BUILD_TYPE;
+}
+
 bool ldk_game_instance_load_from_shared_lib(const char *path)
 {
   LDKGame *game = &g_engine.game;
@@ -1146,10 +1156,25 @@ bool ldk_game_instance_load_from_shared_lib(const char *path)
 
   LDKGameABIVersionFunc abi_version = (LDKGameABIVersionFunc)
       ldk_os_library_fuction_ptr_get(lib, LDK_GAME_ABI_VERSION_NAME);
-  if (!abi_version || abi_version() != LDK_GAME_ABI_VERSION)
+  const u32 game_abi = abi_version ? abi_version() : 0u;
+  if (!abi_version || game_abi != LDK_GAME_ABI_VERSION)
   {
-    ldk_log_error("Incompatible game DLL ABI. "
-                  "Rebuild engine, editor and game together.\n");
+    if (!abi_version)
+    {
+      ldk_log_error("Incompatible game DLL ABI: '%s' does not export '%s'. "
+                    "Engine expects ABI %u (build: %s). "
+                    "Rebuild engine, editor and game together.\n",
+          path, LDK_GAME_ABI_VERSION_NAME, (unsigned int)LDK_GAME_ABI_VERSION,
+          LDK_BUILD_TYPE);
+    }
+    else
+    {
+      ldk_log_error("Incompatible game DLL ABI: '%s' reports ABI %u, "
+                    "but the running engine expects ABI %u (build: %s). "
+                    "Rebuild engine, editor and game together.\n",
+          path, (unsigned int)game_abi, (unsigned int)LDK_GAME_ABI_VERSION,
+          LDK_BUILD_TYPE);
+    }
     if (!ldk_os_library_unload(lib))
     {
       ldk_log_error("Failed to unload incompatible game DLL.\n");
@@ -1157,6 +1182,8 @@ bool ldk_game_instance_load_from_shared_lib(const char *path)
     return false;
   }
 
+  ldk_log_info("Game DLL ABI validated: '%s' (ABI %u, engine build: %s).\n",
+      path, (unsigned int)game_abi, LDK_BUILD_TYPE);
   s_game_instance_init_default(game);
 
   game->lib = lib;

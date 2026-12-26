@@ -526,7 +526,7 @@ bool ldki_editor_scene_is_dirty(const LDKEditorContext *editor)
 void ldki_editor_set_title(LDKEditorContext *editor)
 {
   XSmallstr title;
-  x_smallstr_format(&title, "LDK Engine v%d.%d.%d - %s", LDK_VERSION_MAJOR,
+  x_smallstr_format(&title, "LDK v%d.%d.%d - %s", LDK_VERSION_MAJOR,
       LDK_VERSION_MINOR, LDK_VERSION_PATCH,
       editor->project.loaded ? editor->project.name.buf : "<NO PROJECT>");
   if (ldki_editor_scene_is_dirty(editor))

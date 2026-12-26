@@ -26,6 +26,13 @@ extern "C"
 
 #ifdef LDK_EDITOR
 
+/* Both the editor and its engine DLL are built with LDK_BUILD_TYPE.
+ * Use that configuration for new projects; retain a fallback for builds
+ * outside CMake that do not define a configuration. */
+#define LDK_PROJECT_DEFAULT_CONFIG \
+  (LDK_BUILD_TYPE[0] != '\0' ? LDK_BUILD_TYPE : "RelWithDebInfo")
+#define LDK_PROJECT_START_SCENE_PATH "assets/start.scene"
+
   /** @group ldk.project */
   typedef struct LDKProjectCreateDesc
   {

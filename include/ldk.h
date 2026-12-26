@@ -336,6 +336,19 @@ extern "C"
   LDK_API void ldk_engine_stop(i32 exit_code);
 
   /**
+   * @brief Report the game ABI compiled into this engine binary.
+   * May be called before engine initialization.
+   * @group ldk.game
+   */
+  LDK_API u32 ldk_engine_game_abi_version_get(void);
+  /**
+   * @brief Report the configuration compiled into this engine binary.
+   * May be called before engine initialization.
+   * @group ldk.engine
+   */
+  LDK_API const char *ldk_engine_build_config_get(void);
+
+  /**
    * @brief Load a game module from a dynamic library.
    * @param path Path identifying the file or resource.
    * @return True if the operation succeeds; false otherwise.

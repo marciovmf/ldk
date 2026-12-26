@@ -5,15 +5,43 @@
 #include "../dock/ldk_editor_dock.h"
 #include "ldk_editor_project.h"
 #include "ldk_editor_project_options.h"
+#include "ldk_editor_project_window.h"
 #include "ldk_os.h"
 #include <module/ldk_ui.h>
 
+static XSmallstr s_project_name = {0};
+static XFSPath s_project_path = {0};
+static u32 s_generator = 0;
+static XFSPath s_generated_project_file = {0};
+
+static void s_editor_project_create_draft_clear(void)
+{
+  s_project_name = (XSmallstr){0};
+  s_project_path = (XFSPath){0};
+  s_generated_project_file = (XFSPath){0};
+  s_generator = 0;
+}
+
+void ldki_editor_project_create_window_success(LDKEditorContext *editor)
+{
+  s_editor_project_create_draft_clear();
+  editor->create_project_window_close_requested = true;
+}
+
+void ldki_editor_project_create_window_mark_generated(const XFSPath *path)
+{
+  s_generated_project_file = *path;
+}
+
+bool ldki_editor_project_create_window_can_resume(const XFSPath *path)
+{
+  return s_generated_project_file.length != 0 &&
+      x_fs_path_compare(&s_generated_project_file, path) == 0 &&
+      x_fs_path_is_file(path);
+}
+
 static void s_editor_project_create_show(LDKEditorContext *editor)
 {
-  static bool need_clean = false;
-  static XSmallstr s_project_name = {0};
-  static XFSPath s_project_path = {0};
-  static u32 s_generator = 0;
   LDKUIContext *ui;
   const LDKEditorProjectGenerator *generator;
   const char *cmake_arch;
@@ -23,36 +51,19 @@ static void s_editor_project_create_show(LDKEditorContext *editor)
     return;
   }
 
-  bool is_busy = editor->project_build.active;
-  if (need_clean && !is_busy)
-  {
-    x_smallstr_clear(&s_project_name);
-    x_smallstr_clear(&s_project_path);
-    s_generator = 0;
-    need_clean = false;
-  }
- 
+  bool is_busy = editor->project_build.active ||
+      editor->pending_project_action.type != LDK_EDITOR_PROJECT_ACTION_NONE;
+
   ui = &editor->ui;
   ldk_ui_begin_disabled(ui, is_busy);
 
-  ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
-  ldk_ui_begin_horizontal(ui);
-  {
-    ldk_ui_set_next_width(ui, ldk_ui_px(100.0f));
-    ldk_ui_label(ui, "Project name");
-    ldk_ui_input_box(ui, s_project_name.buf, (u32)sizeof(s_project_name.buf));
-  }
+  ldki_editor_project_row_begin(editor, "Project name");
+  ldk_ui_input_box(ui, s_project_name.buf, (u32)sizeof(s_project_name.buf));
   ldk_ui_end_horizontal(ui);
 
-  ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
-  ldk_ui_begin_horizontal(ui);
-  {
-    ldk_ui_set_next_width(ui, ldk_ui_px(100.0f));
-    ldk_ui_label(ui, "Generator");
-    s_generator = ldk_ui_combo_box(ui, ldki_editor_project_generator_labels_get(),
-        ldki_editor_project_generator_count(),
-        s_generator);
-  }
+  ldki_editor_project_row_begin(editor, "Generator");
+  s_generator = ldk_ui_combo_box(ui, ldki_editor_project_generator_labels_get(),
+      ldki_editor_project_generator_count(), s_generator);
   ldk_ui_end_horizontal(ui);
 
   if (s_generator >= ldki_editor_project_generator_count())
@@ -61,12 +72,8 @@ static void s_editor_project_create_show(LDKEditorContext *editor)
   }
   generator = ldki_editor_project_generator_get(s_generator);
 
-  ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
-  ldk_ui_begin_horizontal(ui);
+  ldki_editor_project_row_begin(editor, "Project path");
   {
-    ldk_ui_set_next_width(ui, ldk_ui_px(100.0f));
-    ldk_ui_label(ui, "Project path");
-
     ldk_ui_set_next_disabled(ui, true);
     ldk_ui_input_box(ui, s_project_path.buf, (u32)sizeof(s_project_path.buf));
 
@@ -94,7 +101,6 @@ static void s_editor_project_create_show(LDKEditorContext *editor)
 
     if (ldk_ui_button(ui, "OK"))
     {
-      need_clean = true;
       cmake_arch = generator->uses_platform
                        ? ldki_editor_cmake_native_arch_get()
                        : "";
@@ -110,7 +116,7 @@ static void s_editor_project_create_show(LDKEditorContext *editor)
     
     if (ldk_ui_button(ui, "CANCEL"))
     {
-      need_clean = true;
+      s_editor_project_create_draft_clear();
       editor->create_project_window_close_requested = true;
     }
   }

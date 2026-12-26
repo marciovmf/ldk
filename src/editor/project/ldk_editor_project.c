@@ -6,6 +6,7 @@
 #include "../ldk_editor_play.h"
 #include "../ldk_editor_profiler.h"
 #include "ldk_editor_project.h"
+#include "ldk_editor_project_create.h"
 #include "../scene/ldk_editor_scene_catalog.h"
 #include "../ldk_editor_settings.h"
 #include "../ldk_editor_terrain.h"
@@ -664,9 +665,11 @@ static void s_editor_project_build_completion_handle(
   {
     if (result->action_type == LDK_EDITOR_PROJECT_ACTION_CREATE)
     {
-      ldki_editor_log_error(editor, "Failed to create project.");
+      ldki_editor_log_error(editor,
+          "[Project Creation v3] Creation failed during an asynchronous build stage. See the preceding ERROR diagnostics and build log path.");
+      ldki_editor_console_update(editor);
       ldk_os_dialog_show_error(editor->window, "Failed to create project",
-          result->project_name.buf);
+          "[Project Creation v3] A project creation stage failed. See the editor console for the failed stage and its log file.");
     }
     else if (result->action_type == LDK_EDITOR_PROJECT_ACTION_RELEASE)
     {
@@ -693,16 +696,28 @@ static void s_editor_project_build_completion_handle(
     {
       return;
     }
+    ldki_editor_log_info(editor,
+        "Project files generated successfully. Loading the new project into the editor.");
     if (!s_project_switch(editor, result->project_file_path.buf))
     {
-      ldki_editor_log_error(editor, "Failed to load created project.");
+      ldki_editor_log_error(editor,
+          "Project files were generated, but switching the editor to the new project failed.");
       ldk_os_dialog_show_error(editor->window, "Failed to load project",
           result->project_file_path.buf);
       return;
     }
 
+    XFSPath start_scene = {0};
+    if (!x_fs_path(&start_scene, editor->project.run_root_path.buf,
+            LDK_PROJECT_START_SCENE_PATH) ||
+        !ldki_editor_scene_load(editor, &start_scene))
+    {
+      ldki_editor_log_error(editor,
+          "Project was generated and loaded, but the initial scene could not be opened.");
+      return;
+    }
     ldki_editor_log_info(editor, "Project created.");
-    editor->create_project_window_close_requested = true;
+    ldki_editor_project_create_window_success(editor);
     return;
   }
 
@@ -769,6 +784,11 @@ bool ldki_editor_project_action_process(LDKEditorContext *editor)
 
   action = editor->pending_project_action;
   editor->pending_project_action = (LDKEditorProjectAction){0};
+  if (action.type == LDK_EDITOR_PROJECT_ACTION_CREATE)
+  {
+    ldki_editor_log_info(editor,
+        "[Project Creation v3] Pipeline started: validating tools and preparing files.");
+  }
 
   if (action.type == LDK_EDITOR_PROJECT_ACTION_OPEN)
   {
@@ -793,9 +813,11 @@ bool ldki_editor_project_action_process(LDKEditorContext *editor)
     result = ldki_editor_project_build_begin(editor, &action);
     if (!result && action.type == LDK_EDITOR_PROJECT_ACTION_CREATE)
     {
-      ldki_editor_log_error(editor, "Failed to create project.");
+      ldki_editor_log_error(editor,
+          "[Project Creation v3] Creation stopped before the build pipeline could start. See the preceding ERROR diagnostics.");
+      ldki_editor_console_update(editor);
       ldk_os_dialog_show_error(editor->window, "Failed to create project",
-          action.project_name.buf);
+          "[Project Creation v3] The creation pipeline could not start. See the editor console for the exact failed stage.");
     }
     else if (!result && action.type == LDK_EDITOR_PROJECT_ACTION_RELEASE)
     {
@@ -910,11 +932,28 @@ bool ldki_editor_project_create_request(LDKEditorContext *editor,
 {
   const char *effective_project_name;
 
-  if (editor == NULL || project_root_path == NULL ||
-      project_root_path[0] == 0 || cmake_generator == NULL ||
-      cmake_generator[0] == 0 || editor->project_build.active ||
+  if (editor == NULL)
+  {
+    ldk_log_error("[Project Creation] Request rejected: editor context is NULL.\n");
+    return false;
+  }
+  if (project_root_path == NULL || project_root_path[0] == 0)
+  {
+    ldki_editor_log_error(editor,
+        "Project creation request rejected: project location is empty.");
+    return false;
+  }
+  if (cmake_generator == NULL || cmake_generator[0] == 0)
+  {
+    ldki_editor_log_error(editor,
+        "Project creation request rejected: no CMake generator was selected.");
+    return false;
+  }
+  if (editor->project_build.active ||
       editor->pending_project_action.type != LDK_EDITOR_PROJECT_ACTION_NONE)
   {
+    ldki_editor_log_error(editor,
+        "Project creation request rejected: another project operation is active or queued.");
     return false;
   }
 
@@ -932,6 +971,13 @@ bool ldki_editor_project_create_request(LDKEditorContext *editor,
       &editor->pending_project_action.cmake_generator, cmake_generator);
   x_smallstr_from_cstr(&editor->pending_project_action.cmake_arch,
       cmake_arch != NULL ? cmake_arch : "");
+  ldk_log_info("[Project Creation] Request queued. Name: '%s'; location: '%s'; generator: '%s'; architecture: '%s'.\n",
+      editor->pending_project_action.project_name.buf,
+      editor->pending_project_action.project_root_path.buf,
+      editor->pending_project_action.cmake_generator.buf,
+      editor->pending_project_action.cmake_arch.buf);
+  ldki_editor_log_info(editor,
+      "Project creation request queued. Waiting for the editor build pipeline.");
   return true;
 }
 

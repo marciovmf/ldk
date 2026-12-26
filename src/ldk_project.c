@@ -1,5 +1,6 @@
 #include <ldk_common.h>
 #include <ldk.h>
+#include <ldk_game.h>
 #include <ldk_project.h>
 #include <module/ldk_scene_manager.h>
 #include <module/ldk_asset_source.h>
@@ -43,10 +44,6 @@ static void s_project_load_error(const char *format, ...)
 
 #ifndef LDK_PROJECT_DEFAULT_CMAKE_GENERATOR
 #define LDK_PROJECT_DEFAULT_CMAKE_GENERATOR "Visual Studio 18 2026"
-#endif
-
-#ifndef LDK_PROJECT_DEFAULT_CONFIG
-#define LDK_PROJECT_DEFAULT_CONFIG "Debug"
 #endif
 
 static bool s_string_is_empty(const char *str)
@@ -300,42 +297,35 @@ static bool s_copy_runtime_sections(FILE *in_file, FILE *out_file)
   return wrote_any_line;
 }
 
+static bool s_project_create_directory(const char *label, const XFSPath *path)
+{
+  ldk_log_info("[Project] Creating directory (%s): '%s'.\n", label,
+      x_fs_path_cstr(path));
+  if (!x_fs_directory_create_recursive(x_fs_path_cstr(path)))
+  {
+    ldk_log_error("[Project] Failed to create directory (%s): '%s'.\n",
+        label, x_fs_path_cstr(path));
+    return false;
+  }
+  ldk_log_info("[Project] Directory ready (%s): '%s'.\n", label,
+      x_fs_path_cstr(path));
+  return true;
+}
+
 static bool s_project_create_required_dirs(const LDKProject *project)
 {
-  if (!x_fs_directory_create_recursive(
-          x_fs_path_cstr(&project->project_root_path)))
+  ldk_log_info("[Project] Creating required project directories.\n");
+  if (!s_project_create_directory("project root", &project->project_root_path) ||
+      !s_project_create_directory("editor cache", &project->cache_path) ||
+      !s_project_create_directory("CMake workspace", &project->cmake_root_path) ||
+      !s_project_create_directory("source", &project->source_root_path) ||
+      !s_project_create_directory("runtime", &project->run_root_path) ||
+      !s_project_create_directory("assets", &project->assets_path))
   {
+    ldk_log_error("[Project] Project directory creation aborted.\n");
     return false;
   }
-
-  if (!x_fs_directory_create_recursive(x_fs_path_cstr(&project->cache_path)))
-  {
-    return false;
-  }
-
-  if (!x_fs_directory_create_recursive(
-          x_fs_path_cstr(&project->cmake_root_path)))
-  {
-    return false;
-  }
-
-  if (!x_fs_directory_create_recursive(
-          x_fs_path_cstr(&project->source_root_path)))
-  {
-    return false;
-  }
-
-  if (!x_fs_directory_create_recursive(
-          x_fs_path_cstr(&project->run_root_path)))
-  {
-    return false;
-  }
-
-  if (!x_fs_directory_create_recursive(x_fs_path_cstr(&project->assets_path)))
-  {
-    return false;
-  }
-
+  ldk_log_info("[Project] All required project directories created.\n");
   return true;
 }
 
@@ -496,13 +486,65 @@ x_strbuilder_append(builder,
     "}\n");
 }
 
+static bool s_project_start_scene_reference(const LDKProject *project,
+    char reference[LDK_ASSET_REFERENCE_LENGTH + 1u])
+{
+  LDKAssetSource source = {0};
+  /* The new manifest does not exist yet. Build its registry entry in
+   * isolation, then write it together with the scene catalog below. */
+  source.registry_manifest_path = project->project_file_path;
+  bool ok = ldk_asset_source_reference_for_path(
+      &source, LDK_PROJECT_START_SCENE_PATH, reference);
+  ldk_asset_source_registry_clear(&source);
+  return ok;
+}
+
 static bool s_project_create_files(
     const LDKProject *project, const XFSPath *game_c_path)
 {
   XStrBuilder *project_text;
   XStrBuilder *game_cmake_text;
   XStrBuilder *game_c_text;
+  XFSPath scene_path = {0};
+  char scene_reference[LDK_ASSET_REFERENCE_LENGTH + 1u] = {0};
+  char scene_text[1024];
   bool result;
+
+  if (!x_fs_path(&scene_path, project->run_root_path.buf,
+          LDK_PROJECT_START_SCENE_PATH) || x_fs_path_exists(&scene_path))
+  {
+    ldk_log_error("[Project] Invalid or occupied initial scene path '%s'.\n",
+        scene_path.buf);
+    return false;
+  }
+  if (!s_project_start_scene_reference(project, scene_reference))
+  {
+    ldk_log_error("[Project] Failed to generate a GUID for the initial scene.\n");
+    return false;
+  }
+
+  /* TML matches the scene serializer. Components are initialized by their
+   * normal ECS attach handlers; only override the camera role and position. */
+  int scene_size = snprintf(scene_text, sizeof(scene_text),
+      "scene:\n"
+      "  version: %u\n"
+      "  entities:\n"
+      "    - entity: 0\n"
+      "      parent: -1\n"
+      "      name: \"Main Camera\"\n"
+      "      components:\n"
+      "        - type: %u # LDKTransform\n"
+      "          fields:\n"
+      "            local_position: 0.0, 0.0, 5.0\n"
+      "        - type: %u # LDKCamera\n"
+      "          fields:\n"
+      "            role: %u\n",
+      (unsigned int)LDK_SCENE_TML_VERSION,
+      (unsigned int)LDK_COMPONENT_TYPE_TRANSFORM,
+      (unsigned int)LDK_COMPONENT_TYPE_CAMERA,
+      (unsigned int)LDK_CAMERA_ROLE_MAIN);
+  if (scene_size < 0 || (size_t)scene_size >= sizeof(scene_text))
+    return false;
 
   project_text = x_strbuilder_create();
   game_cmake_text = x_strbuilder_create();
@@ -510,6 +552,7 @@ static bool s_project_create_files(
 
   if (project_text == NULL || game_cmake_text == NULL || game_c_text == NULL)
   {
+    ldk_log_error("[Project] Failed to allocate text builders for initial project files.\n");
     x_strbuilder_destroy(project_text);
     x_strbuilder_destroy(game_cmake_text);
     x_strbuilder_destroy(game_c_text);
@@ -517,15 +560,45 @@ static bool s_project_create_files(
   }
 
   s_project_append_project_file_text(project_text, project);
+  x_strbuilder_append_format(project_text,
+      "\n[assets]\n%s = \"%s\"\n"
+      "\n[scenes]\ncount = 1\n0.path = \"%s\"\n0.name = \"Start\"\n",
+      scene_reference + 5, LDK_PROJECT_START_SCENE_PATH, scene_reference);
   s_project_append_game_cmake_text(game_cmake_text);
   s_project_append_game_c_text(game_c_text);
 
-  result = s_builder_write_text(&project->project_file_path, project_text) &&
-           s_builder_write_text(&project->game_cmake_path, game_cmake_text);
+  ldk_log_info("[Project] Writing initial scene: '%s'.\n", scene_path.buf);
+  result = s_file_write_text(&scene_path, scene_text);
+  if (!result)
+    ldk_log_error("[Project] Failed to write initial scene: '%s'.\n", scene_path.buf);
+  if (result)
+  {
+    ldk_log_info("[Project] Writing project descriptor and scene catalog: '%s'.\n",
+        project->project_file_path.buf);
+    result = s_builder_write_text(&project->project_file_path, project_text);
+    if (!result)
+      ldk_log_error("[Project] Failed to write project descriptor: '%s'.\n",
+          project->project_file_path.buf);
+  }
+
+  if (result)
+  {
+    ldk_log_info("[Project] Writing game CMake configuration: '%s'.\n",
+        project->game_cmake_path.buf);
+    result = s_builder_write_text(&project->game_cmake_path, game_cmake_text);
+    if (!result)
+      ldk_log_error("[Project] Failed to write game CMake configuration: '%s'.\n",
+          project->game_cmake_path.buf);
+  }
 
   if (result && !x_fs_path_is_file(game_c_path))
   {
+    ldk_log_info("[Project] Writing initial game source: '%s'.\n",
+        game_c_path->buf);
     result = s_builder_write_text(game_c_path, game_c_text);
+    if (!result)
+      ldk_log_error("[Project] Failed to write initial game source: '%s'.\n",
+          game_c_path->buf);
   }
 
   x_strbuilder_destroy(project_text);
@@ -580,6 +653,7 @@ bool ldk_project_create(const LDKProjectCreateDesc *desc)
 
   if (desc == NULL || s_string_is_empty(desc->project_root_path))
   {
+    ldk_log_error("[Project] Creation rejected: descriptor or project root path is invalid.\n");
     return false;
   }
 
@@ -599,6 +673,10 @@ bool ldk_project_create(const LDKProjectCreateDesc *desc)
 
   x_fs_path_set(&project.project_root_path, desc->project_root_path);
   x_fs_path_normalize(&project.project_root_path);
+  ldk_log_info("[Project] Begin creation. Name: '%s'; root: '%s'; generator: '%s'; architecture: '%s'; build configuration: '%s'.\n",
+      project.name.buf, project.project_root_path.buf,
+      project.cmake_generator.buf, project.cmake_arch.buf,
+      project.build_config.buf);
 
   x_fs_path(&project.project_file_path,
       x_fs_path_cstr(&project.project_root_path), project_name);
@@ -607,6 +685,8 @@ bool ldk_project_create(const LDKProjectCreateDesc *desc)
 
   if (x_fs_path_exists(&project.project_file_path))
   {
+    ldk_log_error("[Project] Creation rejected: project descriptor already exists: '%s'.\n",
+        project.project_file_path.buf);
     return false;
   }
 
@@ -618,15 +698,18 @@ bool ldk_project_create(const LDKProjectCreateDesc *desc)
       "runtree");
   x_fs_path_normalize(&project.run_root_path);
 
-  s_project_set_derived_paths(&project, LDK_PROJECT_DEFAULT_CONFIG);
+  s_project_set_derived_paths(&project, project.build_config.buf);
 
   if (x_fs_path_exists(&project.game_cmake_path))
   {
+    ldk_log_error("[Project] Creation rejected: game CMake file already exists: '%s'.\n",
+        project.game_cmake_path.buf);
     return false;
   }
 
   if (!s_project_create_required_dirs(&project))
   {
+    ldk_log_error("[Project] Creation failed during directory setup.\n");
     return false;
   }
 
@@ -635,18 +718,30 @@ bool ldk_project_create(const LDKProjectCreateDesc *desc)
 
   if (!s_project_create_files(&project, &game_c_path))
   {
+    ldk_log_error("[Project] Creation failed while writing initial project files.\n");
     return false;
   }
 
+  ldk_log_info("[Project] Loading newly generated descriptor: '%s'.\n",
+      project.project_file_path.buf);
   if (!ldk_project_load(
           &loaded_project, x_fs_path_cstr(&project.project_file_path)))
   {
+    ldk_log_error("[Project] Creation failed while validating the generated project descriptor.\n");
     return false;
   }
 
+  ldk_log_info("[Project] Writing initial runtime configuration: '%s'.\n",
+      loaded_project.runtime_ini_path.buf);
   result = ldk_project_write_runtime_ini(&loaded_project);
   ldk_project_unload(&loaded_project);
-  return result;
+  if (!result)
+  {
+    ldk_log_error("[Project] Creation failed while writing runtime configuration.\n");
+    return false;
+  }
+  ldk_log_info("[Project] Initial project files and runtime configuration created successfully.\n");
+  return true;
 }
 
 bool ldk_project_load(LDKProject *project, const char *project_file_path)
@@ -1212,8 +1307,9 @@ bool ldk_project_generate_game_module(
   }
 
   x_strbuilder_append_format(arguments,
-      " -DCMAKE_BUILD_TYPE=\"%s\""
+      " -DOPTION_LDK_PROJECT_BUILD_CONFIG=\"%s\""
       " -DOPTION_LDK_USE_PREBUILT=ON"
+      " -DOPTION_LDK_EXPECTED_GAME_ABI=%u"
       " -DOPTION_LDK_PREBUILT_DIR=\"%s\""
       " -DOPTION_BUILD_GAME=ON"
       " -DOPTION_BUILD_GAME_LAUNCHER=OFF"
@@ -1221,6 +1317,7 @@ bool ldk_project_generate_game_module(
       " -DOPTION_BUILD_TESTS=OFF"
       " -DOPTION_GAME_DIR=\"%s\"",
       s_project_build_config(desc->config),
+      (unsigned int)LDK_GAME_ABI_VERSION,
       desc->ldk_root_path,
       x_fs_path_cstr(&project->project_root_path));
 
@@ -1326,8 +1423,9 @@ LDKOSProcess *ldk_project_generate_game_module_start(
   }
 
   x_strbuilder_append_format(arguments,
-      " -DCMAKE_BUILD_TYPE=\"%s\""
+      " -DOPTION_LDK_PROJECT_BUILD_CONFIG=\"%s\""
       " -DOPTION_LDK_USE_PREBUILT=ON"
+      " -DOPTION_LDK_EXPECTED_GAME_ABI=%u"
       " -DOPTION_LDK_PREBUILT_DIR=\"%s\""
       " -DOPTION_BUILD_GAME=ON"
       " -DOPTION_BUILD_GAME_LAUNCHER=OFF"
@@ -1335,6 +1433,7 @@ LDKOSProcess *ldk_project_generate_game_module_start(
       " -DOPTION_BUILD_TESTS=OFF"
       " -DOPTION_GAME_DIR=\"%s\"",
       s_project_build_config(desc->config),
+      (unsigned int)LDK_GAME_ABI_VERSION,
       desc->ldk_root_path,
       x_fs_path_cstr(&project->project_root_path));
 
@@ -1481,7 +1580,7 @@ bool ldk_project_generate_game_launcher(
   }
 
   x_strbuilder_append_format(arguments,
-      " -DCMAKE_BUILD_TYPE=\"%s\""
+      " -DOPTION_LDK_PROJECT_BUILD_CONFIG=\"%s\""
       " -DOPTION_LDK_USE_PREBUILT=OFF"
       " -DOPTION_BUILD_GAME=OFF"
       " -DOPTION_BUILD_GAME_LAUNCHER=ON"
@@ -1600,7 +1699,7 @@ LDKOSProcess *ldk_project_generate_game_launcher_start(
   }
 
   x_strbuilder_append_format(arguments,
-      " -DCMAKE_BUILD_TYPE=\"%s\""
+      " -DOPTION_LDK_PROJECT_BUILD_CONFIG=\"%s\""
       " -DOPTION_LDK_USE_PREBUILT=OFF"
       " -DOPTION_BUILD_GAME=OFF"
       " -DOPTION_BUILD_GAME_LAUNCHER=ON"
