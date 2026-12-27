@@ -1,5 +1,5 @@
 /* Compile and run without the engine, game implementations or generated C. */
-#include "tool/script/ldk_script_catalog.h"
+#include "tool/schemc/ldk_schemc_catalog.h"
 
 #define CHECK(expr) do { if (!(expr)) { \
   fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); \
@@ -15,10 +15,10 @@ int main(int argc, char **argv)
   LDKScriptResult result = {0};
   u32 *order = NULL;
   int status = 1;
-  CHECK(ldki_script_catalog_open(NULL, 0, files, 1));
+  CHECK(ldki_schemc_catalog_open(NULL, 0, files, 1));
   const LDKFunctionMeta *blend = ldki_script_lookup("test_comet_blend");
   CHECK(blend && !blend->invoke && blend->pure && blend->parameter_count == 2);
-  const LDKMetaFunction *native = ldki_script_catalog_native(blend);
+  const LDKMetaFunction *native = ldki_schemc_catalog_native(blend);
   CHECK(native && native->native_count == 2 && native->native[1].input == 2);
   CHECK(!strcmp(native->return_type, "float"));
   const LDKFunctionMeta *points = ldki_script_lookup("test_comet_points");
@@ -27,7 +27,7 @@ int main(int argc, char **argv)
   const LDKFunctionMeta *set = ldki_script_lookup("Set TestCometComponent.mode (Component)");
   CHECK(set && set->parameter_count == 2 && set->parameters[0].type == LDK_FIELD_ENTITY);
   CHECK(set->parameters[1].type == LDK_FIELD_STRING);
-  const LDKScriptPropertyCallable *field = ldki_script_catalog_property(set);
+  const LDKScriptPropertyCallable *field = ldki_schemc_catalog_property(set);
   CHECK(field && field->setter && !strcmp(field->field_name, "mode"));
   CHECK(!ldki_script_lookup("Get TestCometComponent.elements (Component)"));
   CHECK(ldki_script_lookup("Get TestCometSystem.rate (System)"));
@@ -69,8 +69,8 @@ int main(int argc, char **argv)
   --graph.nodes[2].signature;
   graph.links[1].to_pin = LDK_SCRIPT_PIN_EXEC_IN;
   CHECK(!ldk_script_validate(&graph, &result));
-  ldki_script_catalog_close();
-  CHECK(ldki_script_catalog_open(NULL, 0, NULL, 0));
+  ldki_schemc_catalog_close();
+  CHECK(ldki_schemc_catalog_open(NULL, 0, NULL, 0));
   CHECK(!ldki_script_from_tml_ordered(text, &graph, &result, &order));
   CHECK(strstr(result.error, "test_comet_blend") && !order);
   CHECK(graph.node_count == 3);
@@ -81,6 +81,6 @@ done:
   free(order);
   ldki_script_prepared_clear(&prepared);
   ldk_script_clear(&graph);
-  ldki_script_catalog_close();
+  ldki_schemc_catalog_close();
   return status;
 }

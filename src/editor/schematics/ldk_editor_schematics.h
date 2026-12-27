@@ -9,6 +9,10 @@ bool ldki_editor_schematics_scene_attach_drop(LDKEditorContext *editor, u32 type
 bool ldki_editor_schematics_scene_inspect(LDKEditorContext *editor, const char *reference);
 bool ldki_editor_schematics_scene_detach(LDKEditorContext *editor, u32 index);
 bool ldki_editor_schematics_open(LDKEditorContext *editor, const char *reference);
+bool ldki_editor_schematics_codegen_unit_find(const XFSPath *directory,
+    const XFSPath *source, char name[64]);
+void ldki_editor_schematics_generated_c_open(LDKEditorContext *editor,
+    const XFSPath *directory, const XFSPath *source);
 void ldki_editor_schematics_window_closed(void);
 void ldki_editor_schematics_frame_end(LDKEditorContext *editor);
 void ldki_editor_schematics_capture_stop(void);

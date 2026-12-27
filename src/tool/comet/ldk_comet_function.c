@@ -272,7 +272,7 @@ bool ldk_meta_parse_function_at(LDKMetaState *state, const char *marker)
   memcpy(f.annotation, p, len);
   if (!s_prototype(state, &f, p + len))
     return false;
-  if (!(f.event ? s_event(state, &f) : ldki_script_bind_node(state, &f)))
+  if (!(f.event ? s_event(state, &f) : ldki_schemc_bind_node(state, &f)))
     return false;
   s_signature(&f);
 
@@ -339,7 +339,7 @@ void ldk_meta_write_functions(FILE *out, const LDKMetaState *state)
           f->name, f->signature, f->parameter_count ? "args" : "NULL", f->parameter_count);
       continue;
     }
-    ldki_script_write_invoker(out, state, f, i);
+    ldki_schemc_write_invoker(out, state, f, i);
   }
   fprintf(out, "u32 game_function_metadata_count(void)\n{\n  return %uu;\n}\n\n", state->function_count);
   fprintf(out, "const LDKFunctionMeta *game_function_metadata_get(u32 index)\n{\n");

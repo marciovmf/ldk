@@ -9,6 +9,7 @@
 #include "../ldk_editor_asset_field.h"
 #include "../dock/ldk_editor_dock.h"
 #include "../scene/ldk_editor_scene_ops.h"
+#include "../project/ldk_editor_project.h"
 #include "../ldk_ui_drag_n_drop.h"
 #include <module/ldk_scene_manager.h>
 #include <module/ldk_ecs.h>
@@ -74,6 +75,7 @@ typedef struct LDKEditorSchematicsQuickAdd
 {
   LDKEditorSchematicsCatalog catalog;
   LDKUIPoint position;
+  u32 region_parent;
   LDKUIRect rect;
   LDKUIId window_id;
   LDKUIId schematics_window_id;
@@ -152,6 +154,7 @@ static void s_editor_schematics_inspected_clear(void)
   s_inspected_valid = false;
 }
 static bool s_schematics_window_ready;
+static bool s_schematics_regions_enabled;
 static float s_graph_sidebar_width;
 static float s_graph_variable_type_width = 100.0f;
 
@@ -786,6 +789,7 @@ static bool s_editor_schematics_pin_type(LDKEditorSchematics *graph, LDKUIGraphP
 }
 
 #include "ldk_editor_schematics_layout.h"
+#include "ldk_editor_schematics_regions.h"
 
 static rgba32 s_editor_schematics_link_color(LDKEditorSchematics *graph, LDKUIGraphPinRef from)
 {
@@ -3561,6 +3565,7 @@ static void s_editor_schematics_quick_add_open(LDKEditorSchematics *graph,
 {
   LDKEditorSchematicsQuickAdd *quick = &graph->quick_add;
   float zoom = graph->view.zoom > 0.0f ? graph->view.zoom : 1.0f;
+  quick->region_parent = 0;
   quick->position = (LDKUIPoint){(cursor.x - canvas.x - graph->view.pan.x) / zoom,
       (cursor.y - canvas.y - graph->view.pan.y) / zoom};
   quick->rect = s_editor_schematics_library_rect((LDKUIRect){cursor.x, cursor.y,
@@ -3765,6 +3770,8 @@ static void s_editor_schematics_library_show(LDKEditorContext *editor,
     if (graph->node_count > count)
     {
       graph->nodes[count].position = quick->position;
+      graph->nodes[count].region_manual_parent = quick->region_parent;
+      graph->nodes[count].region_parent = quick->region_parent;
       close = true;
     }
   }
@@ -4398,6 +4405,134 @@ static void s_editor_schematics_imports_show(LDKEditorContext *editor,
   }
 }
 
+/* Match the manifest written by ldk_script_sources, not the asset basename:
+ * different directories can contain scripts with the same name. */
+bool ldki_editor_schematics_codegen_unit_find(const XFSPath *directory,
+    const XFSPath *source, char name[64])
+{
+  XFSPath manifest = {0};
+  name[0] = 0;
+  if (!directory->length || !source->length ||
+      !x_fs_path(&manifest, directory->buf, "ldk_script_codegen_targets.txt"))
+    return false;
+
+  FILE *file = fopen(manifest.buf, "rb");
+  if (!file)
+    return false;
+
+  char line[X_FS_PATH_MAX_LENGTH + 64u + 4u];
+  bool found = false;
+  while (fgets(line, sizeof(line), file))
+  {
+    /* Ignore an oversized record rather than treating its tail as a unit. */
+    if (!strchr(line, '\n') && !feof(file))
+    {
+      int c;
+      while ((c = fgetc(file)) != EOF && c != '\n')
+      {
+      }
+      continue;
+    }
+    line[strcspn(line, "\r\n")] = 0;
+    char *path = strchr(line, '\t');
+    if (!path)
+      continue;
+    *path++ = 0;
+    size_t name_length = strlen(line);
+    if (!name_length || name_length > 63u ||
+        line[strspn(line, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                          "abcdefghijklmnopqrstuvwxyz_0123456789")])
+      continue;
+
+    XFSPath candidate = {0};
+    if (!x_fs_path_set(&candidate, path))
+      continue;
+    x_fs_path_normalize(&candidate);
+#ifdef _WIN32
+    if (!x_slice_eq_ci(x_slice(candidate.buf), x_slice(source->buf)))
+#else
+    if (x_fs_path_compare(&candidate, source) != 0)
+#endif
+      continue;
+
+    memcpy(name, line, name_length + 1u);
+    found = true;
+    break;
+  }
+  fclose(file);
+  return found;
+}
+
+void ldki_editor_schematics_generated_c_open(LDKEditorContext *editor,
+    const XFSPath *directory, const XFSPath *source)
+{
+  const LDKEditorFileAssociation *tool = ldki_editor_source_editor_get(editor);
+  XFSPath output = {0};
+  char name[64], filename[64u + sizeof(".c")];
+  if (!tool)
+  {
+    ldki_editor_log_error(editor, "No Source Viewer configured.");
+    return;
+  }
+  if (!ldki_editor_schematics_codegen_unit_find(directory, source, name))
+  {
+    ldki_editor_log_error(editor, "Generated C unit not found for the requested script.");
+    return;
+  }
+  snprintf(filename, sizeof(filename), "%s.c", name);
+  if (!x_fs_path(&output, directory->buf, filename) || !x_fs_path_is_file(&output))
+  {
+    ldki_editor_log_error(editor, "Generated C not found for the requested script.");
+    return;
+  }
+
+  ldki_editor_external_program_launch(editor, tool, output.buf, 1u);
+}
+
+static void s_editor_schematics_generated_c_button(LDKEditorContext *editor,
+    const LDKEditorSchematics *graph)
+{
+  XFSPath directory = {0}, source = {0};
+  const char *config = editor->project.build_config.buf[0] ?
+      editor->project.build_config.buf : LDK_PROJECT_DEFAULT_CONFIG;
+  bool available = ldki_editor_source_editor_get(editor) &&
+      editor->project.loaded && graph->path.length &&
+      !editor->project_build.active &&
+      editor->pending_project_action.type == LDK_EDITOR_PROJECT_ACTION_NONE &&
+      editor->project.cmake_root_path.length &&
+      editor->project.run_root_path.length &&
+      x_fs_path(&directory, editor->project.cmake_root_path.buf,
+          "scripts", "game", config) &&
+      x_fs_path(&source, editor->project.run_root_path.buf, graph->path.buf);
+
+  LDKUIContext *ui = &editor->ui;
+  ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+  ldk_ui_set_next_disabled(ui, !available);
+  if (ldk_ui_button(ui, "View Generated C") && available)
+  {
+    if (graph->dirty)
+    {
+      ldki_editor_log_warning(editor, "Save the script before viewing generated C.");
+      return;
+    }
+    x_fs_path_normalize(&directory);
+    x_fs_path_normalize(&source);
+    if (!x_fs_path_is_file(&source))
+    {
+      ldki_editor_log_error(editor, "The script must be saved in the project runtree.");
+      return;
+    }
+
+    /* A new asset (or a workspace without per-unit targets) needs configure.
+     * A missing C output alone does not. */
+    char name[64];
+    bool configure = !ldki_editor_schematics_codegen_unit_find(
+        &directory, &source, name);
+    if (!ldki_editor_project_script_codegen_request(editor, &source, configure))
+      ldki_editor_log_error(editor, "Could not request script C generation.");
+  }
+}
+
 static void s_editor_schematics_sidebar_show(LDKEditorContext *editor,
     LDKEditorSchematics *graph, bool readonly)
 {
@@ -4422,6 +4557,7 @@ static void s_editor_schematics_sidebar_show(LDKEditorContext *editor,
   if (ldk_ui_button(ui, "Save As"))
     s_editor_schematics_save(editor, true);
   ldk_ui_end_disabled(ui);
+  s_editor_schematics_generated_c_button(editor, graph);
   ldk_ui_horizontal_line(ui);
   static LDKUIPoint scroll;
   float height = s_editor_schematics_remaining_height(ui);
@@ -4465,6 +4601,32 @@ static void s_editor_schematics_sidebar_show(LDKEditorContext *editor,
     s_editor_schematics_events_show(graph, ui);
     ldk_ui_end_scrollview(ui);
   }
+}
+
+static u32 s_editor_schematics_region_insert(LDKEditorSchematics *graph,
+    const LDKUIGraphNode *visible, u32 count, LDKUIPoint *position)
+{
+  u32 best = count, anchor = count;
+  for (u32 i = 0; i < count; ++i)
+  {
+    const LDKUIGraphNode *r = &visible[i];
+    if (r->region_hidden) continue;
+    if (!r->region_parent && r->position.y <= position->y &&
+        (anchor == count || r->position.y > visible[anchor].position.y)) anchor = i;
+    if (!r->region || r->region_folded) continue;
+    LDKUISize base = ldk_ui_graph_node_size(r);
+    if (position->x >= s_regions_left(r) && position->x < s_regions_right(r) &&
+        position->y >= r->position.y+base.h && position->y < r->position.y+r->region_height &&
+        (best == count || r->region_depth > visible[best].region_depth)) best = i;
+  }
+  u32 chosen = best != count ? best : anchor;
+  if (chosen != count)
+  {
+    u32 index = s_editor_schematics_index(graph,visible[chosen].id);
+    position->x += graph->nodes[index].position.x - visible[chosen].position.x;
+    position->y += graph->nodes[index].position.y - visible[chosen].position.y;
+  }
+  return best != count ? visible[best].id : 0;
 }
 
 static void s_editor_schematics_toolbar_show(LDKEditorContext *editor,
@@ -4513,11 +4675,21 @@ static void s_editor_schematics_toolbar_show(LDKEditorContext *editor,
   ldk_ui_begin_horizontal(ui);
   ldk_ui_begin_disabled(ui, readonly || !graph->node_count ||
       graph->view.interaction != LDK_UI_GRAPH_IDLE);
-  float layout_width = fmaxf(0.0f, fminf(168.0f, (width - spacing) / 2.0f));
+  float layout_width = fmaxf(0.0f, fminf(168.0f, (width - 2*spacing) / 3.0f));
+  ldk_ui_begin_disabled(ui, s_schematics_regions_enabled);
   ldk_ui_set_next_width(ui, ldk_ui_px(layout_width));
   bool vertical = ldk_ui_button(ui, "Auto Layout V");
   ldk_ui_set_next_width(ui, ldk_ui_px(layout_width));
   bool horizontal = ldk_ui_button(ui, "Auto Layout H");
+  ldk_ui_end_disabled(ui);
+  ldk_ui_end_disabled(ui);
+  ldk_ui_begin_disabled(ui, graph->view.interaction != LDK_UI_GRAPH_IDLE);
+  ldk_ui_set_next_width(ui, ldk_ui_px(layout_width));
+  if (ldk_ui_button(ui, s_schematics_regions_enabled ? "Regions: On" : "Regions: Off"))
+  {
+    s_schematics_regions_enabled = !s_schematics_regions_enabled;
+    graph->view.fit_requested = true;
+  }
   ldk_ui_end_disabled(ui);
   ldk_ui_end_horizontal(ui);
   if (vertical || horizontal)
@@ -4620,12 +4792,12 @@ void ldki_editor_schematics_window_show(LDKEditor *opaque_editor, void *data)
                 graph->groups[i].description, graph->groups[i].folded};
             break;
           }
-    graph->view.groups = groups;
-    graph->view.group_count = visible_groups;
+    graph->view.groups = s_schematics_regions_enabled ? NULL : groups;
+    graph->view.group_count = s_schematics_regions_enabled ? 0 : visible_groups;
     LDKUIGraphNode *visible = graph->nodes;
     LDKUIGraphLink *links = graph->links;
     u32 node_count = graph->node_count, link_count = graph->link_count;
-    if (graph->function_count)
+    if (graph->function_count || s_schematics_regions_enabled)
     {
       visible = x_arena_alloc(ui->frame_arena, (size_t)node_count * sizeof(*visible));
       links = x_arena_alloc(ui->frame_arena, (size_t)link_count * sizeof(*links));
@@ -4641,14 +4813,88 @@ void ldki_editor_schematics_window_show(LDKEditor *opaque_editor, void *data)
             links[link_count++] = graph->links[i];
         }
     }
+    bool regions = false;
+    LDKUIPoint *projected = NULL;
+    if (s_schematics_regions_enabled && node_count && visible && (links || !graph->link_count))
+    {
+      LDKScriptNodeKind *kinds = x_arena_alloc(ui->frame_arena, (size_t)node_count*sizeof(*kinds));
+      u32 *manual = x_arena_alloc(ui->frame_arena, (size_t)node_count*sizeof(*manual));
+      projected = x_arena_alloc(ui->frame_arena, (size_t)node_count*sizeof(*projected));
+      if (kinds && manual && projected)
+      {
+        for (u32 i = 0; i < node_count; ++i)
+        {
+          u32 index = s_editor_schematics_index(graph,visible[i].id);
+          kinds[i] = graph->definitions[index].kind;
+          manual[i] = visible[i].region_manual_parent;
+        }
+        regions = s_regions_layout(visible,node_count,links,link_count,kinds,manual);
+        if (regions)
+        {
+          for (u32 i = 0; i < node_count; ++i)
+          {
+            u32 index = s_editor_schematics_index(graph,visible[i].id);
+            LDKUIGraphNode *node = &graph->nodes[index];
+            if (!readonly && (node->position.x != visible[i].position.x || node->position.y != visible[i].position.y))
+            {
+              node->position = visible[i].position;
+              graph->dirty = true;
+            }
+            node->region_parent = visible[i].region_parent;
+            node->region_left = visible[i].region_left;
+            node->region_width = visible[i].region_width;
+            node->region_height = visible[i].region_height;
+          }
+          s_regions_project(visible,node_count);
+          for (u32 i = 0; i < node_count; ++i) projected[i] = visible[i].position;
+        }
+      }
+    }
+    if (!regions && visible)
+      for (u32 i = 0; i < node_count; ++i)
+      {
+        visible[i].region = false;
+        visible[i].region_hidden = false;
+        /* Classic mode must not move nodes as region subtrees. */
+        if (visible != graph->nodes) visible[i].region_parent = 0;
+      }
+    /* The classic graph can be passed directly; clear only the presentation
+       parent in this case, not the manual ownership hint/fold state. */
+    if (!regions && visible == graph->nodes)
+      for (u32 i = 0; i < node_count; ++i) visible[i].region_parent = 0;
     LDKUIGraphResult result = ldk_ui_graph_ex(ui, &graph->view, visible,
         node_count, links, link_count, s_editor_schematics_body,
         s_editor_schematics_pin_widget, s_editor_schematics_can_connect, graph);
-    if (graph->function_count && visible)
+    if (visible != graph->nodes && visible)
       for (u32 i = 0; i < node_count; ++i)
       {
         u32 index = s_editor_schematics_index(graph, visible[i].id);
-        if (index < graph->node_count) graph->nodes[index] = visible[i];
+        if (index >= graph->node_count) continue;
+        LDKUIGraphNode *node = &graph->nodes[index];
+        node->selected = visible[i].selected && !visible[i].region_hidden;
+        if (regions)
+        {
+          if (!readonly && result.node_moved)
+          {
+            node->position.x += visible[i].position.x - projected[i].x;
+            node->position.y += visible[i].position.y - projected[i].y;
+          }
+          if (result.region_toggle == node->id)
+          {
+            node->region_folded = !node->region_folded;
+            if (node->region_folded)
+            {
+              for (u32 j = 0; j < node_count; ++j)
+                if (s_regions_descendant(visible,node_count,j,node->id))
+                {
+                  u32 child = s_editor_schematics_index(graph,visible[j].id);
+                  graph->nodes[child].selected = false;
+                  if (graph->view.selected_node == visible[j].id) graph->view.selected_node = node->id;
+                }
+            }
+          }
+        }
+        else node->position = visible[i].position;
       }
     LDKUIRect canvas_rect = ui->last_rect;
     LDKUIId canvas_id = ui->last_id;
@@ -4664,7 +4910,7 @@ void ldki_editor_schematics_window_show(LDKEditor *opaque_editor, void *data)
     graph->view.group_count = 0;
     if (result.node_moved)
       graph->dirty = true;
-    if (!readonly && graph->view.interaction == LDK_UI_GRAPH_IDLE &&
+    if (!readonly && !regions && graph->view.interaction == LDK_UI_GRAPH_IDLE &&
         ui->focused_id == canvas_id && !ui->input_box_id && !ui->active_id && ui->keyboard &&
         (!ui->open_popups || x_array_ldk_ui_id_is_empty(ui->open_popups)) &&
         ldk_os_keyboard_key_is_pressed((LDKKeyboardState *)ui->keyboard, LDK_KEYCODE_CONTROL) &&
@@ -4718,11 +4964,23 @@ void ldki_editor_schematics_window_show(LDKEditor *opaque_editor, void *data)
         float zoom = graph->view.zoom;
         LDKUIPoint position = {(point.x - canvas_rect.x - graph->view.pan.x) / zoom,
             (point.y - canvas_rect.y - graph->view.pan.y) / zoom};
+        u32 parent = regions ? s_editor_schematics_region_insert(graph,visible,node_count,&position) : 0;
+        u32 before = graph->node_count;
         (void)s_editor_schematics_entity_getter(editor, graph, entity, position, (LDKUIGraphPinRef){0});
+        if (graph->node_count > before)
+        {
+          graph->nodes[before].region_manual_parent = parent;
+          graph->nodes[before].region_parent = parent;
+        }
       }
     }
     if (graph->view.last_frame == ui->frame_index)
+    {
+      bool was_open = graph->quick_add.opened;
       s_editor_schematics_quick_add_show(editor, graph, ui, readonly, canvas_rect, canvas_id);
+      if (regions && !was_open && graph->quick_add.opened)
+        graph->quick_add.region_parent = s_editor_schematics_region_insert(graph,visible,node_count,&graph->quick_add.position);
+    }
     else
     {
       graph->quick_add.last_click_ticks = 0;

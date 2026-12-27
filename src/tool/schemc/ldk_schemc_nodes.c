@@ -1,5 +1,5 @@
 /* Translate native declarations into pins and invocation wrappers. */
-#include "comet/ldk_comet_internal.h"
+#include "../comet/ldk_comet_internal.h"
 
 static bool s_error(LDKMetaState *state, const char *message)
 {
@@ -189,7 +189,7 @@ static bool s_bind_parameters(LDKMetaState *state, LDKMetaFunction *f,
   return true;
 }
 
-bool ldki_script_bind_node(LDKMetaState *state, LDKMetaFunction *f)
+bool ldki_schemc_bind_node(LDKMetaState *state, LDKMetaFunction *f)
 {
   bool inputs = false;
   if (!s_options(state, f, &inputs) ||
@@ -310,7 +310,7 @@ static void s_write_array_result(FILE *out, const LDKMetaState *state,
       name, array->capacity, slot, member, name, slot, member, name, name, name);
 }
 
-void ldki_script_write_invoker(FILE *out, const LDKMetaState *state,
+void ldki_schemc_write_invoker(FILE *out, const LDKMetaState *state,
     const LDKMetaFunction *f, u32 index)
 {
   const LDKMetaTypeInfo *result = ldk_meta_function_type(state, f->return_type);

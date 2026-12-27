@@ -1,6 +1,7 @@
 #define LDK_IMPL_STDX
 #include "ldk_stdx.h"
 #include "ldk_engine_internal.h"
+#include "ldk_script_ui_canvas.h"
 
 #include <ldk.h>
 #include <math.h>
@@ -68,6 +69,7 @@ struct LDKRoot
   bool typed_backlog_reported;
   LDKGame game;
   LDKUIContext game_ui;
+  LDKScriptUICanvas game_ui_canvas;
   LDKFontInstance *game_ui_font_instance;
   LDKRHIContext rhi;
   LDKRenderer renderer;
@@ -213,6 +215,12 @@ static void s_environment_sync(LDKRoot *e, const LDKSceneProperties *properties)
 
 static LDKRoot g_engine;
 static bool g_engine_initialized = false;
+
+LDKScriptUICanvas *ldki_script_ui_canvas_for(LDKUIContext *ui)
+{
+  return g_engine.game_ui_initialized && ui == &g_engine.game_ui ?
+      &g_engine.game_ui_canvas : NULL;
+}
 
 typedef struct LDKInputGameView
 {
@@ -1387,6 +1395,7 @@ static void s_game_ui_terminate(LDKRoot *e)
 {
   if (e == NULL) return;
   e->game_ui_attempted = false;
+  e->game_ui_canvas = (LDKScriptUICanvas){0};
   e->game_ui_input_focused = false;
   e->game_ui_text_input.codepoint_count = 0;
   ldki_script_ui_capture_set(false, false);
@@ -1500,6 +1509,7 @@ static void s_game_ui_frame(LDKRoot *e, float delta_time)
     ldki_script_ui_capture_set(false, false);
     if (e && e->game_ui_initialized)
     {
+      e->game_ui_canvas = (LDKScriptUICanvas){0};
       e->game_ui.focused_id = e->game_ui.input_box_id = e->game_ui.active_id = 0;
       ldk_renderer_submit_game_ui(&e->renderer, NULL);
     }
@@ -1520,7 +1530,7 @@ static void s_game_ui_frame(LDKRoot *e, float delta_time)
 
   viewport = ldk_rectf(0.0f, 0.0f, (float)e->renderer.game_width,
       (float)e->renderer.game_height);
-  ldk_ui_begin_frame(&e->game_ui, delta_time, &mouse_state, &keyboard_state,
+  ldki_script_ui_canvas_begin(&e->game_ui_canvas, &e->game_ui, delta_time, &mouse_state, &keyboard_state,
       &e->game_ui_text_input, viewport);
   e->game_updating = true;
   if (e->game.ui) e->game.ui(&e->game, &e->game_ui);
@@ -1628,10 +1638,6 @@ bool ldk_game_instance_unload(void)
     return false;
   }
 
-#if defined(LDK_EDITOR) && !defined(LDK_MONOLITHIC)
-  if (!ldk_script_editor_module_set(NULL, NULL))
-    return false;
-#endif
   lib = e->game.lib;
 
   if (!s_ecs_reinitialize(e))

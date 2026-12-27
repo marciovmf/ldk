@@ -5,6 +5,17 @@
 #include <string.h>
 
 extern const LDKCompiledScript ldk_compiled_fixture;
+  /* This test uses one literal assignment; ownership/aliasing is exercised
+   * separately against the real instance runtime in test_persistent_strings. */
+  const char *ldk_script_native_store_string(u32 id, const char *text)
+  {
+    static char buffer[128];
+    (void)id;
+    snprintf(buffer,sizeof buffer,"%s",text);
+    return buffer;
+  }
+  const char *ldk_script_native_copy_string(const char *text) { return text; }
+  
 
 #define CHECK(test)                                                            \
   do                                                                           \
@@ -47,12 +58,12 @@ static bool s_test(const LDKCompiledScript *script, void *a, void *b)
   Observation observed = {0};
   u32 steps = LDKI_SCRIPT_EXECUTION_BUDGET;
   LDKCompiledScriptError exhausted =
-      entries[0].run(a, &event, s_print, &observed, NULL, &steps);
+      entries[0].run(a, &event, s_print, &observed, &steps);
   CHECK(exhausted.message &&
         !strcmp(exhausted.message, "execution budget exceeded"));
   CHECK(observed.count == 0 && steps == LDKI_SCRIPT_EXECUTION_BUDGET);
   steps = 0;
-  CHECK(!entries[0].run(a, &event, s_print, &observed, NULL, &steps).message);
+  CHECK(!entries[0].run(a, &event, s_print, &observed, &steps).message);
   CHECK(steps > 0);
   CHECK(observed.count == 1 && observed.value == 7.0f);
   CHECK(script->read(a, 71, &value) && !strcmp(value.string, "A\"B\\C?9"));
@@ -61,19 +72,19 @@ static bool s_test(const LDKCompiledScript *script, void *a, void *b)
       .signature = 249121864u,
       .count = 1,
       .args = {{.type = LDK_FIELD_FLOAT, .f32 = 0.5f}}};
-  CHECK(!entries[1].run(a, &event, s_print, &observed, NULL, NULL).message);
+  CHECK(!entries[1].run(a, &event, s_print, &observed, NULL).message);
   CHECK(observed.count == 2 && observed.value == 11.0f);
   event.args[0].f32 = 0.25f;
-  CHECK(!entries[1].run(a, &event, s_print, &observed, NULL, NULL).message);
+  CHECK(!entries[1].run(a, &event, s_print, &observed, NULL).message);
   CHECK(observed.count == 3 && observed.value == 19.0f);
 
   event.args[0].f32 = 0.0f;
   LDKCompiledScriptError error =
-      entries[1].run(a, &event, s_print, &observed, NULL, NULL);
+      entries[1].run(a, &event, s_print, &observed, NULL);
   CHECK(error.node_id == 10 && error.message &&
         !strcmp(error.message, "division by zero"));
   ++event.signature;
-  CHECK(entries[1].run(a, &event, s_print, &observed, NULL, NULL).message);
+  CHECK(entries[1].run(a, &event, s_print, &observed, NULL).message);
   CHECK(observed.count == 3);
   CHECK(script->read(a, 70, &value) && value.f32 == 19.0f);
   CHECK(script->read(b, 70, &value) && value.f32 == 1.0f);
@@ -81,7 +92,7 @@ static bool s_test(const LDKCompiledScript *script, void *a, void *b)
 
   event = (LDKTypedEvent){
       .name = LDK_EVENT_SCENE_STOP_NAME, .signature = 2147316065u};
-  CHECK(!entries[2].run(a, &event, s_print, &observed, NULL, NULL).message);
+  CHECK(!entries[2].run(a, &event, s_print, &observed, NULL).message);
   CHECK(observed.count == 4 && observed.value == -19.0f);
   return true;
 }

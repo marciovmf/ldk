@@ -145,18 +145,6 @@ static bool s_project_game_module_runtime_load(LDKEditorContext *editor,
     return false;
   }
 
-  XFSPath directory, scripts, copy;
-  if (!x_fs_path_dirname(&editor->project.game_dll_path, &directory) ||
-      !x_fs_path(&scripts, directory.buf, "scripts.dll") ||
-      !ldki_editor_project_game_module_editor_path_get(
-          &editor->project, "scripts_editor.dll", &copy) ||
-      !ldk_script_editor_module_set(scripts.buf, copy.buf))
-  {
-    ldki_editor_log_error(editor, "Failed to configure the script module.");
-    ldk_game_instance_unload();
-    return false;
-  }
-
   if (!ldk_game_instance_initialize())
   {
     ldki_editor_log_error(editor,

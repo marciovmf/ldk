@@ -201,7 +201,8 @@ typedef enum LDKEditorProjectActionType
   LDK_EDITOR_PROJECT_ACTION_BUILD,
   LDK_EDITOR_PROJECT_ACTION_CLEAN,
   LDK_EDITOR_PROJECT_ACTION_RELEASE,
-  LDK_EDITOR_PROJECT_ACTION_PACKAGE
+  LDK_EDITOR_PROJECT_ACTION_PACKAGE,
+  LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN
 } LDKEditorProjectActionType;
 
 typedef enum LDKEditorProjectBuildContinuation
@@ -220,6 +221,8 @@ typedef struct LDKEditorProjectAction
   XSmallstr project_name;
   XSmallstr cmake_generator;
   XSmallstr cmake_arch;
+  XFSPath script_source_path;
+  bool script_codegen_configure;
 } LDKEditorProjectAction;
 
 typedef enum LDKEditorProjectBuildStage
@@ -230,7 +233,8 @@ typedef enum LDKEditorProjectBuildStage
   LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_CLEAN,
   LDK_EDITOR_PROJECT_BUILD_STAGE_RELEASE_CONFIGURE,
   LDK_EDITOR_PROJECT_BUILD_STAGE_RELEASE_BUILD,
-  LDK_EDITOR_PROJECT_BUILD_STAGE_PACKAGE
+  LDK_EDITOR_PROJECT_BUILD_STAGE_PACKAGE,
+  LDK_EDITOR_PROJECT_BUILD_STAGE_SCRIPT_CODEGEN
 } LDKEditorProjectBuildStage;
 
 typedef struct LDKEditorProjectBuild
@@ -242,6 +246,7 @@ typedef struct LDKEditorProjectBuild
   LDKProject project;
   XFSPath project_file_path;
   XFSPath log_path;
+  XFSPath script_source_path;
   XStrBuilder *package_arguments;
   bool active;
   bool cancel_requested;

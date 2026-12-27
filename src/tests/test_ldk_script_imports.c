@@ -14,7 +14,7 @@ static void s_print(float value, void *user)
 
 static u32 s_event_count;
 
-static bool s_emit(
+bool ldk_event_emit(
     const char *name, u32 signature, const LDKFunctionValue *args, u32 count)
 {
   if (!strcmp(name, "ldk_animation_event_integer") && signature == 2093035u &&
@@ -43,8 +43,6 @@ int main(void)
   if (!ldk_public_facade_100(&call, &args, &out).message)
     return 1;
   call.steps = NULL;
-  const LDKCompiledScriptHost host = {.emit = s_emit};
-  call.host = &host;
   LDKFunctionValue entity = {
       .type = LDK_FIELD_ENTITY, .entity = {.index = 17u, .version = 3u}};
   if (ldk_public_facade_103(&call, &entity, NULL).message || s_event_count != 1)
@@ -64,7 +62,7 @@ int main(void)
   {
     float value = 0.0f;
     LDKCompiledScriptError error =
-        script->entries[0].run(state, &event, s_print, &value, NULL, NULL);
+        script->entries[0].run(state, &event, s_print, &value, NULL);
     if (error.message || value != 14.0f)
     {
       fprintf(stderr, "Local function: %s (%f)\n",

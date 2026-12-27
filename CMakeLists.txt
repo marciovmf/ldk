@@ -608,7 +608,7 @@ set(LDK_COMET_SOURCES
   src/tool/comet/ldk_comet_system.c
   src/tool/comet/ldk_comet_callback.c
   src/tool/comet/ldk_comet_function.c
-  src/tool/ldk_script_nodes.c
+  src/tool/schemc/ldk_schemc_nodes.c
   src/tool/comet/ldk_comet_parse.c
   src/tool/comet/ldk_comet_emit.c
   src/tool/comet/ldk_comet_validate.c
@@ -641,8 +641,8 @@ add_library(ldk_script_model STATIC EXCLUDE_FROM_ALL
   ${LDK_SCRIPT_MODEL_SOURCES}
   src/ldk_script_prepare.c
   ${LDK_COMET_SOURCES}
-  src/tool/script/ldk_script_stdx.c
-  src/tool/script/ldk_script_catalog.h src/tool/script/ldk_script_catalog.c
+  src/tool/schemc/ldk_schemc_stdx.c
+  src/tool/schemc/ldk_schemc_catalog.h src/tool/schemc/ldk_schemc_catalog.c
 )
 target_include_directories(ldk_script_model PUBLIC "${INCLUDE_DIR}" "${LDK_ROOT_DIR}/src")
 target_compile_definitions(ldk_script_model PUBLIC LDK_MONOLITHIC)
@@ -651,19 +651,20 @@ if (UNIX)
   target_link_libraries(ldk_script_model PUBLIC m)
 endif()
 
-add_executable(ldk_script_compiler EXCLUDE_FROM_ALL
-  src/tool/script/ldk_script_main.c
-  src/tool/script/ldk_script_emit.h src/tool/script/ldk_script_emit.c
+add_executable(schemc EXCLUDE_FROM_ALL
+  src/tool/schemc/ldk_schemc_main.c
+  src/tool/schemc/ldk_schemc_emit.h src/tool/schemc/ldk_schemc_emit.c
+  src/tool/schemc/ldk_schemc_native_emit.h src/tool/schemc/ldk_schemc_native_emit.c
   src/ldk_script_compiled.h
 )
-target_link_libraries(ldk_script_compiler PRIVATE ldk_script_model)
-ldk_target_output_dirs(ldk_script_compiler RUNTIME "${LDK_OUTPUT_DIR}")
+target_link_libraries(schemc PRIVATE ldk_script_model)
+ldk_target_output_dirs(schemc RUNTIME "${LDK_OUTPUT_DIR}")
 if (OPTION_BUILD_SCRIPT_TOOLS_ONLY)
-  set_target_properties(ldk_script_compiler PROPERTIES EXCLUDE_FROM_ALL FALSE)
+  set_target_properties(schemc PROPERTIES EXCLUDE_FROM_ALL FALSE)
 endif()
 
 include("${LDK_ROOT_DIR}/cmake/ldk_scripts.cmake")
-cmake_language(DEFER CALL ldk_script_defaults)
+cmake_language(DEFER CALL ldk_schemc_defaults)
 
 # Explicit check for the repository's demo, independent of the selected game.
 if (EXISTS "${LDK_ROOT_DIR}/demo/demo.c")
@@ -680,17 +681,17 @@ if (EXISTS "${LDK_ROOT_DIR}/demo/demo.c")
         --registry "${demo_registry}")
     endif()
     add_custom_target(ldk_check_demo_scripts
-      COMMAND $<TARGET_FILE:ldk_script_compiler>
+      COMMAND $<TARGET_FILE:schemc>
         --engine ${LDK_ENGINE_METADATA_INPUTS}
         --game "${LDK_ROOT_DIR}/demo/demo.c"
         ${demo_import_args} --check ${demo_scripts}
-      DEPENDS ldk_script_compiler
+      DEPENDS schemc
       VERBATIM)
   endif()
 endif()
 
 if (OPTION_BUILD_TESTS)
-  if (demo_scripts)
+  if(NOT OPTION_BUILD_SCRIPT_TOOLS_ONLY)
     ldk_script_bundle_test()
   endif()
   add_executable(test_ldk_script_model src/tests/test_ldk_script_model.c)
@@ -706,9 +707,9 @@ if (OPTION_BUILD_TESTS)
   set(script_generated "${script_output}/ldk_script_emission.c")
   add_custom_command(OUTPUT "${script_generated}" "${script_output}/ldk_script_emission.h"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${script_output}"
-    COMMAND $<TARGET_FILE:ldk_script_compiler>
+    COMMAND $<TARGET_FILE:schemc>
       --emit-c "${script_fixture}" "${script_generated}" --name fixture
-    DEPENDS ldk_script_compiler "${script_fixture}"
+    DEPENDS schemc "${script_fixture}"
     VERBATIM)
   # Link the generated translation unit without the model or engine.
   add_executable(test_ldk_script_emission
@@ -729,9 +730,9 @@ if (OPTION_BUILD_TESTS)
   set(local_generated "${script_output}/ldk_script_local_functions.c")
   add_custom_command(OUTPUT "${local_generated}" "${script_output}/ldk_script_local_functions.h"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${script_output}"
-    COMMAND $<TARGET_FILE:ldk_script_compiler>
+    COMMAND $<TARGET_FILE:schemc>
       --emit-c "${local_fixture}" "${local_generated}" --name local
-    DEPENDS ldk_script_compiler "${local_fixture}"
+    DEPENDS schemc "${local_fixture}"
     VERBATIM)
   add_executable(test_ldk_script_local_functions
     src/tests/test_ldk_script_local_functions.c "${local_generated}"
@@ -757,13 +758,13 @@ if (OPTION_BUILD_TESTS)
     set(header "${import_output}/${unit}.h")
     add_custom_command(OUTPUT "${source}" "${header}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${import_output}"
-      COMMAND $<TARGET_FILE:ldk_script_compiler>
+      COMMAND $<TARGET_FILE:schemc>
         --emit-c "${import_fixture}/${unit}.script" "${source}"
         --root "${import_fixture}" --registry "${import_fixture}/test.ldk"
         --asset "${unit}.script" --name "${unit}"
         --units "${import_manifest}" --depfile "${source}.d"
       DEPFILE "${source}.d"
-      DEPENDS ldk_script_compiler "${import_fixture}/${unit}.script"
+      DEPENDS schemc "${import_fixture}/${unit}.script"
         "${import_fixture}/test.ldk" "${import_manifest}"
       VERBATIM)
     list(APPEND import_generated "${source}" "${header}")
@@ -783,7 +784,7 @@ if (OPTION_BUILD_TESTS)
   add_custom_target(test_script_imports ALL
     COMMAND $<TARGET_FILE:test_ldk_script_imports>
     COMMAND ${CMAKE_COMMAND}
-      "-Dcompiler=$<TARGET_FILE:ldk_script_compiler>"
+      "-Dcompiler=$<TARGET_FILE:schemc>"
       "-Dinputs=${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt"
       "-Dfixture=${import_fixture}"
       "-Doutput_dir=${import_output}/negative"
@@ -791,12 +792,12 @@ if (OPTION_BUILD_TESTS)
     DEPENDS test_ldk_script_imports VERBATIM)
   add_custom_target(test_script_emission_failure ALL
     COMMAND ${CMAKE_COMMAND}
-      "-Dcompiler=$<TARGET_FILE:ldk_script_compiler>"
+      "-Dcompiler=$<TARGET_FILE:schemc>"
       "-Dinputs=${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt"
       "-Dfixture=${LDK_ROOT_DIR}/src/tests/ldk_script_invalid_entry.script"
       "-Doutput_dir=${script_output}"
       -P "${LDK_ROOT_DIR}/cmake/ldk_script_test_failure.cmake"
-    DEPENDS ldk_script_compiler
+    DEPENDS schemc
     VERBATIM)
 endif()
 
@@ -1045,7 +1046,7 @@ else()
     ARCHIVE "${LDK_LIBRARY_DIR}"
   )
 
-  add_dependencies(ldk print_options ldk_script_compiler)
+  add_dependencies(ldk print_options schemc)
 endif()
 
 # --- BOX TOOL -----------------------------------------------------------------
@@ -1381,7 +1382,7 @@ endif()
 # --- GAME LAUNCHER ----------------------------------------------------------
 if (OPTION_BUILD_GAME_LAUNCHER)
   add_library(ldk_monolithic STATIC ${LDK_SOURCE})
-  add_dependencies(ldk_monolithic print_options ldk_engine_metadata ldk_script_compiler)
+  add_dependencies(ldk_monolithic print_options ldk_engine_metadata schemc)
   ldk_engine_target_defaults(ldk_monolithic)
   target_include_directories(
     ldk_monolithic PRIVATE "${LDK_ENGINE_METADATA_DIR}")
@@ -1444,7 +1445,9 @@ endif()
 
 # --- TESTS ------------------------------------------------------------------
 if (OPTION_BUILD_TESTS AND TARGET ldk)
+  ldk_test_build(TARGET test_ldk_project_cmake_cache SOURCES src/tests/test_ldk_project_cmake_cache.c)
   ldk_test_build(TARGET test_ldk_editor_schematics_layout SOURCES src/tests/test_ldk_editor_schematics_layout.c)
+  ldk_test_build(TARGET test_ldk_editor_schematics_regions SOURCES src/tests/test_ldk_editor_schematics_regions.c)
   ldk_test_build(TARGET test_ldk_editor_undo SOURCES src/tests/test_ldk_editor_undo.c src/editor/undo/ldk_editor_undo.c)
   target_include_directories(test_ldk_editor_undo PRIVATE "${LDK_ROOT_DIR}/src/editor")
   ldk_test_build(TARGET test_stdx_hashtable SOURCES src/tests/test_stdx_hashtable.c)

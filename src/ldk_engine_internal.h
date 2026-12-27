@@ -29,7 +29,6 @@ bool ldki_script_current_scene_tick_can_dispatch(void);
 void ldki_script_current_scene_tick_end(void);
 
 void ldki_script_property_catalog_clear(void);
-bool ldki_script_callable_invoke(const LDKFunctionMeta *meta, const LDKFunctionValue *args,
-    LDKFunctionValue *out);
+
 
 #endif /* LDK_ENGINE_INTERNAL_H */

@@ -1,10 +1,13 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_build.h"
+#include "../ldk_project_cmake_cache.h"
 #include "ldk_editor_console.h"
 #include "dock/ldk_editor_dock.h"
 #include "project/ldk_editor_project_create.h"
 #include "ldk_editor_game_module.h"
+#include "schematics/ldk_editor_schematics.h"
 #include <ldk_os.h>
+#include <ldk_game.h>
 #include <ldk_package.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -460,6 +463,8 @@ static const char *s_editor_project_build_stage_label(
     return "Release build";
   case LDK_EDITOR_PROJECT_BUILD_STAGE_PACKAGE:
     return "Package build";
+  case LDK_EDITOR_PROJECT_BUILD_STAGE_SCRIPT_CODEGEN:
+    return "Generate script C";
   default:
     return "Build";
   }
@@ -482,6 +487,8 @@ static const char *s_editor_project_build_log_name(
     return "release-build.log";
   case LDK_EDITOR_PROJECT_BUILD_STAGE_PACKAGE:
     return "package-build.log";
+  case LDK_EDITOR_PROJECT_BUILD_STAGE_SCRIPT_CODEGEN:
+    return "script-codegen.log";
   default:
     return "build.log";
   }
@@ -675,6 +682,36 @@ static bool s_editor_project_build_stage_start(LDKEditorContext *editor)
     build->process = ldk_project_build_game_launcher_start(
         &build->project, &build_desc, &process_result);
     break;
+  case LDK_EDITOR_PROJECT_BUILD_STAGE_SCRIPT_CODEGEN:
+  {
+    XFSPath directory = {0};
+    char name[64];
+    if (!x_fs_path(&directory, build->project.cmake_root_path.buf,
+            "scripts", "game", config) ||
+        !ldki_editor_schematics_codegen_unit_find(&directory,
+            &build->script_source_path, name))
+    {
+      ldki_editor_log_error(editor, "No code generation target for the selected script.");
+      return false;
+    }
+
+    XStrBuilder *arguments = x_strbuilder_create();
+    if (arguments == NULL)
+      return false;
+
+    x_strbuilder_append_format(arguments,
+        "--build \"%s\" --config \"%s\" --target game_script_codegen_%s",
+        build->project.cmake_root_path.buf, config, name);
+    LDKOSProcessDesc process_desc = {0};
+    process_desc.executable = build_desc.cmake_path;
+    process_desc.arguments = x_strbuilder_to_string(arguments);
+    process_desc.working_directory = build->project.project_root_path.buf;
+    ldk_log_info("Generating script C\n\"%s\" %s",
+        process_desc.executable, process_desc.arguments);
+    build->process = ldk_os_process_start(&process_desc, &process_result);
+    x_strbuilder_destroy(arguments);
+    break;
+  }
   case LDK_EDITOR_PROJECT_BUILD_STAGE_PACKAGE:
   {
     XFSPath executable = {0};
@@ -743,6 +780,16 @@ static LDKEditorProjectBuildResult s_editor_project_build_report_finish(
   result.status = status;
   result.project_file_path = build->project_file_path;
   result.project_name = build->project.name;
+  if (build->action_type == LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN)
+  {
+    result.script_source_path = build->script_source_path;
+    if (x_fs_path(&result.script_output_directory,
+            build->project.cmake_root_path.buf, "scripts", "game",
+            s_editor_project_build_config(build)))
+      x_fs_path_normalize(&result.script_output_directory);
+    else
+      result.script_output_directory = (XFSPath){0};
+  }
 
   s_editor_job_history_push(editor, result.action_type, status);
   ldki_editor_project_build_state_clear(editor);
@@ -892,12 +939,15 @@ bool ldki_editor_project_build_update(LDKEditorContext *editor,
   switch (build->stage)
   {
   case LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_CONFIGURE:
-    build->stage = LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_BUILD;
+    build->stage = build->action_type == LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN
+        ? LDK_EDITOR_PROJECT_BUILD_STAGE_SCRIPT_CODEGEN
+        : LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_BUILD;
     break;
   case LDK_EDITOR_PROJECT_BUILD_STAGE_RELEASE_CONFIGURE:
     build->stage = LDK_EDITOR_PROJECT_BUILD_STAGE_RELEASE_BUILD;
     break;
   case LDK_EDITOR_PROJECT_BUILD_STAGE_PACKAGE:
+  case LDK_EDITOR_PROJECT_BUILD_STAGE_SCRIPT_CODEGEN:
   case LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_CLEAN:
     *completion = s_editor_project_build_report_finish(
         editor, LDK_EDITOR_JOB_STATUS_DONE);
@@ -931,6 +981,32 @@ bool ldki_editor_project_build_update(LDKEditorContext *editor,
   }
 
   return true;
+}
+
+/* A normal build uses the existing generated build system. CMake itself
+ * regenerates it when its input files change. */
+static bool s_editor_project_configure_required(const LDKProject *project,
+    const char *config, bool launcher)
+{
+  XFSPath workspace = project->cmake_root_path, cache_path = {0};
+  if (launcher)
+  {
+    char path[X_FS_PATH_MAX_LENGTH];
+    int n = snprintf(path, sizeof(path), "%s_launcher", workspace.buf);
+    if (n < 0 || (size_t)n >= sizeof(path)) return true;
+    x_fs_path_set(&workspace, path);
+  }
+  if (!x_fs_path(&cache_path, workspace.buf, "CMakeCache.txt")) return true;
+  FILE *cache = fopen(cache_path.buf, "rb");
+  if (!cache) return true;
+  char abi[32];
+  snprintf(abi, sizeof(abi), "%u", (unsigned int)LDK_GAME_ABI_VERSION);
+  const char *platform = !strncmp(project->cmake_generator.buf, "Visual Studio ", 14)
+      ? project->cmake_arch.buf : "";
+  bool required = ldki_project_cmake_cache_requires_configure(cache,
+      project->cmake_generator.buf, platform, config, launcher ? NULL : abi);
+  fclose(cache);
+  return required;
 }
 
 bool ldki_editor_project_build_begin(
@@ -1070,19 +1146,32 @@ bool ldki_editor_project_build_begin(
     build->project_file_path = editor->project.project_file_path;
     if (action->type == LDK_EDITOR_PROJECT_ACTION_RELEASE)
     {
-      build->stage = LDK_EDITOR_PROJECT_BUILD_STAGE_RELEASE_CONFIGURE;
+      build->stage = s_editor_project_configure_required(&build->project, config, true)
+          ? LDK_EDITOR_PROJECT_BUILD_STAGE_RELEASE_CONFIGURE
+          : LDK_EDITOR_PROJECT_BUILD_STAGE_RELEASE_BUILD;
     }
     else if (action->type == LDK_EDITOR_PROJECT_ACTION_CLEAN)
     {
       build->stage = LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_CLEAN;
     }
+    else if (action->type == LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN)
+    {
+      build->script_source_path = action->script_source_path;
+      build->stage = action->script_codegen_configure ||
+              s_editor_project_configure_required(&build->project, config, false)
+          ? LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_CONFIGURE
+          : LDK_EDITOR_PROJECT_BUILD_STAGE_SCRIPT_CODEGEN;
+    }
     else
     {
-      build->stage = LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_CONFIGURE;
+      build->stage = s_editor_project_configure_required(&build->project, config, false)
+          ? LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_CONFIGURE
+          : LDK_EDITOR_PROJECT_BUILD_STAGE_GAME_BUILD;
     }
   }
 
-  if (action->type != LDK_EDITOR_PROJECT_ACTION_CLEAN)
+  if (action->type != LDK_EDITOR_PROJECT_ACTION_CLEAN &&
+      action->type != LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN)
   {
     if (action->type == LDK_EDITOR_PROJECT_ACTION_CREATE)
       s_editor_project_create_trace(editor, "Writing runtime configuration",
@@ -1107,7 +1196,8 @@ bool ldki_editor_project_build_begin(
   }
 
   build->active = true;
-  editor->jobs_popup_open_requested = true;
+  if (action->type != LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN)
+    editor->jobs_popup_open_requested = true;
   if (action->type == LDK_EDITOR_PROJECT_ACTION_CREATE)
   {
     if (!ldki_editor_window_show(LDK_EDITOR_WINDOW_CONSOLE))
@@ -1190,7 +1280,8 @@ bool ldki_editor_project_build_cancel_request(LDKEditorContext *editor)
   if (editor->pending_project_action.type == LDK_EDITOR_PROJECT_ACTION_CREATE ||
       editor->pending_project_action.type == LDK_EDITOR_PROJECT_ACTION_BUILD ||
       editor->pending_project_action.type == LDK_EDITOR_PROJECT_ACTION_CLEAN ||
-      editor->pending_project_action.type == LDK_EDITOR_PROJECT_ACTION_RELEASE)
+      editor->pending_project_action.type == LDK_EDITOR_PROJECT_ACTION_RELEASE ||
+      editor->pending_project_action.type == LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN)
   {
     editor->pending_project_action = (LDKEditorProjectAction){0};
     return true;

@@ -14,6 +14,7 @@
 #include "../ldk_editor_asset_registry.h"
 #include "../ldk_editor_callbacks_internal.h"
 #include "../scene/ldk_editor_scene_ops.h"
+#include "../schematics/ldk_editor_schematics.h"
 #include "../ldk_editor_package_catalog.h"
 #include <ldk_os.h>
 #include <ldk_package.h>
@@ -496,31 +497,6 @@ static bool s_project_switch(
   return false;
 }
 
-static bool s_editor_project_cmake_root_can_clean(const LDKProject *project)
-{
-  XFSPath relative = {0};
-
-  if (project == NULL || project->project_root_path.length == 0 ||
-      project->cmake_root_path.length == 0 ||
-      x_fs_path_compare(
-          &project->project_root_path, &project->cmake_root_path) == 0 ||
-      x_fs_path_compare(&project->source_root_path, &project->cmake_root_path) ==
-          0 ||
-      x_fs_path_compare(&project->run_root_path, &project->cmake_root_path) ==
-          0 ||
-      x_fs_path_compare(&project->cache_path, &project->cmake_root_path) == 0 ||
-      x_fs_path_relative_to(&project->project_root_path,
-          &project->cmake_root_path, &relative) == 0 ||
-      relative.length == 0 || strcmp(relative.buf, ".") == 0 ||
-      strcmp(relative.buf, "..") == 0 || strncmp(relative.buf, "../", 3) == 0 ||
-      strncmp(relative.buf, "..\\", 3) == 0)
-  {
-    return false;
-  }
-
-  return true;
-}
-
 bool ldki_editor_project_settings_apply(
     LDKEditorContext *editor, const LDKProject *project)
 {
@@ -547,17 +523,8 @@ bool ldki_editor_project_settings_apply(
                       strcmp(editor->project.cmake_arch.buf,
                           updated.cmake_arch.buf) != 0;
 
-  if (generator_changed && x_fs_path_exists(&editor->project.cmake_root_path))
-  {
-    if (!s_editor_project_cmake_root_can_clean(&editor->project) ||
-        !x_fs_directory_delete_recursive(editor->project.cmake_root_path.buf))
-    {
-      ldki_editor_log_error(
-          editor, "Failed to safely reset the CMake build directory.");
-      return false;
-    }
-  }
-
+  /* Saving settings must not recursively erase the workspace. The next
+   * configure checks its actual CMake cache (including launcher builds). */
   if (!ldk_project_save(&updated))
   {
     return false;
@@ -566,6 +533,9 @@ bool ldki_editor_project_settings_apply(
   editor->project = updated;
   ldk_log_info("Project saved: '%s'.\n",
       editor->project.project_file_path.buf);
+  if (generator_changed)
+    ldk_log_info("CMake generator/platform updated. The next build will "
+        "reconfigure incompatible CMake caches.\n");
 
   if (!ldk_engine_render_resolution_set(
           editor->project.project_resolution_width,
@@ -634,6 +604,18 @@ static void s_editor_project_build_completion_handle(
 {
   if (result->action_type == LDK_EDITOR_PROJECT_ACTION_NONE)
   {
+    return;
+  }
+
+  if (result->action_type == LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN)
+  {
+    if (result->status == LDK_EDITOR_JOB_STATUS_DONE)
+      ldki_editor_schematics_generated_c_open(editor,
+          &result->script_output_directory, &result->script_source_path);
+    else if (result->status == LDK_EDITOR_JOB_STATUS_CANCELLED)
+      ldki_editor_log_warning(editor, "Script C generation cancelled.");
+    else
+      ldki_editor_log_error(editor, "Script C generation failed.");
     return;
   }
 
@@ -808,7 +790,8 @@ bool ldki_editor_project_action_process(LDKEditorContext *editor)
   if (action.type == LDK_EDITOR_PROJECT_ACTION_CREATE ||
       action.type == LDK_EDITOR_PROJECT_ACTION_BUILD ||
       action.type == LDK_EDITOR_PROJECT_ACTION_CLEAN ||
-      action.type == LDK_EDITOR_PROJECT_ACTION_RELEASE)
+      action.type == LDK_EDITOR_PROJECT_ACTION_RELEASE ||
+      action.type == LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN)
   {
     result = ldki_editor_project_build_begin(editor, &action);
     if (!result && action.type == LDK_EDITOR_PROJECT_ACTION_CREATE)
@@ -826,6 +809,10 @@ bool ldki_editor_project_action_process(LDKEditorContext *editor)
     else if (!result && action.type == LDK_EDITOR_PROJECT_ACTION_CLEAN)
     {
       ldki_editor_log_error(editor, "Project clean failed.");
+    }
+    else if (!result && action.type == LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN)
+    {
+      ldki_editor_log_error(editor, "Script C generation failed.");
     }
     else if (!result)
     {
@@ -868,6 +855,23 @@ bool ldki_editor_project_build_request_with_continuation(
   editor->pending_project_action = (LDKEditorProjectAction){0};
   editor->pending_project_action.type = LDK_EDITOR_PROJECT_ACTION_BUILD;
   editor->pending_project_action.build_continuation = continuation;
+  return true;
+}
+
+bool ldki_editor_project_script_codegen_request(LDKEditorContext *editor,
+    const XFSPath *source_path, bool configure)
+{
+  if (editor == NULL || !editor->project.loaded || source_path == NULL ||
+      source_path->length == 0 || editor->project_build.active ||
+      editor->pending_project_action.type != LDK_EDITOR_PROJECT_ACTION_NONE)
+  {
+    return false;
+  }
+
+  editor->pending_project_action = (LDKEditorProjectAction){0};
+  editor->pending_project_action.type = LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN;
+  editor->pending_project_action.script_source_path = *source_path;
+  editor->pending_project_action.script_codegen_configure = configure;
   return true;
 }
 

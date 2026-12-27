@@ -2,6 +2,7 @@
 #define LDK_SCRIPT_TEST_COMPILE_H
 
 #include "ldk_script_bundle.h"
+#include "ldk_script_fingerprint.h"
 #include "ldk_script_test_config.h"
 #include <ldk_os.h>
 #include <stdx/stdx_string.h>
@@ -14,7 +15,8 @@
 #include <stdx/stdx_thread.h>
 #endif
 
-static bool s_test_process(const char *executable, const char *args)
+static bool s_test_process_expect(const char *executable, const char *args,
+    const char *diagnostic)
 {
   LDKOSProcessDesc desc = {.executable = executable,
       .arguments = args,
@@ -63,7 +65,14 @@ static bool s_test_process(const char *executable, const char *args)
     ldk_os_process_destroy(process);
   }
   bool ok = polled && captured && result.started &&
-      result.completed && !result.exit_code;
+      result.completed && result.exit_code == (diagnostic ? 1u : 0u);
+  if (ok && diagnostic)
+  {
+    size_t length = strlen(diagnostic);
+    ok = false;
+    for (size_t i = 0; length <= size && i <= size - length; ++i)
+      if (!memcmp(output + i, diagnostic, length)) { ok = true; break; }
+  }
   if (!ok)
   {
     fprintf(stderr, "\nScript fixture process failed: %s %s\n"
@@ -76,6 +85,11 @@ static bool s_test_process(const char *executable, const char *args)
   }
   free(output);
   return ok;
+}
+
+static bool s_test_process(const char *executable, const char *args)
+{
+  return s_test_process_expect(executable, args, NULL);
 }
 
 typedef struct ScriptTestBytes
@@ -267,8 +281,8 @@ static bool s_test_bundle_build(void)
       if (!strcmp((*unit)->path, asset)) break;
     }
     if (!fixture || fixture->unit || !(*unit)->native ||
-        (*unit)->source_size != fixture->script.size ||
-        (*unit)->source_hash != x_cstr_hash((const char *)fixture->script.data))
+        !ldki_script_unit_source_matches(*unit, (const char *)fixture->script.data,
+            fixture->script.size))
       goto failed;
     fixture->unit = *unit;
     ++count;

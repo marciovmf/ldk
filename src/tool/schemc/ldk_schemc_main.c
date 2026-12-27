@@ -1,21 +1,24 @@
-#include "ldk_script_catalog.h"
-#include "ldk_script_emit.h"
+#include "ldk_schemc_catalog.h"
+#include "ldk_schemc_emit.h"
+#include "ldk_schemc_native_emit.h"
+#include "ldk_script_fingerprint.h"
 #include <ldk_package.h>
 #include <module/ldk_asset_source.h>
 #include <stdx/stdx_string.h>
 #include <stdx/stdx_ini.h>
 #include <ctype.h>
-#ifdef LDK_SCRIPT_DEFAULT_CATALOG
-#include "ldk_script_defaults.h"
+#ifdef LDK_SCHEMC_DEFAULT_CATALOG
+#include "ldk_schemc_defaults.h"
 #endif
 
 static void s_usage(void)
 {
   fprintf(stderr,
-      "usage: ldk_script_compiler [--engine header...] [--game source...]\n"
+      "usage: schemc [--engine header...] [--game source...]\n"
       "       [--catalog] [--deps] --check file.script [more.script...]\n"
-      "   or: ldk_script_compiler [same options] --emit-c file.script out.c\n"
-      "       [--name symbol_suffix] [--inputs manifest]\n"
+      "   or: schemc [same options] --emit-c file.script out.c\n"
+      "       --emit-native-c: standalone preview\n"
+      "       [--name symbol_suffix] [--inputs manifest] [--include-dir directory...]\n"
       "       [--asset runtree/relative/path.script]\n"
       "       [--root runtree --registry project.ldk] [--units manifest] "
       "[--depfile out.d]\n");
@@ -23,9 +26,9 @@ static void s_usage(void)
 
 static void s_catalog(void)
 {
-  for (u32 i = 0; i < ldki_script_catalog_count(); ++i)
+  for (u32 i = 0; i < ldki_schemc_catalog_count(); ++i)
   {
-    const LDKFunctionMeta *meta = ldki_script_catalog_get(i);
+    const LDKFunctionMeta *meta = ldki_schemc_catalog_get(i);
     printf("%s\t%u\t%u\t%u\t%u\t%s", meta->name, meta->signature,
         (u32)meta->event, (u32)meta->pure, meta->return_type, meta->category);
     for (u32 p = 0; p < meta->parameter_count; ++p)
@@ -47,7 +50,7 @@ static void s_dependencies(const LDKScript *script,
     printf("  node %u %s", node->id, ldki_script_kind_names[node->kind]);
     if (meta)
     {
-      const LDKMetaFunction *fn = ldki_script_catalog_native(meta);
+      const LDKMetaFunction *fn = ldki_schemc_catalog_native(meta);
       printf(" %s", meta->name);
       if (fn)
         printf(" (%s:%u)", fn->source_path, fn->source_line);
@@ -404,7 +407,8 @@ static bool s_validate_imports(
 
 static bool s_process(const char *path, bool deps, const char *output,
     const char *name, const char *asset, const char *root, const XIni *registry,
-    const ScriptUnits *units, const char *depfile)
+    const ScriptUnits *units, const char *depfile, bool preview,
+    const char **include_dirs, u32 include_dir_count)
 {
   LDKScript graph = {0};
   LDKPreparedScript prepared = {0};
@@ -419,7 +423,8 @@ static bool s_process(const char *path, bool deps, const char *output,
   else
     ok = ldki_script_from_tml_ordered(
         text, &graph, &result, NULL);
-  LDKScriptEmission unit = {0};
+  LDKSchemcEmission unit = {.include_dirs = include_dirs,
+      .include_dir_count = include_dir_count};
   char relative[LDK_ASSET_PATH_MAX_LENGTH + 1u];
   if (ok && output)
   {
@@ -435,8 +440,9 @@ static bool s_process(const char *path, bool deps, const char *output,
       if (!ldk_package_path_is_valid(relative))
         ok = ldki_script_error(&result, "Invalid script asset path.");
       unit.asset = relative;
-      unit.size = (u32)size;
-      unit.hash = x_cstr_hash(text);
+      LDKScriptFingerprint fingerprint = ldki_script_fingerprint(&graph);
+      unit.size = fingerprint.size;
+      unit.hash = fingerprint.hash;
     }
   }
   free(text);
@@ -498,7 +504,13 @@ static bool s_process(const char *path, bool deps, const char *output,
   if (ok && !ldki_script_prepare(&graph, &prepared))
     ok = ldki_script_error(&result, "Cannot prepare script graph.");
   if (ok && output)
-    ok = ldki_script_emit_c(&graph, &prepared, name, output, &unit, &result);
+  {
+    if (preview)
+      ok = ldki_schemc_emit_native_c(&graph, &prepared, name, output,
+          include_dirs, include_dir_count, &result);
+    else
+      ok = ldki_schemc_emit_native_unit(&graph, &prepared, name, output, &unit, &result);
+  }
   // TODO: Add a --verbose argument and enable this if the argument is passed
   //if (ok)
   //{
@@ -522,7 +534,9 @@ static bool s_process(const char *path, bool deps, const char *output,
 int main(int argc, char **argv)
 {
   bool catalog = false, deps = false, ok = true;
-  const char **engine = NULL, **game = NULL, **scripts = NULL;
+  bool preview = false;
+  const char **engine = NULL, **game = NULL, **scripts = NULL, **includes = NULL;
+  u32 include_count = 0;
   const char *output = NULL, *name = NULL, *asset = NULL, *manifest = NULL;
   const char *root = NULL, *registry_path = NULL, *depfile = NULL,
              *units_path = NULL;
@@ -560,13 +574,20 @@ int main(int argc, char **argv)
       game = paths + start;
       game_count = (u32)(i - start);
     }
+    else if (!strcmp(option, "--include-dir") && !includes)
+    {
+      includes = paths + start;
+      include_count = (u32)(i - start);
+    }
     else if (!strcmp(option, "--check") && !scripts)
     {
       scripts = paths + start;
       script_count = (u32)(i - start);
     }
-    else if (!strcmp(option, "--emit-c") && !scripts && i - start == 2)
+    else if ((!strcmp(option, "--emit-c") || !strcmp(option, "--emit-native-c")) &&
+        !scripts && i - start == 2)
     {
+      preview = !strcmp(option, "--emit-native-c");
       scripts = paths + start;
       script_count = 1;
       output = paths[start + 1];
@@ -594,7 +615,7 @@ int main(int argc, char **argv)
     if (!extension || strcmp(extension, ".script"))
       ok = false;
   }
-  if (!ok || ((name || asset || depfile) && !output) || (!!root != !!registry_path) || (manifest && (engine || game)) ||
+  if (!ok || (preview && (units_path || depfile)) || ((name || asset || depfile) && !output) || (!!root != !!registry_path) || (manifest && (engine || game)) ||
       (!scripts && (!catalog || deps)))
   {
     s_usage();
@@ -602,7 +623,7 @@ int main(int argc, char **argv)
     return 2;
   }
   ScriptInputs inputs = {0};
-#ifdef LDK_SCRIPT_DEFAULT_CATALOG
+#ifdef LDK_SCHEMC_DEFAULT_CATALOG
   if (!manifest && !engine && !game && scripts)
   {
     manifest = LDK_DEFAULT_ENGINE_INPUTS;
@@ -647,7 +668,7 @@ int main(int argc, char **argv)
     else
       fprintf(stderr, "Cannot read script inputs '%s'.\n", manifest);
   }
-  if (!ok || !ldki_script_catalog_open(engine, engine_count, game, game_count))
+  if (!ok || !ldki_schemc_catalog_open(engine, engine_count, game, game_count))
   {
     fprintf(stderr, "Cannot build script catalog.\n");
     free(inputs.files);
@@ -668,16 +689,34 @@ int main(int argc, char **argv)
     fprintf(stderr, "Cannot read script unit manifest '%s'.\n", units_path);
     ok = false;
   }
+  const char **include_dirs = calloc(include_count ? include_count : 1u,
+      sizeof(*include_dirs));
+  u32 include_dir_count = 0;
+  if (!include_dirs) ok = false;
+  for (u32 i = 0; ok && i < include_count; ++i)
+  {
+    char *full = s_fullpath(includes[i]);
+    if (!full)
+    {
+      fprintf(stderr, "Cannot resolve include directory '%s'.\n", includes[i]);
+      ok = false;
+    }
+    else
+      include_dirs[include_dir_count++] = full;
+  }
   if (catalog && ok) s_catalog();
   if (ok)
     for (u32 i = 0; i < script_count; ++i)
       if (!s_process(scripts[i], deps, output, name ? name : "script", asset,
               root, registry_path ? &registry : NULL,
-              units_path ? &units : NULL, depfile))
+              units_path ? &units : NULL, depfile, preview, include_dirs,
+              include_dir_count))
         ok = false;
+  for (u32 i = 0; i < include_dir_count; ++i) free((void *)include_dirs[i]);
+  free(include_dirs);
   s_units_clear(&units);
   x_ini_free(&registry);
-  ldki_script_catalog_close();
+  ldki_schemc_catalog_close();
   free(inputs.files);
   free(inputs.data);
   free(paths);

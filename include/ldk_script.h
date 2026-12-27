@@ -1002,9 +1002,6 @@ LDK_API bool ldk_script_play_scene_path_set(const char *path);
 LDK_API bool ldk_script_current_scene_start(void);
 LDK_API void ldk_script_current_scene_stop(void);
 #if defined(LDK_EDITOR) && !defined(LDK_MONOLITHIC)
-/** Set the editor source DLL and the private copy loaded for Play.
- * Pass two NULL pointers to detach the current project. */
-LDK_API bool ldk_script_editor_module_set(const char *source, const char *copy);
 /** Check the compiled bundle against the current project script files. */
 LDK_API bool ldk_script_editor_build_required(const char *runtree);
 #endif

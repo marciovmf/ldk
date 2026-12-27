@@ -1,3 +1,4 @@
+
 function(ldk_script_inputs output)
   set(files ${LDK_ENGINE_METADATA_INPUTS} "[game]" ${ARGN})
   list(JOIN files "\n" content)
@@ -6,7 +7,7 @@ endfunction()
 
 # The CLI can also be run directly, outside a game build. Keep game
 # declarations scoped to their runtree and explicit --inputs authoritative.
-function(ldk_script_defaults)
+function(ldk_schemc_defaults)
   set(dir "${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>")
   ldk_script_inputs("${dir}/engine.txt")
   set(header "#define LDK_DEFAULT_ENGINE_INPUTS \"${dir}/engine.txt\"\n")
@@ -22,9 +23,9 @@ function(ldk_script_defaults)
       "  {\"${LDK_ROOT_DIR}/demo/runtree/\", \"${dir}/demo.txt\"},\n")
   endif()
   string(APPEND header "  {NULL, NULL}};\n")
-  file(GENERATE OUTPUT "${dir}/ldk_script_defaults.h" CONTENT "${header}")
-  target_include_directories(ldk_script_compiler PRIVATE "${dir}")
-  target_compile_definitions(ldk_script_compiler PRIVATE LDK_SCRIPT_DEFAULT_CATALOG)
+  file(GENERATE OUTPUT "${dir}/ldk_schemc_defaults.h" CONTENT "${header}")
+  target_include_directories(schemc PRIVATE "${dir}")
+  target_compile_definitions(schemc PRIVATE LDK_SCHEMC_DEFAULT_CATALOG)
 endfunction()
 
 function(ldk_script_sources target root inputs)
@@ -33,6 +34,14 @@ function(ldk_script_sources target root inputs)
   set(units "")
   set(manifest "${dir}/ldk_script_units.txt")
   set(sources)
+  set(script_codegen_targets)
+  set(script_include_dirs "${INCLUDE_DIR}" "${LDK_ROOT_DIR}/src")
+  foreach(include_dir IN LISTS GAME_INCLUDE_DIRS)
+    get_filename_component(include_dir "${include_dir}" ABSOLUTE
+      BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+    list(APPEND script_include_dirs "${include_dir}")
+  endforeach()
+  list(REMOVE_DUPLICATES script_include_dirs)
   set(game_registry)
   if(OPTION_GAME_DIR AND root STREQUAL "${OPTION_GAME_DIR}/runtree")
     ldk_game_project_file_resolve(game_registry)
@@ -71,24 +80,37 @@ function(ldk_script_sources target root inputs)
     string(APPEND index "LDK_SCRIPT_UNIT(${name})\n")
     add_custom_command(OUTPUT "${output}" "${header}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${dir}"
-      #COMMAND ${CMAKE_COMMAND} -E echo "Compiling visual script: ${asset}"
-      #COMMAND ${CMAKE_COMMAND} -E echo "\"$<TARGET_FILE:ldk_script_compiler>\" --inputs \"${inputs}\" --emit-c \"${root}/${asset}\" \"${output}\" --asset \"${asset}\" --name \"${name}\"${import_log} --units \"${manifest}\" --depfile \"${depfile}\""
-      COMMAND $<TARGET_FILE:ldk_script_compiler> --inputs "${inputs}"
+      COMMAND $<TARGET_FILE:schemc> --inputs "${inputs}"
+        --include-dir ${script_include_dirs}
         --emit-c "${root}/${asset}" "${output}" --asset "${asset}"
         --name "${name}" ${import_args} --units "${manifest}" --depfile "${depfile}"
       DEPFILE "${depfile}"
-      DEPENDS ldk_script_compiler "${root}/${asset}" "${inputs}" "${manifest}" ${import_registry}
+      DEPENDS schemc "${root}/${asset}" "${inputs}" "${manifest}" ${import_registry}
         ${LDK_ENGINE_METADATA_INPUTS} ${GAME_METADATA_INPUTS}
       COMMENT "Compiling script ${asset} for ${target}"
       VERBATIM)
     list(APPEND sources "${output}" "${header}")
+    if(target STREQUAL "game")
+      set(unit_target "${target}_script_codegen_${name}")
+      add_custom_target(${unit_target} DEPENDS "${output}" "${header}")
+      list(APPEND script_codegen_targets "${unit_target}")
+    endif()
   endforeach()
   file(GENERATE OUTPUT "${dir}/ldk_script_units.inc" CONTENT "${index}")
   file(GENERATE OUTPUT "${manifest}" CONTENT "${units}")
+  if(target STREQUAL "game")
+    # Its presence also identifies workspaces configured with per-unit targets.
+    file(GENERATE OUTPUT "${dir}/ldk_script_codegen_targets.txt" CONTENT "${units}")
+  endif()
   if(sources)
     # Headers from every script must exist before any C translation unit is
     # compiled, including on parallel builds and after deleting an output.
-    add_custom_target(${target}_script_codegen DEPENDS ${sources})
+    if(target STREQUAL "game")
+      add_custom_target(${target}_script_codegen)
+      add_dependencies(${target}_script_codegen ${script_codegen_targets})
+    else()
+      add_custom_target(${target}_script_codegen DEPENDS ${sources})
+    endif()
     add_dependencies(${target} ${target}_script_codegen)
   endif()
   target_sources(${target} PRIVATE "${LDK_ROOT_DIR}/src/ldk_script_bundle.c"
@@ -111,14 +133,13 @@ function(ldk_game_scripts game type output)
     "{\"${root}/\", \"${inputs}\"}")
 
   if(type STREQUAL "SHARED")
-    # The editor copies this DLL at Play time. No game import library is needed.
-    add_library(scripts SHARED)
-    set_target_properties(scripts PROPERTIES PREFIX "" OUTPUT_NAME "scripts")
-    target_compile_definitions(scripts PRIVATE LDK_SCRIPTS_DLL LDK_EDITOR)
-    ldk_target_output_dirs(scripts RUNTIME "${output}" LIBRARY "${output}"
-      ARCHIVE "${output}")
-    add_dependencies(${game} scripts)
-    set(target scripts)
+    # Scripts are translation units of the game module, not a second DLL.
+    target_compile_definitions(${game} PRIVATE LDK_SCRIPTS_DLL)
+    if(MSVC)
+      target_link_options(${game} PRIVATE
+        "$<$<CONFIG:Debug,RelWithDebInfo>:/INCREMENTAL;/OPT:NOREF;/OPT:NOICF>")
+    endif()
+    set(target ${game})
   else()
     # The engine's explicit reference to ldk_scripts_get pulls the index and
     # every referenced script out of the game archive, even with dead stripping.
@@ -129,21 +150,19 @@ function(ldk_game_scripts game type output)
 endfunction()
 
 function(ldk_script_bundle_test)
-  set(GAME_METADATA_INPUTS "${LDK_ROOT_DIR}/demo/demo.c")
   set(inputs "${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/bundle_test.txt")
   ldk_script_inputs("${inputs}" ${GAME_METADATA_INPUTS})
   set(assets "src/tests/ldk_script_emission.script" "src/tests/ldk_script_scopes.script" "src/tests/ldk_script_legacy_character_move.script")
-  foreach(script IN LISTS demo_scripts)
-    file(RELATIVE_PATH asset "${LDK_ROOT_DIR}" "${script}")
-    list(APPEND assets "${asset}")
-  endforeach()
   add_executable(test_ldk_script_bundle src/tests/test_ldk_script_bundle.c)
-  target_link_libraries(test_ldk_script_bundle PRIVATE ldk_script_model)
-  target_compile_definitions(test_ldk_script_bundle PRIVATE LDK_STATIC_SCRIPTS)
+  # Native units link against ldk.dll. Windows searches the executable directory
+  # for DLLs before PATH; keep this test beside the engine, like ldk_test_build.
+  ldk_target_output_dirs(test_ldk_script_bundle RUNTIME "${LDK_OUTPUT_DIR}")
+  target_link_libraries(test_ldk_script_bundle PRIVATE ldk_script_model ldk)
+  target_compile_definitions(test_ldk_script_bundle PRIVATE LDK_STATIC_SCRIPTS LDK_SHAREDLIB)
   ldk_script_sources(test_ldk_script_bundle "${LDK_ROOT_DIR}" "${inputs}" ${assets})
   add_custom_target(test_script_bundle ALL
     COMMAND $<TARGET_FILE:test_ldk_script_bundle>
-      "${LDK_ROOT_DIR}/demo/demo.c" ${LDK_ENGINE_METADATA_INPUTS}
+      ${LDK_ENGINE_METADATA_INPUTS}
     DEPENDS test_ldk_script_bundle
     WORKING_DIRECTORY "${LDK_ROOT_DIR}"
     VERBATIM)
@@ -170,12 +189,13 @@ function(ldk_script_runtime_test target)
     COMMAND ${CMAKE_COMMAND} -S "${LDK_ROOT_DIR}/src/tests/script_fixture"
       -B "${dir}" ${generator} "-DCMAKE_BUILD_TYPE=$<CONFIG>"
       "-DLDK_ROOT=${LDK_ROOT_DIR}"
-      "-DLDK_TEST_COMPILER=$<TARGET_FILE:ldk_script_compiler>"
+      "-DLDK_TEST_ENGINE_LIBRARY=$<TARGET_LINKER_FILE:ldk>"
+      "-DLDK_TEST_COMPILER=$<TARGET_FILE:schemc>"
       "-DLDK_TEST_INPUTS=${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt"
     VERBATIM)
-  add_dependencies(ldk_script_fixture_configure ldk_script_compiler)
+  add_dependencies(ldk_script_fixture_configure schemc)
   add_dependencies(${target} ldk_script_fixture_configure)
   file(GENERATE OUTPUT "${dir}/ldk_script_test_config.h" CONTENT
-    "#define LDK_TEST_CMAKE \"${CMAKE_COMMAND}\"\n#define LDK_TEST_COMPILER \"$<TARGET_FILE:ldk_script_compiler>\"\n#define LDK_TEST_INPUTS \"${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt\"\n#define LDK_TEST_DIR \"${dir}\"\n#define LDK_TEST_CONFIGURATION \"$<CONFIG>\"\n#define LDK_TEST_MODULE \"fixture${CMAKE_SHARED_LIBRARY_SUFFIX}\"\n")
+    "#define LDK_TEST_CMAKE \"${CMAKE_COMMAND}\"\n#define LDK_TEST_COMPILER \"$<TARGET_FILE:schemc>\"\n#define LDK_TEST_INPUTS \"${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt\"\n#define LDK_TEST_DIR \"${dir}\"\n#define LDK_TEST_CONFIGURATION \"$<CONFIG>\"\n#define LDK_TEST_MODULE \"fixture${CMAKE_SHARED_LIBRARY_SUFFIX}\"\n")
   target_include_directories(${target} PRIVATE "${LDK_ROOT_DIR}/src" "${dir}")
 endfunction()

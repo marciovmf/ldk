@@ -56,6 +56,8 @@ static const char *s_editor_job_action_label(
     return "Building game launcher";
   case LDK_EDITOR_PROJECT_ACTION_PACKAGE:
     return "Packaging game";
+  case LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN:
+    return "Generating script C";
   default:
     return "Project task";
   }

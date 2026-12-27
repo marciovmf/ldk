@@ -1,5 +1,5 @@
 script:
-  version: 12
+  version: 14
   editor_next_id: 2896
   variables:
     - id: 1000
@@ -147,55 +147,55 @@ script:
       input_2: true
     - id: 11
       kind: "Function"
-      x: 10410.0000
-      y: 369.000000
+      x: 10434.0000
+      y: 357.000000
       function: "ldk_script_ui_label"
       signature: 1849680992
       input_0: "Watch the objects in the right-hand viewport."
     - id: 12
       kind: "UIHorizontal"
-      x: 10410.0000
-      y: 501.000000
+      x: 10434.0000
+      y: 477.000000
     - id: 13
       kind: "Function"
-      x: 18940.0000
-      y: 4125.29980
+      x: 10458.0000
+      y: 572.000000
       function: "ldk_script_ui_width"
       signature: 1370091815
       input_0: 218.000000
     - id: 14
       kind: "Function"
-      x: 18940.0000
-      y: 4257.29980
+      x: 10458.0000
+      y: 692.000000
       function: "ldk_script_ui_button"
       signature: 949993280
       input_0: "Generate tetrahedron"
     - id: 15
       kind: "Branch"
-      x: 18940.0000
-      y: 4389.29980
+      x: 10458.0000
+      y: 812.000000
     - id: 16
       kind: "GetVariable"
-      x: 20104.3086
-      y: 4137.24805
+      x: 10458.0000
+      y: 6527.00000
       variable: 1000
       variable_type: 17
     - id: 17
       kind: "Function"
-      x: 20123.7656
-      y: 4276.13086
+      x: 10458.0000
+      y: 6652.00000
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 18
       kind: "Function"
-      x: 18940.0000
-      y: 4521.29980
+      x: 10482.0000
+      y: 932.000000
       function: "ldk_script_mesh_builder_create"
       signature: 1703057002
     - id: 19
       kind: "Function"
-      x: 18940.0000
-      y: 4653.29980
+      x: 10482.0000
+      y: 1052.00000
       function: "ldk_script_mesh_builder_vertex_add"
       signature: 1290979801
       input_1: 0.00000000, 1.25000000, 0.00000000
@@ -204,8 +204,8 @@ script:
       input_4: 4290789631
     - id: 20
       kind: "Function"
-      x: 18940.0000
-      y: 4885.29980
+      x: 10482.0000
+      y: 1272.00000
       function: "ldk_script_mesh_builder_vertex_add"
       signature: 1290979801
       input_1: -1.00000000, -0.750000000, 0.800000012
@@ -214,8 +214,8 @@ script:
       input_4: 4034408703
     - id: 21
       kind: "Function"
-      x: 18940.0000
-      y: 5117.29980
+      x: 10482.0000
+      y: 1492.00000
       function: "ldk_script_mesh_builder_vertex_add"
       signature: 1290979801
       input_1: 1.00000000, -0.750000000, 0.800000012
@@ -224,8 +224,8 @@ script:
       input_4: 4292907263
     - id: 22
       kind: "Function"
-      x: 18940.0000
-      y: 5349.29980
+      x: 10482.0000
+      y: 1712.00000
       function: "ldk_script_mesh_builder_vertex_add"
       signature: 1290979801
       input_1: 0.00000000, -0.750000000, -1.00000000
@@ -234,226 +234,226 @@ script:
       input_4: 2688606463
     - id: 23
       kind: "Function"
-      x: 18940.0000
-      y: 5581.29980
+      x: 10482.0000
+      y: 1932.00000
       function: "ldk_script_mesh_builder_triangle_add"
       signature: 1393280463
     - id: 24
       kind: "Function"
-      x: 18940.0000
-      y: 5788.29980
+      x: 10482.0000
+      y: 2127.00000
       function: "ldk_script_mesh_builder_triangle_add"
       signature: 1393280463
     - id: 25
       kind: "Function"
-      x: 18940.0000
-      y: 5995.29980
+      x: 10482.0000
+      y: 2322.00000
       function: "ldk_script_mesh_builder_triangle_add"
       signature: 1393280463
     - id: 26
       kind: "Function"
-      x: 18940.0000
-      y: 6202.29980
+      x: 10482.0000
+      y: 2517.00000
       function: "ldk_script_mesh_builder_triangle_add"
       signature: 1393280463
     - id: 27
       kind: "Function"
-      x: 18940.0000
-      y: 6409.29980
+      x: 10482.0000
+      y: 2712.00000
       function: "ldk_script_mesh_builder_normals_recalculate"
       signature: 1963603679
     - id: 28
       kind: "Function"
-      x: 18940.0000
-      y: 6541.29980
+      x: 10482.0000
+      y: 2832.00000
       function: "ldk_script_mesh_builder_vertex_count"
       signature: 646700251
     - id: 29
       kind: "Function"
-      x: 18940.0000
-      y: 6673.29980
+      x: 10482.0000
+      y: 2952.00000
       function: "ldk_script_mesh_builder_triangle_count"
       signature: 2552004861
     - id: 30
       kind: "U64NotEqual"
-      x: 18870.0000
-      y: 6805.29980
+      x: 10482.0000
+      y: 3072.00000
       input_1: "0"
     - id: 31
       kind: "U32Equal"
-      x: 18346.7090
-      y: 7556.87744
+      x: 10482.0000
+      y: 3222.00000
       input_1: 4
     - id: 32
       kind: "U32Equal"
-      x: 18316.9453
-      y: 7800.22607
+      x: 10482.0000
+      y: 3372.00000
       input_1: 4
     - id: 33
       kind: "And"
-      x: 18940.0000
-      y: 6967.29980
+      x: 10482.0000
+      y: 3522.00000
     - id: 34
       kind: "And"
-      x: 18940.0000
-      y: 7129.29980
+      x: 10482.0000
+      y: 3672.00000
     - id: 35
       kind: "And"
-      x: 18940.0000
-      y: 7291.29980
+      x: 10482.0000
+      y: 3822.00000
     - id: 36
       kind: "And"
-      x: 18940.0000
-      y: 7453.29980
+      x: 10482.0000
+      y: 3972.00000
     - id: 37
       kind: "And"
-      x: 19504.8457
-      y: 7319.21826
+      x: 10482.0000
+      y: 4122.00000
     - id: 38
       kind: "And"
-      x: 19513.4492
-      y: 7534.79102
+      x: 10482.0000
+      y: 4272.00000
     - id: 39
       kind: "And"
-      x: 19499.5391
-      y: 7739.78174
+      x: 10482.0000
+      y: 4422.00000
     - id: 40
       kind: "Branch"
-      x: 18888.1914
-      y: 8075.94727
+      x: 10482.0000
+      y: 4572.00000
     - id: 41
       kind: "Function"
-      x: 19414.0000
-      y: 8423.70020
+      x: 10506.0000
+      y: 4692.00000
       function: "ldk_script_mesh_builder_destroy"
       signature: 1385659729
     - id: 42
       kind: "SetVariable"
-      x: 19414.0000
-      y: 8555.70020
+      x: 10506.0000
+      y: 4812.00000
       variable: 1000
       variable_type: 17
       input_0: "FAIL: geometry"
     - id: 43
       kind: "Function"
-      x: 18658.0000
-      y: 8423.70020
+      x: 10506.0000
+      y: 4962.00000
       function: "ldk_script_mesh_builder_build"
       signature: 834691401
     - id: 44
       kind: "Function"
-      x: 18658.0000
-      y: 8555.70020
+      x: 10506.0000
+      y: 5082.00000
       function: "ldk_script_mesh_builder_destroy"
       signature: 1385659729
     - id: 45
       kind: "GetVariable"
-      x: 18748.0000
-      y: 8687.70020
+      x: 10506.0000
+      y: 5202.00000
       variable: 1013
       variable_type: 10
     - id: 46
       kind: "Function"
-      x: 18658.0000
-      y: 8824.70020
+      x: 10506.0000
+      y: 5327.00000
       function: "ldk_script_mesh_set"
       signature: 3466892736
     - id: 47
       kind: "Branch"
-      x: 18658.0000
-      y: 8981.70020
+      x: 10506.0000
+      y: 5472.00000
     - id: 48
       kind: "GetVariable"
-      x: 18376.0000
-      y: 9212.40039
+      x: 10530.0000
+      y: 5592.00000
       variable: 1012
       variable_type: 11
     - id: 49
       kind: "Function"
-      x: 18286.0000
-      y: 9349.40039
+      x: 10530.0000
+      y: 5717.00000
       function: "ldk_script_mesh_destroy"
       signature: 2178839436
     - id: 50
       kind: "SetVariable"
-      x: 18286.0000
-      y: 9481.40039
+      x: 10530.0000
+      y: 5837.00000
       variable: 1012
       variable_type: 11
     - id: 51
       kind: "SetVariable"
-      x: 18286.0000
-      y: 9643.40039
+      x: 10530.0000
+      y: 5987.00000
       variable: 1000
       variable_type: 17
       input_0: "PASS: 4 verts / 4 tris"
     - id: 52
       kind: "Function"
-      x: 18850.0000
-      y: 9212.40039
+      x: 10530.0000
+      y: 6137.00000
       function: "ldk_script_mesh_destroy"
       signature: 2178839436
     - id: 53
       kind: "SetVariable"
-      x: 18850.0000
-      y: 9344.40039
+      x: 10530.0000
+      y: 6257.00000
       variable: 1000
       variable_type: 17
       input_0: "FAIL: assign"
     - id: 54
       kind: "UIHorizontal"
-      x: 9282.00000
-      y: 3692.19995
+      x: 10434.0000
+      y: 6937.00000
     - id: 55
       kind: "Function"
-      x: 11608.0000
-      y: 6715.19971
+      x: 10458.0000
+      y: 7032.00000
       function: "ldk_script_ui_width"
       signature: 1370091815
       input_0: 92.0000000
     - id: 56
       kind: "Function"
-      x: 11608.0000
-      y: 6847.19971
+      x: 10458.0000
+      y: 7152.00000
       function: "ldk_script_ui_button"
       signature: 949993280
       input_0: "Play"
     - id: 57
       kind: "Branch"
-      x: 11608.0000
-      y: 6979.19971
+      x: 10458.0000
+      y: 7272.00000
     - id: 58
       kind: "GetVariable"
-      x: 11678.0000
-      y: 7111.19971
+      x: 10528.0000
+      y: 7404.00000
       variable: 1005
       variable_type: 21
     - id: 59
       kind: "Function"
-      x: 11608.0000
-      y: 7248.19971
+      x: 10482.0000
+      y: 7529.00000
       function: "ldk_script_timer_cancel"
       signature: 1218709279
     - id: 60
       kind: "GetVariable"
-      x: 11698.0000
-      y: 7380.19971
+      x: 10548.0000
+      y: 7673.00000
       variable: 1002
       variable_type: 10
     - id: 61
       kind: "Function"
-      x: 11608.0000
-      y: 7517.19971
+      x: 10482.0000
+      y: 7798.00000
       function: "ldk_keyframe_animation_source_play"
       signature: 2527959039
     - id: 62
       kind: "Branch"
-      x: 11608.0000
-      y: 7649.19971
+      x: 10482.0000
+      y: 7918.00000
     - id: 63
       kind: "Function"
-      x: 11326.0000
-      y: 8140.59961
+      x: 10506.0000
+      y: 8038.00000
       function: "ldk_script_timer_start"
       signature: 3472629589
       input_0: 2.50000000
@@ -461,105 +461,105 @@ script:
       input_2: "LDK_TESTBED_PLAY"
     - id: 64
       kind: "SetVariable"
-      x: 11326.0000
-      y: 8322.59961
+      x: 10506.0000
+      y: 8208.00000
       variable: 1005
       variable_type: 21
     - id: 65
       kind: "SetVariable"
-      x: 11326.0000
-      y: 7978.59961
+      x: 10506.0000
+      y: 8358.00000
       variable: 1003
       variable_type: 2
       input_0: 1
     - id: 66
       kind: "U64NotEqual"
-      x: 11256.0000
-      y: 8484.59961
+      x: 10506.0000
+      y: 8507.99902
       input_1: "0"
     - id: 67
       kind: "Branch"
-      x: 11326.0000
-      y: 8646.59961
+      x: 10506.0000
+      y: 8657.99902
     - id: 68
       kind: "SetVariable"
-      x: 10954.0000
-      y: 8877.29980
+      x: 10530.0000
+      y: 8777.99902
       variable: 1001
       variable_type: 17
       input_0: "PENDING: marker"
     - id: 69
       kind: "SetVariable"
-      x: 11518.0000
-      y: 8877.29980
+      x: 10530.0000
+      y: 8927.99902
       variable: 1001
       variable_type: 17
       input_0: "FAIL: timer"
     - id: 70
       kind: "SetVariable"
-      x: 12082.0000
-      y: 7978.59961
+      x: 10506.0000
+      y: 9117.99902
       variable: 1001
       variable_type: 17
       input_0: "FAIL: play"
     - id: 71
       kind: "Function"
-      x: 13018.0000
-      y: 6715.19971
+      x: 10458.0000
+      y: 9347.99902
       function: "ldk_script_ui_width"
       signature: 1370091815
       input_0: 92.0000000
     - id: 72
       kind: "Function"
-      x: 13018.0000
-      y: 6847.19971
+      x: 10458.0000
+      y: 9467.99902
       function: "ldk_script_ui_button"
       signature: 949993280
       input_0: "Pause"
     - id: 73
       kind: "Branch"
-      x: 13018.0000
-      y: 6979.19971
+      x: 10458.0000
+      y: 9587.99902
     - id: 74
       kind: "GetVariable"
-      x: 13088.0000
-      y: 7111.19971
+      x: 10528.0000
+      y: 9719.99902
       variable: 1005
       variable_type: 21
     - id: 75
       kind: "Function"
-      x: 13018.0000
-      y: 7248.19971
+      x: 10482.0000
+      y: 9844.99902
       function: "ldk_script_timer_cancel"
       signature: 1218709279
     - id: 76
       kind: "GetVariable"
-      x: 13108.0000
-      y: 7380.19971
+      x: 10548.0000
+      y: 9988.99902
       variable: 1002
       variable_type: 10
     - id: 77
       kind: "Function"
-      x: 13018.0000
-      y: 7517.19971
+      x: 10482.0000
+      y: 10113.9990
       function: "ldk_keyframe_animation_source_pause"
       signature: 1157362715
     - id: 78
       kind: "GetVariable"
-      x: 13108.0000
-      y: 7649.19971
+      x: 10548.0000
+      y: 10257.9990
       variable: 1002
       variable_type: 10
     - id: 79
       kind: "Function"
-      x: 13018.0000
-      y: 7786.19971
+      x: 10482.0000
+      y: 10382.9990
       function: "Get LDKMaterialInstance.sprite_id (Component)"
       signature: 177863474
     - id: 80
       kind: "Function"
-      x: 13018.0000
-      y: 8302.19922
+      x: 10482.0000
+      y: 10562.9990
       function: "ldk_script_timer_start"
       signature: 3472629589
       input_0: 0.349999994
@@ -567,400 +567,400 @@ script:
       input_2: "LDK_TESTBED_PAUSE"
     - id: 81
       kind: "SetVariable"
-      x: 13018.0000
-      y: 7978.19971
+      x: 10482.0000
+      y: 10732.9990
       variable: 1004
       variable_type: 21
     - id: 82
       kind: "SetVariable"
-      x: 13018.0000
-      y: 8140.19971
+      x: 10482.0000
+      y: 10882.9990
       variable: 1003
       variable_type: 2
       input_0: 2
     - id: 83
       kind: "SetVariable"
-      x: 13018.0000
-      y: 8484.19922
+      x: 10482.0000
+      y: 11032.9990
       variable: 1005
       variable_type: 21
     - id: 84
       kind: "U64NotEqual"
-      x: 12948.0000
-      y: 8646.19922
+      x: 10482.0000
+      y: 11182.9990
       input_1: "0"
     - id: 85
       kind: "Branch"
-      x: 13018.0000
-      y: 8808.19922
+      x: 10482.0000
+      y: 11332.9990
     - id: 86
       kind: "SetVariable"
-      x: 12646.0000
-      y: 9038.89941
+      x: 10506.0000
+      y: 11452.9990
       variable: 1001
       variable_type: 17
       input_0: "PENDING: pause"
     - id: 87
       kind: "SetVariable"
-      x: 13210.0000
-      y: 9038.89941
+      x: 10506.0000
+      y: 11602.9990
       variable: 1001
       variable_type: 17
       input_0: "FAIL: timer"
     - id: 88
       kind: "Function"
-      x: 14146.0000
-      y: 6715.19971
+      x: 10458.0000
+      y: 11832.9990
       function: "ldk_script_ui_width"
       signature: 1370091815
       input_0: 92.0000000
     - id: 89
       kind: "Function"
-      x: 14146.0000
-      y: 6847.19971
+      x: 10458.0000
+      y: 11952.9990
       function: "ldk_script_ui_button"
       signature: 949993280
       input_0: "Stop"
     - id: 90
       kind: "Branch"
-      x: 14146.0000
-      y: 6979.19971
+      x: 10458.0000
+      y: 12072.9990
     - id: 91
       kind: "GetVariable"
-      x: 14216.0000
-      y: 7111.19971
+      x: 10528.0000
+      y: 12204.9990
       variable: 1005
       variable_type: 21
     - id: 92
       kind: "Function"
-      x: 14146.0000
-      y: 7248.19971
+      x: 10482.0000
+      y: 12329.9990
       function: "ldk_script_timer_cancel"
       signature: 1218709279
     - id: 93
       kind: "GetVariable"
-      x: 14236.0000
-      y: 7380.19971
+      x: 10548.0000
+      y: 12473.9990
       variable: 1002
       variable_type: 10
     - id: 94
       kind: "Function"
-      x: 14146.0000
-      y: 7517.19971
+      x: 10482.0000
+      y: 12598.9990
       function: "ldk_keyframe_animation_source_stop"
       signature: 1063385883
     - id: 95
       kind: "GetVariable"
-      x: 14236.0000
-      y: 7811.19971
+      x: 10482.0000
+      y: 12718.9990
       variable: 1002
       variable_type: 10
     - id: 96
       kind: "Function"
-      x: 14146.0000
-      y: 7948.19971
+      x: 10482.0000
+      y: 12843.9990
       function: "Get LDKMaterialInstance.sprite_id (Component)"
       signature: 177863474
     - id: 97
       kind: "SetVariable"
-      x: 14146.0000
-      y: 7649.19971
+      x: 10482.0000
+      y: 13023.9990
       variable: 1003
       variable_type: 2
       input_0: 0
     - id: 98
       kind: "U64Equal"
-      x: 14076.0000
-      y: 8140.19971
+      x: 10482.0000
+      y: 13173.9990
       input_1: "13"
     - id: 99
       kind: "Branch"
-      x: 14146.0000
-      y: 8302.19922
+      x: 10482.0000
+      y: 13323.9990
     - id: 100
       kind: "SetVariable"
-      x: 13774.0000
-      y: 8532.89941
+      x: 10506.0000
+      y: 13443.9990
       variable: 1001
       variable_type: 17
       input_0: "PASS: stop / frame 13"
     - id: 101
       kind: "SetVariable"
-      x: 14338.0000
-      y: 8532.89941
+      x: 10506.0000
+      y: 13593.9990
       variable: 1001
       variable_type: 17
       input_0: "FAIL: stop pose"
     - id: 102
       kind: "Function"
-      x: 15274.0000
-      y: 6715.19971
+      x: 10458.0000
+      y: 13823.9990
       function: "ldk_script_ui_width"
       signature: 1370091815
       input_0: 92.0000000
     - id: 103
       kind: "Function"
-      x: 15274.0000
-      y: 6847.19971
+      x: 10458.0000
+      y: 13943.9990
       function: "ldk_script_ui_button"
       signature: 949993280
       input_0: "Seek 0.5s"
     - id: 104
       kind: "Branch"
-      x: 15274.0000
-      y: 6979.19971
+      x: 10458.0000
+      y: 14063.9990
     - id: 105
       kind: "GetVariable"
-      x: 15344.0000
-      y: 7111.19971
+      x: 10528.0000
+      y: 14195.9990
       variable: 1005
       variable_type: 21
     - id: 106
       kind: "Function"
-      x: 15274.0000
-      y: 7248.19971
+      x: 10482.0000
+      y: 14320.9990
       function: "ldk_script_timer_cancel"
       signature: 1218709279
     - id: 107
       kind: "GetVariable"
-      x: 15364.0000
-      y: 7380.19971
+      x: 10548.0000
+      y: 14464.9990
       variable: 1002
       variable_type: 10
     - id: 108
       kind: "Function"
-      x: 15274.0000
-      y: 7517.19971
+      x: 10482.0000
+      y: 14589.9990
       function: "ldk_keyframe_animation_source_pause"
       signature: 1157362715
     - id: 109
       kind: "GetVariable"
-      x: 15364.0000
-      y: 7811.19971
+      x: 10482.0000
+      y: 14709.9990
       variable: 1002
       variable_type: 10
     - id: 110
       kind: "Function"
-      x: 15274.0000
-      y: 7948.19971
+      x: 10482.0000
+      y: 14834.9990
       function: "ldk_keyframe_animation_source_seek"
       signature: 1241853116
       input_1: 0.500000000
     - id: 111
       kind: "GetVariable"
-      x: 15364.0000
-      y: 8105.19971
+      x: 10482.0000
+      y: 14979.9990
       variable: 1002
       variable_type: 10
     - id: 112
       kind: "Function"
-      x: 15274.0000
-      y: 8242.19922
+      x: 10482.0000
+      y: 15104.9990
       function: "Get LDKMaterialInstance.sprite_id (Component)"
       signature: 177863474
     - id: 113
       kind: "SetVariable"
-      x: 15274.0000
-      y: 7649.19971
+      x: 10482.0000
+      y: 15284.9990
       variable: 1003
       variable_type: 2
       input_0: 0
     - id: 114
       kind: "U64Equal"
-      x: 15204.0000
-      y: 8434.19922
+      x: 10482.0000
+      y: 15434.9990
       input_1: "18"
     - id: 115
       kind: "And"
-      x: 15274.0000
-      y: 8596.19922
+      x: 10482.0000
+      y: 15584.9990
     - id: 116
       kind: "Branch"
-      x: 15274.0000
-      y: 8758.19922
+      x: 10482.0000
+      y: 15734.9990
     - id: 117
       kind: "SetVariable"
-      x: 14902.0000
-      y: 8988.89941
+      x: 10506.0000
+      y: 15854.9990
       variable: 1001
       variable_type: 17
       input_0: "PASS: seek / frame 18"
     - id: 118
       kind: "SetVariable"
-      x: 15466.0000
-      y: 8988.89941
+      x: 10506.0000
+      y: 16004.9990
       variable: 1001
       variable_type: 17
       input_0: "FAIL: seek pose"
     - id: 119
       kind: "Function"
-      x: 16966.0000
-      y: 6715.19971
+      x: 10458.0000
+      y: 16234.9990
       function: "ldk_script_ui_width"
       signature: 1370091815
       input_0: 92.0000000
     - id: 120
       kind: "Function"
-      x: 16966.0000
-      y: 6847.19971
+      x: 10458.0000
+      y: 16354.9990
       function: "ldk_script_ui_button"
       signature: 949993280
       input_0: "Speed"
     - id: 121
       kind: "Branch"
-      x: 16966.0000
-      y: 6979.19971
+      x: 10458.0000
+      y: 16475.0000
     - id: 122
       kind: "GetVariable"
-      x: 16966.0000
-      y: 7111.19971
+      x: 10482.0000
+      y: 16595.0000
       variable: 1006
       variable_type: 0
     - id: 123
       kind: "Branch"
-      x: 16966.0000
-      y: 7248.19971
+      x: 10482.0000
+      y: 16720.0000
     - id: 124
       kind: "GetVariable"
-      x: 16492.0000
-      y: 7609.09961
+      x: 10506.0000
+      y: 16840.0000
       variable: 1002
       variable_type: 10
     - id: 125
       kind: "Function"
-      x: 16402.0000
-      y: 7746.09961
+      x: 10506.0000
+      y: 16965.0000
       function: "Set LDKKeyFrameAnimationSource.speed (Component)"
       signature: 2663644451
       input_1: 0.500000000
     - id: 126
       kind: "GetVariable"
-      x: 16492.0000
-      y: 7963.09961
+      x: 10506.0000
+      y: 17170.0000
       variable: 1002
       variable_type: 10
     - id: 127
       kind: "Function"
-      x: 16402.0000
-      y: 8100.09961
+      x: 10506.0000
+      y: 17295.0000
       function: "Get LDKKeyFrameAnimationSource.speed (Component)"
       signature: 303213711
     - id: 128
       kind: "FloatEqual"
-      x: 16376.0000
-      y: 8292.09961
+      x: 10506.0000
+      y: 17475.0000
       input_1: 0.500000000
     - id: 129
       kind: "And"
-      x: 16402.0000
-      y: 8454.09961
+      x: 10506.0000
+      y: 17625.0000
     - id: 130
       kind: "Branch"
-      x: 16402.0000
-      y: 8616.09961
+      x: 10506.0000
+      y: 17775.0000
     - id: 131
       kind: "SetVariable"
-      x: 16030.0000
-      y: 8878.29980
+      x: 10530.0000
+      y: 17895.0000
       variable: 1006
       variable_type: 0
       input_0: false
     - id: 132
       kind: "SetVariable"
-      x: 16030.0000
-      y: 9040.29980
+      x: 10530.0000
+      y: 18045.0000
       variable: 1007
       variable_type: 17
       input_0: "PASS: 0.5x"
     - id: 133
       kind: "SetVariable"
-      x: 16594.0000
-      y: 8878.29980
+      x: 10530.0000
+      y: 18195.0000
       variable: 1007
       variable_type: 17
       input_0: "FAIL: speed"
     - id: 134
       kind: "GetVariable"
-      x: 17620.0000
-      y: 7609.09961
+      x: 10506.0000
+      y: 18385.0000
       variable: 1002
       variable_type: 10
     - id: 135
       kind: "Function"
-      x: 17530.0000
-      y: 7746.09961
+      x: 10506.0000
+      y: 18510.0000
       function: "Set LDKKeyFrameAnimationSource.speed (Component)"
       signature: 2663644451
       input_1: 2.00000000
     - id: 136
       kind: "GetVariable"
-      x: 17620.0000
-      y: 7963.09961
+      x: 10506.0000
+      y: 18715.0000
       variable: 1002
       variable_type: 10
     - id: 137
       kind: "Function"
-      x: 17530.0000
-      y: 8100.09961
+      x: 10506.0000
+      y: 18840.0000
       function: "Get LDKKeyFrameAnimationSource.speed (Component)"
       signature: 303213711
     - id: 138
       kind: "FloatEqual"
-      x: 17504.0000
-      y: 8292.09961
+      x: 10506.0000
+      y: 19020.0000
       input_1: 2.00000000
     - id: 139
       kind: "And"
-      x: 17530.0000
-      y: 8454.09961
+      x: 10506.0000
+      y: 19170.0000
     - id: 140
       kind: "Branch"
-      x: 17530.0000
-      y: 8616.09961
+      x: 10506.0000
+      y: 19320.0000
     - id: 141
       kind: "SetVariable"
-      x: 17158.0000
-      y: 8878.29980
+      x: 10530.0000
+      y: 19440.0000
       variable: 1006
       variable_type: 0
       input_0: true
     - id: 142
       kind: "SetVariable"
-      x: 17158.0000
-      y: 9040.29980
+      x: 10530.0000
+      y: 19590.0000
       variable: 1007
       variable_type: 17
       input_0: "PASS: 2.0x"
     - id: 143
       kind: "SetVariable"
-      x: 17722.0000
-      y: 8878.29980
+      x: 10530.0000
+      y: 19740.0000
       variable: 1007
       variable_type: 17
       input_0: "FAIL: speed"
     - id: 144
       kind: "GetVariable"
-      x: 5534.00000
-      y: 5600.29980
+      x: 10434.0000
+      y: 20175.0000
       variable: 1001
       variable_type: 17
     - id: 145
       kind: "GetVariable"
-      x: 5878.00000
-      y: 5600.29980
+      x: 10434.0000
+      y: 20300.0000
       variable: 1007
       variable_type: 17
     - id: 146
       kind: "Function"
-      x: 5616.00000
-      y: 5737.29980
+      x: 10434.0000
+      y: 20425.0000
       function: "ldk_script_string_format"
       signature: 3289390463
       input_0: "Animation: {0} | Speed: {1}"
     - id: 147
       kind: "Function"
-      x: 5616.00000
-      y: 5919.29980
+      x: 10434.0000
+      y: 20595.0000
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 148
@@ -1023,14 +1023,14 @@ script:
       variable_type: 21
     - id: 159
       kind: "Function"
-      x: 21050.0000
-      y: 1104.00000
+      x: 21074.0000
+      y: 1092.00000
       function: "ldk_script_timer_cancel"
       signature: 1218709279
     - id: 160
       kind: "SetVariable"
-      x: 21050.0000
-      y: 1236.00000
+      x: 21074.0000
+      y: 1212.00000
       variable: 1001
       variable_type: 17
       input_0: "PASS: marker received"
@@ -1088,35 +1088,35 @@ script:
       variable_type: 10
     - id: 171
       kind: "Function"
-      x: 22446.0000
-      y: 1079.00000
+      x: 22470.0000
+      y: 1067.00000
       function: "Get LDKMaterialInstance.sprite_id (Component)"
       signature: 177863474
     - id: 172
       kind: "GetVariable"
-      x: 22446.0000
-      y: 1271.00000
+      x: 22470.0000
+      y: 1247.00000
       variable: 1004
       variable_type: 21
     - id: 173
       kind: "U64Equal"
-      x: 22376.0000
-      y: 1408.00000
+      x: 22470.0000
+      y: 1372.00000
     - id: 174
       kind: "Branch"
-      x: 22446.0000
-      y: 1570.00000
+      x: 22470.0000
+      y: 1522.00000
     - id: 175
       kind: "SetVariable"
-      x: 22074.0000
-      y: 1800.69995
+      x: 22494.0000
+      y: 1642.00000
       variable: 1001
       variable_type: 17
       input_0: "PASS: pause held pose"
     - id: 176
       kind: "SetVariable"
-      x: 22638.0000
-      y: 1800.69995
+      x: 22494.0000
+      y: 1792.00000
       variable: 1001
       variable_type: 17
       input_0: "FAIL: pause changed pose"
@@ -1185,225 +1185,225 @@ script:
       y: 972.000000
     - id: 189
       kind: "SetVariable"
-      x: 23886.0000
-      y: 1104.00000
+      x: 23910.0000
+      y: 1092.00000
       variable: 1001
       variable_type: 17
       input_0: "FAIL: no marker"
     - id: 190
       kind: "UIHorizontal"
-      x: 5616.00000
-      y: 6051.29980
+      x: 10434.0000
+      y: 20715.0000
     - id: 191
       kind: "Function"
-      x: 8506.00000
-      y: 7997.70020
+      x: 10458.0000
+      y: 20810.0000
       function: "ldk_script_ui_width"
       signature: 1370091815
       input_0: 218.000000
     - id: 192
       kind: "Function"
-      x: 8506.00000
-      y: 8129.70020
+      x: 10458.0000
+      y: 20930.0000
       function: "ldk_script_ui_button"
       signature: 949993280
       input_0: "Switch skybox"
     - id: 193
       kind: "Branch"
-      x: 8506.00000
-      y: 8261.70020
+      x: 10458.0000
+      y: 21050.0000
     - id: 194
       kind: "GetVariable"
-      x: 10480.0000
-      y: 7997.70020
+      x: 10458.0000
+      y: 24475.0000
       variable: 1008
       variable_type: 17
     - id: 195
       kind: "Function"
-      x: 10390.0000
-      y: 8134.70020
+      x: 10458.0000
+      y: 24600.0000
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 196
       kind: "GetVariable"
-      x: 8506.00000
-      y: 8393.70020
+      x: 10482.0000
+      y: 21170.0000
       variable: 1018
       variable_type: 0
     - id: 197
       kind: "Branch"
-      x: 8506.00000
-      y: 8530.70020
+      x: 10482.0000
+      y: 21295.0000
     - id: 198
       kind: "Function"
-      x: 7660.00000
-      y: 8990.29980
+      x: 10506.0000
+      y: 21415.0000
       function: "ldk_script_skybox_load"
       signature: 1027983875
       input_0: "asset/skybox/testbed/day.skybox"
     - id: 199
       kind: "Function"
-      x: 7660.00000
-      y: 9122.29980
+      x: 10506.0000
+      y: 21535.0000
       function: "ldk_script_skybox_is_alive"
       signature: 2690033913
     - id: 200
       kind: "Branch"
-      x: 7660.00000
-      y: 9254.29980
+      x: 10506.0000
+      y: 21655.0000
     - id: 201
       kind: "SetVariable"
-      x: 8134.00000
-      y: 9583.70020
+      x: 10530.0000
+      y: 21775.0000
       variable: 1008
       variable_type: 17
       input_0: "FAIL: load"
     - id: 202
       kind: "GetVariable"
-      x: 7468.00000
-      y: 9583.70020
+      x: 10530.0000
+      y: 21925.0000
       variable: 1015
       variable_type: 10
     - id: 203
       kind: "Function"
-      x: 7378.00000
-      y: 9720.70020
+      x: 10530.0000
+      y: 22050.0000
       function: "Set LDKCamera.skybox_asset (Component)"
       signature: 2633685870
     - id: 204
       kind: "Branch"
-      x: 7378.00000
-      y: 9937.70020
+      x: 10530.0000
+      y: 22255.0000
     - id: 205
       kind: "SetVariable"
-      x: 7006.00000
-      y: 10199.9004
+      x: 10554.0000
+      y: 22375.0000
       variable: 1018
       variable_type: 0
       input_0: false
     - id: 206
       kind: "SetVariable"
-      x: 7006.00000
-      y: 10361.9004
+      x: 10554.0000
+      y: 22525.0000
       variable: 1008
       variable_type: 17
       input_0: "PASS: day"
     - id: 207
       kind: "SetVariable"
-      x: 7570.00000
-      y: 10199.9004
+      x: 10554.0000
+      y: 22675.0000
       variable: 1008
       variable_type: 17
       input_0: "FAIL: camera"
     - id: 208
       kind: "Function"
-      x: 9352.00000
-      y: 8990.29980
+      x: 10506.0000
+      y: 22905.0000
       function: "ldk_script_skybox_load"
       signature: 1027983875
       input_0: "asset/skybox/testbed/night.skybox"
     - id: 209
       kind: "Function"
-      x: 9352.00000
-      y: 9122.29980
+      x: 10506.0000
+      y: 23025.0000
       function: "ldk_script_skybox_is_alive"
       signature: 2690033913
     - id: 210
       kind: "Branch"
-      x: 9352.00000
-      y: 9254.29980
+      x: 10506.0000
+      y: 23145.0000
     - id: 211
       kind: "SetVariable"
-      x: 9826.00000
-      y: 9583.70020
+      x: 10530.0000
+      y: 23265.0000
       variable: 1008
       variable_type: 17
       input_0: "FAIL: load"
     - id: 212
       kind: "GetVariable"
-      x: 9160.00000
-      y: 9583.70020
+      x: 10530.0000
+      y: 23415.0000
       variable: 1015
       variable_type: 10
     - id: 213
       kind: "Function"
-      x: 9070.00000
-      y: 9720.70020
+      x: 10530.0000
+      y: 23540.0000
       function: "Set LDKCamera.skybox_asset (Component)"
       signature: 2633685870
     - id: 214
       kind: "Branch"
-      x: 9070.00000
-      y: 9937.70020
+      x: 10530.0000
+      y: 23745.0000
     - id: 215
       kind: "SetVariable"
-      x: 8698.00000
-      y: 10199.9004
+      x: 10554.0000
+      y: 23865.0000
       variable: 1018
       variable_type: 0
       input_0: true
     - id: 216
       kind: "SetVariable"
-      x: 8698.00000
-      y: 10361.9004
+      x: 10554.0000
+      y: 24015.0000
       variable: 1008
       variable_type: 17
       input_0: "PASS: night"
     - id: 217
       kind: "SetVariable"
-      x: 9262.00000
-      y: 10199.9004
+      x: 10554.0000
+      y: 24165.0000
       variable: 1008
       variable_type: 17
       input_0: "FAIL: camera"
     - id: 218
       kind: "UIHorizontal"
-      x: 3642.00000
-      y: 7268.50000
+      x: 10434.0000
+      y: 24885.0000
     - id: 219
       kind: "Function"
-      x: 5122.00000
-      y: 8524.00000
+      x: 10458.0000
+      y: 24980.0000
       function: "ldk_script_ui_width"
       signature: 1370091815
       input_0: 218.000000
     - id: 220
       kind: "Function"
-      x: 5122.00000
-      y: 8656.00000
+      x: 10458.0000
+      y: 25100.0000
       function: "ldk_script_ui_button"
       signature: 949993280
       input_0: "Switch ambient light"
     - id: 221
       kind: "Branch"
-      x: 5122.00000
-      y: 8788.00000
+      x: 10458.0000
+      y: 25220.0000
     - id: 222
       kind: "GetVariable"
-      x: 6532.00000
-      y: 8524.00000
+      x: 10458.0000
+      y: 27225.0000
       variable: 1009
       variable_type: 17
     - id: 223
       kind: "Function"
-      x: 6442.00000
-      y: 8661.00000
+      x: 10458.0000
+      y: 27350.0000
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 224
       kind: "GetVariable"
-      x: 5122.00000
-      y: 8920.00000
+      x: 10482.0000
+      y: 25340.0000
       variable: 1019
       variable_type: 0
     - id: 225
       kind: "Branch"
-      x: 5122.00000
-      y: 9057.00000
+      x: 10482.0000
+      y: 25465.0000
     - id: 226
       kind: "Function"
-      x: 4558.00000
-      y: 9395.50000
+      x: 10506.0000
+      y: 25585.0000
       function: "ldk_script_scene_ambient_set"
       signature: 3206585060
       input_0: 2157903871
@@ -1411,33 +1411,33 @@ script:
       input_2: 0.649999976
     - id: 227
       kind: "Branch"
-      x: 4558.00000
-      y: 9577.50000
+      x: 10506.0000
+      y: 25755.0000
     - id: 228
       kind: "SetVariable"
-      x: 4186.00000
-      y: 9839.70020
+      x: 10530.0000
+      y: 25875.0000
       variable: 1019
       variable_type: 0
       input_0: false
     - id: 229
       kind: "SetVariable"
-      x: 4186.00000
-      y: 10001.7002
+      x: 10530.0000
+      y: 26025.0000
       variable: 1009
       variable_type: 17
       input_0: "PASS: cool"
     - id: 230
       kind: "SetVariable"
-      x: 4750.00000
-      y: 9839.70020
+      x: 10530.0000
+      y: 26175.0000
       variable: 1009
       variable_type: 17
       input_0: "FAIL: ambient"
     - id: 231
       kind: "Function"
-      x: 5686.00000
-      y: 9395.50000
+      x: 10506.0000
+      y: 26365.0000
       function: "ldk_script_scene_ambient_set"
       signature: 3206585060
       input_0: 4292188927
@@ -1445,195 +1445,195 @@ script:
       input_2: 1.14999998
     - id: 232
       kind: "Branch"
-      x: 5686.00000
-      y: 9577.50000
+      x: 10506.0000
+      y: 26535.0000
     - id: 233
       kind: "SetVariable"
-      x: 5314.00000
-      y: 9839.70020
+      x: 10530.0000
+      y: 26655.0000
       variable: 1019
       variable_type: 0
       input_0: true
     - id: 234
       kind: "SetVariable"
-      x: 5314.00000
-      y: 10001.7002
+      x: 10530.0000
+      y: 26805.0000
       variable: 1009
       variable_type: 17
       input_0: "PASS: warm"
     - id: 235
       kind: "SetVariable"
-      x: 5878.00000
-      y: 9839.70020
+      x: 10530.0000
+      y: 26955.0000
       variable: 1009
       variable_type: 17
       input_0: "FAIL: ambient"
     - id: 236
       kind: "UIHorizontal"
-      x: 2232.00000
-      y: 7992.20020
+      x: 10434.0000
+      y: 27635.0000
     - id: 237
       kind: "Function"
-      x: 2866.00000
-      y: 8754.20020
+      x: 10458.0000
+      y: 27730.0000
       function: "ldk_script_ui_width"
       signature: 1370091815
       input_0: 218.000000
     - id: 238
       kind: "Function"
-      x: 2866.00000
-      y: 8886.20020
+      x: 10458.0000
+      y: 27850.0000
       function: "ldk_script_ui_button"
       signature: 949993280
       input_0: "Enable / disable control"
     - id: 239
       kind: "Branch"
-      x: 2866.00000
-      y: 9018.20020
+      x: 10458.0000
+      y: 27970.0000
     - id: 240
       kind: "GetVariable"
-      x: 3712.00000
-      y: 8754.20020
+      x: 10458.0000
+      y: 29235.0000
       variable: 1010
       variable_type: 17
     - id: 241
       kind: "Function"
-      x: 3622.00000
-      y: 8891.20020
+      x: 10458.0000
+      y: 29360.0000
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 242
       kind: "GetVariable"
-      x: 2866.00000
-      y: 9150.20020
+      x: 10482.0000
+      y: 28090.0000
       variable: 1016
       variable_type: 0
     - id: 243
       kind: "Not"
-      x: 2866.00000
-      y: 9287.20020
+      x: 10482.0000
+      y: 28215.0000
     - id: 244
       kind: "SetVariable"
-      x: 2866.00000
-      y: 9394.20020
+      x: 10482.0000
+      y: 28310.0000
       variable: 1016
       variable_type: 0
     - id: 245
       kind: "GetVariable"
-      x: 2866.00000
-      y: 9556.20020
+      x: 10482.0000
+      y: 28460.0000
       variable: 1016
       variable_type: 0
     - id: 246
       kind: "Branch"
-      x: 2866.00000
-      y: 9693.20020
+      x: 10482.0000
+      y: 28585.0000
     - id: 247
       kind: "SetVariable"
-      x: 2494.00000
-      y: 9923.90039
+      x: 10506.0000
+      y: 28705.0000
       variable: 1010
       variable_type: 17
       input_0: "READY: WASD"
     - id: 248
       kind: "SetVariable"
-      x: 2494.00000
-      y: 10085.9004
+      x: 10506.0000
+      y: 28855.0000
       variable: 1011
       variable_type: 17
       input_0: "READY: RMB"
     - id: 249
       kind: "SetVariable"
-      x: 3058.00000
-      y: 9923.90039
+      x: 10506.0000
+      y: 29005.0000
       variable: 1010
       variable_type: 17
       input_0: "DISABLED"
     - id: 250
       kind: "UIHorizontal"
-      x: 1386.00000
-      y: 8419.79980
+      x: 10434.0000
+      y: 29645.0000
     - id: 251
       kind: "Function"
-      x: 1226.00000
-      y: 9031.29980
+      x: 10458.0000
+      y: 29740.0000
       function: "ldk_script_ui_width"
       signature: 1370091815
       input_0: 218.000000
     - id: 252
       kind: "Function"
-      x: 1226.00000
-      y: 9163.29980
+      x: 10458.0000
+      y: 29860.0000
       function: "ldk_script_ui_button"
       signature: 949993280
       input_0: "Reset controlled object"
     - id: 253
       kind: "Branch"
-      x: 1226.00000
-      y: 9295.29980
+      x: 10458.0000
+      y: 29980.0000
     - id: 254
       kind: "GetVariable"
-      x: 2020.00000
-      y: 9031.29980
+      x: 10458.0000
+      y: 31166.0000
       variable: 1011
       variable_type: 17
     - id: 255
       kind: "Function"
-      x: 1930.00000
-      y: 9168.29980
+      x: 10458.0000
+      y: 31291.0000
       function: "ldk_script_ui_label"
       signature: 1849680992
     - id: 256
       kind: "GetVariable"
-      x: 1341.00000
-      y: 9427.29980
+      x: 10573.0000
+      y: 30112.0000
       variable: 1014
       variable_type: 10
     - id: 257
       kind: "Function"
-      x: 1226.00000
-      y: 9564.29980
+      x: 10482.0000
+      y: 30237.0000
       function: "ldk_script_world_position_set"
       signature: 1558343813
       input_1: 4.09999990, -1.60000002, 0.00000000
     - id: 258
       kind: "GetVariable"
-      x: 1386.00000
-      y: 9721.29980
+      x: 10618.0000
+      y: 30406.0000
       variable: 1014
       variable_type: 10
     - id: 259
       kind: "Function"
-      x: 1226.00000
-      y: 9858.29980
+      x: 10482.0000
+      y: 30531.0000
       function: "ldk_script_world_rotation_set"
       signature: 2520658543
       input_1: 0.00000000, 0.00000000, 0.00000000, 1.00000000
     - id: 260
       kind: "SetVariable"
-      x: 1226.00000
-      y: 10015.2998
+      x: 10482.0000
+      y: 30676.0000
       variable: 1017
       variable_type: 3
       input_0: 0.00000000
     - id: 261
       kind: "SetVariable"
-      x: 1226.00000
-      y: 10177.2998
+      x: 10482.0000
+      y: 30826.0000
       variable: 1010
       variable_type: 17
       input_0: "READY: WASD"
     - id: 262
       kind: "SetVariable"
-      x: 1226.00000
-      y: 10339.2998
+      x: 10482.0000
+      y: 30976.0000
       variable: 1011
       variable_type: 17
       input_0: "READY: RMB"
     - id: 263
       kind: "Function"
-      x: 662.000000
-      y: 8748.70020
+      x: 10434.0000
+      y: 31576.0000
       function: "ldk_script_ui_label"
       signature: 1849680992
       input_0: "Click the 3D view, then WASD / right mouse drag."
@@ -1669,477 +1669,477 @@ script:
       y: 568.000000
     - id: 270
       kind: "Function"
-      x: 25548.5000
-      y: 1832.92505
+      x: 28328.0000
+      y: 688.000000
       function: "ldk_script_key_is_pressed"
       signature: 3631722894
       input_0: "LDK_KEYCODE_W"
     - id: 271
       kind: "Branch"
-      x: 25548.5000
-      y: 1964.92505
+      x: 28328.0000
+      y: 808.000000
     - id: 272
       kind: "GetVariable"
-      x: 25638.5000
-      y: 2096.92505
+      x: 28418.0000
+      y: 940.000000
       variable: 1014
       variable_type: 10
     - id: 273
       kind: "Function"
-      x: 25548.5000
-      y: 2233.92505
+      x: 28352.0000
+      y: 1065.00000
       function: "ldk_script_world_position_get"
       signature: 1807072895
     - id: 274
       kind: "Branch"
-      x: 25548.5000
-      y: 2390.92505
+      x: 28352.0000
+      y: 1210.00000
     - id: 275
       kind: "SetVariable"
-      x: 26095.0000
-      y: 2745.69995
+      x: 28376.0000
+      y: 1330.00000
       variable: 1010
       variable_type: 17
       input_0: "FAIL: get position"
     - id: 276
       kind: "Multiply"
-      x: 25283.0000
-      y: 2745.69995
+      x: 28376.0000
+      y: 1480.00000
       input_1: 2.00000000
     - id: 277
       kind: "Function"
-      x: 25194.0000
-      y: 2907.69995
+      x: 28376.0000
+      y: 1630.00000
       function: "vec3_mul"
       signature: 3899542388
       input_0: 0.00000000, 1.00000000, 0.00000000
     - id: 278
       kind: "Function"
-      x: 25194.0000
-      y: 3039.69995
+      x: 28376.0000
+      y: 1750.00000
       function: "vec3_add"
       signature: 988223741
     - id: 279
       kind: "Function"
-      x: 24907.0000
-      y: 3171.69995
+      x: 28376.0000
+      y: 1870.00000
       function: "vec3_dot"
       signature: 1049513578
       input_1: 1.00000000, 0.00000000, 0.00000000
     - id: 280
       kind: "Function"
-      x: 25085.0000
-      y: 3303.69995
+      x: 28376.0000
+      y: 1990.00000
       function: "float_clamp"
       signature: 1238704497
       input_1: 3.00000000
       input_2: 5.09999990
     - id: 281
       kind: "Function"
-      x: 25481.0000
-      y: 3171.69995
+      x: 28376.0000
+      y: 2135.00000
       function: "vec3_dot"
       signature: 1049513578
       input_1: 0.00000000, 1.00000000, 0.00000000
     - id: 282
       kind: "Function"
-      x: 25481.0000
-      y: 3303.69995
+      x: 28376.0000
+      y: 2255.00000
       function: "float_clamp"
       signature: 1238704497
       input_1: -2.59999990
       input_2: -0.600000024
     - id: 283
       kind: "Function"
-      x: 25111.0000
-      y: 3460.69995
+      x: 28376.0000
+      y: 2400.00000
       function: "vec3_make"
       signature: 3464433196
       input_2: 0.00000000
     - id: 284
       kind: "GetVariable"
-      x: 25507.0000
-      y: 3460.69995
+      x: 28376.0000
+      y: 2545.00000
       variable: 1014
       variable_type: 10
     - id: 285
       kind: "Function"
-      x: 25194.0000
-      y: 3617.69995
+      x: 28376.0000
+      y: 2670.00000
       function: "ldk_script_world_position_set"
       signature: 1558343813
     - id: 286
       kind: "Branch"
-      x: 25194.0000
-      y: 3774.69995
+      x: 28376.0000
+      y: 2815.00000
     - id: 287
       kind: "SetVariable"
-      x: 24822.0000
-      y: 4005.39990
+      x: 28400.0000
+      y: 3234.99976
       variable: 1010
       variable_type: 17
       input_0: "PASS: W"
     - id: 288
       kind: "SetVariable"
-      x: 25386.0000
-      y: 4005.39990
+      x: 28400.0000
+      y: 3084.99976
       variable: 1010
       variable_type: 17
       input_0: "FAIL: move"
     - id: 289
       kind: "Function"
-      x: 27385.5000
-      y: 1832.92505
+      x: 28328.0000
+      y: 3504.99976
       function: "ldk_script_key_is_pressed"
       signature: 3631722894
       input_0: "LDK_KEYCODE_S"
     - id: 290
       kind: "Branch"
-      x: 27385.5000
-      y: 1964.92505
+      x: 28328.0000
+      y: 3624.99976
     - id: 291
       kind: "GetVariable"
-      x: 27475.5000
-      y: 2096.92505
+      x: 28418.0000
+      y: 3756.99976
       variable: 1014
       variable_type: 10
     - id: 292
       kind: "Function"
-      x: 27385.5000
-      y: 2233.92505
+      x: 28352.0000
+      y: 3881.99976
       function: "ldk_script_world_position_get"
       signature: 1807072895
     - id: 293
       kind: "Branch"
-      x: 27385.5000
-      y: 2390.92505
+      x: 28352.0000
+      y: 4026.99976
     - id: 294
       kind: "SetVariable"
-      x: 27932.0000
-      y: 2745.69995
+      x: 28376.0000
+      y: 4147.00000
       variable: 1010
       variable_type: 17
       input_0: "FAIL: get position"
     - id: 295
       kind: "Multiply"
-      x: 27120.0000
-      y: 2745.69995
+      x: 28376.0000
+      y: 4297.00000
       input_1: 2.00000000
     - id: 296
       kind: "Function"
-      x: 27031.0000
-      y: 2907.69995
+      x: 28376.0000
+      y: 4447.00000
       function: "vec3_mul"
       signature: 3899542388
       input_0: 0.00000000, -1.00000000, 0.00000000
     - id: 297
       kind: "Function"
-      x: 27031.0000
-      y: 3039.69995
+      x: 28376.0000
+      y: 4567.00000
       function: "vec3_add"
       signature: 988223741
     - id: 298
       kind: "Function"
-      x: 26744.0000
-      y: 3171.69995
+      x: 28376.0000
+      y: 4687.00000
       function: "vec3_dot"
       signature: 1049513578
       input_1: 1.00000000, 0.00000000, 0.00000000
     - id: 299
       kind: "Function"
-      x: 26922.0000
-      y: 3303.69995
+      x: 28376.0000
+      y: 4807.00000
       function: "float_clamp"
       signature: 1238704497
       input_1: 3.00000000
       input_2: 5.09999990
     - id: 300
       kind: "Function"
-      x: 27318.0000
-      y: 3171.69995
+      x: 28376.0000
+      y: 4952.00000
       function: "vec3_dot"
       signature: 1049513578
       input_1: 0.00000000, 1.00000000, 0.00000000
     - id: 301
       kind: "Function"
-      x: 27318.0000
-      y: 3303.69995
+      x: 28376.0000
+      y: 5072.00000
       function: "float_clamp"
       signature: 1238704497
       input_1: -2.59999990
       input_2: -0.600000024
     - id: 302
       kind: "Function"
-      x: 26948.0000
-      y: 3460.69995
+      x: 28376.0000
+      y: 5217.00000
       function: "vec3_make"
       signature: 3464433196
       input_2: 0.00000000
     - id: 303
       kind: "GetVariable"
-      x: 27344.0000
-      y: 3460.69995
+      x: 28376.0000
+      y: 5362.00000
       variable: 1014
       variable_type: 10
     - id: 304
       kind: "Function"
-      x: 27031.0000
-      y: 3617.69995
+      x: 28376.0000
+      y: 5487.00000
       function: "ldk_script_world_position_set"
       signature: 1558343813
     - id: 305
       kind: "Branch"
-      x: 27031.0000
-      y: 3774.69995
+      x: 28376.0000
+      y: 5632.00000
     - id: 306
       kind: "SetVariable"
-      x: 26659.0000
-      y: 4005.39990
+      x: 28400.0000
+      y: 5752.00000
       variable: 1010
       variable_type: 17
       input_0: "PASS: S"
     - id: 307
       kind: "SetVariable"
-      x: 27223.0000
-      y: 4005.39990
+      x: 28400.0000
+      y: 5902.00000
       variable: 1010
       variable_type: 17
       input_0: "FAIL: move"
     - id: 308
       kind: "Function"
-      x: 29222.5000
-      y: 1832.92505
+      x: 28328.0000
+      y: 6172.00000
       function: "ldk_script_key_is_pressed"
       signature: 3631722894
       input_0: "LDK_KEYCODE_A"
     - id: 309
       kind: "Branch"
-      x: 29222.5000
-      y: 1964.92505
+      x: 28328.0000
+      y: 6292.00000
     - id: 310
       kind: "GetVariable"
-      x: 29312.5000
-      y: 2096.92505
+      x: 28418.0000
+      y: 6424.00000
       variable: 1014
       variable_type: 10
     - id: 311
       kind: "Function"
-      x: 29222.5000
-      y: 2233.92505
+      x: 28352.0000
+      y: 6549.00000
       function: "ldk_script_world_position_get"
       signature: 1807072895
     - id: 312
       kind: "Branch"
-      x: 29222.5000
-      y: 2390.92505
+      x: 28352.0000
+      y: 6694.00000
     - id: 313
       kind: "SetVariable"
-      x: 29769.0000
-      y: 2745.69995
+      x: 28376.0000
+      y: 6814.00000
       variable: 1010
       variable_type: 17
       input_0: "FAIL: get position"
     - id: 314
       kind: "Multiply"
-      x: 28957.0000
-      y: 2745.69995
+      x: 28376.0000
+      y: 6964.00000
       input_1: 2.00000000
     - id: 315
       kind: "Function"
-      x: 28868.0000
-      y: 2907.69995
+      x: 28376.0000
+      y: 7114.00000
       function: "vec3_mul"
       signature: 3899542388
       input_0: -1.00000000, 0.00000000, 0.00000000
     - id: 316
       kind: "Function"
-      x: 28868.0000
-      y: 3039.69995
+      x: 28376.0000
+      y: 7234.00000
       function: "vec3_add"
       signature: 988223741
     - id: 317
       kind: "Function"
-      x: 28581.0000
-      y: 3171.69995
+      x: 28376.0000
+      y: 7354.00000
       function: "vec3_dot"
       signature: 1049513578
       input_1: 1.00000000, 0.00000000, 0.00000000
     - id: 318
       kind: "Function"
-      x: 28759.0000
-      y: 3303.69995
+      x: 28376.0000
+      y: 7474.00000
       function: "float_clamp"
       signature: 1238704497
       input_1: 3.00000000
       input_2: 5.09999990
     - id: 319
       kind: "Function"
-      x: 29155.0000
-      y: 3171.69995
+      x: 28376.0000
+      y: 7619.00000
       function: "vec3_dot"
       signature: 1049513578
       input_1: 0.00000000, 1.00000000, 0.00000000
     - id: 320
       kind: "Function"
-      x: 29155.0000
-      y: 3303.69995
+      x: 28376.0000
+      y: 7739.00000
       function: "float_clamp"
       signature: 1238704497
       input_1: -2.59999990
       input_2: -0.600000024
     - id: 321
       kind: "Function"
-      x: 28785.0000
-      y: 3460.69995
+      x: 28376.0000
+      y: 7884.00000
       function: "vec3_make"
       signature: 3464433196
       input_2: 0.00000000
     - id: 322
       kind: "GetVariable"
-      x: 29181.0000
-      y: 3460.69995
+      x: 28376.0000
+      y: 8029.00000
       variable: 1014
       variable_type: 10
     - id: 323
       kind: "Function"
-      x: 28868.0000
-      y: 3617.69995
+      x: 28376.0000
+      y: 8154.00000
       function: "ldk_script_world_position_set"
       signature: 1558343813
     - id: 324
       kind: "Branch"
-      x: 28868.0000
-      y: 3774.69995
+      x: 28376.0000
+      y: 8299.00000
     - id: 325
       kind: "SetVariable"
-      x: 28496.0000
-      y: 4005.39990
+      x: 28400.0000
+      y: 8419.00000
       variable: 1010
       variable_type: 17
       input_0: "PASS: A"
     - id: 326
       kind: "SetVariable"
-      x: 29060.0000
-      y: 4005.39990
+      x: 28400.0000
+      y: 8569.00000
       variable: 1010
       variable_type: 17
       input_0: "FAIL: move"
     - id: 327
       kind: "Function"
-      x: 31059.5000
-      y: 1832.92505
+      x: 28328.0000
+      y: 8839.00000
       function: "ldk_script_key_is_pressed"
       signature: 3631722894
       input_0: "LDK_KEYCODE_D"
     - id: 328
       kind: "Branch"
-      x: 31059.5000
-      y: 1964.92505
+      x: 28328.0000
+      y: 8959.00000
     - id: 329
       kind: "GetVariable"
-      x: 31149.5000
-      y: 2096.92505
+      x: 28418.0000
+      y: 9091.00000
       variable: 1014
       variable_type: 10
     - id: 330
       kind: "Function"
-      x: 31059.5000
-      y: 2233.92505
+      x: 28352.0000
+      y: 9216.00000
       function: "ldk_script_world_position_get"
       signature: 1807072895
     - id: 331
       kind: "Branch"
-      x: 31059.5000
-      y: 2390.92505
+      x: 28352.0000
+      y: 9361.00000
     - id: 332
       kind: "SetVariable"
-      x: 31606.0000
-      y: 2745.69995
+      x: 28376.0000
+      y: 9481.00000
       variable: 1010
       variable_type: 17
       input_0: "FAIL: get position"
     - id: 333
       kind: "Multiply"
-      x: 30794.0000
-      y: 2745.69995
+      x: 28376.0000
+      y: 9631.00000
       input_1: 2.00000000
     - id: 334
       kind: "Function"
-      x: 30705.0000
-      y: 2907.69995
+      x: 28376.0000
+      y: 9781.00000
       function: "vec3_mul"
       signature: 3899542388
       input_0: 1.00000000, 0.00000000, 0.00000000
     - id: 335
       kind: "Function"
-      x: 30705.0000
-      y: 3039.69995
+      x: 28376.0000
+      y: 9901.00000
       function: "vec3_add"
       signature: 988223741
     - id: 336
       kind: "Function"
-      x: 30418.0000
-      y: 3171.69995
+      x: 28376.0000
+      y: 10021.0000
       function: "vec3_dot"
       signature: 1049513578
       input_1: 1.00000000, 0.00000000, 0.00000000
     - id: 337
       kind: "Function"
-      x: 30596.0000
-      y: 3303.69995
+      x: 28376.0000
+      y: 10141.0000
       function: "float_clamp"
       signature: 1238704497
       input_1: 3.00000000
       input_2: 5.09999990
     - id: 338
       kind: "Function"
-      x: 30992.0000
-      y: 3171.69995
+      x: 28376.0000
+      y: 10286.0000
       function: "vec3_dot"
       signature: 1049513578
       input_1: 0.00000000, 1.00000000, 0.00000000
     - id: 339
       kind: "Function"
-      x: 30992.0000
-      y: 3303.69995
+      x: 28376.0000
+      y: 10406.0000
       function: "float_clamp"
       signature: 1238704497
       input_1: -2.59999990
       input_2: -0.600000024
     - id: 340
       kind: "Function"
-      x: 30622.0000
-      y: 3460.69995
+      x: 28376.0000
+      y: 10551.0000
       function: "vec3_make"
       signature: 3464433196
       input_2: 0.00000000
     - id: 341
       kind: "GetVariable"
-      x: 31018.0000
-      y: 3460.69995
+      x: 28376.0000
+      y: 10696.0000
       variable: 1014
       variable_type: 10
     - id: 342
       kind: "Function"
-      x: 30705.0000
-      y: 3617.69995
+      x: 28376.0000
+      y: 10821.0000
       function: "ldk_script_world_position_set"
       signature: 1558343813
     - id: 343
       kind: "Branch"
-      x: 30705.0000
-      y: 3774.69995
+      x: 28376.0000
+      y: 10966.0000
     - id: 344
       kind: "SetVariable"
-      x: 30333.0000
-      y: 4005.39990
+      x: 28400.0000
+      y: 11086.0000
       variable: 1010
       variable_type: 17
       input_0: "PASS: D"
     - id: 345
       kind: "SetVariable"
-      x: 30897.0000
-      y: 4005.39990
+      x: 28400.0000
+      y: 11236.0000
       variable: 1010
       variable_type: 17
       input_0: "FAIL: move"
@@ -2175,140 +2175,140 @@ script:
       y: 568.000000
     - id: 352
       kind: "Function"
-      x: 32590.0000
-      y: 700.000000
+      x: 32614.0000
+      y: 688.000000
       function: "ldk_script_mouse_is_pressed"
       signature: 2469854847
       input_0: "LDK_MOUSE_BUTTON_RIGHT"
     - id: 353
       kind: "Branch"
-      x: 32590.0000
-      y: 832.000000
+      x: 32614.0000
+      y: 808.000000
     - id: 354
       kind: "Function"
-      x: 32590.0000
-      y: 964.000000
+      x: 32638.0000
+      y: 928.000000
       function: "ldk_script_mouse_delta"
       signature: 1433879271
     - id: 355
       kind: "Function"
       x: 32520.0000
-      y: 1096.00000
+      y: 3138.00000
       function: "vec2_dot"
       signature: 2992929989
       input_1: 1.00000000, 0.00000000
     - id: 356
       kind: "FloatNotEqual"
-      x: 32564.0000
-      y: 1228.00000
+      x: 32638.0000
+      y: 1048.00000
       input_1: 0.00000000
     - id: 357
       kind: "Branch"
-      x: 32590.0000
-      y: 1390.00000
+      x: 32638.0000
+      y: 1198.00000
     - id: 358
       kind: "GetVariable"
-      x: 32418.0000
-      y: 1522.00000
+      x: 32662.0000
+      y: 1318.00000
       variable: 1017
       variable_type: 3
     - id: 359
       kind: "Multiply"
-      x: 32762.0000
-      y: 1522.00000
+      x: 32662.0000
+      y: 1443.00000
       input_1: 0.0149999997
     - id: 360
       kind: "Add"
-      x: 32616.0000
-      y: 1684.00000
+      x: 32662.0000
+      y: 1593.00000
     - id: 361
       kind: "Modulo"
-      x: 32590.0000
-      y: 1846.00000
+      x: 32662.0000
+      y: 1743.00000
       input_1: 6.28318548
     - id: 362
       kind: "SetVariable"
-      x: 32590.0000
-      y: 2008.00000
+      x: 32662.0000
+      y: 1893.00000
       variable: 1017
       variable_type: 3
     - id: 363
       kind: "GetVariable"
-      x: 32750.0000
-      y: 2170.00000
+      x: 32662.0000
+      y: 2043.00000
       variable: 1017
       variable_type: 3
     - id: 364
       kind: "Function"
-      x: 32463.0000
-      y: 2307.00000
+      x: 32662.0000
+      y: 2168.00000
       function: "quat_axis_angle"
       signature: 665036573
       input_0: 0.00000000, 1.00000000, 0.00000000
     - id: 365
       kind: "GetVariable"
-      x: 33037.0000
-      y: 2307.00000
+      x: 32662.0000
+      y: 2288.00000
       variable: 1014
       variable_type: 10
     - id: 366
       kind: "Function"
-      x: 32590.0000
-      y: 2444.00000
+      x: 32662.0000
+      y: 2413.00000
       function: "ldk_script_world_rotation_set"
       signature: 2520658543
     - id: 367
       kind: "Branch"
-      x: 32590.0000
-      y: 2601.00000
+      x: 32662.0000
+      y: 2558.00000
     - id: 368
       kind: "SetVariable"
-      x: 32218.0000
-      y: 2831.69995
+      x: 32686.0000
+      y: 2678.00000
       variable: 1011
       variable_type: 17
       input_0: "PASS: mouse"
     - id: 369
       kind: "SetVariable"
-      x: 32782.0000
-      y: 2831.69995
+      x: 32686.0000
+      y: 2828.00000
       variable: 1011
       variable_type: 17
       input_0: "FAIL: rotation"
     - id: 2469
       kind: "Sequence"
-      x: 19222.0000
-      y: 3692.19995
+      x: 10458.0000
+      y: 6772.00000
       sequence_count: 2
     - id: 2470
       kind: "Sequence"
-      x: 14428.0000
-      y: 5600.29980
+      x: 10458.0000
+      y: 20010.0000
       sequence_count: 5
     - id: 2471
       kind: "Sequence"
-      x: 8788.00000
-      y: 7268.50000
+      x: 10458.0000
+      y: 24720.0000
       sequence_count: 2
     - id: 2472
       kind: "Sequence"
-      x: 5404.00000
-      y: 7992.20020
+      x: 10458.0000
+      y: 27470.0000
       sequence_count: 2
     - id: 2473
       kind: "Sequence"
-      x: 3148.00000
-      y: 8419.79980
+      x: 10458.0000
+      y: 29480.0000
       sequence_count: 2
     - id: 2474
       kind: "Sequence"
-      x: 1668.00000
-      y: 8748.70020
+      x: 10458.0000
+      y: 31411.0000
       sequence_count: 2
     - id: 2475
       kind: "Sequence"
-      x: 28304.0000
-      y: 700.000000
+      x: 28328.0000
+      y: 11506.0000
       sequence_count: 4
   links:
     - id: 2000

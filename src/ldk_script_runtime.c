@@ -1,5 +1,6 @@
 #include "ldk_script_runtime.h"
 #include "ldk_script_bundle.h"
+#include "ldk_script_fingerprint.h"
 #include <ldk_os.h>
 #include <stdx/stdx_filesystem.h>
 #include <stdx/stdx_string.h>
@@ -85,7 +86,6 @@ struct LDKScriptInstance
   const LDKCompiledScript *native;
   void *state;
   LDKScriptNativeString *native_strings;
-  XArena *bindings;
   bool started;
   bool executing;
   bool tick_budget_active;
@@ -214,49 +214,6 @@ void ldki_script_ui_node_pop(LDKUIContext *ui)
   ldk_ui_pop_id(ui);
 }
 
-const char *ldki_script_runtime_invoke(u32 node_id, const LDKFunctionMeta *meta,
-    const LDKFunctionValue *args, LDKFunctionValue *results)
-{
-  LDKUIContext *ui = ldki_script_ui_context();
-  bool ui_call = !strncmp(meta->name, "ldk_script_ui_", sizeof("ldk_script_ui_") - 1u) &&
-      strcmp(meta->name, "ldk_script_ui_mouse_captured") &&
-      strcmp(meta->name, "ldk_script_ui_keyboard_captured");
-  if (ui_call && !ui)
-    return "Game UI nodes require Scene.UI";
-  if (ui_call && !ui->current_layout &&
-      (!strcmp(meta->name, "ldk_script_ui_label") || !strcmp(meta->name, "ldk_script_ui_button") ||
-       !strcmp(meta->name, "ldk_script_ui_checkbox") || !strcmp(meta->name, "ldk_script_ui_toggle") ||
-       !strcmp(meta->name, "ldk_script_ui_slider") || !strcmp(meta->name, "ldk_script_ui_text_input") ||
-       !strcmp(meta->name, "ldk_script_ui_image") || !strcmp(meta->name, "ldk_script_ui_progress") ||
-       !strcmp(meta->name, "ldk_script_ui_spacer") || !strcmp(meta->name, "ldk_script_ui_separator")))
-    return "UI widget requires an active window or layout";
-  if (ui_call && !ldki_script_ui_node_push(ui, node_id))
-    return "cannot allocate UI ID scope";
-  LDKScriptRuntime *owner = ldki_script_runtime_current();
-  u32 previous_node = owner ? owner->active_node : 0;
-  if (owner) owner->active_node = node_id;
-  bool invoked = ldki_script_callable_invoke(meta, args, results);
-  if (owner) owner->active_node = previous_node;
-  if (ui_call) ldki_script_ui_node_pop(ui);
-  if (owner && owner->string_error) return "temporary string allocation failed";
-  if (!invoked) return "native invocation failed";
-  /* An asset or scene may be released by the next node. Stabilize borrowed
-   * native text once. Results already in this dispatch arena stay in place. */
-  if (owner && meta->invoke && meta->return_type == LDK_FIELD_STRING)
-  {
-    const char *text = results[0].string;
-    if (!text || !*text)
-      results[0].string = "";
-    else if (!owner->strings || !x_arena_has_pointer(owner->strings, (void *)text))
-    {
-      results[0].string = ldki_script_string_copy(text);
-      if (!results[0].string)
-        return "cannot snapshot native string result";
-    }
-  }
-  return NULL;
-}
-
 static u64 s_timer_next_id;
 static u64 s_collection_next_id;
 
@@ -378,7 +335,6 @@ void ldk_script_instance_destroy(LDKScriptInstance *instance)
     if (entry->slot.text) x_strbuilder_destroy(entry->slot.text);
     free(entry);
   }
-  x_arena_destroy(instance->bindings);
   while (instance->timers)
   {
     LDKScriptTimer *timer = instance->timers;
@@ -397,20 +353,36 @@ static void s_native_print(float value, void *user)
   ldk_log_info("[Script] Print: %.9g\n", (double)value);
 }
 
-static const char *s_native_invoke(u32 node_id, const char *name, u32 signature,
-    const LDKFunctionValue *args, LDKFunctionValue *results)
+/* Direct native string APIs may return an empty string after allocation
+ * failure; preserve the runtime's failure flag at the next snapshot. */
+u32 ldk_script_native_node_enter(u32 key)
 {
-  const LDKFunctionMeta *meta = ldki_script_lookup(name);
-  if (!meta || meta->event || meta->signature != signature)
-    return "incompatible native callable";
-  memset(results, 0, sizeof(*results) * LDK_FUNCTION_OUTPUT_CAPACITY);
-  return ldki_script_runtime_invoke(node_id, meta, args, results);
+  LDKScriptRuntime *runtime = ldki_script_runtime_current();
+  u32 previous = runtime ? runtime->active_node : 0;
+  if (runtime) runtime->active_node = key;
+  return previous;
 }
 
-static const char *s_native_store_string(u32 id, const char *text)
+void ldk_script_native_node_leave(u32 previous)
 {
-  if (!s_current_instance || !text) return NULL;
-  LDKScriptNativeString *entry = s_current_instance->native_strings;
+  LDKScriptRuntime *runtime = ldki_script_runtime_current();
+  if (runtime) runtime->active_node = previous;
+}
+
+const char *ldk_script_native_copy_string(const char *text)
+{
+  LDKScriptRuntime *runtime = ldki_script_runtime_current();
+  if (runtime && runtime->string_error) return NULL;
+  if (!text || !*text) return "";
+  if (runtime && runtime->strings && x_arena_has_pointer(runtime->strings, (void *)text)) return text;
+  return ldki_script_string_copy(text);
+}
+
+static const char *s_instance_store_string(LDKScriptInstance *instance,
+    u32 id, const char *text)
+{
+  if (!instance || !text || instance->runtime.string_error) return NULL;
+  LDKScriptNativeString *entry = instance->native_strings;
   while (entry && entry->id != id)
     entry = entry->next;
   if (!entry)
@@ -418,31 +390,17 @@ static const char *s_native_store_string(u32 id, const char *text)
     entry = calloc(1, sizeof(*entry));
     if (!entry) return NULL;
     entry->id = id;
-    entry->next = s_current_instance->native_strings;
-    s_current_instance->native_strings = entry;
+    entry->next = instance->native_strings;
+    instance->native_strings = entry;
   }
   LDKFunctionValue value = {.type = LDK_FIELD_STRING, .string = text};
   return ldki_script_slot_set(&entry->slot, value) ? entry->slot.value.string : NULL;
 }
 
-static LDKCompiledScriptError s_native_scope(u32 node_id, u32 kind,
-    LDKTypeRef type, const LDKFunctionValue *args, LDKFunctionValue *out,
-    u32 *steps, LDKCompiledScriptBody body, void *user)
+const char *ldk_script_native_store_string(u32 id, const char *text)
 {
-  return ldki_script_scope_execute(node_id, kind, type, args, out, steps,
-      body, user);
+  return s_instance_store_string(s_current_instance, id, text);
 }
-
-static const LDKCompiledScriptHost s_native_host = {
-  .invoke = s_native_invoke,
-  .emit = ldk_event_emit,
-  .pin_get = ldk_script_pin_value_get,
-  .pin_set = ldk_script_pin_value_set,
-  .copy_string = ldki_script_string_copy,
-  .store_string = s_native_store_string,
-  .collection = ldki_script_collection_execute,
-  .scope = s_native_scope,
-};
 
 static bool s_instance_dispatch(LDKScriptInstance *instance,
     const LDKTypedEvent *event, LDKScriptResult *result)
@@ -469,7 +427,7 @@ static bool s_instance_dispatch(LDKScriptInstance *instance,
     bool ui_entry = ui && !strcmp(event->name, LDK_EVENT_SCENE_UI_NAME);
     bool pushed = !ui_entry || ldki_script_ui_id_push(ui, handler->node_id);
     LDKCompiledScriptError error = pushed ?
-        handler->run(instance->state, event, s_native_print, NULL, &s_native_host, steps) :
+        handler->run(instance->state, event, s_native_print, NULL, steps) :
         (LDKCompiledScriptError){handler->node_id, "cannot allocate UI entry scope"};
     if (ui_entry && pushed)
     {
@@ -873,61 +831,20 @@ void ldki_script_current_scene_ui(LDKUIContext *ui, float delta_time)
   }
 }
 
-/* A module is borrowed for one scene. Destruction of every script instance
- * precedes unloading, including failed starts and scene transitions. */
-#if defined(LDK_EDITOR) && !defined(LDK_MONOLITHIC)
-static XFSPath s_scripts_source, s_scripts_copy;
-static LDKLibrary *s_scripts_library;
-
-bool ldk_script_editor_module_set(const char *source, const char *copy)
-{
-  if (s_scripts_library) return false;
-  s_scripts_source = (XFSPath){0};
-  s_scripts_copy = (XFSPath){0};
-  if (!source && !copy) return true;
-  if (!source || !copy || !strcmp(source, copy) ||
-      !x_fs_path_set(&s_scripts_source, source) ||
-      !x_fs_path_set(&s_scripts_copy, copy))
-    return false;
-  return true;
-}
-#endif
-
-static void s_bundle_close(void)
-{
-#if defined(LDK_EDITOR) && !defined(LDK_MONOLITHIC)
-  if (s_scripts_library)
-  {
-    if (!ldk_os_library_unload(s_scripts_library))
-    {
-      ldk_log_error("[Script] Cannot unload '%s'.\n", s_scripts_copy.buf);
-      return;
-    }
-    s_scripts_library = NULL;
-    x_fs_file_delete(s_scripts_copy.buf);
-  }
-#endif
-}
-
+/* The bundle is owned by the loaded game module. Scene teardown destroys
+ * instances, but never unloads the game module itself. */
 static const LDKScriptBundle *s_bundle_open(void)
 {
   const LDKScriptBundle *bundle = NULL;
 #if defined(LDK_STATIC_SCRIPTS)
   bundle = ldk_scripts_get();
 #elif defined(LDK_EDITOR) && !defined(LDK_MONOLITHIC)
-  if (!s_scripts_source.length || !s_scripts_copy.length ||
-      !x_fs_path_is_file(&s_scripts_source)) return NULL;
-  if (!s_scripts_library &&
-      x_fs_file_copy(s_scripts_source.buf, s_scripts_copy.buf))
+  const LDKGame *game = ldki_engine_game_metadata_get();
+  if (game && game->lib)
   {
-    s_scripts_library = ldk_os_library_load(s_scripts_copy.buf);
-    if (s_scripts_library)
-    {
-      LDKScriptBundleGet get = (LDKScriptBundleGet)
-          ldk_os_library_fuction_ptr_get(s_scripts_library,
-              LDKI_SCRIPT_BUNDLE_SYMBOL);
-      if (get) bundle = get();
-    }
+    LDKScriptBundleGet get = (LDKScriptBundleGet)
+        ldk_os_library_fuction_ptr_get(game->lib, LDKI_SCRIPT_BUNDLE_SYMBOL);
+    if (get) bundle = get();
   }
 #else
   return NULL;
@@ -935,8 +852,16 @@ static const LDKScriptBundle *s_bundle_open(void)
   if (bundle && bundle->abi == LDKI_SCRIPT_BUNDLE_ABI &&
       bundle->value_size == sizeof(LDKFunctionValue) &&
       bundle->event_size == sizeof(LDKTypedEvent) && bundle->units)
-    return bundle;
-  s_bundle_close();
+  {
+    bool valid = true;
+    for (u32 i = 0; bundle->units[i]; ++i)
+      if (!(bundle->units[i]->source_size & LDKI_SCRIPT_SEMANTIC_TAG))
+      {
+        valid = false;
+        break;
+      }
+    if (valid) return bundle;
+  }
   ldk_log_warning("[Script] Missing or incompatible compiled script module.\n");
   return NULL;
 }
@@ -953,19 +878,19 @@ static const LDKScriptUnit *s_unit_find(const LDKScriptBundle *bundle,
 #if defined(LDK_EDITOR) && !defined(LDK_MONOLITHIC)
 static bool s_script_file_matches(const char *filename, const LDKScriptUnit *unit)
 {
-  if (!unit || !unit->native || !unit->bind || unit->source_size > 1024u * 1024u)
-    return false;
+  if (!unit || !unit->native || !unit->bind) return false;
   XFile *file = x_io_open(filename, "rb");
   if (!file) return false;
-  bool ok = x_io_seek(file, 0, SEEK_END) &&
-      x_io_tell(file) == (long)unit->source_size && x_io_seek(file, 0, SEEK_SET);
-  char *text = ok ? malloc((size_t)unit->source_size + 1u) : NULL;
+  long length = x_io_seek(file, 0, SEEK_END) ? x_io_tell(file) : -1;
+  bool ok = length >= 0 && length <= (long)LDKI_SCRIPT_SOURCE_LIMIT &&
+      x_io_seek(file, 0, SEEK_SET);
+  char *text = ok ? malloc((size_t)length + 1u) : NULL;
   if (text)
   {
-    ok = x_io_read(file, text, unit->source_size) == unit->source_size &&
-        !x_io_error(file) && !memchr(text, 0, unit->source_size);
-    text[unit->source_size] = 0;
-    ok = ok && x_cstr_hash(text) == unit->source_hash;
+    size_t size = (size_t)length;
+    ok = x_io_read(file, text, size) == size && !x_io_error(file);
+    text[size] = 0;
+    ok = ok && ldki_script_unit_source_matches(unit, text, size);
   }
   else ok = false;
   free(text);
@@ -1007,7 +932,7 @@ static bool s_script_directory_matches(const LDKScriptBundle *bundle,
 
 bool ldk_script_editor_build_required(const char *runtree)
 {
-  if (!runtree || s_scripts_library || s_scene_scripts_busy()) return true;
+  if (!runtree || s_scene_script_count || s_scene_scripts_busy()) return true;
   XFSPath root = {0};
   if (!x_fs_path_set(&root, runtree)) return true;
   const LDKScriptBundle *bundle = s_bundle_open();
@@ -1016,8 +941,7 @@ bool ldk_script_editor_build_required(const char *runtree)
   while (bundle->units[expected]) ++expected;
   bool same = s_script_directory_matches(bundle, &root, "", 0u, &count) &&
       count == expected;
-  s_bundle_close();
-  return !same || s_scripts_library != NULL;
+  return !same;
 }
 #endif
 
@@ -1083,10 +1007,9 @@ static LDKScriptInstance *s_native_instance(const LDKScriptUnit *unit,
       goto failed;
     if (v->type == LDK_FIELD_STRING)
     {
-      /* A later assignment can copy this pointer to another variable. */
-      if (!instance->bindings) instance->bindings = x_arena_create(1024);
-      if (!instance->bindings ||
-          !(value.string = x_arena_strdup(instance->bindings, value.string)))
+      /* Bindings use the same persistent builder as subsequent assignments.
+       * The parsed scene value need not outlive this call. */
+      if (!(value.string = s_instance_store_string(instance, v->variable_id, value.string)))
         goto failed;
     }
     if (!unit->bind(instance->state, v->variable_id, &value)) goto failed;
@@ -1112,8 +1035,7 @@ static LDKScriptInstance *s_scene_instance(const LDKScriptUnit *unit,
   /* Never execute stale code after editing the asset. */
   char *text = s_script_read(reference, result);
   if (!text) return NULL;
-  bool same = strlen(text) == unit->source_size &&
-      x_cstr_hash(text) == unit->source_hash;
+  bool same = ldki_script_unit_source_matches(unit, text, strlen(text));
   free(text);
   if (!same)
   {
@@ -1144,7 +1066,6 @@ static void s_scene_scripts_clear(void)
     ldk_script_instance_destroy(s_scene_scripts[i]);
     s_scene_scripts[i] = NULL;
   }
-  s_bundle_close();
   s_scene_timer_cursor = 0;
 }
 

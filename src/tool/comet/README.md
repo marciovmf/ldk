@@ -107,7 +107,7 @@ Required signatures:
 
 Place `//@node` on a named prototype in a scanned header. Implement the
 function in the engine or game. Comet records the C declaration and the
-annotation. The visual scripting code in `src/tool/ldk_script_nodes.c`
+annotation. The visual scripting code in `src/tool/schemc/ldk_schemc_nodes.c`
 binds parameters to pins and emits typed C wrappers during metadata generation.
 The runtime catalog exposes these nodes to the editor through
 `ldk_function_metadata_count`, `ldk_function_metadata_get` and
@@ -315,7 +315,7 @@ only on success. A runtime instance owns its copy and resolves metadata,
 variable indices and link adjacency at creation. Its execution storage is reused
 between entry points and sized by the actual graph. Metadata must remain valid
 until instances are destroyed. The offline script model uses the same prepared graph.
-The current file format is TML version 12. See `src/tool/script/README.md`.
+The current file format is TML version 12. See `src/tool/schemc/README.md`.
 
 ## Inspector options
 
