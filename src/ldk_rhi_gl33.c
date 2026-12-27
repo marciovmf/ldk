@@ -34,6 +34,8 @@ typedef struct LDKRHIGL33BufferInfo
 {
   GLenum target;
   LDKRHIBufferStatsClass stats_class;
+  uint32_t logical_size, stride, capacity, base;
+  bool mapped_cycle;
 } LDKRHIGL33BufferInfo;
 
 typedef struct LDKRHIGL33BindingsLayoutEntry
@@ -93,19 +95,34 @@ typedef struct GL33SlotCache
   GLenum target;
   LDKRHITexture texture;
   LDKRHISampler sampler;
+  bool sampler_known;
+} GL33SlotCache;
+
+/* Texture cache invalidations must not forget a bound UBO. The renderer
+ * updates object uniforms between draws without rebinding the material. */
+typedef struct GL33UniformSlot
+{
   LDKRHIBuffer buffer;
   uint32_t offset, size;
-  bool sampler_known, uniform_known;
-} GL33SlotCache;
+  bool known;
+} GL33UniformSlot;
+
+#include "ldk_gl33_cpu.inl"
 
 typedef struct LDKRHIGL33Backend
 {
   GL33SlotCache slots[LDK_RHI_BINDING_MAX];
+  GL33UniformSlot uniforms[LDK_RHI_BINDING_MAX];
+  uint32_t uniform_alignment;
+#ifdef LDK_EDITOR
+  uint32_t ring_writes, ring_wraps, ring_rebinds, ring_fallbacks;
+#endif
   bool scissor_enabled, rect_known;
   LDKRHIRect last_rect;
   uint32_t layout_updates, skipped_bindings;
 #ifdef LDK_EDITOR
   GL33Timers timers;
+  GL33CPUFrame cpu;
 #endif
   // textures
   LDKRHIGL33TextureInfo* textures;
@@ -164,6 +181,7 @@ static void ldk_rhi_gl33_reset_bound_state(LDKRHIGL33Backend* backend)
   }
 
   memset(backend->slots, 0, sizeof(backend->slots));
+  memset(backend->uniforms, 0, sizeof(backend->uniforms));
   backend->rect_known = false;
   backend->scissor_enabled = false;
   backend->current_pipeline = LDK_RHI_INVALID_RESOURCE;
@@ -733,7 +751,9 @@ static bool ldk_rhi_gl33_prepare_draw(LDKRHIGL33Backend* backend, LDKRHIGL33Pipe
     }
   }
 
+  GL33_CPU_START(backend);
   ldk_rhi_gl33_apply_vertex_layout(backend, pipeline);
+  GL33_CPU_STOP(backend, layout);
   return true;
 }
 
@@ -777,6 +797,8 @@ static void ldk_rhi_gl33_shutdown(void* backend_user_data)
   free(backend);
 }
 
+#include "ldk_gl33_uniform_ring.inl"
+
 static LDKRHIBuffer ldk_rhi_gl33_buffer_create(void* backend_user_data, const LDKRHIBufferDesc* desc)
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
@@ -795,8 +817,18 @@ static LDKRHIBuffer ldk_rhi_gl33_buffer_create(void* backend_user_data, const LD
    * neutral transfer binding so index-buffer creation never depends on a
    * VAO being current. GL_ELEMENT_ARRAY_BUFFER is VAO state in core GL. */
   glBindBuffer(GL_COPY_WRITE_BUFFER, buffer);
-  glBufferData(GL_COPY_WRITE_BUFFER, (GLsizeiptr)desc->size,
-      desc->initial_data, usage);
+  if (target == GL_UNIFORM_BUFFER && !backend->uniform_alignment)
+  {
+    GLint alignment = 0;
+    glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
+    if (alignment > 0) backend->uniform_alignment = (uint32_t)alignment;
+  }
+  LDKRHIGL33BufferInfo info = {0};
+  info.target = target;
+  info.stats_class = ldk_rhi_gl33_buffer_stats_class_resolve(desc);
+  if (!gl33_uniform_ring_allocate(backend, &info, desc))
+    glBufferData(GL_COPY_WRITE_BUFFER, (GLsizeiptr)desc->size,
+        desc->initial_data, usage);
   glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
 
   bool ok = ldk_rhi_gl33_grow(
@@ -812,9 +844,7 @@ static LDKRHIBuffer ldk_rhi_gl33_buffer_create(void* backend_user_data, const LD
     return LDK_RHI_INVALID_RESOURCE;
   }
 
-  backend->buffers[buffer].target = target;
-  backend->buffers[buffer].stats_class =
-      ldk_rhi_gl33_buffer_stats_class_resolve(desc);
+  backend->buffers[buffer] = info;
 
   return (LDKRHIBuffer)buffer;
 }
@@ -840,6 +870,9 @@ static void ldk_rhi_gl33_buffer_destroy(void* backend_user_data, LDKRHIBuffer bu
       if (p->vertex[j] == buffer) p->vertex[j] = LDK_RHI_INVALID_RESOURCE;
   }
   memset(backend->slots, 0, sizeof(backend->slots));
+  for (uint32_t i = 0; i < LDK_RHI_BINDING_MAX; ++i)
+    if (backend->uniforms[i].buffer == buffer)
+      backend->uniforms[i].known = false;
   GLuint gl_buffer = (GLuint)buffer;
   glDeleteBuffers(1, &gl_buffer);
   backend->pending_frame_stats.buffer_destroy_count++;
@@ -869,10 +902,23 @@ static bool ldk_rhi_gl33_buffer_update(void* backend_user_data, LDKRHIBuffer buf
    * the current VAO and is invalid when VAO 0 is bound in a core profile.
    * COPY_WRITE_BUFFER provides target-independent buffer uploads without
    * disturbing vertex/index draw state. */
+  GL33_CPU_START(backend);
   glBindBuffer(GL_COPY_WRITE_BUFFER, (GLuint)buffer);
-  glBufferSubData(
-      GL_COPY_WRITE_BUFFER, (GLintptr)offset, (GLsizeiptr)size, data);
+  LDKRHIGL33BufferInfo* info = &backend->buffers[buffer];
+  if (info->stride)
+  {
+    if (!gl33_uniform_write(backend, buffer, info, offset, size, data))
+    {
+      glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+      GL33_CPU_STOP(backend, upload);
+      return false;
+    }
+  }
+  else
+    glBufferSubData(GL_COPY_WRITE_BUFFER, (GLintptr)offset, (GLsizeiptr)size, data);
   glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+  GL33_CPU_STOP(backend, upload);
+  GL33_CPU_BYTES(backend, size);
   backend->pending_frame_stats.buffer_update_count++;
   backend->pending_frame_stats.buffer_update_bytes += (uint64_t)size;
   ldk_rhi_gl33_buffer_update_stats_add(
@@ -1424,6 +1470,10 @@ static void ldk_rhi_gl33_frame_begin(void* backend_user_data)
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
   backend->layout_updates = backend->skipped_bindings = 0;
 #ifdef LDK_EDITOR
+  backend->ring_writes = backend->ring_wraps = 0;
+  backend->ring_rebinds = backend->ring_fallbacks = 0;
+  memset(&backend->cpu, 0, sizeof(backend->cpu));
+  backend->cpu.capture = ldk_profiler_capture_is_active();
   gl33_timers_begin(&backend->timers);
 #ifdef LDK_OS_WINDOWS
   if (ldk_profiler_capture_is_active())
@@ -1445,6 +1495,17 @@ void ldki_gl33_stamp(LDKRHIContext* rhi, GL33Stage stage, bool end)
   if (rhi && rhi->functions.frame_begin == ldk_rhi_gl33_frame_begin)
   {
     LDKRHIGL33Backend* b = rhi->backend_user_data;
+    GL33CPUFrame* cpu = &b->cpu;
+    if (cpu->capture && (stage == GL33_TIME_SHADOW || stage == GL33_TIME_OPAQUE))
+    {
+      GL33CPUPass* pass = stage == GL33_TIME_SHADOW ? &cpu->shadow : &cpu->opaque;
+      if (!end) cpu->active = pass;
+      u64 start = ldk_os_time_ticks_get();
+      gl33_stamp(&b->timers, stage, end);
+      pass->markers += ldk_os_time_ticks_get() - start;
+      if (end) cpu->active = NULL;
+      return;
+    }
     gl33_stamp(&b->timers, stage, end);
   }
 }
@@ -1616,6 +1677,15 @@ static void ldk_rhi_gl33_frame_end(void* backend_user_data)
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
 #ifdef LDK_EDITOR
   gl33_timers_end(&backend->timers);
+  if (backend->cpu.capture)
+  {
+    gl33_cpu_publish(&backend->cpu);
+    LDK_PROFILE_COUNTER_SET("GL UBO ring writes", backend->ring_writes);
+    LDK_PROFILE_COUNTER_SET("GL UBO ring wraps", backend->ring_wraps);
+    LDK_PROFILE_COUNTER_SET("GL UBO ring rebinds", backend->ring_rebinds);
+    LDK_PROFILE_COUNTER_SET("GL UBO ring fallbacks", backend->ring_fallbacks);
+    LDK_PROFILE_COUNTER_SET("GL UBO alignment", backend->uniform_alignment);
+  }
   LDK_PROFILE_COUNTER_SET("GL vertex slots updated", backend->layout_updates);
   LDK_PROFILE_COUNTER_SET("GL redundant bindings skipped", backend->skipped_bindings);
 #endif
@@ -1661,6 +1731,7 @@ static void ldk_rhi_gl33_pass_begin(void* backend_user_data, const LDKRHIPassDes
       return;
     }
 
+    GL33_CPU_START(backend);
     glBindFramebuffer(GL_FRAMEBUFFER, backend->pass_fbo);
     backend->current_fbo = backend->pass_fbo;
     if (alias && !glIsEnabled(GL_FRAMEBUFFER_SRGB))
@@ -1724,6 +1795,7 @@ static void ldk_rhi_gl33_pass_begin(void* backend_user_data, const LDKRHIPassDes
           (GLint)desc->depth_attachment.mip_level);
     }
 
+    GL33_CPU_STOP(backend, fbo);
 #ifdef LDK_DEBUG
     GLenum framebuffer_status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     if (framebuffer_status != GL_FRAMEBUFFER_COMPLETE)
@@ -1773,6 +1845,7 @@ static void ldk_rhi_gl33_pass_begin(void* backend_user_data, const LDKRHIPassDes
 
   if (clear_mask != 0)
   {
+    GL33_CPU_START(backend);
     GLboolean restore_scissor = GL_FALSE;
     GLint restore_scissor_box[4] = {0, 0, 0, 0};
 
@@ -1803,12 +1876,14 @@ static void ldk_rhi_gl33_pass_begin(void* backend_user_data, const LDKRHIPassDes
       glEnable(GL_SCISSOR_TEST);
       glScissor(restore_scissor_box[0], restore_scissor_box[1], restore_scissor_box[2], restore_scissor_box[3]);
     }
+    GL33_CPU_STOP(backend, clear);
   }
 }
 
 static void ldk_rhi_gl33_pass_end(void* backend_user_data)
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
+  GL33_CPU_START(backend);
   if (backend->disable_srgb)
   {
     glDisable(GL_FRAMEBUFFER_SRGB);
@@ -1821,6 +1896,7 @@ static void ldk_rhi_gl33_pass_end(void* backend_user_data)
   }
 
   ldk_rhi_gl33_reset_bound_state(backend);
+  GL33_CPU_STOP(backend, fbo);
 }
 
 static void ldk_rhi_gl33_pipeline_bind(void* backend_user_data, LDKRHIPipeline pipeline)
@@ -1846,6 +1922,7 @@ static void ldk_rhi_gl33_pipeline_bind(void* backend_user_data, LDKRHIPipeline p
     }
     return;
   }
+  GL33_CPU_START(backend);
   backend->current_pipeline = pipeline;
   glUseProgram(object->program);
   glBindVertexArray(object->vao);
@@ -1858,6 +1935,7 @@ static void ldk_rhi_gl33_pipeline_bind(void* backend_user_data, LDKRHIPipeline p
     object->element = backend->current_index_buffer;
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, (GLuint)backend->current_index_buffer);
   }
+  GL33_CPU_STOP(backend, pipeline);
 }
 
 static void ldk_rhi_gl33_bindings_bind(void* backend_user_data, LDKRHIBindings bindings)
@@ -1874,6 +1952,7 @@ static void ldk_rhi_gl33_bindings_bind(void* backend_user_data, LDKRHIBindings b
     return;
   }
 
+  GL33_CPU_START(backend);
   for (uint32_t i = 0; i < object->binding_count; i++)
   {
     LDKRHIGL33BindingObject binding = object->bindings[i];
@@ -1908,29 +1987,11 @@ static void ldk_rhi_gl33_bindings_bind(void* backend_user_data, LDKRHIBindings b
 
     if (binding.type == LDK_RHI_BINDING_TYPE_UNIFORM_BUFFER)
     {
-      if (slot && slot->uniform_known && slot->buffer == binding.buffer &&
-          slot->offset == binding.buffer_offset && slot->size == binding.buffer_size)
-      {
-        backend->skipped_bindings++;
-        continue;
-      }
-      if (slot)
-      {
-        slot->uniform_known = true;
-        slot->buffer = binding.buffer;
-        slot->offset = binding.buffer_offset;
-        slot->size = binding.buffer_size;
-      }
-      if (binding.buffer_size > 0)
-      {
-        glBindBufferRange(GL_UNIFORM_BUFFER, binding.slot, (GLuint)binding.buffer, (GLintptr)binding.buffer_offset, (GLsizeiptr)binding.buffer_size);
-      }
-      else
-      {
-        glBindBufferBase(GL_UNIFORM_BUFFER, binding.slot, (GLuint)binding.buffer);
-      }
+      gl33_uniform_bind(backend, binding.slot, binding.buffer,
+          binding.buffer_offset, binding.buffer_size);
     }
   }
+  GL33_CPU_STOP(backend, bindings);
 }
 
 static void ldk_rhi_gl33_vertext_buffer_bind(void* backend_user_data, LDKRHIBuffer buffer, uint32_t offset)
@@ -1964,6 +2025,7 @@ static void ldk_rhi_gl33_vertex_buffer_bind_at(void* backend_user_data, uint32_t
 static void ldk_rhi_gl33_index_buffer_bind(void* backend_user_data, LDKRHIBuffer buffer, uint32_t offset, LDKRHIIndexType index_type)
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
+  GL33_CPU_START(backend);
   backend->current_index_buffer = buffer;
   backend->current_index_buffer_offset = offset;
   backend->current_index_type = index_type;
@@ -1976,6 +2038,7 @@ static void ldk_rhi_gl33_index_buffer_bind(void* backend_user_data, LDKRHIBuffer
       p->element = buffer;
     }
   }
+  GL33_CPU_STOP(backend, bindings);
 }
 
 static void ldk_rhi_gl33_viewport_set(void* backend_user_data, const LDKRHIViewport* viewport)
@@ -2050,7 +2113,9 @@ static void ldk_rhi_gl33_draw(void* backend_user_data, const LDKRHIDrawDesc* des
   }
 
   GLenum mode = ldk_rhi_gl33_topology(pipeline->topology);
+  GL33_CPU_START(backend);
   glDrawArrays(mode, (GLint)desc->first_vertex, (GLsizei)desc->vertex_count);
+  GL33_CPU_STOP(backend, draw);
 }
 
 static void ldk_rhi_gl33_draw_indexed(void* backend_user_data, const LDKRHIDrawIndexedDesc* desc)
@@ -2077,6 +2142,7 @@ static void ldk_rhi_gl33_draw_indexed(void* backend_user_data, const LDKRHIDrawI
   uint32_t index_size = backend->current_index_type == LDK_RHI_INDEX_TYPE_UINT32 ? 4u : 2u;
   uintptr_t index_offset = (uintptr_t)backend->current_index_buffer_offset + ((uintptr_t)desc->first_index * (uintptr_t)index_size);
 
+  GL33_CPU_START(backend);
   if (desc->vertex_offset != 0)
   {
     glDrawElementsBaseVertex(mode, (GLsizei)desc->index_count, type, (const void*)index_offset, desc->vertex_offset);
@@ -2085,6 +2151,7 @@ static void ldk_rhi_gl33_draw_indexed(void* backend_user_data, const LDKRHIDrawI
   {
     glDrawElements(mode, (GLsizei)desc->index_count, type, (const void*)index_offset);
   }
+  GL33_CPU_STOP(backend, draw);
 }
 
 static void ldk_rhi_gl33_draw_instanced(void* backend_user_data, const LDKRHIDrawInstancedDesc* desc)
@@ -2108,7 +2175,9 @@ static void ldk_rhi_gl33_draw_instanced(void* backend_user_data, const LDKRHIDra
   }
 
   GLenum mode = ldk_rhi_gl33_topology(pipeline->topology);
+  GL33_CPU_START(backend);
   glDrawArraysInstanced(mode, (GLint)desc->first_vertex, (GLsizei)desc->vertex_count, (GLsizei)desc->instance_count);
+  GL33_CPU_STOP(backend, draw);
 }
 
 static void ldk_rhi_gl33_draw_indexed_instanced(void* backend_user_data, const LDKRHIDrawIndexedInstancedDesc* desc)
@@ -2141,6 +2210,7 @@ static void ldk_rhi_gl33_draw_indexed_instanced(void* backend_user_data, const L
   uint32_t index_size = backend->current_index_type == LDK_RHI_INDEX_TYPE_UINT32 ? 4u : 2u;
   uintptr_t index_offset = (uintptr_t)backend->current_index_buffer_offset + ((uintptr_t)desc->first_index * (uintptr_t)index_size);
 
+  GL33_CPU_START(backend);
   if (desc->vertex_offset != 0)
   {
     glDrawElementsInstancedBaseVertex(mode, (GLsizei)desc->index_count, type, (const void*)index_offset, (GLsizei)desc->instance_count, desc->vertex_offset);
@@ -2149,6 +2219,7 @@ static void ldk_rhi_gl33_draw_indexed_instanced(void* backend_user_data, const L
   {
     glDrawElementsInstanced(mode, (GLsizei)desc->index_count, type, (const void*)index_offset, (GLsizei)desc->instance_count);
   }
+  GL33_CPU_STOP(backend, draw);
 }
 
 bool ldk_rhi_gl33_initialize(LDKRHIContext* context)

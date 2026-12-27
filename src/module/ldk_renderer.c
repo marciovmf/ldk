@@ -865,7 +865,7 @@ static u64* s_renderer_mesh_sort_radix(
   return source;
 }
 
-static bool s_renderer_mesh_sort_queue_build(LDKRenderer* renderer,
+static bool s_renderer_mesh_sort_queue_build_impl(LDKRenderer* renderer,
     LDKRendererView const* view, u32 required_flags, u64** out_items,
     u32* out_item_count)
 {
@@ -962,6 +962,41 @@ static bool s_renderer_mesh_sort_queue_build(LDKRenderer* renderer,
       renderer->mesh_sort_scratch, item_count);
   *out_item_count = item_count;
   return true;
+}
+
+static bool s_renderer_mesh_sort_queue_build(LDKRenderer* renderer,
+    LDKRendererView const* view, u32 required_flags, u64** out_items,
+    u32* out_item_count)
+{
+#ifdef LDK_EDITOR
+  bool shadow = (required_flags & LDK_RENDERER_MESH_SUBMIT_FLAG_CAST_SHADOWS) != 0;
+  if (shadow)
+  {
+    LDK_PROFILE_BEGIN("Shadow Queue + Sort");
+  }
+  else
+  {
+    LDK_PROFILE_BEGIN("Opaque Queue + Sort");
+  }
+#endif
+  bool ok = s_renderer_mesh_sort_queue_build_impl(
+      renderer, view, required_flags, out_items, out_item_count);
+#ifdef LDK_EDITOR
+  LDK_PROFILE_END();
+  if (!ok)
+  {
+    LDK_PROFILE_COUNTER_ADD("Mesh queue fallbacks", 1);
+  }
+  else if (shadow)
+  {
+    LDK_PROFILE_COUNTER_ADD("Shadow queue items", *out_item_count);
+  }
+  else
+  {
+    LDK_PROFILE_COUNTER_ADD("Opaque queue items", *out_item_count);
+  }
+#endif
+  return ok;
 }
 
 static bool s_renderer_mesh_submit_same_batch(
@@ -1619,8 +1654,12 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
     pass_desc.color_attachments[0].texture = view->post_process_texture;
     LDKI_GPU_MARK(renderer->rhi, DIRECT, false);
   }
+  LDK_PROFILE_BEGIN("Scene FBO + Clear");
   ldk_rhi_pass_begin(renderer->rhi, &pass_desc);
+  LDK_PROFILE_END();
+  LDK_PROFILE_BEGIN("Skybox CPU");
   s_renderer_skybox_pass_draw(renderer, &renderer->skybox_pass, view);
+  LDK_PROFILE_END();
   LDK_PROFILE_BEGIN("Opaque Pass");
   LDKI_GPU_MARK(renderer->rhi, OPAQUE, false);
   s_renderer_mesh_pass_draw(renderer, &renderer->mesh_pass, view,
