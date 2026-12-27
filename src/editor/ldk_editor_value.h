@@ -10,6 +10,8 @@ typedef struct LDKEditorValueControls
 {
   void *user;
   bool strict;
+  /* The input backend formats floats itself, after its visibility test. */
+  bool defer_float_format;
   u32 (*number)(void *user, LDKFieldType type, u32 index, char *buffer,
       u32 capacity, const float *value);
   bool (*vector)(void *user, float **values, u32 count);

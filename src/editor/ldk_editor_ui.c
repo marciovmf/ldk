@@ -174,7 +174,7 @@ static LDKEditorUIRowColumnState s_editor_ui_row_column_state = {0};
 static const float s_editor_ui_row_label_width_min = 60.0f;
 static const float s_editor_ui_row_control_width_min = 80.0f;
 static const float s_editor_ui_row_splitter_hit_width = 8.0f;
-static const float s_editor_ui_row_height = 26.0f;
+static const float s_editor_ui_row_height = LDK_EDITOR_UI_PROPERTY_ROW_HEIGHT;
 
 static float s_editor_ui_row_label_width_clamp(
     LDKUIContext *ui, float width)
@@ -456,7 +456,7 @@ float ldk_editor_ui_row_slider_float(LDKEditorContext *editor,
   bool mouse_up = ui->mouse && ldk_os_mouse_button_up(
       (LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT);
   bool dragging = mouse_pressed && ui->active_id == id;
-  bool text_editing = ui->slider_input.id &&
+  bool text_editing = ui->slider_input.owner_id == id &&
       s_editor_ui_undo_input_focused(ui, ui->slider_input.id);
   s_editor_ui_undo_row_update(editor, undo_property,
       text_editing ? ui->slider_input.id : id,
@@ -543,14 +543,14 @@ void ldk_editor_ui_row_euler(LDKEditorContext *editor, const char *label,
     property.value = initial;
   }
   ldk_editor_ui_row_begin(editor, label, group_depth);
-  draw(&editor->ui, user);
+  LDKUIId focused_input = draw(&editor->ui, user);
   ldk_ui_end_horizontal(&editor->ui);
   if (valid)
   {
     LDKUIContext *ui = &editor->ui;
-    bool editing = ui->input_box_id && ui->focused_id == ui->input_box_id;
+    bool editing = s_editor_ui_undo_input_focused(ui, focused_input);
     bool changed = memcmp(initial, undo_property->value, sizeof(initial)) != 0;
-    s_editor_ui_undo_row_update(editor, &property, ui->focused_id,
+    s_editor_ui_undo_row_update(editor, &property, focused_input,
         editing, changed, false);
   }
 }
@@ -829,16 +829,52 @@ LDKEditorUIRowSlotAction ldk_editor_ui_asset_slot(
                         : LDK_EDITOR_UI_ROW_SLOT_NONE;
 }
 
+/* Shared fixed-size asset slots contain a disabled path input, an
+ * optional clear button and a file-picker button. Their non-widget drop
+ * target is mouse-driven: keep all of these rows alive during a drag or
+ * a mouse press/release, and let the generic cache protect Tab focus.
+ * Revision includes every bit that changes the set of enabled controls. */
+bool ldki_editor_ui_asset_row_should_draw(LDKEditorContext *editor,
+    const char *label, u32 group_depth, bool readonly, bool optional,
+    bool has_value, LDKUIVirtualRowToken *token)
+{
+  memset(token, 0, sizeof(*token));
+  if (!editor) return true;
+  LDKUIContext *ui = &editor->ui;
+  if (ui->active_id ||
+      (ui->mouse &&
+       (ldk_os_mouse_button_down((LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT) ||
+        ldk_os_mouse_button_up((LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT))))
+    return true;
+
+  u32 width_bits;
+  memcpy(&width_bits, &editor->inspector_label_width, sizeof(width_bits));
+  u64 revision = ((u64)width_bits << 32) | ((u64)group_depth << 3) |
+      (readonly ? 1u : 0u) | (optional ? 2u : 0u) | (has_value ? 4u : 0u);
+  /* Label can be dynamic even if its enclosing ID scope is unchanged. */
+  const unsigned char *p = (const unsigned char *)(label ? label : "");
+  for (; *p; ++p) revision = (revision ^ *p) * UINT64_C(1099511628211);
+
+  return ldk_ui_virtual_row_begin(ui, LDK_EDITOR_UI_PROPERTY_ROW_HEIGHT,
+      revision, editor->undo_widget_id, token);
+}
+
 static LDKEditorUIRowSlotAction s_editor_ui_row_slot_asset(
     LDKEditorContext *editor, const char *label, u32 group_depth,
     const LDKAssetInfo *info, bool readonly, bool optional, bool has_value,
     const char *dialog_title, const char *filter, XFSPath *path)
 {
   if (!editor || !path) return LDK_EDITOR_UI_ROW_SLOT_NONE;
+  LDKUIVirtualRowToken token;
+  if (!ldki_editor_ui_asset_row_should_draw(editor, label, group_depth,
+          readonly, optional, has_value, &token))
+    return LDK_EDITOR_UI_ROW_SLOT_NONE;
+
   ldk_editor_ui_row_begin(editor, label, group_depth);
   LDKEditorUIRowSlotAction action = ldk_editor_ui_asset_slot(editor, info,
       readonly, optional, has_value, dialog_title, filter, path);
   ldk_ui_end_horizontal(&editor->ui);
+  ldk_ui_virtual_row_end(&editor->ui, &token);
   return action;
 }
 
@@ -926,6 +962,12 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_image_filtered(LDKEditorCon
   }
 
   ui = &editor->ui;
+  LDKUIVirtualRowToken token = {0};
+  /* Expandable thumbnails have dynamic layout/state and stay unvirtualized. */
+  if (!expanded && !ldki_editor_ui_asset_row_should_draw(editor, label,
+          group_depth, readonly, optional, has_value, &token))
+    return LDK_EDITOR_UI_ROW_SLOT_NONE;
+
   LDKAssetPath resolved_path = {0};
   snprintf(display, sizeof(display), "%s", info
       ? (info->asset_path.length
@@ -994,6 +1036,7 @@ static LDKEditorUIRowSlotAction s_editor_ui_row_slot_image_filtered(LDKEditorCon
   }
 
   ldk_ui_end_horizontal(ui);
+  ldk_ui_virtual_row_end(ui, &token);
   return clear ? LDK_EDITOR_UI_ROW_SLOT_CLEAR
                : assign ? LDK_EDITOR_UI_ROW_SLOT_ASSIGN
                         : LDK_EDITOR_UI_ROW_SLOT_NONE;

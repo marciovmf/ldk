@@ -16,6 +16,8 @@
 #include "../project/ldk_editor_project_window.h"
 #include <ldk.h>
 #include <ldk_profiler.h>
+#include <ldk_os.h>
+#include "../../module/ldk_ui_cost.h"
 #include <math.h>
 
 static void s_editor_inspector_content_window(
@@ -417,9 +419,45 @@ void ldki_editor_dock_window_content_draw(LDKEditorDockState *dock,
 
   if (window != NULL && window->window.function != NULL)
   {
+#ifdef LDK_EDITOR
+    bool track = (window_id == LDK_EDITOR_WINDOW_INSPECTOR ||
+        window_id == LDK_EDITOR_WINDOW_HIERARCHY) && ldk_profiler_capture_is_active();
+    LDKIUIWindowCost cost = {0};
+    LDKIUIWindowCost* previous = track ? ldki_ui_cost_swap(&cost) : NULL;
+    u32 boxes = editor->ui.profile_widget_box_count;
+    u32 clipped = editor->ui.profile_fully_clipped_widget_box_count;
+#endif
     s_editor_dock_window_profile_begin(window_id);
     window->window.function((LDKEditor *)editor, window->window.data);
     LDK_PROFILE_END();
+#ifdef LDK_EDITOR
+    if (track)
+    {
+      ldki_ui_cost_swap(previous);
+      boxes = editor->ui.profile_widget_box_count - boxes;
+      clipped = editor->ui.profile_fully_clipped_widget_box_count - clipped;
+      double measure = ldk_os_time_ticks_interval_get_milliseconds(0, cost.measure_ticks);
+      double emit = ldk_os_time_ticks_interval_get_milliseconds(0, cost.emit_ticks);
+      if (window_id == LDK_EDITOR_WINDOW_INSPECTOR)
+      {
+        LDK_PROFILE_COUNTER_SET("Inspector widget boxes", boxes);
+        LDK_PROFILE_COUNTER_SET("Inspector clipped boxes", clipped);
+        LDK_PROFILE_COUNTER_SET("Inspector text measures", cost.measures);
+        LDK_PROFILE_COUNTER_SET("Inspector text runs", cost.runs);
+        LDK_PROFILE_COUNTER_SET("Inspector measure ms", measure);
+        LDK_PROFILE_COUNTER_SET("Inspector text emit ms", emit);
+      }
+      else
+      {
+        LDK_PROFILE_COUNTER_SET("Hierarchy widget boxes", boxes);
+        LDK_PROFILE_COUNTER_SET("Hierarchy clipped boxes", clipped);
+        LDK_PROFILE_COUNTER_SET("Hierarchy text measures", cost.measures);
+        LDK_PROFILE_COUNTER_SET("Hierarchy text runs", cost.runs);
+        LDK_PROFILE_COUNTER_SET("Hierarchy measure ms", measure);
+        LDK_PROFILE_COUNTER_SET("Hierarchy text emit ms", emit);
+      }
+    }
+#endif
   }
 }
 

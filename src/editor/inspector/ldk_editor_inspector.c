@@ -1,3 +1,4 @@
+#include <ldk_profiler.h>
 #include "ldk_editor_inspector.h"
 #define LDK_BUILTIN_COMPONENT_INFO_EDITOR
 #include <ldk_builtin_component_info.h>
@@ -1475,16 +1476,20 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
   {
     ldki_editor_inspector_instance_selection_clear(editor);
   }
+  LDK_PROFILE_BEGIN("Inspector Selection + Toolbar");
   s_editor_inspector_selection_sync(editor);
   s_editor_inspector_column_update(editor);
   s_editor_inspector_folds_toolbar_draw(editor);
+  LDK_PROFILE_END();
   ecs = ldk_module_get(LDK_MODULE_ECS);
   game = ldk_game_get();
 
   if (editor->selected_script.length)
   {
     scroll = s_editor_inspector_scroll_begin(ui, scroll);
+    LDK_PROFILE_BEGIN("Inspector Script");
     bool found = ldki_editor_schematics_scene_inspect(editor, editor->selected_script.buf);
+    LDK_PROFILE_END();
     ldk_ui_end_scrollview(ui);
     s_editor_inspector_column_update(editor);
     if (found) return;
@@ -1500,7 +1505,9 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
     else
     {
       scroll = s_editor_inspector_scroll_begin(ui, scroll);
+      LDK_PROFILE_BEGIN("Inspector Scene");
       s_editor_inspector_scene_properties_draw(editor);
+      LDK_PROFILE_END();
       ldk_ui_end_scrollview(ui);
       s_editor_inspector_column_update(editor);
       return;
@@ -1514,6 +1521,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
             systems, editor->selected_system_id, NULL))
     {
       scroll = s_editor_inspector_scroll_begin(ui, scroll);
+      LDK_PROFILE_BEGIN("Inspector System");
       (void)s_editor_inspector_system_draw(
           editor, game, editor->selected_system_id);
       if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
@@ -1521,6 +1529,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
         (void)ldki_editor_callbacks_draw(game, ui, systems, x_handle_null(),
             editor->selected_system_id, 0u);
       }
+      LDK_PROFILE_END();
       ldk_ui_end_scrollview(ui);
       s_editor_inspector_column_update(editor);
       return;
@@ -1541,6 +1550,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
     {
       LDKMaterialIOContext context = {.assets = assets};
       scroll = s_editor_inspector_scroll_begin(ui, scroll);
+      LDK_PROFILE_BEGIN("Inspector Material Asset");
       ldk_ui_label(ui, asset->asset_path.buf);
       ldk_ui_push_id_cstr(ui, "explorer_material");
       if (ldki_editor_inspector_material_asset_editor(editor,
@@ -1565,6 +1575,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
         }
       }
       ldk_ui_pop_id(ui);
+      LDK_PROFILE_END();
       ldk_ui_end_scrollview(ui);
       s_editor_inspector_column_update(editor);
       return;
@@ -1595,6 +1606,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
 
   scroll = s_editor_inspector_scroll_begin(ui, scroll);
 
+  LDK_PROFILE_BEGIN("Inspector Name + Flags");
   const char *name = ldk_ecs_entity_name_get(entity);
   snprintf(entity_name, sizeof(entity_name), "%s", name ? name : "");
 
@@ -1630,10 +1642,12 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
   ldk_ui_pop_id(ui);
 
   s_editor_inspector_flags_draw(editor, ecs, entity);
+  LDK_PROFILE_END();
 
   {
     char labels[LDK_LAYER_COUNT][LDK_EDITOR_TAG_NAME_CAPACITY + 16];
     const char *names[LDK_LAYER_COUNT];
+    LDK_PROFILE_BEGIN("Inspector Layer");
     for (u32 i = 0u; i < LDK_LAYER_COUNT; ++i)
     {
       snprintf(labels[i], sizeof(labels[i]), "%u: %s", i,
@@ -1653,6 +1667,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
         ldki_editor_scene_dirty_set(editor, true);
     }
     ldk_ui_pop_id(ui);
+    LDK_PROFILE_END();
     ldk_ui_pop_id(ui);
     ldk_ui_pop_id(ui);
   }
@@ -1664,6 +1679,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
     bool child_of_prefab = false;
     const LDKEntityInfo *prefab_info = info;
     LDKEntity ancestor = ldk_transform_get_parent(entity);
+    LDK_PROFILE_BEGIN("Inspector Prefab");
     for (u32 depth = 0; depth < 128 && !x_handle_is_null(ancestor); ++depth)
     {
       const LDKEntityInfo *parent_info =
@@ -1744,6 +1760,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       }
     }
     ldk_ui_end_area(ui);
+    LDK_PROFILE_END();
     ldk_ui_pop_id(ui);
   }
 
@@ -1751,6 +1768,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
   s_editor_inspector_area_state_sync(entity);
   bool stop_inspector = false;
 
+  LDK_PROFILE_BEGIN("Inspector Components");
   for (u32 component_i = 0; component_i < info->components.component_count;
       component_i++)
   {
@@ -1787,6 +1805,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
     icon.color = flat_color;
     has_delete_button = component_type != LDK_COMPONENT_TYPE_TRANSFORM;
 
+    LDK_PROFILE_BEGIN("Inspector Metadata");
     const LDKComponentMeta *meta =
         ldk_scene_component_meta_find_by_type(game, component_type);
     const char *component_name =
@@ -1796,7 +1815,9 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
     s_editor_inspector_component_title(
         component_name, component_title, sizeof(component_title));
     void *component = ldk_ecs_component_get(entity, component_type);
+    LDK_PROFILE_END();
 
+    LDK_PROFILE_BEGIN("Inspector Component Header");
     ldk_ui_push_id_u32(ui, component_type);
     bool expanded = s_editor_inspector_component_expanded(component_type);
 
@@ -1901,6 +1922,7 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
 
     icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_DELETE];
     icon.color = flat_color;
+    LDK_PROFILE_END();
 
     if (expanded && !meta)
     {
@@ -1942,15 +1964,19 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
         u64 group_owner_id = fields_meta->type != 0u
             ? (u64)fields_meta->type
             : (u64)fields_type;
+        LDK_PROFILE_BEGIN("Inspector Component Fields");
         ldki_editor_inspector_fields_draw(editor, entity, fields_type,
             fields_meta, fields_component,
             LDK_EDITOR_INSPECTOR_GROUP_DOMAIN_COMPONENT, group_owner_id);
+        LDK_PROFILE_END();
       }
       if (fields_type == LDK_COMPONENT_TYPE_MESH_SOURCE ||
           fields_type == LDK_COMPONENT_TYPE_INSTANCED_MESH_SOURCE)
       {
+        LDK_PROFILE_BEGIN("Inspector Mesh Material");
         ldki_editor_inspector_material(
             editor, entity, fields_type, fields_component);
+        LDK_PROFILE_END();
       }
       if (component_type == LDK_COMPONENT_TYPE_TERRAIN)
       {
@@ -1960,8 +1986,10 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       }
       if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
       {
+        LDK_PROFILE_BEGIN("Inspector Callbacks");
         action_invoked = ldki_editor_callbacks_draw(game, ui,
             &editor->current_scene_systems, entity, 0u, component_type);
+        LDK_PROFILE_END();
       }
       if (!action_invoked &&
           component_type == LDK_COMPONENT_TYPE_INSTANCED_MESH_SOURCE)
@@ -2019,10 +2047,13 @@ void ldki_editor_inspector_show(LDKEditorContext *editor)
       break;
     }
   }
+  LDK_PROFILE_END();
 
   if (!stop_inspector)
   {
+    LDK_PROFILE_BEGIN("Inspector Add Component");
     s_editor_inspector_add_component_draw(editor, ecs, game, entity);
+    LDK_PROFILE_END();
   }
 
   ldk_ui_end_scrollview(ui);

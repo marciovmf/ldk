@@ -17,6 +17,60 @@
 #include <stdlib.h>
 #include <float.h>
 
+#include "ldk_ui_cost.h"
+#ifdef LDK_EDITOR
+#ifdef _MSC_VER
+static __declspec(thread) LDKIUIWindowCost* s_ui_cost;
+#else
+static _Thread_local LDKIUIWindowCost* s_ui_cost;
+#endif
+
+LDKIUIWindowCost* ldki_ui_cost_swap(LDKIUIWindowCost* next)
+{
+  LDKIUIWindowCost* previous = s_ui_cost;
+  s_ui_cost = next;
+  return previous;
+}
+
+static LDKTextSize s_ui_cost_cstr(LDKFontInstance* font, const char* text)
+{
+  LDKIUIWindowCost* cost = s_ui_cost;
+  if (!cost) return ldk_ttf_measure_text_cstr(font, text);
+  u64 start = ldk_os_time_ticks_get();
+  LDKTextSize result = ldk_ttf_measure_text_cstr(font, text);
+  cost->measure_ticks += ldk_os_time_ticks_get() - start;
+  ++cost->measures;
+  return result;
+}
+
+static LDKTextSize s_ui_cost_cstrn(LDKFontInstance* font, const char* text, u32 n)
+{
+  LDKIUIWindowCost* cost = s_ui_cost;
+  if (!cost) return ldk_ttf_measure_text_cstrn(font, text, n);
+  u64 start = ldk_os_time_ticks_get();
+  LDKTextSize result = ldk_ttf_measure_text_cstrn(font, text, n);
+  cost->measure_ticks += ldk_os_time_ticks_get() - start;
+  ++cost->measures;
+  return result;
+}
+
+static LDKSizef s_ui_cost_cstr_wrapped(LDKFontInstance* font, const char* text, float w)
+{
+  LDKIUIWindowCost* cost = s_ui_cost;
+  if (!cost) return ldk_ttf_measure_text_cstr_wrapped(font, text, w);
+  u64 start = ldk_os_time_ticks_get();
+  LDKSizef result = ldk_ttf_measure_text_cstr_wrapped(font, text, w);
+  cost->measure_ticks += ldk_os_time_ticks_get() - start;
+  ++cost->measures;
+  return result;
+}
+
+/* Limit instrumentation to measurements initiated by the UI and its inlines. */
+#define ldk_ttf_measure_text_cstr s_ui_cost_cstr
+#define ldk_ttf_measure_text_cstrn s_ui_cost_cstrn
+#define ldk_ttf_measure_text_cstr_wrapped s_ui_cost_cstr_wrapped
+#endif
+
 #define s_ui_maxf float_max
 #define s_ui_minf float_min
 #define s_ui_clampf float_clamp
@@ -796,7 +850,7 @@ static void s_ui_render_text_highlight(LDKUIContext *ctx, char const *text,
 
 /* Resolve the atlas after layout has rasterized the entire run. New
  * glyphs may dirty a previously uploaded page, even within one string. */
-static void s_ui_emit_text_run(LDKUIContext *ctx, LDKTextLayoutIterator *layout,
+static void s_ui_emit_text_run_impl(LDKUIContext *ctx, LDKTextLayoutIterator *layout,
     u32 color, LDKUIRect clip_rect)
 {
   enum { batch_size = 32 };
@@ -837,6 +891,23 @@ static void s_ui_emit_text_run(LDKUIContext *ctx, LDKTextLayoutIterator *layout,
       texture = ctx->get_font_page_texture(ctx->font_texture_user, ctx->font, page);
     s_ui_render_add_draw_cmd(ctx, texture, clip_rect, offset, count * 6u);
   }
+}
+
+static void s_ui_emit_text_run(LDKUIContext *ctx, LDKTextLayoutIterator *layout,
+    u32 color, LDKUIRect clip_rect)
+{
+#ifdef LDK_EDITOR
+  LDKIUIWindowCost* cost = s_ui_cost;
+  u64 start = cost ? ldk_os_time_ticks_get() : 0;
+#endif
+  s_ui_emit_text_run_impl(ctx, layout, color, clip_rect);
+#ifdef LDK_EDITOR
+  if (cost)
+  {
+    cost->emit_ticks += ldk_os_time_ticks_get() - start;
+    ++cost->runs;
+  }
+#endif
 }
 
 /**
@@ -2085,6 +2156,13 @@ void ldk_ui_terminate(LDKUIContext *ctx)
   x_array_destroy(ctx->window_stack);
   x_array_destroy(ctx->measure_entries);
   x_array_destroy(ctx->layout_items);
+  for (u32 i = 0; ctx->layout_item_cache &&
+      i < x_array_ldk_ui_layout_item_cache_count(ctx->layout_item_cache); ++i)
+  {
+    LDKUILayoutItemCache *cache =
+        x_array_ldk_ui_layout_item_cache_get(ctx->layout_item_cache, i);
+    if (cache) free(cache->virtual_row);
+  }
   x_array_destroy(ctx->layout_item_cache);
   x_hashtable_ldk_ui_layout_item_cache_index_destroy(
       ctx->layout_item_cache_index);
@@ -2109,6 +2187,10 @@ void ldk_ui_begin_frame(LDKUIContext *ctx, float delta,
   ctx->profile_widget_box_count = 0;
   ctx->profile_fully_clipped_widget_box_count = 0;
   ctx->profile_fully_clipped_hit_candidate_count = 0;
+  ctx->profile_early_clipped_input_count = 0;
+  ctx->profile_fixed_width_label_count = 0;
+  ctx->profile_virtual_rows_built = 0;
+  ctx->profile_virtual_rows_skipped = 0;
   ctx->profile_text_measure_count = 0;
   ctx->profile_layout_text_measure_count = 0;
   ctx->profile_widget_text_measure_count = 0;
@@ -2313,6 +2395,12 @@ void ldk_ui_end_frame(LDKUIContext *ctx)
       ctx->profile_fully_clipped_widget_box_count);
   LDK_PROFILE_COUNTER_SET("UI Fully Clipped Hit Candidates",
       ctx->profile_fully_clipped_hit_candidate_count);
+  LDK_PROFILE_COUNTER_SET("UI Early Clipped Inputs",
+      ctx->profile_early_clipped_input_count);
+  LDK_PROFILE_COUNTER_SET("UI Fixed Width Label Fast Path",
+      ctx->profile_fixed_width_label_count);
+  LDK_PROFILE_COUNTER_SET("UI Virtual Rows Built", ctx->profile_virtual_rows_built);
+  LDK_PROFILE_COUNTER_SET("UI Virtual Rows Skipped", ctx->profile_virtual_rows_skipped);
   LDK_PROFILE_COUNTER_SET(
       "UI Text Measure CStr", ctx->profile_text_measure_count);
   LDK_PROFILE_COUNTER_SET(
@@ -2580,32 +2668,38 @@ bool ldk_ui_theme_get(LDKUIThemeType type, LDKUITheme *theme)
   return true;
 }
 
+/* Store the hash through each stack level. A pop restores the parent
+ * prefix without rebuilding it. Layout and item IDs are mixed separately. */
+static LDKUIId s_ui_scope_prefix(LDKUIContext *ctx)
+{
+  u32 count = x_array_ldk_ui_id_count(ctx->id_stack);
+  if (count)
+  {
+    const LDKUIId *top = x_array_ldk_ui_id_get(ctx->id_stack, count - 1u);
+    if (top) return *top;
+  }
+  return 2166136261u;
+}
+
 void ldk_ui_push_id_u32(LDKUIContext *ctx, u32 value)
 {
-  if (ctx != NULL)
+  if (ctx)
   {
-    x_array_ldk_ui_id_push(ctx->id_stack, value);
+    LDKUIId prefix = s_ui_id_hash_u32(s_ui_scope_prefix(ctx), value);
+    x_array_ldk_ui_id_push(ctx->id_stack, prefix);
   }
 }
 
 void ldk_ui_push_id_ptr(LDKUIContext *ctx, void const *value)
 {
-  uintptr_t raw = (uintptr_t)value;
-  LDKUIId hashed = (LDKUIId)(raw ^ (raw >> 32));
-
-  if (ctx != NULL)
-  {
-    x_array_ldk_ui_id_push(ctx->id_stack, hashed);
-  }
+  uint64_t raw = (uint64_t)(uintptr_t)value;
+  ldk_ui_push_id_u32(ctx, (u32)(raw ^ (raw >> 32)));
 }
 
 void ldk_ui_push_id_cstr(LDKUIContext *ctx, char const *value)
 {
-  if (ctx != NULL)
-  {
-    x_array_ldk_ui_id_push(
-        ctx->id_stack, s_ui_id_hash_cstr(2166136261u, value));
-  }
+  if (ctx)
+    ldk_ui_push_id_u32(ctx, s_ui_id_hash_cstr(2166136261u, value));
 }
 
 void ldk_ui_pop_id(LDKUIContext *ctx)
@@ -2797,3 +2891,9 @@ static bool s_ui_widget_box_can_skip(
 #include "ui/ldk_ui_popup.inl"
 #include "ui/ldk_ui_graph.inl"
 
+
+#ifdef LDK_EDITOR
+#undef ldk_ttf_measure_text_cstr
+#undef ldk_ttf_measure_text_cstrn
+#undef ldk_ttf_measure_text_cstr_wrapped
+#endif

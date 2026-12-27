@@ -927,9 +927,15 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
 
   static bool entities_expanded = true;
 
+  LDK_PROFILE_BEGIN("Hierarchy Scene Properties");
   s_editor_hierarchy_scene_properties_draw(editor, icon);
+  LDK_PROFILE_END();
+  LDK_PROFILE_BEGIN("Hierarchy Scripts");
   s_editor_hierarchy_scripts_draw(editor, icon);
+  LDK_PROFILE_END();
+  LDK_PROFILE_BEGIN("Hierarchy Systems");
   s_editor_hierarchy_systems_draw(editor, icon);
+  LDK_PROFILE_END();
   has_selection = ldki_editor_selected_entity_get(editor, ecs, &selected_entity);
 
   icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_HIERARCHY];
@@ -981,6 +987,7 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
 
   if (entities_expanded)
   {
+    LDK_PROFILE_BEGIN("Hierarchy Entity Tree");
     LDKEntityIterator it = ldk_entity_iterator_begin(&ecs->entity);
     LDKEntity entity;
 
@@ -1006,6 +1013,7 @@ void s_editor_entity_list_window(LDKEditorContext *editor, LDKECS *ecs)
     }
 
     ldk_entity_iterator_end(&it);
+    LDK_PROFILE_END();
   }
   ldk_ui_spacer(ui);
   ldk_ui_end_scrollview(ui);

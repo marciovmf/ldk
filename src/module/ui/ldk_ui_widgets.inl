@@ -2,7 +2,22 @@
 // Base Widgets
 //------------------------------------------------------------
 
+#include "../ldk_ui_clip.h"
+
 static const float s_ui_resize_handle_hit_size = 8.0f;
+
+/* Only the idle input path may omit its text. A clipped input can still
+ * receive keyboard focus, type, commit, cancel or finish a mouse drag. */
+static bool s_ui_input_can_omit_text(
+    LDKUIContext *ctx, LDKUIId id, LDKUIRect rect)
+{
+  LDKUIRect clip = s_ui_current_clip_rect(ctx);
+  clip = s_ui_rect_intersect(&clip, &rect);
+  return id != 0 && s_ui_rect_is_fully_clipped(rect, clip) &&
+      !ctx->next_focus && ctx->tab_focus_id != id &&
+      ctx->hot_id != id && ctx->active_id != id &&
+      ctx->focused_id != id && ctx->input_box_id != id;
+}
 
 void ldk_ui_format_float(char *buffer, u32 buffer_size, float value)
 {
@@ -47,7 +62,7 @@ void ldk_ui_widget_panel(LDKUIContext *ctx, LDKUIId id, LDKUIRect rect)
     return;
   }
 
-  if (s_ui_widget_box_can_skip(ctx, &box, false))
+  if (box.fully_clipped)
   {
     return;
   }
@@ -61,7 +76,7 @@ void ldk_ui_widget_panel(LDKUIContext *ctx, LDKUIId id, LDKUIRect rect)
 }
 
 static void s_ui_widget_label_with_text_size(LDKUIContext *ctx, LDKUIId id,
-    char const *text, LDKUISize text_size, LDKUIRect rect)
+    char const *text, const LDKUISize *measured_size, LDKUIRect rect)
 {
   LDKUIWidgetBox box = {0};
   float text_y;
@@ -71,11 +86,13 @@ static void s_ui_widget_label_with_text_size(LDKUIContext *ctx, LDKUIId id,
     return;
   }
 
-  if (s_ui_widget_box_can_skip(ctx, &box, false))
+  if (box.fully_clipped)
   {
     return;
   }
 
+  LDKUISize text_size = measured_size ? *measured_size :
+      s_ui_widget_text_size(ctx, text);
   text_y = box.rect.y + (box.rect.h - text_size.h) * 0.5f;
 
   s_ui_render_text_wrapped(ctx, text, box.rect.x, text_y, box.rect.w,
@@ -85,15 +102,12 @@ static void s_ui_widget_label_with_text_size(LDKUIContext *ctx, LDKUIId id,
 void ldk_ui_widget_label(
     LDKUIContext *ctx, LDKUIId id, char const *text, LDKUIRect rect)
 {
-  LDKUISize text_size;
-
   if (text == NULL)
   {
     text = "";
   }
 
-  text_size = s_ui_widget_text_size(ctx, text);
-  s_ui_widget_label_with_text_size(ctx, id, text, text_size, rect);
+  s_ui_widget_label_with_text_size(ctx, id, text, NULL, rect);
 }
 
 void ldk_ui_widget_image(LDKUIContext *ctx, LDKUIId id,
@@ -106,7 +120,7 @@ void ldk_ui_widget_image(LDKUIContext *ctx, LDKUIId id,
     return;
   }
 
-  if (s_ui_widget_box_can_skip(ctx, &box, false))
+  if (box.fully_clipped)
   {
     return;
   }
@@ -129,7 +143,7 @@ void ldk_ui_widget_gradient(LDKUIContext *ctx, LDKUIId id,
     return;
   }
 
-  if (s_ui_widget_box_can_skip(ctx, &box, false))
+  if (box.fully_clipped)
   {
     return;
   }
@@ -182,7 +196,7 @@ void ldk_ui_widget_icon_label(LDKUIContext *ctx, LDKUIId id, LDKUIIcon icon,
     return;
   }
 
-  if (s_ui_widget_box_can_skip(ctx, &box, false))
+  if (box.fully_clipped)
   {
     return;
   }
@@ -751,7 +765,13 @@ float ldk_ui_widget_slider_input(LDKUIContext *ctx, LDKUIId id, float value,
   editing = ctx->slider_input.id == input_id && ctx->focused_id == input_id &&
             fabsf(ctx->slider_input.value - value) <= value_tolerance;
   initial_value = editing ? ctx->slider_input.initial_value : value;
-  if (editing)
+  ctx->next_focus = focus_requested;
+  if (s_ui_input_can_omit_text(ctx, input_id, input_rect))
+  {
+    /* The input widget still consumes its hints and registers Tab order. */
+    ctx->profile_early_clipped_input_count += 1;
+  }
+  else if (editing)
   {
     memcpy(buffer, ctx->slider_input.buffer, sizeof(buffer));
   }
@@ -759,8 +779,6 @@ float ldk_ui_widget_slider_input(LDKUIContext *ctx, LDKUIId id, float value,
   {
     ldk_ui_format_float(buffer, (u32)sizeof(buffer), value);
   }
-
-  ctx->next_focus = focus_requested;
   result = ldk_ui_widget_input_box_typed(ctx, input_id, buffer,
       (u32)sizeof(buffer), input_rect, LDK_UI_INPUT_TYPE_DECIMAL);
   if (ctx->focused_id == input_id)
@@ -785,6 +803,7 @@ float ldk_ui_widget_slider_input(LDKUIContext *ctx, LDKUIId id, float value,
     }
 
     ctx->slider_input.id = input_id;
+    ctx->slider_input.owner_id = id;
     memcpy(ctx->slider_input.buffer, buffer, sizeof(buffer));
     ctx->slider_input.initial_value = initial_value;
     ctx->slider_input.value = value;
@@ -792,10 +811,14 @@ float ldk_ui_widget_slider_input(LDKUIContext *ctx, LDKUIId id, float value,
   else if (ctx->slider_input.id == input_id)
   {
     ctx->slider_input.id = 0;
+    ctx->slider_input.owner_id = 0;
   }
 
-  s_ui_widget_slider_render(
-      ctx, &slider_box, &slider_frame, value, min_value, max_value);
+  if (!slider_box.fully_clipped)
+  {
+    s_ui_widget_slider_render(
+        ctx, &slider_box, &slider_frame, value, min_value, max_value);
+  }
   ldk_ui_end_disabled(ctx);
   ctx->last_id = id;
   ctx->last_rect = rect;
@@ -2080,6 +2103,11 @@ static u32 s_ui_widget_input(LDKUIContext *ctx, LDKUIId id, char *buffer,
     s_ui_input_cursor_blink_reset(ctx);
   }
 
+  if (box.fully_clipped)
+  {
+    return result;
+  }
+
   ctx->profile_input_text_measure_count += 1;
   text_size = s_ui_widget_text_size(ctx, buffer);
 
@@ -2280,7 +2308,7 @@ static float s_ui_widget_resize_handle(LDKUIContext *ctx, LDKUIId id,
     return value;
   }
 
-  if (s_ui_widget_box_can_skip(ctx, &box, false))
+  if (box.fully_clipped)
   {
     ctx->last_rect = rect;
     ctx->last_bounding_rect = rect;
@@ -2478,8 +2506,6 @@ bool ldk_ui_toggle_icon_button(LDKUIContext *ctx, LDKUIIcon icon,
 static bool s_ui_widget_combo_box_header(LDKUIContext *ctx, LDKUIId id,
     const char *selected_text, LDKUIRect rect, LDKUIId popup_id)
 {
-  LDKUIIcon icon =
-      s_ui_theme_icon(ctx, LDK_UI_THEME_ICON_TREE_NODE_EXPANDED);
   LDKUIWidgetBox box = {0};
 
   if (!s_ui_widget_box_from_explicit_rect(ctx, &box, id, rect, true))
@@ -2487,6 +2513,15 @@ static bool s_ui_widget_combo_box_header(LDKUIContext *ctx, LDKUIId id,
     return false;
   }
 
+  if (s_ui_widget_box_can_skip(ctx, &box, true))
+  {
+    /* True means the header was submitted, not clicked. The caller must
+     * still submit any open popup, whose clip is independent of this box. */
+    return true;
+  }
+
+  LDKUIIcon icon =
+      s_ui_theme_icon(ctx, LDK_UI_THEME_ICON_TREE_NODE_EXPANDED);
   LDKUIFrameState frame =
       s_ui_frame_state(ctx, box.id, box.rect, box.clip, true, true, box.disabled);
   u32 bg = s_ui_render_control_bg_color(ctx, frame.visual_state);
@@ -2727,7 +2762,21 @@ void ldk_ui_label(LDKUIContext *ctx, char const *text)
     text = "";
   }
 
-  text_size = s_ui_layout_text_size(ctx, text);
+  /* A fixed width overrides min_size.w in both the current layout and
+   * the solver. Single-line labels need only the font's line height, so
+   * do not scan glyph widths just to submit an offscreen property label. */
+  if (ctx && ctx->has_next_width &&
+      ctx->next_width.mode != LDK_UI_SIZE_FILL &&
+      strchr(text, '\n') == NULL)
+  {
+    ctx->profile_fixed_width_label_count += 1;
+    text_size.w = 0.0f;
+    text_size.h = ldk_ttf_get_line_height(ctx->font);
+  }
+  else
+  {
+    text_size = s_ui_layout_text_size(ctx, text);
+  }
   min_size.w = text_size.w + 4.0f;
   min_size.h = s_ui_maxf(LDK_UI_DEFAULT_CONTROL_HEIGHT, text_size.h);
 
@@ -2738,7 +2787,7 @@ void ldk_ui_label(LDKUIContext *ctx, char const *text)
     return;
   }
 
-  s_ui_widget_label_with_text_size(ctx, id, text, text_size, rect);
+  s_ui_widget_label_with_text_size(ctx, id, text, &text_size, rect);
 }
 
 bool ldk_ui_color_view(LDKUIContext *ctx, rgba32 color)
@@ -3319,21 +3368,45 @@ float ldk_ui_slider_input(
   return ldk_ui_widget_slider_input(ctx, id, value, min_value, max_value, rect);
 }
 
+static bool s_ui_input_box_layout_rect(
+    LDKUIContext *ctx, LDKUIRect *rect, LDKUIId *id)
+{
+  LDKUISize min_size = {
+      LDK_UI_DEFAULT_CONTROL_WIDTH, LDK_UI_DEFAULT_CONTROL_HEIGHT};
+  LDKUILayoutRequest request =
+      s_ui_layout_request_make(LDK_UI_ITEM_INPUT_BOX, min_size, 1.0f, true);
+  return s_ui_layout_rect_from_request(ctx, request, rect, id);
+}
+
+LDK_API bool ldki_ui_input_box_prepare(
+    LDKUIContext *ctx, LDKUIRect *rect, LDKUIId *id)
+{
+  if (!s_ui_input_box_layout_rect(ctx, rect, id))
+  {
+    return false;
+  }
+
+  if (s_ui_input_can_omit_text(ctx, *id, *rect))
+  {
+    char empty[1] = {0};
+    /* Submit the same logical widget through the existing clipping path:
+     * it consumes disabled hints, records last item and registers Tab order.
+     * No text processing occurs in this path. */
+    ldk_ui_widget_input_box_typed(
+        ctx, *id, empty, sizeof(empty), *rect, LDK_UI_INPUT_TYPE_TEXT);
+    ctx->profile_early_clipped_input_count += 1;
+    return false;
+  }
+
+  return true;
+}
+
 u32 ldk_ui_input_box_typed(LDKUIContext *ctx, char *buffer, u32 buffer_size,
     LDKUIInputType input_type)
 {
-  LDKUILayoutRequest request;
   LDKUIRect rect;
   LDKUIId id;
-  LDKUISize min_size;
-
-  min_size.w = LDK_UI_DEFAULT_CONTROL_WIDTH;
-  min_size.h = LDK_UI_DEFAULT_CONTROL_HEIGHT;
-
-  request =
-      s_ui_layout_request_make(LDK_UI_ITEM_INPUT_BOX, min_size, 1.0f, true);
-
-  if (!s_ui_layout_rect_from_request(ctx, request, &rect, &id))
+  if (!s_ui_input_box_layout_rect(ctx, &rect, &id))
   {
     return LDK_UI_INPUT_BOX_NONE;
   }

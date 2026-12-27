@@ -14,6 +14,12 @@ typedef struct LDKEditorUIUndoProperty
 } LDKEditorUIUndoProperty;
 
 /* Editor-specific property rows. The caller owns persistent values. */
+#define LDK_EDITOR_UI_PROPERTY_ROW_HEIGHT 26.0f
+
+/* Internal opt-in for fixed-height asset slot rows. */
+bool ldki_editor_ui_asset_row_should_draw(LDKEditorContext *editor,
+    const char *label, u32 group_depth, bool readonly, bool optional,
+    bool has_value, LDKUIVirtualRowToken *token);
 void ldk_editor_ui_row_column_update(LDKEditorContext *editor);
 void ldk_editor_ui_row_begin(
     LDKEditorContext *editor, const char *label, u32 group_depth);

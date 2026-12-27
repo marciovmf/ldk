@@ -513,6 +513,31 @@ extern "C"
     LDKUIRect fallback_rect;
   } LDKUILayoutItem;
 
+  /* A virtual row is an opt-in, fixed-height horizontal layout containing
+   * only controls that participate in Tab focus (or passive labels). */
+  #define LDK_UI_VIRTUAL_ROW_MAX_FOCUS 8u
+
+  typedef struct LDKUIVirtualRowToken
+  {
+    LDKUIId parent_id, row_id;
+    u32 item_index, tab_first, frame_index, popup_first;
+    u64 revision;
+    float height, width, line_height;
+    const LDKFontInstance *font;
+    bool parent_disabled;
+    bool valid;
+  } LDKUIVirtualRowToken;
+
+  typedef struct LDKUIVirtualRowCache
+  {
+    LDKUIVirtualRowToken token;
+    LDKUISize requested_size;
+    LDKUIRect relative_bounds;
+    LDKUIId last_id;
+    u32 focus_count;
+    LDKUIId focus_ids[LDK_UI_VIRTUAL_ROW_MAX_FOCUS];
+  } LDKUIVirtualRowCache;
+
   /** @group ldk.module.ui */
   typedef struct LDKUILayoutItemCache
   {
@@ -521,6 +546,7 @@ extern "C"
     u32 item_index;
     LDKUIRect rect;
     u32 last_frame_touched;
+    LDKUIVirtualRowCache *virtual_row;
   } LDKUILayoutItemCache;
 
   /** @group ldk.module.ui */
@@ -671,6 +697,7 @@ extern "C"
   typedef struct LDKUISliderInputState
   {
     LDKUIId id;
+    LDKUIId owner_id; /* Parent slider ID, not its text input ID. */
     char buffer[64];
     float initial_value;
     float value;
@@ -872,6 +899,10 @@ extern "C"
     u32 profile_widget_box_count;
     u32 profile_fully_clipped_widget_box_count;
     u32 profile_fully_clipped_hit_candidate_count;
+    u32 profile_early_clipped_input_count;
+    u32 profile_fixed_width_label_count;
+    u32 profile_virtual_rows_built;
+    u32 profile_virtual_rows_skipped;
     u32 profile_text_measure_count;
     u32 profile_layout_text_measure_count;
     u32 profile_widget_text_measure_count;
@@ -1242,6 +1273,23 @@ extern "C"
    * @group ldk.module.ui
    */
   LDK_API void ldk_ui_end_horizontal(LDKUIContext *ctx);
+
+  /* Opt-in virtualization of exactly one fixed-height horizontal layout.
+   * In a vertical parent, call before beginning the row (with its normal
+   * ID scope already pushed). If true, build the original row normally,
+   * then call end after closing it. If false, its layout slot and Tab
+   * entries have already been submitted; do not build the row or call end.
+   * revision must change when child IDs, enabled state, or requested size
+   * can change. Popups must use the normal UI popup API: any open popup
+   * disables virtual rows, and rows that submit popups are not cached.
+   * No non-focusable interactive items or side effects.
+   * A missing/stale cache, a focused/active row, or pending layout hints
+   * always uses the normal construction path. keep_alive_id optionally
+   * pins a child control (for example an editor undo transaction). */
+  LDK_API bool ldk_ui_virtual_row_begin(LDKUIContext *ctx, float height,
+      u64 revision, LDKUIId keep_alive_id, LDKUIVirtualRowToken *token);
+  LDK_API void ldk_ui_virtual_row_end(
+      LDKUIContext *ctx, const LDKUIVirtualRowToken *token);
 
   /**
    * Set the current container's uniform content inset in pixels.

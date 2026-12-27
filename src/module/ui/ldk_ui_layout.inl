@@ -8,25 +8,8 @@
 static LDKUIId s_ui_id_make_in_scope(
     LDKUIContext *ctx, u32 item_type, u32 item_index)
 {
-  LDKUIId hash = 2166136261u;
-  u32 count = 0;
-
-  if (ctx == NULL)
-  {
-    return 0;
-  }
-
-  count = x_array_ldk_ui_id_count(ctx->id_stack);
-
-  for (u32 i = 0; i < count; ++i)
-  {
-    LDKUIId *value = x_array_ldk_ui_id_get(ctx->id_stack, i);
-
-    if (value != NULL)
-    {
-      hash = s_ui_id_hash_u32(hash, *value);
-    }
-  }
+  if (!ctx) return 0;
+  LDKUIId hash = s_ui_scope_prefix(ctx);
 
   if (ctx->current_layout != NULL)
   {
@@ -234,6 +217,7 @@ static void s_ui_layout_item_cache_gc(LDKUIContext *ctx)
           continue;
         }
 
+        free(cache->virtual_row);
         *cache = *last_cache;
       }
       else if (!x_hashtable_ldk_ui_layout_item_cache_index_remove(
@@ -241,6 +225,10 @@ static void s_ui_layout_item_cache_gc(LDKUIContext *ctx)
       {
         i += 1;
         continue;
+      }
+      else
+      {
+        free(cache->virtual_row);
       }
 
       x_array_ldk_ui_layout_item_cache_pop(ctx->layout_item_cache);
@@ -1290,6 +1278,219 @@ static bool s_ui_layout_rect_from_request(LDKUIContext *ctx,
   *out_id = id;
 
   return true;
+}
+
+//------------------------------------------------------------
+// Fixed-height row virtualization
+//------------------------------------------------------------
+
+/* An open popup may be rendered outside the clipping rectangle of its
+ * owner row. Do not virtualize ANY row while a popup is live; this also
+ * preserves popup input, outside-click handling and Tab focus order. */
+static bool s_ui_virtual_row_popup_blocked(LDKUIContext *ctx)
+{
+  return (ctx->open_popups && !x_array_ldk_ui_id_is_empty(ctx->open_popups)) ||
+      (ctx->popup_stack &&
+       !x_array_ldk_ui_popup_stack_entry_is_empty(ctx->popup_stack));
+}
+
+static u32 s_ui_virtual_row_popup_count(LDKUIContext *ctx)
+{
+  return ctx->popup_frame_entries
+      ? x_array_ldk_ui_popup_frame_entry_count(ctx->popup_frame_entries) : 0;
+}
+
+static bool s_ui_virtual_row_interacting(
+    LDKUIContext *ctx, const LDKUIVirtualRowCache *row, LDKUIId keep_alive_id)
+{
+  if (row->last_id && (row->last_id == ctx->hot_id ||
+      row->last_id == ctx->active_id || row->last_id == ctx->focused_id ||
+      row->last_id == ctx->input_box_id || row->last_id == ctx->tab_focus_id ||
+      row->last_id == keep_alive_id))
+    return true;
+  for (u32 i = 0; i < row->focus_count; ++i)
+  {
+    LDKUIId id = row->focus_ids[i];
+    if (id == ctx->hot_id || id == ctx->active_id ||
+        id == ctx->focused_id || id == ctx->input_box_id ||
+        id == ctx->tab_focus_id || id == ctx->slider_input.id ||
+        id == keep_alive_id)
+      return true;
+  }
+  return false;
+}
+
+static bool s_ui_virtual_row_cache_matches(
+    const LDKUIVirtualRowCache *row, const LDKUIVirtualRowToken *token)
+{
+  const LDKUIVirtualRowToken *old = &row->token;
+  return old->valid && token->frame_index - old->frame_index == 1u &&
+      old->parent_id == token->parent_id && old->row_id == token->row_id &&
+      old->item_index == token->item_index && old->revision == token->revision &&
+      old->height == token->height && old->width == token->width &&
+      old->font == token->font && old->line_height == token->line_height &&
+      old->parent_disabled == token->parent_disabled &&
+      row->focus_count <= LDK_UI_VIRTUAL_ROW_MAX_FOCUS;
+}
+
+LDK_API bool ldk_ui_virtual_row_begin(LDKUIContext *ctx, float height,
+    u64 revision, LDKUIId keep_alive_id, LDKUIVirtualRowToken *token)
+{
+  if (!token) return true;
+  memset(token, 0, sizeof(*token));
+  if (!ctx || !(height > 0.0f) || !isfinite(height)) return true;
+
+  s_ui_layout_prepare_frame(ctx);
+  LDKUILayout *parent = ctx->current_layout;
+  if (!parent || parent->direction != LDK_UI_LAYOUT_VERTICAL ||
+      ctx->has_next_width || ctx->has_next_height ||
+      ctx->has_next_weight || ctx->has_next_min_size ||
+      ctx->stable_next_item_id || ctx->next_disabled ||
+      ctx->next_focus || !ctx->tab_focus_entries ||
+      s_ui_virtual_row_popup_blocked(ctx))
+    return true;
+
+  token->parent_id = parent->id;
+  token->item_index = parent->item_count;
+  /* Same ID as s_ui_id_make_in_scope for the normal horizontal layout,
+   * without changing last_id or consuming any UI hints. */
+  LDKUIId row_id = s_ui_id_hash_u32(s_ui_scope_prefix(ctx), parent->id);
+  row_id = s_ui_id_hash_u32(row_id, LDK_UI_ITEM_LAYOUT_HORIZONTAL);
+  token->row_id = s_ui_id_hash_u32(row_id, parent->item_count);
+  token->tab_first = x_array_ldk_ui_tab_focus_entry_count(ctx->tab_focus_entries);
+  token->frame_index = ctx->frame_index;
+  token->popup_first = s_ui_virtual_row_popup_count(ctx);
+  token->revision = revision;
+  token->height = height;
+  token->width = parent->content_rect.w;
+  token->font = ctx->font;
+  token->line_height = ldk_ttf_get_line_height(ctx->font);
+  const bool *disabled = x_array_ldk_ui_bool_back(ctx->disabled_stack);
+  token->parent_disabled = disabled && *disabled;
+  token->valid = true;
+
+  /* One row of overscan protects the transition at the viewport edge.
+   * Only vertical clipping qualifies; side-by-side overflowing children
+   * are not assumed to be clipped by their parent's rectangle. */
+  float y = parent->cursor.y;
+  LDKUIRect clip = s_ui_current_clip_rect(ctx);
+  if (!(clip.h > 0.0f) ||
+      !(y + height < clip.y - height ||
+        y > clip.y + clip.h + height))
+    return true;
+
+  u32 cache_index;
+  LDKUILayoutItemCache *cache = s_ui_layout_item_cache_find(
+      ctx, parent->id, parent->item_count, &cache_index);
+  if (!cache || !cache->virtual_row ||
+      !s_ui_virtual_row_cache_matches(cache->virtual_row, token) ||
+      s_ui_virtual_row_interacting(ctx, cache->virtual_row, keep_alive_id))
+    return true;
+
+  /* Copy before submission; no pointer into the cache is kept across
+   * layout-array operations. Preserve the exact parent request and
+   * measured extent that the real row produced in the previous frame. */
+  LDKUIVirtualRowCache row = *cache->virtual_row;
+  LDKUILayoutRequest request = s_ui_layout_request_make(
+      LDK_UI_ITEM_LAYOUT_HORIZONTAL, row.requested_size, 0.0f, false);
+  request.has_height = true;
+  request.height = ldk_ui_px(height);
+  LDKUIRect rect;
+  LDKUIId id;
+  if (!s_ui_layout_rect_from_request(ctx, request, &rect, &id))
+    return true;
+
+  LDKUIRect measured = rect;
+  measured.w = row.requested_size.w;
+  measured.h = row.requested_size.h;
+  s_ui_measure_entry_set_at(ctx, ctx->last_measure_entry_index, measured);
+  s_ui_layout_expand_bounding_rect(parent, measured);
+  ctx->last_rect = rect;
+  ctx->last_bounding_rect = row.relative_bounds;
+  ctx->last_bounding_rect.x += rect.x;
+  ctx->last_bounding_rect.y += rect.y;
+  ctx->last_id = row.last_id;
+
+  for (u32 i = 0; i < row.focus_count; ++i)
+    s_ui_tab_focus_register(ctx, row.focus_ids[i]);
+
+  /* The normal parent solver will also refresh the geometry cache. */
+  cache = s_ui_layout_item_cache_find(
+      ctx, token->parent_id, token->item_index, &cache_index);
+  if (cache && cache->virtual_row)
+  {
+    row.token = *token;
+    *cache->virtual_row = row;
+    cache->last_frame_touched = ctx->frame_index;
+  }
+  ctx->profile_virtual_rows_skipped += 1;
+  return false;
+}
+
+LDK_API void ldk_ui_virtual_row_end(
+    LDKUIContext *ctx, const LDKUIVirtualRowToken *token)
+{
+  if (!ctx || !token || !token->valid ||
+      token->frame_index != ctx->frame_index || !ctx->current_layout ||
+      ctx->current_layout->id != token->parent_id ||
+      ctx->current_layout->item_count != token->item_index + 1u)
+    return;
+
+  LDKUILayout *parent = ctx->current_layout;
+  LDKUILayoutItem *item = x_array_ldk_ui_layout_item_get(
+      ctx->layout_items, parent->last_item_array_index);
+  if (!item || item->layout_id != token->parent_id ||
+      item->item_index != token->item_index ||
+      item->request.type != LDK_UI_ITEM_LAYOUT_HORIZONTAL ||
+      !item->request.has_height || item->request.height.mode != LDK_UI_SIZE_PIXELS ||
+      item->request.height.value != token->height || item->request.has_width ||
+      item->request.weight != 0.0f)
+    return;
+
+  ctx->profile_virtual_rows_built += 1;
+
+  /* A row which opened a popup and closed it in the same frame can have
+   * collected popup-child focus IDs. Never replay those IDs as row IDs. */
+  if (s_ui_virtual_row_popup_blocked(ctx) ||
+      s_ui_virtual_row_popup_count(ctx) != token->popup_first)
+    return;
+
+  u32 tab_end = x_array_ldk_ui_tab_focus_entry_count(ctx->tab_focus_entries);
+  if (tab_end < token->tab_first ||
+      tab_end - token->tab_first > LDK_UI_VIRTUAL_ROW_MAX_FOCUS)
+    return;
+
+  LDKUIVirtualRowCache row = {0};
+  row.token = *token;
+  row.requested_size = item->request.min_size;
+  row.relative_bounds = ctx->last_bounding_rect;
+  row.relative_bounds.x -= ctx->last_rect.x;
+  row.relative_bounds.y -= ctx->last_rect.y;
+  row.last_id = ctx->last_id;
+  row.focus_count = tab_end - token->tab_first;
+  LDKUIId window_id = ctx->current_window ? ctx->current_window->id : 0;
+  for (u32 i = 0; i < row.focus_count; ++i)
+  {
+    LDKUITabFocusEntry *entry = x_array_ldk_ui_tab_focus_entry_get(
+        ctx->tab_focus_entries, token->tab_first + i);
+    if (!entry || entry->window_id != window_id || !entry->item_id)
+      return;
+    row.focus_ids[i] = entry->item_id;
+  }
+
+  /* Allocate/update the usual layout cache now; the parent solver updates
+   * its rect at end_layout, exactly like a nonvirtual row. */
+  LDKUILayoutItemCache *cache = s_ui_layout_item_cache_get_or_create(
+      ctx, token->parent_id, token->item_index, &item->cache_array_index);
+  if (cache)
+  {
+    /* Keep opt-in state out of the hot geometry cache for ordinary
+     * widgets. Allocate only when a row is first successfully recorded. */
+    if (!cache->virtual_row)
+      cache->virtual_row = malloc(sizeof(*cache->virtual_row));
+    if (cache->virtual_row)
+      *cache->virtual_row = row;
+  }
 }
 
 //------------------------------------------------------------

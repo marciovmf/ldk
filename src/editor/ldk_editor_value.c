@@ -61,7 +61,8 @@ bool ldki_editor_value_float_edit(const LDKEditorValueControls *controls,
   char buffer[64];
   float parsed;
   if (!controls || !controls->number || !value) return false;
-  if (controls->strict) snprintf(buffer, sizeof(buffer), "%.9g", (double)*value);
+  if (controls->defer_float_format) buffer[0] = 0;
+  else if (controls->strict) snprintf(buffer, sizeof(buffer), "%.9g", (double)*value);
   else ldk_ui_format_float(buffer, sizeof(buffer), *value);
   u32 result = controls->number(controls->user, LDK_FIELD_FLOAT, index,
       buffer, sizeof(buffer), value);

@@ -106,11 +106,17 @@ bool ldki_editor_inspector_mesh_asset_field(LDKEditorContext *editor,
   LDKEditorUIRowSlotAction action;
   if (optional)
   {
+    LDKUIVirtualRowToken token;
+    if (!ldki_editor_ui_asset_row_should_draw(editor, label,
+            ldki_editor_inspector_row_group_depth(), readonly, true,
+            !x_handle_is_null(value->h), &token))
+      return false;
     ldki_editor_inspector_row_begin(editor, label);
     action = ldk_editor_ui_asset_slot(editor, info, readonly, true,
         !x_handle_is_null(value->h), "Choose mesh", "Meshes\0*.mesh\0\0",
         &path);
     ldk_ui_end_horizontal(&editor->ui);
+    ldk_ui_virtual_row_end(&editor->ui, &token);
   }
   else
   {

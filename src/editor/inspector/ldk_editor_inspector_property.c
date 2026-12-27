@@ -1,5 +1,6 @@
 #include "ldk_editor_inspector_private.h"
 #include "../ldk_editor_value.h"
+#include "../../module/ldk_ui_clip.h"
 #include "../undo/ldk_editor_undo_property.h"
 #include "../ldk_editor_asset_field.h"
 #include "../ldk_editor_console.h"
@@ -107,18 +108,14 @@ static bool s_editor_inspector_input_state_matches(LDKEntity entity,
          s_editor_inspector_input_state.value_index == value_index;
 }
 
-static u32 s_editor_inspector_input_box(LDKUIContext *ui, char *buffer,
-    u32 buffer_size, LDKUIInputType input_type)
-{
-  return ldk_ui_input_box_typed(ui, buffer, buffer_size, input_type);
-}
-
 static u32 s_editor_inspector_field_input_box(LDKUIContext *ui,
     LDKEntity entity, u32 component_type, const LDKComponentFieldMeta *field,
     u32 value_index, char *buffer, u32 buffer_size, const float *float_value)
 {
   bool state_matches;
   char *input_buffer;
+  LDKUIRect rect;
+  LDKUIId id;
   u32 result;
 
   if (!ui || !field || !buffer || buffer_size == 0)
@@ -134,6 +131,13 @@ static u32 s_editor_inspector_field_input_box(LDKUIContext *ui,
   {
     s_editor_inspector_input_state_clear();
     state_matches = false;
+  }
+
+  /* Reserve the ordinary input slot before building its display string.
+   * Keep the existing stale-edit cleanup above even when the box is culled. */
+  if (!ldki_ui_input_box_prepare(ui, &rect, &id))
+  {
+    return LDK_UI_INPUT_BOX_NONE;
   }
 
   if (state_matches)
@@ -157,8 +161,8 @@ static u32 s_editor_inspector_field_input_box(LDKUIContext *ui,
   LDKUIInputType input_type = ldki_editor_value_input_type(
       float_value ? LDK_FIELD_FLOAT : field->type);
 
-  result = s_editor_inspector_input_box(ui, input_buffer,
-      LDK_EDITOR_INSPECTOR_INPUT_CAPACITY, input_type);
+  result = ldk_ui_widget_input_box_typed(ui, id, input_buffer,
+      LDK_EDITOR_INSPECTOR_INPUT_CAPACITY, rect, input_type);
 
   if ((result & LDK_UI_INPUT_BOX_CHANGED) != 0)
   {
@@ -368,6 +372,7 @@ bool ldki_editor_inspector_vector_row_input(LDKUIContext *ui, void *user,
 {
   LDKInspectorValueAxis axis = {ui, user, readonly};
   LDKEditorValueControls controls = {.user = &axis,
+      .defer_float_format = true,
       .number = s_editor_inspector_axis_number};
   return ldki_editor_value_float_edit(&controls, index, value);
 }
@@ -993,42 +998,18 @@ static bool s_editor_creature_limb_field_visible(u32 component_type,
   return true;
 }
 
-void ldki_editor_inspector_field_draw(
+static void s_editor_inspector_field_draw_impl(
     LDKEditorContext *editor, LDKEntity entity,
     u32 component_type, const LDKComponentMeta *meta,
-    const LDKComponentFieldMeta *field, void *component)
+    const LDKComponentFieldMeta *field, void *component, bool readonly)
 {
-  LDKUIContext *ui;
+  LDKUIContext *ui = &editor->ui;
   char value_text[128];
   const char *display_name;
   u8 *field_value;
-  bool readonly;
   LDKEditorUIUndoProperty undo_property;
   const LDKEditorUIUndoProperty *undo_meta = NULL;
 
-  if (!editor || !meta || !field || !component || field->offset >= meta->size)
-  {
-    return;
-  }
-
-  if (component_type == LDK_COMPONENT_TYPE_COLLIDER &&
-      !s_editor_collider_field_visible((const LDKCollider *)component, field))
-  {
-    return;
-  }
-
-  if (!s_editor_creature_limb_field_visible(component_type,meta,field,component))
-    return;
-
-  ui = &editor->ui;
-  if (component_type == LDK_COMPONENT_TYPE_KEYFRAME_ANIMATION_SOURCE &&
-      strcmp(field->name, "current_animation") == 0)
-  {
-    ldki_editor_inspector_keyframe_current_draw(editor, entity,
-        (const LDKKeyFrameAnimationSource *)component,
-        (field->flags & LDK_FIELD_FLAG_READONLY) != 0);
-    return;
-  }
   display_name = ldki_editor_inspector_field_display_name(field);
   if (component_type == LDK_COMPONENT_TYPE_TRANSFORM)
   {
@@ -1041,20 +1022,12 @@ void ldki_editor_inspector_field_draw(
   }
 
   field_value = (u8 *)component + field->offset;
-  readonly = (field->flags & LDK_FIELD_FLAG_READONLY) != 0;
-  if (component_type == LDK_COMPONENT_TYPE_CREATURE &&
-      strcmp(meta->name,"LDKCreatureComponent")==0 &&
-      ldk_ecs_component_is_enabled(entity,LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT) &&
-      (strcmp(field->name,"base_action")==0||strcmp(field->name,"movement_speed")==0))
-    readonly = true;
-  undo_property = s_editor_inspector_undo_property(
-      entity, component_type, meta, field, field_value);
-  if (undo_property.size && editor->editor_state == LDK_EDITOR_STATE_STOPED)
+  if (editor->editor_state == LDK_EDITOR_STATE_STOPED)
   {
-    undo_meta = &undo_property;
+    undo_property = s_editor_inspector_undo_property(
+        entity, component_type, meta, field, field_value);
+    if (undo_property.size) undo_meta = &undo_property;
   }
-
-  ldk_ui_push_id_cstr(ui, field->name);
 
   bool collision_mask =
       (component_type == LDK_COMPONENT_TYPE_SPRING_ARM &&
@@ -1089,7 +1062,6 @@ void ldki_editor_inspector_field_draw(
       if (undo_started && !ldk_editor_undo_end_change_resolved(&editor->undo))
         ldk_editor_undo_clear(&editor->undo);
     }
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1112,7 +1084,6 @@ void ldki_editor_inspector_field_draw(
       *(float *)field_value = fmaxf(2.0f / (next * next) - 2.0f, 1.0f);
     }
     ldk_ui_end_horizontal(ui);
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1121,7 +1092,6 @@ void ldki_editor_inspector_field_draw(
       field->type == LDK_FIELD_U32 &&
       field->offset == offsetof(LDKMeshSource, mesh_index))
   {
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1142,7 +1112,6 @@ void ldki_editor_inspector_field_draw(
         ldki_editor_scene_dirty_set(editor, true);
     }
     ldk_ui_end_horizontal(ui);
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1150,7 +1119,6 @@ void ldki_editor_inspector_field_draw(
   {
     (void)ldki_editor_inspector_texture_atlas_asset_field(editor, display_name,
         (LDKAssetTextureAtlas *)field_value, readonly);
-    ldk_ui_pop_id(ui);
     return;
   }
   if (field->widget == LDK_FIELD_WIDGET_ATLAS_REGION &&
@@ -1160,7 +1128,6 @@ void ldki_editor_inspector_field_draw(
   {
     ldki_editor_inspector_atlas_region_field_draw(editor, entity, component_type,
         meta, field, component, readonly);
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1199,7 +1166,6 @@ void ldki_editor_inspector_field_draw(
         }
       }
     }
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1240,7 +1206,6 @@ void ldki_editor_inspector_field_draw(
       *(LDKAssetMesh *)field_value = value;
     }
 
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1249,7 +1214,6 @@ void ldki_editor_inspector_field_draw(
     LDKAssetFont *value = (LDKAssetFont *)field_value;
     (void)ldki_editor_inspector_font_asset_field(
         editor, display_name, value, readonly);
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1260,7 +1224,6 @@ void ldki_editor_inspector_field_draw(
     (void)ldki_editor_image_asset_field_ex(editor, display_name,
         "Choose image", value, readonly, true, NULL, NULL,
         s_editor_inspector_row_group_depth, assets);
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1268,7 +1231,6 @@ void ldki_editor_inspector_field_draw(
   {
     (void)ldki_editor_inspector_prefab_asset_field(editor, display_name,
         (LDKAssetPrefab *)field_value, readonly);
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1277,7 +1239,6 @@ void ldki_editor_inspector_field_draw(
     LDKAssetAudio *value = (LDKAssetAudio *)field_value;
     (void)ldki_editor_inspector_audio_asset_field(
         editor, display_name, value, readonly);
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1286,7 +1247,6 @@ void ldki_editor_inspector_field_draw(
     LDKAssetKeyframeAnimation *value = (LDKAssetKeyframeAnimation *)field_value;
     (void)ldki_editor_inspector_keyframe_animation_asset_field(
         editor, display_name, value, readonly);
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1302,7 +1262,6 @@ void ldki_editor_inspector_field_draw(
     (void)ldki_editor_inspector_material_asset_editor(
         editor, value, readonly, &context);
 
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1313,7 +1272,6 @@ void ldki_editor_inspector_field_draw(
     (void)ldki_editor_inspector_skybox_asset_field(
         editor, display_name, value, readonly, true);
 
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1377,7 +1335,6 @@ void ldki_editor_inspector_field_draw(
       ldk_ui_label(ui, "Enum options unavailable");
       ldk_ui_end_horizontal(ui);
     }
-    ldk_ui_pop_id(ui);
     return;
   }
 
@@ -1392,16 +1349,16 @@ void ldki_editor_inspector_field_draw(
       else
         *(rgba32 *)field_value = color;
     }
-    ldk_ui_pop_id(ui);
     return;
   }
   if (field->type == LDK_FIELD_FLOAT && field->widget == LDK_FIELD_WIDGET_SLIDER &&
       field->min_value < field->max_value)
   {
+    float previous = *(float *)field_value;
     float value = ldk_editor_ui_row_slider_float(editor, display_name,
-        s_editor_inspector_row_group_depth, *(float *)field_value,
+        s_editor_inspector_row_group_depth, previous,
         field->min_value, field->max_value, readonly, undo_meta);
-    if (!readonly)
+    if (!readonly && value != previous)
     {
       if (component_type)
         (void)s_editor_inspector_property_write(entity, component_type, field, &value);
@@ -1422,6 +1379,7 @@ void ldki_editor_inspector_field_draw(
     LDKInspectorValueRow row = {editor, display_name,
         {entity, component_type, field}, readonly, undo_meta};
     LDKEditorValueControls controls = {.user = &row,
+        .defer_float_format = true,
         .number = s_editor_inspector_value_number,
         .vector = s_editor_inspector_value_vector,
         .toggle = s_editor_inspector_value_toggle,
@@ -1484,6 +1442,176 @@ void ldki_editor_inspector_field_draw(
   {
     ldk_ui_end_horizontal(ui);
   }
+}
+
+/* Only fixed-shape, side-effect-free property rows are virtualized here.
+ * Asset slots are virtualized separately at their own row boundary, so
+ * adjacent mesh selectors and material editors still run normally. */
+static bool s_editor_inspector_field_can_virtualize(
+    LDKEntity entity, u32 component_type, const LDKComponentMeta *meta,
+    const LDKComponentFieldMeta *field, const void *component)
+{
+  if (field->widget == LDK_FIELD_WIDGET_COLOR ||
+      field->widget == LDK_FIELD_WIDGET_ATLAS_REGION)
+    return false;
+
+  if (field->type == LDK_FIELD_U32 &&
+      (component_type == LDK_COMPONENT_TYPE_CAMERA ||
+       component_type == LDK_COMPONENT_TYPE_SPRING_ARM ||
+       component_type == LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT ||
+       component_type == LDK_COMPONENT_TYPE_COLLIDER ||
+       component_type == LDK_COMPONENT_TYPE_MESH_SOURCE ||
+       component_type == LDK_COMPONENT_TYPE_INSTANCED_MESH_SOURCE))
+    return false;
+
+  /* The water shininess row uses a special slider regardless of metadata. */
+  if (component_type == 0 && meta->name &&
+      strcmp(meta->name, "LDKWaterSystem") == 0 &&
+      strcmp(field->name, "shininess") == 0)
+    return false;
+
+  if (field->type == LDK_FIELD_ENUM)
+  {
+    const LDKEnumMeta *e = field->enum_meta;
+    return e && e->read && e->write &&
+        (e->count == 0 || e->options) && e->size != 0 &&
+        e->size <= meta->size - field->offset;
+  }
+
+  /* Keep clamping/repair behavior for bad or externally changed values. */
+  if (field->type == LDK_FIELD_FLOAT &&
+      field->widget == LDK_FIELD_WIDGET_SLIDER &&
+      field->min_value < field->max_value)
+  {
+    if (sizeof(float) > meta->size - field->offset)
+      return false;
+    float value;
+    memcpy(&value, (const u8 *)component + field->offset, sizeof(value));
+    if (!isfinite(value) || !isfinite(field->min_value) ||
+        !isfinite(field->max_value) ||
+        value < field->min_value || value > field->max_value)
+      return false;
+  }
+
+  /* Preserve the one persistent Euler edit/source state even when its
+   * input is no longer focused. Other Euler rows use only local state. */
+  if (field->type == LDK_FIELD_QUAT &&
+      field->widget == LDK_FIELD_WIDGET_EULER &&
+      s_editor_inspector_euler_state_matches(&s_editor_inspector_euler_state,
+          entity, component_type, field, component))
+    return false;
+
+  switch (field->type)
+  {
+    case LDK_FIELD_BOOL:
+    case LDK_FIELD_I32:
+    case LDK_FIELD_U32:
+    case LDK_FIELD_FLOAT:
+    case LDK_FIELD_VEC2:
+    case LDK_FIELD_VEC3:
+    case LDK_FIELD_VEC4:
+    case LDK_FIELD_QUAT:
+      break;
+    default:
+      return false;
+  }
+  size_t size = ldki_editor_value_size(field->type);
+  return size != 0 && field->offset < meta->size &&
+      size <= meta->size - field->offset;
+}
+
+void ldki_editor_inspector_field_draw(
+    LDKEditorContext *editor, LDKEntity entity,
+    u32 component_type, const LDKComponentMeta *meta,
+    const LDKComponentFieldMeta *field, void *component)
+{
+  LDKUIContext *ui;
+  bool readonly;
+
+  if (!editor || !meta || !field || !component || field->offset >= meta->size)
+  {
+    return;
+  }
+
+  if (component_type == LDK_COMPONENT_TYPE_COLLIDER &&
+      !s_editor_collider_field_visible((const LDKCollider *)component, field))
+  {
+    return;
+  }
+
+  if (!s_editor_creature_limb_field_visible(component_type,meta,field,component))
+    return;
+
+  ui = &editor->ui;
+  if (component_type == LDK_COMPONENT_TYPE_KEYFRAME_ANIMATION_SOURCE &&
+      strcmp(field->name, "current_animation") == 0)
+  {
+    ldki_editor_inspector_keyframe_current_draw(editor, entity,
+        (const LDKKeyFrameAnimationSource *)component,
+        (field->flags & LDK_FIELD_FLAG_READONLY) != 0);
+    return;
+  }
+  readonly = (field->flags & LDK_FIELD_FLAG_READONLY) != 0;
+  if (component_type == LDK_COMPONENT_TYPE_CREATURE &&
+      strcmp(meta->name,"LDKCreatureComponent")==0 &&
+      ldk_ecs_component_is_enabled(entity,LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT) &&
+      (strcmp(field->name,"base_action")==0||strcmp(field->name,"movement_speed")==0))
+    readonly = true;
+
+  ldk_ui_push_id_cstr(ui, field->name);
+
+  LDKUIVirtualRowToken token = {0};
+  bool undo_active = ldk_editor_undo_has_active_change(&editor->undo);
+  if (s_editor_inspector_field_can_virtualize(entity, component_type,
+          meta, field, component) &&
+      (!undo_active || editor->undo_widget_id != 0))
+  {
+    /* Row ID already encodes the field's scope and its parent position.
+     * Revision encodes the shape and the label-column geometry. */
+    u32 width_bits;
+    memcpy(&width_bits, &editor->inspector_label_width, sizeof(width_bits));
+    u64 revision = ((u64)width_bits << 32) |
+        ((u64)(s_editor_inspector_row_group_depth & 0xFFFFu) << 16) |
+        ((u64)(field->type & 0xFFu) << 8) |
+        ((u64)(field->widget & 0x7Fu) << 1) | (readonly ? 1u : 0u);
+    if (field->type == LDK_FIELD_ENUM)
+    {
+      /* Combo minimum size depends on the selected label, unlike an
+       * input box. Invalidate if the value changes externally. The raw
+       * value also covers the formatted unknown-enum fallback. */
+      const LDKEnumMeta *e = field->enum_meta;
+      i64 raw = e->read((const u8 *)component + field->offset);
+      revision ^= (u64)raw + UINT64_C(0x9e3779b97f4a7c15) +
+          (revision << 6) + (revision >> 2);
+      for (u32 i = 0; i < e->count; ++i)
+      {
+        if (e->options[i].value == raw)
+        {
+          const unsigned char *p = (const unsigned char *)e->options[i].label;
+          if (p) for (; *p; ++p)
+            revision = (revision ^ *p) * UINT64_C(1099511628211);
+          break;
+        }
+      }
+      LDKUIIcon icon = ui->theme.icons[LDK_UI_THEME_ICON_TREE_NODE_EXPANDED];
+      u32 icon_w, icon_h;
+      memcpy(&icon_w, &icon.size.w, sizeof(icon_w));
+      memcpy(&icon_h, &icon.size.h, sizeof(icon_h));
+      revision ^= ((u64)icon_w << 32) | icon_h;
+      revision ^= (u64)(uintptr_t)icon.texture;
+    }
+
+    if (!ldk_ui_virtual_row_begin(ui, LDK_EDITOR_UI_PROPERTY_ROW_HEIGHT,
+            revision, undo_active ? editor->undo_widget_id : 0, &token))
+    {
+      ldk_ui_pop_id(ui);
+      return;
+    }
+  }
+
+  s_editor_inspector_field_draw_impl(editor, entity, component_type,
+      meta, field, component, readonly);
+  ldk_ui_virtual_row_end(ui, &token);
   ldk_ui_pop_id(ui);
 }
 
@@ -1598,18 +1726,26 @@ static void s_editor_material_instance_atlas_sync(
   }
 }
 
-static const LDKComponentFieldMeta *s_editor_inspector_header_toggle_find(
-    const LDKComponentMeta *meta, const LDKComponentGroupMeta *group)
+static bool s_editor_inspector_toggle_candidate(
+    const LDKComponentMeta *meta, const LDKComponentFieldMeta *field)
 {
-  if (!meta || !meta->fields || meta->size < sizeof(bool))
-    return NULL;
+  return field->type == LDK_FIELD_BOOL &&
+      (field->flags & LDK_FIELD_FLAG_HEADER_TOGGLE) != 0 &&
+      meta->size >= sizeof(bool) && field->offset <= meta->size - sizeof(bool);
+}
 
+static const LDKComponentFieldMeta *s_editor_inspector_header_toggle_find(
+    const LDKComponentMeta *meta, const LDKComponentGroupMeta *group,
+    const LDKComponentFieldMeta *const *toggles)
+{
+  u32 index;
+  if (toggles && s_editor_inspector_group_pointer_index(meta, group, &index))
+    return toggles[index];
+  /* Preserve the original first-match rule if the arena is exhausted. */
   for (u32 i = 0; i < meta->field_count; ++i)
   {
     const LDKComponentFieldMeta *field = &meta->fields[i];
-    if (field->group == group && field->type == LDK_FIELD_BOOL &&
-        (field->flags & LDK_FIELD_FLAG_HEADER_TOGGLE) != 0 &&
-        field->offset <= meta->size - sizeof(bool))
+    if (field->group == group && s_editor_inspector_toggle_candidate(meta, field))
       return field;
   }
   return NULL;
@@ -1769,6 +1905,27 @@ void ldki_editor_inspector_fields_draw(
     return;
   }
 
+  /* Per traversal only. Metadata may change on game module reload. */
+  const LDKComponentFieldMeta **toggles = NULL;
+  if (group_domain == LDK_EDITOR_INSPECTOR_GROUP_DOMAIN_COMPONENT)
+  {
+    size_t bytes = sizeof(*toggles) * (size_t)meta->group_count;
+    toggles = (const LDKComponentFieldMeta **)x_arena_alloc(ui->frame_arena, bytes);
+    if (toggles)
+    {
+      memset(toggles, 0, bytes);
+      for (u32 i = 0; i < meta->field_count; ++i)
+      {
+        const LDKComponentFieldMeta *candidate = &meta->fields[i];
+        u32 index;
+        if (s_editor_inspector_toggle_candidate(meta, candidate) &&
+            s_editor_inspector_group_pointer_index(meta, candidate->group, &index) &&
+            !toggles[index])
+          toggles[index] = candidate;
+      }
+    }
+  }
+
   for (u32 field_i = 0; field_i < meta->field_count; ++field_i)
   {
     const LDKComponentFieldMeta *field = &meta->fields[field_i];
@@ -1837,7 +1994,7 @@ void ldki_editor_inspector_fields_draw(
         ldk_ui_push_id_u32(ui, group_index);
         const LDKComponentFieldMeta *toggle =
             group_domain == LDK_EDITOR_INSPECTOR_GROUP_DOMAIN_COMPONENT ?
-                s_editor_inspector_header_toggle_find(meta, group) : NULL;
+                s_editor_inspector_header_toggle_find(meta, group, toggles) : NULL;
         if (toggle)
         {
           ldk_ui_begin_horizontal(ui);
@@ -1878,7 +2035,8 @@ void ldki_editor_inspector_fields_draw(
 
     if (visible && !(field->group &&
         group_domain == LDK_EDITOR_INSPECTOR_GROUP_DOMAIN_COMPONENT &&
-        field == s_editor_inspector_header_toggle_find(meta, field->group)))
+        s_editor_inspector_toggle_candidate(meta, field) &&
+        field == s_editor_inspector_header_toggle_find(meta, field->group, toggles)))
     {
       s_editor_inspector_row_group_depth = current_count;
       s_editor_inspector_field_or_array_draw(editor, entity, component_type,
@@ -1897,10 +2055,9 @@ void ldki_editor_inspector_fields_draw(
       }
     }
 
-    if (current_count > 0u)
-    {
-      memcpy(previous_path, current_path, sizeof(u32) * current_count);
-    }
+    u32 *swap = previous_path;
+    previous_path = current_path;
+    current_path = swap;
     previous_count = current_count;
   }
 
