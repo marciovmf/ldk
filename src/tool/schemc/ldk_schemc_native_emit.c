@@ -1,5 +1,5 @@
-#include "ldk_script_native_emit.h"
-#include "ldk_script_catalog.h"
+#include "ldk_schemc_native_emit.h"
+#include "ldk_schemc_catalog.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,7 +35,7 @@ typedef struct NativeEmitter
   NativeExpression *order;
   u32 unavailable_iterator; /* first out-of-scope iterator read in this statement */
   bool *cached;
-  const LDKScriptEmission *unit; /* NULL for standalone preview */
+  const LDKSchemcEmission *unit; /* NULL for standalone preview */
   bool has_print, has_strings, has_ui, has_context;
   u32 ui_depth, ui_scopes[LDKI_SCRIPT_NESTING_LIMIT];
   u32 *cost; /* conservative expanded cost of each entry */
@@ -390,7 +390,7 @@ static bool s_has_error(const NativeEmitter *e)
 static const LDKMetaFunction *s_native(NativeEmitter *e, u32 i)
 {
   const LDKFunctionMeta *meta = e->prepared->nodes[i].meta;
-  const LDKMetaFunction *f = ldki_script_catalog_native(meta);
+  const LDKMetaFunction *f = ldki_schemc_catalog_native(meta);
   if (!f || (f->context[0] && (!e->unit || !s_module(f) || meta->pure)) ||
       f->event || !s_type(meta->return_type) ||
       (!e->unit && meta->return_type == LDK_FIELD_STRING) ||
@@ -428,8 +428,8 @@ static bool s_complex_native(NativeEmitter *e, u32 i)
 {
   if (!e->unit) return false;
   const LDKFunctionMeta *meta = e->prepared->nodes[i].meta;
-  const LDKMetaFunction *f = ldki_script_catalog_native(meta);
-  if (!f) return ldki_script_catalog_property(meta) != NULL;
+  const LDKMetaFunction *f = ldki_schemc_catalog_native(meta);
+  if (!f) return ldki_schemc_catalog_property(meta) != NULL;
   if (LDK_TYPE_KIND(meta->return_type) == LDK_FIELD_ARRAY || (meta->pure && meta->output_count)) return true;
   for (u32 p = 0; p < f->native_count; ++p)
   {
@@ -926,7 +926,7 @@ static bool s_complex_call_emit(NativeEmitter *e,u32 i,bool pure)
   s_indent(f,e->indent);
   fprintf(f,"u32 previous_node_%u_%u = ldk_script_native_node_enter(native_node_key(self->key,%uu));\n",i,e->statement,n->id);
   s_indent(f,e->indent); fprintf(f,"bool ok_%u_%u = ",i,e->statement);
-  if (ldki_script_catalog_property(meta))
+  if (ldki_schemc_catalog_property(meta))
   { fputs("ldk_script_native_property(",f); s_string(f,meta->name); fprintf(f,", %uu, ",meta->signature); }
   else fprintf(f,"ldk_generated_invoke_%u(",i);
   fprintf(f,"complex_args_%u_%u, %s);\n",i,e->statement,out.text);
@@ -1631,7 +1631,7 @@ static bool s_header_include(NativeEmitter *e, u32 i,
   /* Direct CLI calls without include directories can use the engine's
    * standard include/ tree. Game headers require explicit include roots. */
   if (!relative && !e->include_dir_count &&
-      !ldki_script_catalog_native_is_game(fn))
+      !ldki_schemc_catalog_native_is_game(fn))
   {
     for (const char *p = full; *p; ++p)
       if ((p == full || p[-1] == '/') && !strncmp(p, "include/", 8))
@@ -1655,7 +1655,7 @@ static bool s_headers(NativeEmitter *e)
   for (u32 i = 0; i < e->graph->node_count; ++i)
   {
     if (e->graph->nodes[i].kind != LDK_SCRIPT_NODE_FUNCTION) continue;
-    const LDKMetaFunction *fn = ldki_script_catalog_native(e->prepared->nodes[i].meta);
+    const LDKMetaFunction *fn = ldki_schemc_catalog_native(e->prepared->nodes[i].meta);
     if (!fn || !fn->source_path) continue;
     const char *path = fn->source_path;
     const char *base = path;
@@ -1666,7 +1666,7 @@ static bool s_headers(NativeEmitter *e)
     {
       if (e->unit)
       {
-        if (!ldki_script_catalog_native_is_game(fn)) return s_error(e,i,"native declaration requires a header");
+        if (!ldki_schemc_catalog_native_is_game(fn)) return s_error(e,i,"native declaration requires a header");
         fprintf(e->file,"extern %s %s(",fn->return_type,fn->name);
         for (u32 j=0;j<fn->native_count;++j)
         {
@@ -1677,14 +1677,14 @@ static bool s_headers(NativeEmitter *e)
       }
       continue;
     }
-    if (!ldki_script_catalog_native_is_game(fn) &&
+    if (!ldki_schemc_catalog_native_is_game(fn) &&
         (!strcmp(base, "ldk_script.h") || !strcmp(base, "ldk_script_math.h")))
       continue;
     bool seen = false;
     for (u32 j = 0; j < i; ++j)
     {
       if (e->graph->nodes[j].kind != LDK_SCRIPT_NODE_FUNCTION) continue;
-      const LDKMetaFunction *other = ldki_script_catalog_native(e->prepared->nodes[j].meta);
+      const LDKMetaFunction *other = ldki_schemc_catalog_native(e->prepared->nodes[j].meta);
       if (other && other->source_path && !strcmp(other->source_path, path)) seen = true;
     }
     if (seen) continue;
@@ -1740,8 +1740,8 @@ static bool s_generate(NativeEmitter *e)
     for (u32 i = 0; i < e->graph->node_count; ++i)
       if (e->graph->nodes[i].kind == LDK_SCRIPT_NODE_FUNCTION && s_complex_native(e,i))
       {
-        const LDKMetaFunction *native = ldki_script_catalog_native(e->prepared->nodes[i].meta);
-        if (native) ldki_script_write_invoker(f,ldki_script_catalog_native_state(native),native,i);
+        const LDKMetaFunction *native = ldki_schemc_catalog_native(e->prepared->nodes[i].meta);
+        if (native) ldki_schemc_write_invoker(f,ldki_schemc_catalog_native_state(native),native,i);
       }
   }
   if (e->unit)
@@ -1803,7 +1803,7 @@ static bool s_generate(NativeEmitter *e)
   return !ferror(f);
 }
 
-bool ldki_script_emit_native_c(const LDKScript *graph,
+bool ldki_schemc_emit_native_c(const LDKScript *graph,
     const LDKPreparedScript *prepared, const char *name, const char *path,
     const char **include_dirs, u32 include_dir_count, LDKScriptResult *result)
 {
@@ -2079,9 +2079,9 @@ static bool s_bundle(NativeEmitter *e)
   return !ferror(f);
 }
 
-bool ldki_script_emit_native_body(const LDKScript *graph,
+bool ldki_schemc_emit_native_body(const LDKScript *graph,
     const LDKPreparedScript *prepared, const char *name, FILE *file,
-    const LDKScriptEmission *unit, LDKScriptResult *result)
+    const LDKSchemcEmission *unit, LDKScriptResult *result)
 {
   NativeEmitter e = {.graph = graph, .prepared = prepared, .result = result,
       .name = name, .file = file, .unit = unit,
@@ -2095,7 +2095,7 @@ bool ldki_script_emit_native_body(const LDKScript *graph,
         graph->nodes[i].kind == LDK_SCRIPT_NODE_ARRAY_FOR_EACH) e.has_ui = true;
     if (graph->nodes[i].kind == LDK_SCRIPT_NODE_FUNCTION)
     {
-      const LDKMetaFunction *f = ldki_script_catalog_native(prepared->nodes[i].meta);
+      const LDKMetaFunction *f = ldki_schemc_catalog_native(prepared->nodes[i].meta);
       if (f && s_ui_widget(f->name)) e.has_ui = true;
       if (f && s_module(f)) e.has_context = true;
     }

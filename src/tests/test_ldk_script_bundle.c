@@ -1,6 +1,6 @@
 #include "ldk_script_bundle.h"
 #include "ldk_script_fingerprint.h"
-#include "tool/script/ldk_script_catalog.h"
+#include "tool/schemc/ldk_schemc_catalog.h"
 #include <stdx/stdx_string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -104,7 +104,7 @@ int main(int argc, char **argv)
             bundle->units[0];
   if (!ok)
     fprintf(stderr, "Script bundle test: missing bundle, incompatible ABI, or no units\n");
-  else if (!ldki_script_catalog_open(inputs + 1, (u32)argc - 1u, NULL, 0))
+  else if (!ldki_schemc_catalog_open(inputs + 1, (u32)argc - 1u, NULL, 0))
   {
     fprintf(stderr, "Script bundle test: could not open engine metadata catalog\n");
     ok = false;
@@ -114,7 +114,7 @@ int main(int argc, char **argv)
     for (u32 i = 0; bundle->units[i]; ++i)
       if (!s_check(bundle->units[i]))
         ok = false;
-    ldki_script_catalog_close();
+    ldki_schemc_catalog_close();
   }
   free(inputs);
   if (ok)

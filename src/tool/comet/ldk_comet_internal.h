@@ -261,8 +261,8 @@ const LDKMetaArray *ldk_meta_array_find(const LDKMetaState *state,
     const char *name);
 const LDKMetaTypeInfo *ldk_meta_function_type(const LDKMetaState *state,
     const char *name);
-bool ldki_script_bind_node(LDKMetaState *state, LDKMetaFunction *function);
-void ldki_script_write_invoker(FILE *out, const LDKMetaState *state,
+bool ldki_schemc_bind_node(LDKMetaState *state, LDKMetaFunction *function);
+void ldki_schemc_write_invoker(FILE *out, const LDKMetaState *state,
     const LDKMetaFunction *function, u32 index);
 
 /* Zero-initialize before reading. Keep paths and external catalog alive.

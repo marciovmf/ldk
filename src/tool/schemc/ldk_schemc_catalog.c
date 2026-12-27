@@ -1,4 +1,4 @@
-#include "ldk_script_catalog.h"
+#include "ldk_schemc_catalog.h"
 
 /* This target only needs pin descriptions. No invokers, native offsets or
  * addresses from the game module are needed to resolve a saved script. */
@@ -13,7 +13,7 @@ static LDKScriptDeclaration *s_nodes;
 static u32 s_count;
 static LDKScriptPropertyCatalog s_properties;
 
-void ldki_script_catalog_close(void)
+void ldki_schemc_catalog_close(void)
 {
   ldki_script_property_clear(&s_properties);
   free(s_nodes);
@@ -117,7 +117,7 @@ static bool s_properties_read(LDKMetaState *state, const LDKMetaState *overrides
   return true;
 }
 
-bool ldki_script_catalog_open(const char **engine, u32 engine_count,
+bool ldki_schemc_catalog_open(const char **engine, u32 engine_count,
     const char **game, u32 game_count)
 {
   if (s_properties.items) return false;
@@ -139,16 +139,16 @@ bool ldki_script_catalog_open(const char **engine, u32 engine_count,
       ldki_script_property_finish(&s_properties))
     return true;
 fail:
-  ldki_script_catalog_close();
+  ldki_schemc_catalog_close();
   return false;
 }
 
-u32 ldki_script_catalog_count(void)
+u32 ldki_schemc_catalog_count(void)
 {
   return s_count + ldki_script_lifecycle_count() + s_properties.count;
 }
 
-const LDKFunctionMeta *ldki_script_catalog_get(u32 index)
+const LDKFunctionMeta *ldki_schemc_catalog_get(u32 index)
 {
   if (index < s_count) return &s_nodes[index].meta;
   index -= s_count;
@@ -169,21 +169,21 @@ const LDKFunctionMeta *ldki_script_lookup(const char *name)
   return NULL;
 }
 
-const LDKMetaFunction *ldki_script_catalog_native(const LDKFunctionMeta *meta)
+const LDKMetaFunction *ldki_schemc_catalog_native(const LDKFunctionMeta *meta)
 {
   for (u32 i = 0; i < s_count; ++i)
     if (&s_nodes[i].meta == meta) return s_nodes[i].native;
   return NULL;
 }
 
-bool ldki_script_catalog_native_is_game(const LDKMetaFunction *function)
+bool ldki_schemc_catalog_native_is_game(const LDKMetaFunction *function)
 {
   for (u32 i = 0; i < s_game.function_count; ++i)
     if (&s_game.functions[i] == function) return true;
   return false;
 }
 
-const LDKScriptPropertyCallable *ldki_script_catalog_property(
+const LDKScriptPropertyCallable *ldki_schemc_catalog_property(
     const LDKFunctionMeta *meta)
 {
   for (u32 i = 0; i < s_properties.count; ++i)
@@ -191,7 +191,7 @@ const LDKScriptPropertyCallable *ldki_script_catalog_property(
   return NULL;
 }
 
-const LDKMetaState *ldki_script_catalog_native_state(const LDKMetaFunction *function)
+const LDKMetaState *ldki_schemc_catalog_native_state(const LDKMetaFunction *function)
 {
-  return ldki_script_catalog_native_is_game(function) ? &s_game : &s_engine;
+  return ldki_schemc_catalog_native_is_game(function) ? &s_game : &s_engine;
 }

@@ -7,7 +7,7 @@ endfunction()
 
 # The CLI can also be run directly, outside a game build. Keep game
 # declarations scoped to their runtree and explicit --inputs authoritative.
-function(ldk_script_defaults)
+function(ldk_schemc_defaults)
   set(dir "${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>")
   ldk_script_inputs("${dir}/engine.txt")
   set(header "#define LDK_DEFAULT_ENGINE_INPUTS \"${dir}/engine.txt\"\n")
@@ -23,9 +23,9 @@ function(ldk_script_defaults)
       "  {\"${LDK_ROOT_DIR}/demo/runtree/\", \"${dir}/demo.txt\"},\n")
   endif()
   string(APPEND header "  {NULL, NULL}};\n")
-  file(GENERATE OUTPUT "${dir}/ldk_script_defaults.h" CONTENT "${header}")
-  target_include_directories(ldk_script_compiler PRIVATE "${dir}")
-  target_compile_definitions(ldk_script_compiler PRIVATE LDK_SCRIPT_DEFAULT_CATALOG)
+  file(GENERATE OUTPUT "${dir}/ldk_schemc_defaults.h" CONTENT "${header}")
+  target_include_directories(schemc PRIVATE "${dir}")
+  target_compile_definitions(schemc PRIVATE LDK_SCHEMC_DEFAULT_CATALOG)
 endfunction()
 
 function(ldk_script_sources target root inputs)
@@ -80,12 +80,12 @@ function(ldk_script_sources target root inputs)
     string(APPEND index "LDK_SCRIPT_UNIT(${name})\n")
     add_custom_command(OUTPUT "${output}" "${header}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${dir}"
-      COMMAND $<TARGET_FILE:ldk_script_compiler> --inputs "${inputs}"
+      COMMAND $<TARGET_FILE:schemc> --inputs "${inputs}"
         --include-dir ${script_include_dirs}
         --emit-c "${root}/${asset}" "${output}" --asset "${asset}"
         --name "${name}" ${import_args} --units "${manifest}" --depfile "${depfile}"
       DEPFILE "${depfile}"
-      DEPENDS ldk_script_compiler "${root}/${asset}" "${inputs}" "${manifest}" ${import_registry}
+      DEPENDS schemc "${root}/${asset}" "${inputs}" "${manifest}" ${import_registry}
         ${LDK_ENGINE_METADATA_INPUTS} ${GAME_METADATA_INPUTS}
       COMMENT "Compiling script ${asset} for ${target}"
       VERBATIM)
@@ -190,12 +190,12 @@ function(ldk_script_runtime_test target)
       -B "${dir}" ${generator} "-DCMAKE_BUILD_TYPE=$<CONFIG>"
       "-DLDK_ROOT=${LDK_ROOT_DIR}"
       "-DLDK_TEST_ENGINE_LIBRARY=$<TARGET_LINKER_FILE:ldk>"
-      "-DLDK_TEST_COMPILER=$<TARGET_FILE:ldk_script_compiler>"
+      "-DLDK_TEST_COMPILER=$<TARGET_FILE:schemc>"
       "-DLDK_TEST_INPUTS=${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt"
     VERBATIM)
-  add_dependencies(ldk_script_fixture_configure ldk_script_compiler)
+  add_dependencies(ldk_script_fixture_configure schemc)
   add_dependencies(${target} ldk_script_fixture_configure)
   file(GENERATE OUTPUT "${dir}/ldk_script_test_config.h" CONTENT
-    "#define LDK_TEST_CMAKE \"${CMAKE_COMMAND}\"\n#define LDK_TEST_COMPILER \"$<TARGET_FILE:ldk_script_compiler>\"\n#define LDK_TEST_INPUTS \"${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt\"\n#define LDK_TEST_DIR \"${dir}\"\n#define LDK_TEST_CONFIGURATION \"$<CONFIG>\"\n#define LDK_TEST_MODULE \"fixture${CMAKE_SHARED_LIBRARY_SUFFIX}\"\n")
+    "#define LDK_TEST_CMAKE \"${CMAKE_COMMAND}\"\n#define LDK_TEST_COMPILER \"$<TARGET_FILE:schemc>\"\n#define LDK_TEST_INPUTS \"${CMAKE_CURRENT_BINARY_DIR}/script_inputs/$<CONFIG>/engine.txt\"\n#define LDK_TEST_DIR \"${dir}\"\n#define LDK_TEST_CONFIGURATION \"$<CONFIG>\"\n#define LDK_TEST_MODULE \"fixture${CMAKE_SHARED_LIBRARY_SUFFIX}\"\n")
   target_include_directories(${target} PRIVATE "${LDK_ROOT_DIR}/src" "${dir}")
 endfunction()
