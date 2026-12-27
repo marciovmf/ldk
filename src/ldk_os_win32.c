@@ -1958,16 +1958,22 @@ bool ldk_os_graphics_vsync_set(bool vsync)
     return false;
   }
 
+  bool previous = s_graphicsAPIInfo.gl.vsync;
   s_graphicsAPIInfo.gl.vsync = vsync;
-  return s_opengl_vsync_apply();
+  if (s_opengl_vsync_apply())
+    return true;
+  s_graphicsAPIInfo.gl.vsync = previous;
+  return false;
 }
 
 i32 ldk_os_graphics_vsync_get(void)
 {
   if (s_graphics_api_is_opengl(s_graphicsAPIInfo.api))
   {
-    if (s_graphicsAPIInfo.gl.wglSwapIntervalEXT)
+    if (s_graphicsAPIInfo.gl.wglGetSwapIntervalEXT)
       return s_graphicsAPIInfo.gl.wglGetSwapIntervalEXT();
+    if (s_graphicsAPIInfo.gl.wglSwapIntervalEXT)
+      return s_graphicsAPIInfo.gl.vsync;
   }
   return false;
 }

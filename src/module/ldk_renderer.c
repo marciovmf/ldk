@@ -298,6 +298,8 @@
 #include <string.h>
 
 #include "ldk_renderer_private.h"
+#include "../ldk_gl33_timing.h"
+#include "../ldk_gl33_output.h"
 #include "ldk_renderer_scene_view.h"
 
 static void s_renderer_ui_pass_terminate(LDKRendererUIPass* renderer);
@@ -1521,8 +1523,24 @@ static bool s_renderer_view_requires_hdr(LDKRendererView const* view)
               view->post_processing.bloom_intensity > 0.0f));
 }
 
+/* SSAO is resolved upstream. Blur may be applied later in encoded space. */
+static bool s_renderer_simple_post_allowed(const LDKRendererPostProcessing* p)
+{
+  return !p->enabled || (
+      !p->bloom_enabled && !p->color_enabled && !p->vignette_enabled &&
+      !p->screen_distortion_enabled && !p->chromatic_aberration_enabled &&
+      !p->heat_enabled && !p->inverse_enabled && !p->black_and_white_enabled &&
+      !p->retro_enabled && !p->drunk_enabled);
+}
+
+static bool s_renderer_encode_only(const LDKRendererPostProcessing* p, bool blur)
+{
+  return !p->enabled || (!blur && !p->tonemapping_enabled &&
+      s_renderer_simple_post_allowed(p));
+}
+
 static bool s_renderer_view_pass(LDKRenderer* renderer,
-    LDKRendererView* view, LDKRendererFrameDesc const* frame_desc)
+    LDKRendererView* view, LDKRendererFrameDesc const* frame_desc, bool* direct)
 {
   if (renderer == NULL || view == NULL || !view->submitted ||
       frame_desc == NULL || view->width == 0 || view->height == 0)
@@ -1552,7 +1570,9 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
   LDKRendererViewLighting lighting;
   s_renderer_lighting_select(renderer, view, &lighting);
   LDK_PROFILE_BEGIN("Shadow Pass");
+  LDKI_GPU_MARK(renderer->rhi, SHADOW, false);
   s_renderer_shadow_pass_draw(renderer, view, &lighting);
+  LDKI_GPU_MARK(renderer->rhi, SHADOW, true);
   LDK_PROFILE_END();
   if (lighting.params.count[1] >= 0)
     s_renderer_debug_capture(renderer, view, S_DEBUG_SHADOW,
@@ -1589,11 +1609,23 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
   pass_desc.viewport.min_depth = 0.0f;
   pass_desc.viewport.max_depth = 1.0f;
 
+  const LDKRendererPostProcessing* pp = &view->post_processing;
+  *direct = !view->debug_target_id && !renderer->submitted_water_count &&
+      (!pp->enabled || !pp->ssao_enabled) &&
+      s_renderer_encode_only(pp, pp->blur_enabled) &&
+      ldki_gl33_direct(renderer->rhi, view->post_process_texture);
+  if (*direct)
+  {
+    pass_desc.color_attachments[0].texture = view->post_process_texture;
+    LDKI_GPU_MARK(renderer->rhi, DIRECT, false);
+  }
   ldk_rhi_pass_begin(renderer->rhi, &pass_desc);
   s_renderer_skybox_pass_draw(renderer, &renderer->skybox_pass, view);
   LDK_PROFILE_BEGIN("Opaque Pass");
+  LDKI_GPU_MARK(renderer->rhi, OPAQUE, false);
   s_renderer_mesh_pass_draw(renderer, &renderer->mesh_pass, view,
       LDK_RENDERER_MESH_SUBMIT_FLAG_NONE);
+  LDKI_GPU_MARK(renderer->rhi, OPAQUE, true);
   LDK_PROFILE_END();
   s_renderer_grid_pass_draw(renderer, &renderer->grid_pass, view);
   if (renderer->submitted_water_count)
@@ -1608,8 +1640,10 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
     ldk_rhi_pass_begin(renderer->rhi, &pass_desc);
   }
   LDK_PROFILE_BEGIN("Translucent Pass");
+  LDKI_GPU_MARK(renderer->rhi, TRANS, false);
   s_renderer_mesh_pass_draw_translucent(
       renderer, &renderer->mesh_pass, view);
+  LDKI_GPU_MARK(renderer->rhi, TRANS, true);
   LDK_PROFILE_END();
   s_renderer_text_pass_draw(renderer, &renderer->text_pass, view);
   s_renderer_wireframes_draw(renderer, &renderer->mesh_pass, view, false);
@@ -1623,6 +1657,7 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
   if (view->separate_overlay)
   {
     ldk_rhi_pass_end(renderer->rhi);
+    if (*direct) LDKI_GPU_MARK(renderer->rhi, DIRECT, true);
     pass_desc.color_attachments[0].texture = view->overlay_target.color_texture;
     pass_desc.color_attachments[0].load_op = LDK_RHI_LOAD_OP_CLEAR;
     pass_desc.color_attachments[0].clear_color =
@@ -1632,6 +1667,7 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
     ldk_rhi_pass_begin(renderer->rhi, &pass_desc);
   }
   LDK_PROFILE_BEGIN("Overlay Pass");
+  LDKI_GPU_MARK(renderer->rhi, OVERLAY, false);
   s_renderer_wireframes_draw(renderer, &renderer->mesh_pass, view, true);
   s_renderer_mesh_pass_draw(renderer, &renderer->mesh_pass, view,
       LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY);
@@ -1639,6 +1675,9 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
       LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY |
           LDK_RENDERER_MESH_SUBMIT_FLAG_SCREEN_SPACE);
   ldk_rhi_pass_end(renderer->rhi);
+  if (*direct && !view->separate_overlay)
+    LDKI_GPU_MARK(renderer->rhi, DIRECT, true);
+  LDKI_GPU_MARK(renderer->rhi, OVERLAY, true);
   LDK_PROFILE_END();
   s_renderer_debug_capture(renderer, view, S_DEBUG_SCENE_COLOR,
       view->target.color_texture, s_renderer_debug_color_conversion(view->target.color_format));
@@ -1649,7 +1688,9 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
   if (view->separate_overlay)
   {
     LDK_PROFILE_BEGIN("Overlay Display");
+    LDKI_GPU_MARK(renderer->rhi, DISPLAY, false);
     bool overlay_ok = s_renderer_overlay_display_draw(renderer, view);
+    LDKI_GPU_MARK(renderer->rhi, DISPLAY, true);
     LDK_PROFILE_END();
     if (!overlay_ok)
       return false;
@@ -1976,16 +2017,29 @@ void ldki_renderer_render_frame_with_scene_view(
       LDK_PROFILE_COUNTER_SET("Non-game width", view->width);
       LDK_PROFILE_COUNTER_SET("Non-game height", view->height);
     }
-    bool rendered = s_renderer_view_pass(renderer, view, desc);
-    if (rendered)
+    if (view == game_view)
+      LDKI_GPU_MARK(renderer->rhi, GAME, false);
+    else
+      LDKI_GPU_MARK(renderer->rhi, OTHER, false);
+    bool direct = false;
+    bool rendered = s_renderer_view_pass(renderer, view, desc, &direct);
+    if (rendered && direct)
+      s_renderer_ssao_destroy(renderer, view);
+    if (rendered && !direct)
     {
       LDK_PROFILE_BEGIN("Post Processing");
+      LDKI_GPU_MARK(renderer->rhi, POST, false);
       bool post_ok = s_renderer_post_process_draw(renderer, view);
+      LDKI_GPU_MARK(renderer->rhi, POST, true);
       LDK_PROFILE_END();
       if (!post_ok)
         view->post_processing.enabled = false;
     }
     s_renderer_debug_finish(renderer, view);
+    if (view == game_view)
+      LDKI_GPU_MARK(renderer->rhi, GAME, true);
+    else
+      LDKI_GPU_MARK(renderer->rhi, OTHER, true);
     LDK_PROFILE_END();
     if (rendered)
     {
@@ -2010,9 +2064,11 @@ void ldki_renderer_render_frame_with_scene_view(
       game_ui_desc.clear_color_enabled = false;
 
       LDK_PROFILE_BEGIN("Game UI Rendering");
+      LDKI_GPU_MARK(renderer->rhi, GAME_UI, false);
       s_renderer_ui_pass_to_target(renderer, &renderer->ui_pass,
           &renderer->current_frame_stats.game, renderer->submitted_game_ui,
           game_texture, &game_ui_desc, false);
+      LDKI_GPU_MARK(renderer->rhi, GAME_UI, true);
       LDK_PROFILE_END();
     }
   }
@@ -2021,7 +2077,9 @@ void ldki_renderer_render_frame_with_scene_view(
   if (rendered_game && renderer->present_game)
   {
     LDK_PROFILE_BEGIN("Present Game");
+    LDKI_GPU_MARK(renderer->rhi, PRESENT, false);
     s_renderer_present_view_pass(renderer, game_view, desc);
+    LDKI_GPU_MARK(renderer->rhi, PRESENT, true);
     LDK_PROFILE_END();
     presented_game = true;
   }
@@ -2038,8 +2096,10 @@ void ldki_renderer_render_frame_with_scene_view(
         ? &renderer->current_frame_stats.game
         : &renderer->current_frame_stats.non_game;
     LDK_PROFILE_BEGIN("Window UI Rendering");
+    LDKI_GPU_MARK(renderer->rhi, UI, false);
     s_renderer_ui_pass(renderer, &renderer->ui_pass, ui_stats,
         renderer->submitted_ui, &ui_desc, false);
+    LDKI_GPU_MARK(renderer->rhi, UI, true);
     LDK_PROFILE_END();
   }
 

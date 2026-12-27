@@ -1728,6 +1728,53 @@
   "  return vec2(0.5) + delta + drift;\n" \
   "}\n"
 
+#define LDK_GL33_POST_ACES \
+  "vec3 ldk_aces_tonemap(vec3 color)\n" \
+  "{\n" \
+  "  const float a = 2.51;\n" \
+  "  const float b = 0.03;\n" \
+  "  const float c = 2.43;\n" \
+  "  const float d = 0.59;\n" \
+  "  const float e = 0.14;\n" \
+  "  return clamp((color * (a * color + b)) /\n" \
+  "      (color * (c * color + d) + e), 0.0, 1.0);\n" \
+  "}\n"
+
+#define LDK_GL33_POST_SRGB \
+  "  vec3 linear_color = max(color.rgb, vec3(0.0));\n" \
+  "  vec3 lower = linear_color * 12.92;\n" \
+  "  vec3 upper = 1.055 * pow(linear_color, vec3(1.0 / 2.4)) - 0.055;\n" \
+  "  color.rgb = mix(lower, upper,\n" \
+  "      step(vec3(0.0031308), linear_color));\n"
+
+/* Compile only the operations used by this pipeline. SSAO is upstream.
+ * A hardware output uses the sRGB view, so its fragment stays linear. */
+#define LDK_GL33_SIMPLE_POST(flags, encode) \
+  "#version 330 core\n" flags \
+  "in vec2 v_uv; out vec4 out_color;\n" \
+  "uniform sampler2D LDK_TEXTURE_1;\n" \
+  LDK_RHI_GL33_POST_PROCESS_UBO_GLSL \
+  "#ifdef USE_BLUR\n" \
+  "uniform sampler2D LDK_TEXTURE_2;\n" \
+  LDK_RHI_GL33_BLUR_MASK_GLSL \
+  "#endif\n" \
+  "#ifdef USE_TONE\n" \
+  LDK_GL33_POST_ACES \
+  "#endif\n" \
+  "void main() {\n" \
+  "  vec4 color = texture(LDK_TEXTURE_1, v_uv);\n" \
+  "#ifdef USE_BLUR\n" \
+  "  vec4 blurred = texture(LDK_TEXTURE_2, v_uv);\n" \
+  "  color = u_blur_options.w > 0.5 ? blurred :\n" \
+  "      mix(color, blurred, ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
+  "#endif\n" \
+  "#ifdef USE_TONE\n" \
+  "  color.rgb = ldk_aces_tonemap(color.rgb * exp2(u_tonemapping.x));\n" \
+  "#endif\n" \
+  encode \
+  "  out_color = color;\n" \
+  "}\n"
+
 #define LDK_RHI_GL33_POST_PROCESS_PASS_FRAGMENT_SHADER \
   "#version 330 core\n" \
   "in vec2 v_uv;\n" \
@@ -1752,16 +1799,7 @@
   "    34.0, 18.0, 46.0, 30.0, 33.0, 17.0, 45.0, 29.0,\n" \
   "    10.0, 58.0, 6.0, 54.0, 9.0, 57.0, 5.0, 53.0,\n" \
   "    42.0, 26.0, 38.0, 22.0, 41.0, 25.0, 37.0, 21.0);\n" \
-  "vec3 ldk_aces_tonemap(vec3 color)\n" \
-  "{\n" \
-  "  const float a = 2.51;\n" \
-  "  const float b = 0.03;\n" \
-  "  const float c = 2.43;\n" \
-  "  const float d = 0.59;\n" \
-  "  const float e = 0.14;\n" \
-  "  return clamp((color * (a * color + b)) /\n" \
-  "      (color * (c * color + d) + e), 0.0, 1.0);\n" \
-  "}\n" \
+  LDK_GL33_POST_ACES \
   LDK_RHI_GL33_POST_DISTORT_UV_GLSL \
   "vec2 ldk_heat_uv(vec2 uv, vec2 texture_size)\n" \
   "{\n" \
@@ -1967,11 +2005,7 @@
   "        radius, radius + softness, distance_to_center);\n" \
   "    color.rgb *= 1.0 - amount * clamp(u_vignette.x, 0.0, 1.0);\n" \
   "  }\n" \
-  "  vec3 linear_color = max(color.rgb, vec3(0.0));\n" \
-  "  vec3 lower = linear_color * 12.92;\n" \
-  "  vec3 upper = 1.055 * pow(linear_color, vec3(1.0 / 2.4)) - 0.055;\n" \
-  "  color.rgb = mix(lower, upper,\n" \
-  "      step(vec3(0.0031308), linear_color));\n" \
+  LDK_GL33_POST_SRGB \
   "  // Quantize perceptual brightness, not linear light or RGB channels.\n" \
   "  if (u_stylization_options.w > 0.5)\n" \
   "    color.rgb = ldk_retro_dither(color.rgb, v_uv);\n" \
@@ -2140,7 +2174,7 @@
   "  out_color = vec4(c, 1.0);\n" \
   "}\n"
 
-#define LDK_RHI_GL33_SSAO_PASS_FRAGMENT_SHADER \
+#define LDK_RHI_GL33_SSAO_COMMON \
   "#version 330 core\n" \
   "in vec2 v_uv;\n" \
   "out vec4 out_color;\n" \
@@ -2153,7 +2187,10 @@
   "uniform sampler2D LDK_TEXTURE_1; // scene color\n" \
   "uniform sampler2D LDK_TEXTURE_2; // raw occlusion\n" \
   "uniform sampler2D LDK_TEXTURE_3; // scene depth\n" \
-  LDK_RHI_GL33_DEPTH_RECONSTRUCTION_GLSL \
+  LDK_RHI_GL33_DEPTH_RECONSTRUCTION_GLSL
+
+/* Keep sample positions and depth comparisons identical on both paths. */
+#define LDK_GL33_SSAO_OCCLUSION \
   "float occlusion(vec3 p, vec3 n)\n" \
   "{\n" \
   "  float radius = u_ssao.x;\n" \
@@ -2182,7 +2219,195 @@
   "    blocked += (q.z > sample_pos.z + u_ssao.z ? 1.0 : 0.0) * weight;\n" \
   "  }\n" \
   "  return clamp(1.0 - blocked / 16.0, 0.0, 1.0);\n" \
+  "}\n"
+
+/* Precomputed spiral: f=(i+.5)/N, a=i*2.39996323,
+ * scale=.25+.75*fract(i*.61803399+.5).
+ * Rotate the basis once per pixel, retaining the original phase. */
+#ifndef LDK_GL33_HALF_SSAO_SAMPLES
+#define LDK_GL33_HALF_SSAO_SAMPLES 16
+#endif
+#if LDK_GL33_HALF_SSAO_SAMPLES == 16
+#define LDK_GL33_HALF_KERNEL \
+  "const int taps = 16;\n" \
+  "const vec3 kernel[taps] = vec3[taps](\n" \
+  "  vec3(0.1104854346, 0.0000000000, 0.6151568652),\n" \
+  "  vec3(-0.0764296411, 0.0700158120, 0.3222666677),\n" \
+  "  vec3(0.0277173198, -0.3158245616, 0.7367308729),\n" \
+  "  vec3(0.1467182270, 0.1913679464, 0.4557095293),\n" \
+  "  vec3(-0.5113097513, -0.0904434961, 0.8300740810),\n" \
+  "  vec3(0.3426396140, -0.2179592749, 0.5610923731),\n" \
+  "  vec3(-0.0672044756, 0.2499972980, 0.3129618704),\n" \
+  "  vec3(-0.2744370065, -0.5284117586, 0.6338816489),\n" \
+  "  vec3(0.3992860058, 0.1458186099, 0.3992924420),\n" \
+  "  vec3(-0.2113473445, 0.0872411109, 0.1891286458),\n" \
+  "  vec3(0.2610369502, -0.5578207965, 0.4457389602),\n" \
+  "  vec3(0.1202124183, 0.3832561364, 0.2512600095),\n" \
+  "  vec3(-0.7168008428, -0.4154007432, 0.4383846977),\n" \
+  "  vec3(0.5838829692, -0.1283650307, 0.2572637006),\n" \
+  "  vec3(-0.1994879169, 0.2837510316, 0.1115610596),\n" \
+  "  vec3(-0.1047161683, -0.8080874691, 0.1463503126));\n"
+
+#elif LDK_GL33_HALF_SSAO_SAMPLES == 12
+#define LDK_GL33_HALF_KERNEL \
+  "const int taps = 12;\n" \
+  "const vec3 kernel[taps] = vec3[taps](\n" \
+  "  vec3(0.1275775908, 0.0000000000, 0.6118406315),\n" \
+  "  vec3(-0.0882533478, 0.0808472958, 0.3166616024),\n" \
+  "  vec3(0.0320052041, -0.3646827913, 0.7136300941),\n" \
+  "  vec3(0.1694156157, 0.2209726707, 0.4339222651),\n" \
+  "  vec3(-0.5904096451, -0.1044351537, 0.7740480717),\n" \
+  "  vec3(0.3956461468, -0.2516776921, 0.5097600099),\n" \
+  "  vec3(-0.0776010442, 0.2886720146, 0.2749668504),\n" \
+  "  vec3(-0.3168925592, -0.6101573422, 0.5325671092),\n" \
+  "  vec3(0.4610557659, 0.1683768274, 0.3149661258),\n" \
+  "  vec3(-0.2440428924, 0.1007373577, 0.1354378364),\n" \
+  "  vec3(0.3014195069, -0.6441159740, 0.2687907064),\n" \
+  "  vec3(0.1388093442, 0.4425460671, 0.0967100227));\n"
+
+#elif LDK_GL33_HALF_SSAO_SAMPLES == 8
+#define LDK_GL33_HALF_KERNEL \
+  "const int taps = 8;\n" \
+  "const vec3 kernel[taps] = vec3[taps](\n" \
+  "  vec3(0.1562500000, 0.0000000000, 0.6051536478),\n" \
+  "  vec3(-0.1080878351, 0.0990173109, 0.3051427553),\n" \
+  "  vec3(0.0391982096, -0.4466433783, 0.6650255450),\n" \
+  "  vec3(0.2074909064, 0.2706351452, 0.3866823581),\n" \
+  "  vec3(-0.7231011849, -0.1279064189, 0.6476150802),\n" \
+  "  vec3(0.4845655892, -0.3082409626, 0.3871905223),\n" \
+  "  vec3(-0.0950414809, 0.3535495693, 0.1758693884),\n" \
+  "  vec3(-0.3881125366, -0.7472870756, 0.2174196119));\n"
+
+#else
+#error LDK_GL33_HALF_SSAO_SAMPLES must be 8, 12 or 16
+#endif
+
+#define LDK_GL33_HALF_RAW \
+  LDK_RHI_GL33_SSAO_COMMON \
+  LDK_GL33_HALF_KERNEL \
+  "float occlusion(vec3 p, vec3 n)\n" \
+  "{\n" \
+  "  float radius = u_ssao.x;\n" \
+  "  vec3 axis = abs(n.z) < 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);\n" \
+  "  vec3 tangent = normalize(cross(axis, n));\n" \
+  "  vec3 bitangent = cross(n, tangent);\n" \
+  "  // Deterministic rotation per AO pixel, no frame-to-frame noise.\n" \
+  "  float phase = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\n" \
+  "  float c = cos(phase), s = sin(phase);\n" \
+  "  vec3 tx = (tangent*c + bitangent*s) * radius;\n" \
+  "  vec3 ty = (bitangent*c - tangent*s) * radius;\n" \
+  "  vec3 nz = n * radius;\n" \
+  "  float blocked = 0.0;\n" \
+  "  for (int i = 0; i < taps; ++i)\n" \
+  "  {\n" \
+  "    vec3 d = kernel[i];\n" \
+  "    vec3 sample_pos = p + tx*d.x + ty*d.y + nz*d.z;\n" \
+  "    vec4 clip = u_projection * vec4(sample_pos, 1.0);\n" \
+  "    if (clip.w <= 1e-8) continue;\n" \
+  "    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;\n" \
+  "    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) continue;\n" \
+  "    vec3 q;\n" \
+  "    if (!depth_position(uv, q)) continue;\n" \
+  "    float distance_to_sample = length(q-p);\n" \
+  "    float weight = 1.0 - smoothstep(radius*0.5, radius, distance_to_sample);\n" \
+  "    blocked += (q.z > sample_pos.z + u_ssao.z ? 1.0 : 0.0) * weight;\n" \
+  "  }\n" \
+  "  return clamp(1.0 - blocked / float(taps), 0.0, 1.0);\n" \
   "}\n" \
+  "void main()\n" \
+  "{\n" \
+  "  vec3 p;\n" \
+  "  if (!depth_position(v_uv, p)) {\n" \
+  "    out_color = vec4(1.0, 65504.0, 0.0, 1.0);\n" \
+  "    return;\n" \
+  "  }\n" \
+  "  out_color = vec4(occlusion(p, depth_normal(v_uv, p)), p.z, 0.0, 1.0);\n" \
+  "}\n"
+
+#define LDK_GL33_HALF_RESOLVE \
+  LDK_RHI_GL33_SSAO_COMMON \
+  "void main()\n" \
+  "{\n" \
+  "  vec4 color = texture(LDK_TEXTURE_1, v_uv);\n" \
+  "  vec3 p;\n" \
+  "  if (!depth_position(v_uv, p)) { out_color = color; return; }\n" \
+  "  ivec2 size = textureSize(LDK_TEXTURE_2, 0);\n" \
+  "  vec2 coord = v_uv * vec2(size) - 0.5;\n" \
+  "  ivec2 base = ivec2(floor(coord));\n" \
+  "  vec2 f = fract(coord);\n" \
+  "  float sum = 0.0, weights = 0.0;\n" \
+  "  float sigma = max(0.15 * u_ssao.x, 0.001);\n" \
+  "  for (int y = 0; y < 2; ++y)\n" \
+  "  for (int x = 0; x < 2; ++x)\n" \
+  "  {\n" \
+  "    ivec2 pixel = clamp(base + ivec2(x,y), ivec2(0), size-1);\n" \
+  "    vec2 tap = texelFetch(LDK_TEXTURE_2, pixel, 0).rg;\n" \
+  "    float dz = abs(tap.g - p.z);\n" \
+  "    if (tap.g == 65504.0 || dz > u_ssao.x) continue;\n" \
+  "    vec2 delta = vec2(x,y) - f;\n" \
+  "    float d = dz / sigma;\n" \
+  "    vec2 w = 1.0 - delta*delta;\n" \
+  "    float weight = w.x * w.y * exp(-0.5*d*d);\n" \
+  "    sum += tap.r * weight;\n" \
+  "    weights += weight;\n" \
+  "  }\n" \
+  "  float ao = weights > 1e-5 ? sum/weights : 1.0;\n" \
+  "  float factor = clamp(1.0 - u_ssao.y * (1.0-ao), 0.0, 1.0);\n" \
+  "  out_color = vec4(color.rgb * factor, color.a);\n" \
+  "}\n"
+
+/* RGBA32F: visibility in R, view position in GBA. Sky uses a sentinel Z. */
+#define LDK_RHI_GL33_SSAO_RAW \
+  LDK_RHI_GL33_SSAO_COMMON \
+  LDK_GL33_SSAO_OCCLUSION \
+  "void main()\n" \
+  "{\n" \
+  "  vec3 p;\n" \
+  "  if (!depth_position(v_uv, p)) {\n" \
+  "    out_color = vec4(1.0, 0.0, 0.0, 1e30);\n" \
+  "    return;\n" \
+  "  }\n" \
+  "  out_color = vec4(occlusion(p, depth_normal(v_uv, p)), p);\n" \
+  "}\n"
+
+#define LDK_RHI_GL33_SSAO_RESOLVE \
+  LDK_RHI_GL33_SSAO_COMMON \
+  "void main()\n" \
+  "{\n" \
+  "  vec3 p;\n" \
+  "  bool valid = depth_position(v_uv, p);\n" \
+  "  vec4 color = texture(LDK_TEXTURE_1, v_uv);\n" \
+  "  if (!valid) { out_color = color; return; }\n" \
+  "  // Joint bilateral filter and upsample against the full-resolution depth.\n" \
+  "  ivec2 size = textureSize(LDK_TEXTURE_2, 0);\n" \
+  "  vec2 coord = v_uv * vec2(size) - 0.5;\n" \
+  "  ivec2 center = ivec2(floor(coord + 0.5));\n" \
+  "  float sum = 0.0, weights = 0.0;\n" \
+  "  float sigma = max(u_ssao.x * 0.15, 0.001);\n" \
+  "  vec3 n = depth_normal(v_uv, p);\n" \
+  "  for (int y = -1; y <= 1; ++y)\n" \
+  "  for (int x = -1; x <= 1; ++x)\n" \
+  "  {\n" \
+  "    ivec2 pixel = center + ivec2(x, y);\n" \
+  "    if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, size))) continue;\n" \
+  "    vec4 tap = texelFetch(LDK_TEXTURE_2, pixel, 0);\n" \
+  "    if (tap.a > 1e29) continue;\n" \
+  "    vec3 q = tap.gba;\n" \
+  "    float dz = dot(q-p, n) / sigma;\n" \
+  "    if (abs(q.z-p.z) > u_ssao.x) continue;\n" \
+  "    vec2 delta = vec2(pixel) - coord;\n" \
+  "    float w = exp(-0.5 * (dot(delta,delta) + dz*dz));\n" \
+  "    sum += tap.r * w;\n" \
+  "    weights += w;\n" \
+  "  }\n" \
+  "  float ao = weights > 1e-5 ? sum / weights : 1.0;\n" \
+  "  float factor = clamp(1.0 - u_ssao.y * (1.0-ao), 0.0, 1.0);\n" \
+  "  out_color = vec4(color.rgb * factor, color.a);\n" \
+  "}\n"
+
+#define LDK_RHI_GL33_SSAO_PASS_FRAGMENT_SHADER \
+  LDK_RHI_GL33_SSAO_COMMON \
+  LDK_GL33_SSAO_OCCLUSION \
   "void main()\n" \
   "{\n" \
   "  vec3 p;\n" \

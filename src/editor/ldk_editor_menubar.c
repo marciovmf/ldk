@@ -8,6 +8,7 @@
 #include "scene/ldk_editor_scene_ops.h"
 #include "ldk_editor_theme.h"
 #include "ldk_os.h"
+#include "ldk_editor_console.h"
 #include "ldk_editor_build_info.h"
 #include <module/ldk_ui.h>
 #include <stdio.h>
@@ -564,6 +565,17 @@ static void s_editor_menu_bar(LDKEditorContext *editor)
   {
     LDKUIMark mark = ldk_ui_mark(ui);
 
+#ifdef LDK_OS_WINDOWS
+    bool vsync = ldk_os_graphics_vsync_get() != 0;
+    if (ldk_ui_button_flat(ui, vsync ? "Disable VSync" : "Enable VSync"))
+    {
+      if (!ldk_os_graphics_vsync_set(!vsync) ||
+          (ldk_os_graphics_vsync_get() != 0) == vsync)
+        ldki_editor_log_error(editor, "Could not change the OpenGL swap interval.");
+      ldk_ui_close_current_popup(ui);
+    }
+    ldk_ui_horizontal_line(ui);
+#endif
     u32 window_count = ldki_editor_window_count();
 
     for (u32 i = 0; i < window_count; ++i)

@@ -356,7 +356,7 @@ static bool s_renderer_overlay_display_ensure(
     texture_desc.usage = LDK_RHI_TEXTURE_USAGE_RENDER_TARGET |
         LDK_RHI_TEXTURE_USAGE_SAMPLED;
     view->overlay_display_texture =
-        ldk_rhi_texture_create(renderer->rhi, &texture_desc);
+        ldki_gl33_display_create(renderer->rhi, &texture_desc);
     if (view->overlay_display_texture == LDK_RHI_INVALID_RESOURCE)
     {
       return false;
@@ -399,9 +399,12 @@ static bool s_renderer_overlay_display_draw(
     return false;
   }
 
+  bool hardware;
+  LDKRHIPipeline encoder = ldki_gl33_encode(renderer->rhi,
+      view->overlay_display_texture, &hardware);
   LDKRendererPostProcessParams params = {0};
   params.blur_options[2] = (float)view->width / (float)view->height;
-  if (!ldk_rhi_buffer_update(renderer->rhi,
+  if (!encoder && !ldk_rhi_buffer_update(renderer->rhi,
           renderer->post_process_pass.params_buffer, 0, sizeof(params),
           &params))
   {
@@ -420,7 +423,7 @@ static bool s_renderer_overlay_display_draw(
   pass_desc.viewport.max_depth = 1.0f;
 
   ldk_rhi_pass_begin(renderer->rhi, &pass_desc);
-  ldk_rhi_pipeline_bind(renderer->rhi, renderer->post_process_pass.pipeline);
+  ldk_rhi_pipeline_bind(renderer->rhi, encoder ? encoder : renderer->post_process_pass.pipeline);
   ldk_rhi_bindings_bind(renderer->rhi, view->overlay_display_bindings);
   ldk_rhi_vertex_buffer_bind(
       renderer->rhi, renderer->post_process_pass.vertex_buffer, 0);
@@ -465,7 +468,7 @@ static bool s_renderer_post_process_color_texture_ensure(
   desc.usage =
       LDK_RHI_TEXTURE_USAGE_RENDER_TARGET | LDK_RHI_TEXTURE_USAGE_SAMPLED;
 
-  *texture = ldk_rhi_texture_create(renderer->rhi, &desc);
+  *texture = ldki_gl33_display_create(renderer->rhi, &desc);
   return *texture != LDK_RHI_INVALID_RESOURCE;
 }
 
@@ -1112,6 +1115,8 @@ static bool s_renderer_post_process_pass_initialize(
     return false;
   }
 
+  ldki_gl33_output_init(pass->rhi, &pipeline);
+
   /* Reuse precisely the same fullscreen vertex layout and raster state. */
   pipeline.fragment_shader_module = pass->composite_fragment_shader_module;
   pipeline.bindings_layout = pass->composite_bindings_layout;
@@ -1137,6 +1142,7 @@ static bool s_renderer_post_process_pass_initialize(
     s_renderer_post_process_pass_terminate(pass);
     return false;
   }
+  ldki_gl33_ssao_init(pass->rhi, &pipeline);
 
   LDKRHIBufferDesc vertex_buffer = {0};
   ldk_rhi_buffer_desc_defaults(&vertex_buffer);
@@ -1196,6 +1202,7 @@ static void s_renderer_post_process_pass_terminate(
 
   if (pass->rhi != NULL)
   {
+    ldki_gl33_output_free(pass->rhi);
     if (pass->ssao_pipeline)
       ldk_rhi_pipeline_destroy(pass->rhi, pass->ssao_pipeline);
     if (pass->ssao_fragment_shader_module)
@@ -1384,6 +1391,9 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
     pass_desc.viewport.min_depth = 0.0f;
     pass_desc.viewport.max_depth = 1.0f;
 
+    if (dof) LDKI_GPU_MARK(renderer->rhi, DOF, false);
+    else if (!i) LDKI_GPU_MARK(renderer->rhi, BLUR_X, false);
+    else LDKI_GPU_MARK(renderer->rhi, BLUR_Y, false);
     ldk_rhi_pass_begin(renderer->rhi, &pass_desc);
     ldk_rhi_pipeline_bind(renderer->rhi, pipeline);
     ldk_rhi_bindings_bind(renderer->rhi,
@@ -1396,6 +1406,9 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
     draw_desc.first_vertex = 0;
     ldk_rhi_draw(renderer->rhi, &draw_desc);
     ldk_rhi_pass_end(renderer->rhi);
+    if (dof) LDKI_GPU_MARK(renderer->rhi, DOF, true);
+    else if (!i) LDKI_GPU_MARK(renderer->rhi, BLUR_X, true);
+    else LDKI_GPU_MARK(renderer->rhi, BLUR_Y, true);
     s_renderer_debug_capture(renderer, view,
         i == 0 ? S_DEBUG_BLUR_FIRST : S_DEBUG_BLUR_VERTICAL,
         view->post_process_blur_textures[i],
@@ -1435,6 +1448,18 @@ static bool s_renderer_ssao_draw(LDKRenderer* renderer, LDKRendererView* view,
   params.options[2] = s_renderer_clamp_finite(pp->ssao_bias, 0.0f, 0.2f, 0.025f);
   u32 width = pp->ssao_half_resolution ? (view->width + 1) / 2 : view->width;
   u32 height = pp->ssao_half_resolution ? (view->height + 1) / 2 : view->height;
+  bool reduced = width != view->width || height != view->height;
+  LDKRHIPipeline raw = reduced ? ldki_gl33_half_ssao_pipeline(renderer->rhi, false) : 0;
+  bool compact = raw != LDK_RHI_INVALID_RESOURCE;
+  if (!compact) raw = ldki_gl33_ssao_pipeline(renderer->rhi, false);
+  LDKRHIPipeline resolve = compact ? ldki_gl33_half_ssao_pipeline(renderer->rhi, true)
+                                   : ldki_gl33_ssao_pipeline(renderer->rhi, true);
+  LDK_PROFILE_COUNTER_SET("SSAO compact", compact ? 1 : 0);
+  LDK_PROFILE_COUNTER_SET("SSAO samples", compact ? LDK_GL33_HALF_SSAO_SAMPLES : 16);
+  LDK_PROFILE_COUNTER_SET("SSAO resolve taps", compact ? 4 : 9);
+  LDK_PROFILE_COUNTER_SET("SSAO width", width);
+  LDK_PROFILE_COUNTER_SET("SSAO height", height);
+  LDK_PROFILE_COUNTER_SET("SSAO position cache", raw && !compact ? 1 : 0);
   if (view->ssao_width != width || view->ssao_height != height ||
       !view->ssao_textures[0] || !view->ssao_textures[1] ||
       !view->ssao_bindings[0] || !view->ssao_bindings[1])
@@ -1445,7 +1470,9 @@ static bool s_renderer_ssao_draw(LDKRenderer* renderer, LDKRendererView* view,
       LDKRHITextureDesc desc = {0};
       ldk_rhi_texture_desc_defaults(&desc);
       desc.type = LDK_RHI_TEXTURE_TYPE_2D;
-      desc.format = LDK_RHI_FORMAT_RGBA16_FLOAT;
+      desc.format = i == 0 && raw ? LDK_RHI_FORMAT_RGBA32_FLOAT
+                                  : LDK_RHI_FORMAT_RGBA16_FLOAT;
+      if (i == 0 && compact) desc.format = LDK_GL33_HALF_SSAO_FORMAT;
       desc.width = i == 0 ? width : view->width;
       desc.height = i == 0 ? height : view->height;
       desc.depth = 1;
@@ -1500,14 +1527,19 @@ static bool s_renderer_ssao_draw(LDKRenderer* renderer, LDKRendererView* view,
     desc.viewport.width = (float)(i == 0 ? width : view->width);
     desc.viewport.height = (float)(i == 0 ? height : view->height);
     desc.viewport.max_depth = 1.0f;
+    if (i == 0) LDKI_GPU_MARK(renderer->rhi, SSAO_RAW, false);
+    else LDKI_GPU_MARK(renderer->rhi, SSAO_RESOLVE, false);
     ldk_rhi_pass_begin(renderer->rhi, &desc);
-    ldk_rhi_pipeline_bind(renderer->rhi, pass->ssao_pipeline);
+    LDKRHIPipeline pipeline = i == 0 ? raw : resolve;
+    ldk_rhi_pipeline_bind(renderer->rhi, pipeline ? pipeline : pass->ssao_pipeline);
     ldk_rhi_bindings_bind(renderer->rhi, view->ssao_bindings[i]);
     ldk_rhi_vertex_buffer_bind(renderer->rhi, pass->vertex_buffer, 0);
     LDKRHIDrawDesc draw = {0};
     draw.vertex_count = 6;
     ldk_rhi_draw(renderer->rhi, &draw);
     ldk_rhi_pass_end(renderer->rhi);
+    if (i == 0) LDKI_GPU_MARK(renderer->rhi, SSAO_RAW, true);
+    else LDKI_GPU_MARK(renderer->rhi, SSAO_RESOLVE, true);
     s_renderer_debug_capture(renderer, view,
         i == 0 ? S_DEBUG_SSAO_RAW : S_DEBUG_SSAO_COMPOSED,
         view->ssao_textures[i], i == 0 ? S_DEBUG_SCALAR : S_DEBUG_HDR_COLOR);
@@ -1680,6 +1712,21 @@ static bool s_renderer_post_process_color_draw(LDKRenderer* renderer,
   const LDKRendererPostProcessing *post_processing =
       view->post_processing.enabled ? &view->post_processing : &disabled;
   bool blur_active = apply_blur && s_renderer_blur_active(post_processing);
+  if (s_renderer_encode_only(post_processing, blur_active))
+  {
+    bool hardware;
+    LDKRHIPipeline encoder = ldki_gl33_encode(renderer->rhi, output_texture, &hardware);
+    if (encoder)
+    {
+      if (hardware) LDKI_GPU_MARK(renderer->rhi, AUTO_SRGB, false);
+      else LDKI_GPU_MARK(renderer->rhi, MANUAL_SRGB, false);
+      s_renderer_post_process_fullscreen_draw(renderer, view, output_texture,
+          encoder, view->post_process_bindings);
+      if (hardware) LDKI_GPU_MARK(renderer->rhi, AUTO_SRGB, true);
+      else LDKI_GPU_MARK(renderer->rhi, MANUAL_SRGB, true);
+      return true;
+    }
+  }
 
   LDKRendererPostProcessParams params = {0};
   params.tonemapping[0] = post_processing->exposure;
@@ -1792,8 +1839,37 @@ static bool s_renderer_post_process_color_draw(LDKRenderer* renderer,
     return false;
   }
 
+  bool tone = post_processing->tonemapping_enabled;
+  LDKRHIPipeline pipeline = LDK_RHI_INVALID_RESOURCE;
+  if ((tone || blur_active) && s_renderer_simple_post_allowed(post_processing))
+  {
+    bool hardware;
+    pipeline = ldki_gl33_simple_post(renderer->rhi, output_texture,
+        tone, blur_active, &hardware);
+    if (pipeline)
+    {
+      if (hardware) { LDK_PROFILE_COUNTER_ADD("Post variants hardware sRGB", 1); }
+      else { LDK_PROFILE_COUNTER_ADD("Post variants manual sRGB", 1); }
+    }
+  }
+
+  LDKI_GPU_MARK(renderer->rhi, COLOR, false);
+  if (pipeline)
+  {
+    if (tone && blur_active) LDKI_GPU_MARK(renderer->rhi, BLUR_TONE, false);
+    else if (tone) LDKI_GPU_MARK(renderer->rhi, TONE, false);
+    else LDKI_GPU_MARK(renderer->rhi, BLUR_COLOR, false);
+  }
   s_renderer_post_process_fullscreen_draw(renderer, view, output_texture,
-      renderer->post_process_pass.pipeline, view->post_process_bindings);
+      pipeline ? pipeline : renderer->post_process_pass.pipeline,
+      view->post_process_bindings);
+  if (pipeline)
+  {
+    if (tone && blur_active) LDKI_GPU_MARK(renderer->rhi, BLUR_TONE, true);
+    else if (tone) LDKI_GPU_MARK(renderer->rhi, TONE, true);
+    else LDKI_GPU_MARK(renderer->rhi, BLUR_COLOR, true);
+  }
+  LDKI_GPU_MARK(renderer->rhi, COLOR, true);
   return true;
 }
 
@@ -1809,10 +1885,12 @@ static bool s_renderer_post_process_composite_draw(LDKRenderer* renderer,
     return false;
   }
 
+  LDKI_GPU_MARK(renderer->rhi, COMPOSITE, false);
   s_renderer_post_process_fullscreen_draw(renderer, view,
       view->post_process_texture,
       renderer->post_process_pass.composite_pipeline,
       view->post_process_composite_bindings);
+  LDKI_GPU_MARK(renderer->rhi, COMPOSITE, true);
   return true;
 }
 
@@ -1830,13 +1908,17 @@ static bool s_renderer_post_process_draw(
    * of blur order. It must not be extracted from dithered LDR pixels. */
   LDKRHITexture scene_texture = view->target.color_texture;
   LDK_PROFILE_BEGIN("SSAO Stage");
+  LDKI_GPU_MARK(renderer->rhi, SSAO, false);
   bool ssao_ok = s_renderer_ssao_draw(renderer, view, &scene_texture);
+  LDKI_GPU_MARK(renderer->rhi, SSAO, true);
   LDK_PROFILE_END();
   if (!ssao_ok)
     return false;
   LDKRHITexture bloom_texture = scene_texture;
   LDK_PROFILE_BEGIN("BLOOM Stage");
+  LDKI_GPU_MARK(renderer->rhi, BLOOM, false);
   bool bloom_ok = s_renderer_bloom_draw(renderer, view, scene_texture, &bloom_texture);
+  LDKI_GPU_MARK(renderer->rhi, BLOOM, true);
   LDK_PROFILE_END();
   if (!bloom_ok)
   {

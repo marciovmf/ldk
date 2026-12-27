@@ -794,6 +794,51 @@ static void s_ui_render_text_highlight(LDKUIContext *ctx, char const *text,
   s_ui_render_quad(ctx, highlight_rect, color, clip, 0);
 }
 
+/* Resolve the atlas after layout has rasterized the entire run. New
+ * glyphs may dirty a previously uploaded page, even within one string. */
+static void s_ui_emit_text_run(LDKUIContext *ctx, LDKTextLayoutIterator *layout,
+    u32 color, LDKUIRect clip_rect)
+{
+  enum { batch_size = 32 };
+  LDKUIVertex v[batch_size * 4];
+  u32 idx[batch_size * 6];
+  XArray_ldk_ui_vertex *vertices = s_ui_target_vertices(ctx);
+  XArray_ldk_ui_u32 *indices = s_ui_target_indices(ctx);
+  LDKTextGlyphQuad q;
+  color = LDK_RGBA32(color);
+  bool more = ldk_text_layout_next(layout, &q);
+  while (more)
+  {
+    u32 page = q.page_index;
+    u32 base = x_array_ldk_ui_vertex_count(vertices);
+    u32 offset = x_array_ldk_ui_u32_count(indices);
+    u32 count = 0;
+    do
+    {
+      u32 n = count * 4u;
+      v[n]     = (LDKUIVertex){q.x0, q.y0, q.u0, q.v0, color};
+      v[n + 1] = (LDKUIVertex){q.x1, q.y0, q.u1, q.v0, color};
+      v[n + 2] = (LDKUIVertex){q.x1, q.y1, q.u1, q.v1, color};
+      v[n + 3] = (LDKUIVertex){q.x0, q.y1, q.u0, q.v1, color};
+      u32 *dst = idx + count * 6u;
+      dst[0] = dst[5] = base + n;
+      dst[1] = base + n + 1u;
+      dst[2] = dst[3] = base + n + 2u;
+      dst[4] = base + n + 3u;
+      ++count;
+      more = ldk_text_layout_next(layout, &q);
+    } while (more && count < batch_size && q.page_index == page);
+
+    if (x_array_ldk_ui_vertex_add_range(vertices, v, count * 4u) != XARRAY_OK ||
+        x_array_ldk_ui_u32_add_range(indices, idx, count * 6u) != XARRAY_OK)
+      return;
+    LDKUITextureHandle texture = 0;
+    if (ctx->get_font_page_texture)
+      texture = ctx->get_font_page_texture(ctx->font_texture_user, ctx->font, page);
+    s_ui_render_add_draw_cmd(ctx, texture, clip_rect, offset, count * 6u);
+  }
+}
+
 /**
  * Emits glyph geometry for a null-terminated UTF-8 string.
  * @arg ctx UI context that owns the font and rendering buffers.
@@ -818,41 +863,7 @@ static void s_ui_render_text(LDKUIContext *ctx, char const *text, float x,
     return;
   }
 
-  color = LDK_RGBA32(color);
-  LDKTextGlyphQuad quad;
-
-  while (ldk_text_layout_next(&layout, &quad))
-  {
-    XArray_ldk_ui_vertex *vertices = s_ui_target_vertices(ctx);
-    XArray_ldk_ui_u32 *indices = s_ui_target_indices(ctx);
-    u32 index_offset = x_array_ldk_ui_u32_count(indices);
-    u32 base_index = x_array_ldk_ui_vertex_count(vertices);
-
-    x_array_ldk_ui_vertex_push(vertices,
-        (LDKUIVertex){quad.x0, quad.y0, quad.u0, quad.v0, color});
-    x_array_ldk_ui_vertex_push(vertices,
-        (LDKUIVertex){quad.x1, quad.y0, quad.u1, quad.v0, color});
-    x_array_ldk_ui_vertex_push(vertices,
-        (LDKUIVertex){quad.x1, quad.y1, quad.u1, quad.v1, color});
-    x_array_ldk_ui_vertex_push(vertices,
-        (LDKUIVertex){quad.x0, quad.y1, quad.u0, quad.v1, color});
-
-    x_array_ldk_ui_u32_push(indices, base_index + 0);
-    x_array_ldk_ui_u32_push(indices, base_index + 1);
-    x_array_ldk_ui_u32_push(indices, base_index + 2);
-    x_array_ldk_ui_u32_push(indices, base_index + 2);
-    x_array_ldk_ui_u32_push(indices, base_index + 3);
-    x_array_ldk_ui_u32_push(indices, base_index + 0);
-
-    LDKUITextureHandle texture = 0;
-    if (ctx->get_font_page_texture != NULL)
-    {
-      texture = ctx->get_font_page_texture(
-          ctx->font_texture_user, ctx->font, quad.page_index);
-    }
-
-    s_ui_render_add_draw_cmd(ctx, texture, clip_rect, index_offset, 6);
-  }
+  s_ui_emit_text_run(ctx, &layout, color, clip_rect);
 }
 
 /**
@@ -882,41 +893,7 @@ static void s_ui_render_text_range(LDKUIContext *ctx, char const *text_start,
     return;
   }
 
-  color = LDK_RGBA32(color);
-  LDKTextGlyphQuad quad;
-
-  while (ldk_text_layout_next(&layout, &quad))
-  {
-    XArray_ldk_ui_vertex *vertices = s_ui_target_vertices(ctx);
-    XArray_ldk_ui_u32 *indices = s_ui_target_indices(ctx);
-    u32 index_offset = x_array_ldk_ui_u32_count(indices);
-    u32 base_index = x_array_ldk_ui_vertex_count(vertices);
-
-    x_array_ldk_ui_vertex_push(vertices,
-        (LDKUIVertex){quad.x0, quad.y0, quad.u0, quad.v0, color});
-    x_array_ldk_ui_vertex_push(vertices,
-        (LDKUIVertex){quad.x1, quad.y0, quad.u1, quad.v0, color});
-    x_array_ldk_ui_vertex_push(vertices,
-        (LDKUIVertex){quad.x1, quad.y1, quad.u1, quad.v1, color});
-    x_array_ldk_ui_vertex_push(vertices,
-        (LDKUIVertex){quad.x0, quad.y1, quad.u0, quad.v1, color});
-
-    x_array_ldk_ui_u32_push(indices, base_index + 0);
-    x_array_ldk_ui_u32_push(indices, base_index + 1);
-    x_array_ldk_ui_u32_push(indices, base_index + 2);
-    x_array_ldk_ui_u32_push(indices, base_index + 2);
-    x_array_ldk_ui_u32_push(indices, base_index + 3);
-    x_array_ldk_ui_u32_push(indices, base_index + 0);
-
-    LDKUITextureHandle texture = 0;
-    if (ctx->get_font_page_texture != NULL)
-    {
-      texture = ctx->get_font_page_texture(
-          ctx->font_texture_user, ctx->font, quad.page_index);
-    }
-
-    s_ui_render_add_draw_cmd(ctx, texture, clip_rect, index_offset, 6);
-  }
+  s_ui_emit_text_run(ctx, &layout, color, clip_rect);
 }
 
 /**

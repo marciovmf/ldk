@@ -31,8 +31,25 @@ typedef struct LDKFontGlyphEntry
   LDKGlyph glyph;
 } LDKFontGlyphEntry;
 
+/* Owned by the UI font instance. Only the font owner may populate caches. */
+typedef struct LDKTTFMeasureEntry
+{
+  char text[48];
+  LDKTextSize size;
+  u32 length;
+} LDKTTFMeasureEntry;
+
+typedef struct LDKTTFUICache
+{
+  u16 pair[1024];
+  float advance[1024];
+  LDKTTFMeasureEntry measures[256];
+} LDKTTFUICache;
+
 struct LDKFontInstance
 {
+  u32 ascii_index_plus_one[128];
+  LDKTTFUICache* ui_cache;
   LDKFontFace* face;
   float pixel_height;
   float scale;
@@ -131,6 +148,13 @@ static LDKFontGlyphEntry* ldk_ttf_find_glyph_entry(LDKFontInstance const* instan
   if (instance == NULL)
   {
     return NULL;
+  }
+
+  /* Array growth relocates glyphs. Store indices, never pointers. */
+  if (codepoint < 128u)
+  {
+    u32 index = instance->ascii_index_plus_one[codepoint];
+    return index ? &instance->glyphs[index - 1u] : NULL;
   }
 
   for (i = 0; i < instance->glyph_count; ++i)
@@ -498,6 +522,7 @@ void ldk_ttf_face_destroy(LDKFontFace* face)
 
     LDK_FONT_FREE(instance->pages);
     LDK_FONT_FREE(instance->glyphs);
+    LDK_FONT_FREE(instance->ui_cache);
     LDK_FONT_FREE(instance);
   }
 
@@ -632,6 +657,8 @@ LDKGlyph const* ldk_ttf_get_glyph(LDKFontInstance* instance, u32 codepoint)
   }
 
   instance->glyph_count += 1;
+  if (codepoint < 128u)
+    instance->ascii_index_plus_one[codepoint] = instance->glyph_count;
   return &entry->glyph;
 }
 
@@ -642,6 +669,21 @@ float ldk_ttf_get_kerning(LDKFontInstance const* instance, u32 left_codepoint, u
   if (instance == NULL)
   {
     return 0.0f;
+  }
+
+  LDKTTFUICache* cache = instance->ui_cache;
+  if (cache && left_codepoint < 128u && right_codepoint < 128u)
+  {
+    u16 key = (u16)(1u + left_codepoint * 128u + right_codepoint);
+    u32 slot = ((u32)key * 2654435761u) >> 22;
+    if (cache->pair[slot] != key)
+    {
+      kern = stbtt_GetCodepointKernAdvance(&instance->face->info,
+          (int)left_codepoint, (int)right_codepoint);
+      cache->advance[slot] = (float)kern * instance->scale;
+      cache->pair[slot] = key;
+    }
+    return cache->advance[slot];
   }
 
   kern = stbtt_GetCodepointKernAdvance(&instance->face->info, (int)left_codepoint, (int)right_codepoint);
@@ -675,7 +717,15 @@ bool ldk_ttf_preload_range(LDKFontInstance* instance, u32 first_codepoint, u32 l
 
 bool ldk_ttf_preload_basic_ascii(LDKFontInstance* instance)
 {
-  return ldk_ttf_preload_range(instance, 32u, 126u);
+  if (!ldk_ttf_preload_range(instance, 32u, 126u))
+    return false;
+  if (!instance->ui_cache)
+  {
+    instance->ui_cache = (LDKTTFUICache*)LDK_FONT_MALLOC(sizeof(LDKTTFUICache));
+    if (instance->ui_cache)
+      memset(instance->ui_cache, 0, sizeof(LDKTTFUICache));
+  }
+  return true;
 }
 
 u32 ldk_ttf_get_page_count(LDKFontInstance const* instance)
@@ -977,10 +1027,26 @@ LDKTextSize ldk_ttf_measure_text_cstrn(LDKFontInstance* instance, char const* te
   char const* ptr = text;
   char const* end = ptr + byte_count;
 
-  while (*ptr != '\0' && ptr < end)
+  LDKTTFMeasureEntry* cached = NULL;
+  if (instance->ui_cache && byte_count && byte_count <= 48u)
+  {
+    u32 hash = 2166136261u;
+    u32 i = 0;
+    for (; i < byte_count && text[i]; ++i)
+      hash = (hash ^ (u8)text[i]) * 16777619u;
+    if (i == byte_count)
+    {
+      cached = &instance->ui_cache->measures[hash & 255u];
+      if (cached->length == byte_count && !memcmp(cached->text, text, byte_count))
+        return cached->size;
+    }
+  }
+
+  while (ptr < end && *ptr != '\0')
   {
     if (!ldk_ttf_utf8_consume_codepoint_range(&ptr, end, &codepoint))
     {
+      cached = NULL;
       break;
     }
 
@@ -1007,6 +1073,7 @@ LDKTextSize ldk_ttf_measure_text_cstrn(LDKFontInstance* instance, char const* te
 
     if (glyph == NULL || !glyph->valid)
     {
+      if (!glyph) cached = NULL;
       prev_codepoint = 0;
       continue;
     }
@@ -1023,6 +1090,13 @@ LDKTextSize ldk_ttf_measure_text_cstrn(LDKFontInstance* instance, char const* te
   if (line_width > size.w)
   {
     size.w = line_width;
+  }
+
+  if (cached)
+  {
+    memcpy(cached->text, text, byte_count);
+    cached->length = byte_count;
+    cached->size = size;
   }
 
   return size;

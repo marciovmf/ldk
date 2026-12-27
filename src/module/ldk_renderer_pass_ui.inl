@@ -577,8 +577,6 @@ static void s_renderer_ui_pass_to_target(LDKRenderer* owner,
     scissor.width = (i32)(x1 - x0);
     scissor.height = (i32)(y1 - y0);
 
-    ldk_rhi_scissor_set(renderer->rhi, &scissor);
-
     if (scissor.width <= 0 || scissor.height <= 0)
     {
       continue;

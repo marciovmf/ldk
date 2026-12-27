@@ -1,5 +1,11 @@
 #include "ldk_rhi_gl33.h"
 #include "ldk_gl.h"
+#include "ldk_gl33_output.h"
+#ifdef LDK_EDITOR
+#include <ldk_profiler.h>
+#include <ldk_os.h>
+#endif
+#include "ldk_gl33_timing.h"
 #include "ldk_rhi_gl33_shaders.h"
 #include <module/ldk_renderer.h>
 
@@ -9,8 +15,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef LDK_EDITOR
+#include "ldk_gl33_timing.inl"
+#endif
+
 typedef struct LDKRHIGL33TextureInfo
 {
+  GLuint srgb_view;
   GLenum target;
   LDKRHIFormat format;
   uint32_t width;
@@ -64,6 +75,10 @@ typedef struct LDKRHIGL33PipelineObject
   bool alive;
   GLuint program;
   GLuint vao;
+  /* A VAO belongs to a single immutable layout. */
+  LDKRHIBuffer vertex[LDK_RHI_VERTEX_BUFFER_LAYOUT_MAX];
+  uint32_t offset[LDK_RHI_VERTEX_BUFFER_LAYOUT_MAX];
+  LDKRHIBuffer element;
   LDKRHIPrimitiveTopology topology;
   LDKRHIBlendState blend_state;
   LDKRHIDepthState depth_state;
@@ -73,11 +88,32 @@ typedef struct LDKRHIGL33PipelineObject
   LDKRHIVertexBufferLayoutDesc vertex_buffer_layouts[LDK_RHI_VERTEX_BUFFER_LAYOUT_MAX];
 } LDKRHIGL33PipelineObject;
 
+typedef struct GL33SlotCache
+{
+  GLenum target;
+  LDKRHITexture texture;
+  LDKRHISampler sampler;
+  LDKRHIBuffer buffer;
+  uint32_t offset, size;
+  bool sampler_known, uniform_known;
+} GL33SlotCache;
+
 typedef struct LDKRHIGL33Backend
 {
-  // texturs
+  GL33SlotCache slots[LDK_RHI_BINDING_MAX];
+  bool scissor_enabled, rect_known;
+  LDKRHIRect last_rect;
+  uint32_t layout_updates, skipped_bindings;
+#ifdef LDK_EDITOR
+  GL33Timers timers;
+#endif
+  // textures
   LDKRHIGL33TextureInfo* textures;
   uint32_t texture_capacity;
+  LDKRHIPipeline ao_raw, ao_resolve, half_raw, half_resolve;
+  LDKRHIPipeline simple_post[4][2]; /* [tone | blur << 1][hardware sRGB] */
+  LDKRHITexture next_srgb;
+  bool display_storage, supports_views, disable_srgb;
 
   // buffers
   LDKRHIGL33BufferInfo* buffers;
@@ -127,6 +163,9 @@ static void ldk_rhi_gl33_reset_bound_state(LDKRHIGL33Backend* backend)
     return;
   }
 
+  memset(backend->slots, 0, sizeof(backend->slots));
+  backend->rect_known = false;
+  backend->scissor_enabled = false;
   backend->current_pipeline = LDK_RHI_INVALID_RESOURCE;
   backend->current_vertex_buffer = LDK_RHI_INVALID_RESOURCE;
   backend->current_vertex_buffer_offset = 0;
@@ -141,10 +180,7 @@ static void ldk_rhi_gl33_reset_bound_state(LDKRHIGL33Backend* backend)
 
   glBindVertexArray(0);
   glBindBuffer(GL_ARRAY_BUFFER, 0);
-  /* GL_ELEMENT_ARRAY_BUFFER binding belongs to the currently bound VAO.
-   * In a core profile, changing it while VAO 0 is bound is invalid. Each
-   * indexed draw binds its element buffer explicitly after binding the
-   * pipeline VAO, so only reset the backend's logical state here. */
+  /* Element bindings persist with their VAOs. Do not modify VAO 0. */
 }
 
 static bool ldk_rhi_gl33_grow(void** data, uint32_t* capacity, uint32_t element_size, uint32_t required_index)
@@ -372,6 +408,8 @@ static GLenum ldk_rhi_gl33_external_format(LDKRHIFormat format)
     case LDK_RHI_FORMAT_R8_UNORM: return GL_RED;
     case LDK_RHI_FORMAT_RG8_UNORM: return GL_RG;
     case LDK_RHI_FORMAT_R16_UNORM: return GL_RED;
+    case LDK_RHI_FORMAT_RG16_FLOAT:
+    case LDK_RHI_FORMAT_RG32_FLOAT:
     case LDK_RHI_FORMAT_RG16_UNORM: return GL_RG;
     case LDK_RHI_FORMAT_RGBA16_UNORM: return GL_RGBA;
     case LDK_RHI_FORMAT_BGRA8_UNORM: return GL_BGRA;
@@ -645,26 +683,22 @@ static void ldk_rhi_gl33_apply_pipeline_state(const LDKRHIGL33PipelineObject* pi
   }
 }
 
-static void ldk_rhi_gl33_apply_vertex_layout(LDKRHIGL33Backend* backend, const LDKRHIGL33PipelineObject* pipeline)
+static void ldk_rhi_gl33_apply_vertex_layout(LDKRHIGL33Backend* backend,
+    LDKRHIGL33PipelineObject* pipeline)
 {
-  glBindVertexArray(pipeline->vao);
-
-  for (uint32_t i = 0; i < LDK_RHI_VERTEX_ATTRIBUTE_MAX; i++)
-  {
-    glDisableVertexAttribArray(i);
-    glVertexAttribDivisor(i, 0);
-  }
-
   for (uint32_t layout_index = 0; layout_index < pipeline->vertex_buffer_layout_count; layout_index++)
   {
     const LDKRHIVertexBufferLayoutDesc* layout = &pipeline->vertex_buffer_layouts[layout_index];
     LDKRHIBuffer buffer = backend->current_vertex_buffers[layout_index];
     uint32_t buffer_offset = backend->current_vertex_buffer_offsets[layout_index];
 
-    if (buffer == LDK_RHI_INVALID_RESOURCE)
-    {
+    if (pipeline->vertex[layout_index] == buffer &&
+        pipeline->offset[layout_index] == buffer_offset)
       continue;
-    }
+    bool first = pipeline->vertex[layout_index] == LDK_RHI_INVALID_RESOURCE;
+    pipeline->vertex[layout_index] = buffer;
+    pipeline->offset[layout_index] = buffer_offset;
+    backend->layout_updates++;
 
     glBindBuffer(GL_ARRAY_BUFFER, (GLuint)buffer);
 
@@ -679,14 +713,17 @@ static void ldk_rhi_gl33_apply_vertex_layout(LDKRHIGL33Backend* backend, const L
 
       uintptr_t offset = (uintptr_t)buffer_offset + (uintptr_t)attribute.offset;
 
-      glEnableVertexAttribArray(attribute.location);
+      if (first)
+      {
+        glEnableVertexAttribArray(attribute.location);
+        glVertexAttribDivisor(attribute.location, divisor);
+      }
       glVertexAttribPointer(attribute.location, count, type, normalized, (GLsizei)layout->stride, (const void*)offset);
-      glVertexAttribDivisor(attribute.location, divisor);
     }
   }
 }
 
-static bool ldk_rhi_gl33_pipeline_vertex_buffers_bound(LDKRHIGL33Backend* backend, const LDKRHIGL33PipelineObject* pipeline)
+static bool ldk_rhi_gl33_prepare_draw(LDKRHIGL33Backend* backend, LDKRHIGL33PipelineObject* pipeline)
 {
   for (uint32_t layout_index = 0; layout_index < pipeline->vertex_buffer_layout_count; layout_index++)
   {
@@ -696,6 +733,7 @@ static bool ldk_rhi_gl33_pipeline_vertex_buffers_bound(LDKRHIGL33Backend* backen
     }
   }
 
+  ldk_rhi_gl33_apply_vertex_layout(backend, pipeline);
   return true;
 }
 
@@ -706,6 +744,10 @@ static void ldk_rhi_gl33_shutdown(void* backend_user_data)
   {
     return;
   }
+
+  for (uint32_t i = 1; i < backend->texture_capacity; ++i)
+    if (backend->textures[i].srgb_view)
+      glDeleteTextures(1, &backend->textures[i].srgb_view);
 
   for (uint32_t i = 1; i < backend->pipeline_capacity; i++)
   {
@@ -724,6 +766,9 @@ static void ldk_rhi_gl33_shutdown(void* backend_user_data)
     backend->current_fbo = 0;
   }
 
+#ifdef LDK_EDITOR
+  gl33_timers_destroy(&backend->timers);
+#endif
   free(backend->textures);
   free(backend->buffers);
   free(backend->bindings_layouts);
@@ -778,6 +823,23 @@ static void ldk_rhi_gl33_buffer_destroy(void* backend_user_data, LDKRHIBuffer bu
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
 
+  if (backend->current_index_buffer == buffer)
+    backend->current_index_buffer = LDK_RHI_INVALID_RESOURCE;
+  if (backend->current_vertex_buffer == buffer)
+    backend->current_vertex_buffer = LDK_RHI_INVALID_RESOURCE;
+  for (uint32_t slot = 0; slot < LDK_RHI_VERTEX_BUFFER_LAYOUT_MAX; ++slot)
+    if (backend->current_vertex_buffers[slot] == buffer)
+      backend->current_vertex_buffers[slot] = LDK_RHI_INVALID_RESOURCE;
+  /* GL names may be reused while another VAO retains the old object. */
+  for (uint32_t i = 1; i < backend->pipeline_capacity; ++i)
+  {
+    LDKRHIGL33PipelineObject* p = &backend->pipelines[i];
+    if (!p->alive) continue;
+    if (p->element == buffer) p->element = LDK_RHI_INVALID_RESOURCE;
+    for (uint32_t j = 0; j < p->vertex_buffer_layout_count; ++j)
+      if (p->vertex[j] == buffer) p->vertex[j] = LDK_RHI_INVALID_RESOURCE;
+  }
+  memset(backend->slots, 0, sizeof(backend->slots));
   GLuint gl_buffer = (GLuint)buffer;
   glDeleteBuffers(1, &gl_buffer);
   backend->pending_frame_stats.buffer_destroy_count++;
@@ -832,6 +894,7 @@ static LDKRHITexture ldk_rhi_gl33_texture_create(void* backend_user_data, const 
   {
     backend->pending_frame_stats.texture_create_count++;
   }
+  memset(backend->slots, 0, sizeof(backend->slots));
   glBindTexture(target, texture);
 
   glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -849,9 +912,17 @@ static LDKRHITexture ldk_rhi_gl33_texture_create(void* backend_user_data, const 
   glTexParameteri(target, GL_TEXTURE_SWIZZLE_B, ldk_rhi_gl33_swizzle(desc->swizzle_b, GL_BLUE));
   glTexParameteri(target, GL_TEXTURE_SWIZZLE_A, ldk_rhi_gl33_swizzle(desc->swizzle_a, GL_ALPHA));
 
+  GLint immutable = 0;
   if (target == GL_TEXTURE_2D)
   {
-    glTexImage2D(target, 0, (GLint)internal_format, (GLsizei)desc->width, (GLsizei)desc->height, 0, external_format, external_type, desc->initial_data);
+    if (backend->display_storage && internal_format == GL_RGBA8 &&
+        desc->mip_count == 1 && !desc->initial_data)
+    {
+      glTexStorage2D(target, 1, GL_RGBA8, desc->width, desc->height);
+      glGetTexParameteriv(target, GL_TEXTURE_IMMUTABLE_FORMAT, &immutable);
+    }
+    if (!immutable)
+      glTexImage2D(target, 0, (GLint)internal_format, (GLsizei)desc->width, (GLsizei)desc->height, 0, external_format, external_type, desc->initial_data);
   }
   else if (target == GL_TEXTURE_3D)
   {
@@ -888,6 +959,14 @@ static LDKRHITexture ldk_rhi_gl33_texture_create(void* backend_user_data, const 
   backend->textures[texture].depth = desc->depth;
   backend->textures[texture].mip_count = desc->mip_count;
 
+  if (immutable)
+  {
+    GLuint alias = 0;
+    glGenTextures(1, &alias);
+    glTextureView(alias, GL_TEXTURE_2D, texture, GL_SRGB8_ALPHA8, 0, 1, 0, 1);
+    if (glIsTexture(alias)) backend->textures[texture].srgb_view = alias;
+    else glDeleteTextures(1, &alias);
+  }
   glBindTexture(target, 0);
   return (LDKRHITexture)texture;
 }
@@ -895,6 +974,9 @@ static LDKRHITexture ldk_rhi_gl33_texture_create(void* backend_user_data, const 
 static void ldk_rhi_gl33_texture_destroy(void* backend_user_data, LDKRHITexture texture)
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
+  memset(backend->slots, 0, sizeof(backend->slots));
+  if (texture < backend->texture_capacity && backend->textures[texture].srgb_view)
+    glDeleteTextures(1, &backend->textures[texture].srgb_view);
   GLuint gl_texture = (GLuint)texture;
   glDeleteTextures(1, &gl_texture);
   backend->pending_frame_stats.texture_destroy_count++;
@@ -922,6 +1004,7 @@ static bool ldk_rhi_gl33_texture_update(void* backend_user_data, LDKRHITexture t
 
   GLenum external_format = ldk_rhi_gl33_external_format(info.format);
   GLenum external_type = ldk_rhi_gl33_external_type(info.format);
+  memset(backend->slots, 0, sizeof(backend->slots));
   glBindTexture(info.target, (GLuint)texture);
 
   if (info.target == GL_TEXTURE_2D)
@@ -972,6 +1055,7 @@ static bool ldk_rhi_gl33_texture_update_region(void *backend_user_data,
       !width || !height || x >= info.width || y >= info.height ||
       width > info.width - x || height > info.height - y ||
       (uint64_t)width * height * 4u != size) return false;
+  memset(backend->slots, 0, sizeof(backend->slots));
   glBindTexture(GL_TEXTURE_2D, (GLuint)texture);
   glTexSubImage2D(GL_TEXTURE_2D, 0, (GLint)x, (GLint)y,
       (GLsizei)width, (GLsizei)height, GL_RGBA, GL_UNSIGNED_BYTE, data);
@@ -1038,7 +1122,8 @@ static LDKRHISampler ldk_rhi_gl33_create_sampler(void* backend_user_data, const 
 
 static void ldk_rhi_gl33_destroy_sampler(void* backend_user_data, LDKRHISampler sampler)
 {
-  (void)backend_user_data;
+  LDKRHIGL33Backend* backend = backend_user_data;
+  memset(backend->slots, 0, sizeof(backend->slots));
   GLuint gl_sampler = (GLuint)sampler;
   glDeleteSamplers(1, &gl_sampler);
 }
@@ -1160,7 +1245,8 @@ static void ldk_rhi_gl33_apply_program_bindings(LDKRHIGL33Backend* backend, GLui
     }
   }
 
-  glUseProgram(0);
+  glUseProgram(backend->current_pipeline ?
+      backend->pipelines[backend->current_pipeline].program : 0);
 }
 
 static LDKRHIPipeline ldk_rhi_gl33_pipeline_create(void* backend_user_data, const LDKRHIPipelineDesc* desc)
@@ -1228,6 +1314,8 @@ static void ldk_rhi_gl33_pipeline_destroy(void* backend_user_data, LDKRHIPipelin
     return;
   }
 
+  if (backend->current_pipeline == pipeline)
+    backend->current_pipeline = LDK_RHI_INVALID_RESOURCE;
   glDeleteProgram(object->program);
   glDeleteVertexArrays(1, &object->vao);
   memset(object, 0, sizeof(*object));
@@ -1334,6 +1422,16 @@ static bool ldk_rhi_gl33_pass_fbo_ensure(LDKRHIGL33Backend* backend)
 static void ldk_rhi_gl33_frame_begin(void* backend_user_data)
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
+  backend->layout_updates = backend->skipped_bindings = 0;
+#ifdef LDK_EDITOR
+  gl33_timers_begin(&backend->timers);
+#ifdef LDK_OS_WINDOWS
+  if (ldk_profiler_capture_is_active())
+  {
+    LDK_PROFILE_COUNTER_SET("GL swap interval", ldk_os_graphics_vsync_get());
+  }
+#endif
+#endif
   glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
   if (!ldk_rhi_gl33_pass_fbo_ensure(backend))
   {
@@ -1341,9 +1439,186 @@ static void ldk_rhi_gl33_frame_begin(void* backend_user_data)
   }
 }
 
+#ifdef LDK_EDITOR
+void ldki_gl33_stamp(LDKRHIContext* rhi, GL33Stage stage, bool end)
+{
+  if (rhi && rhi->functions.frame_begin == ldk_rhi_gl33_frame_begin)
+  {
+    LDKRHIGL33Backend* b = rhi->backend_user_data;
+    gl33_stamp(&b->timers, stage, end);
+  }
+}
+#endif
+
+static LDKRHIGL33Backend* gl33_output_backend(LDKRHIContext* rhi)
+{
+  return rhi && rhi->functions.frame_begin == ldk_rhi_gl33_frame_begin
+      ? rhi->backend_user_data : NULL;
+}
+
+static bool gl33_has_views(void)
+{
+  if (!glTextureView || !glTexStorage2D)
+    return false;
+  GLint major = 0, minor = 0, count = 0;
+  glGetIntegerv(GL_MAJOR_VERSION, &major);
+  glGetIntegerv(GL_MINOR_VERSION, &minor);
+  if (major > 4 || (major == 4 && minor >= 3))
+    return true;
+  if (!glGetStringi)
+    return false;
+  bool storage = major == 4 && minor >= 2, views = false;
+  glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+  for (GLint i = 0; i < count; ++i)
+  {
+    const char* ext = (const char*)glGetStringi(GL_EXTENSIONS, i);
+    if (!ext) continue;
+    if (!strcmp(ext, "GL_ARB_texture_storage")) storage = true;
+    if (!strcmp(ext, "GL_ARB_texture_view")) views = true;
+  }
+  return storage && views;
+}
+
+static LDKRHIPipeline gl33_fragment_pipeline(LDKRHIContext* rhi,
+    const LDKRHIPipelineDesc* base, const char* code)
+{
+  LDKRHIShaderModuleDesc d;
+  ldk_rhi_shader_module_desc_defaults(&d);
+  d.stage = LDK_RHI_SHADER_STAGE_FRAGMENT;
+  d.code_format = LDK_RHI_SHADER_CODE_FORMAT_GLSL;
+  d.code = code;
+  d.code_size = (u32)strlen(code);
+  LDKRHIPipelineDesc p = *base;
+  p.fragment_shader_module = ldk_rhi_shader_module_create(rhi, &d);
+  if (!p.fragment_shader_module) return LDK_RHI_INVALID_RESOURCE;
+  LDKRHIPipeline pipeline = ldk_rhi_pipeline_create(rhi, &p);
+  ldk_rhi_shader_module_destroy(rhi, p.fragment_shader_module);
+  return pipeline;
+}
+
+void ldki_gl33_output_init(LDKRHIContext* rhi, const LDKRHIPipelineDesc* base)
+{
+  LDKRHIGL33Backend* b = gl33_output_backend(rhi);
+  if (!b || LDK_GL33_OUTPUT_MODE == 3) return;
+  b->supports_views = LDK_GL33_OUTPUT_MODE != 1 && gl33_has_views();
+#define POST_PAIR(flags) { LDK_GL33_SIMPLE_POST(flags, LDK_GL33_POST_SRGB), \
+                           LDK_GL33_SIMPLE_POST(flags, "") }
+  static const char* const sources[4][2] = {
+    POST_PAIR(""),
+    POST_PAIR("#define USE_TONE\n"),
+    POST_PAIR("#define USE_BLUR\n"),
+    POST_PAIR("#define USE_TONE\n#define USE_BLUR\n")
+  };
+#undef POST_PAIR
+  for (unsigned i = 0; i < 4; ++i)
+  {
+    b->simple_post[i][0] = gl33_fragment_pipeline(rhi, base, sources[i][0]);
+    if (b->supports_views)
+      b->simple_post[i][1] = gl33_fragment_pipeline(rhi, base, sources[i][1]);
+  }
+}
+
+void ldki_gl33_ssao_init(LDKRHIContext* rhi, const LDKRHIPipelineDesc* base)
+{
+  LDKRHIGL33Backend* b = gl33_output_backend(rhi);
+  if (!b || !LDK_GL33_CACHED_SSAO) return;
+  LDKRHIPipelineDesc raw = *base;
+  raw.color_formats[0] = LDK_RHI_FORMAT_RGBA32_FLOAT;
+  b->ao_raw = gl33_fragment_pipeline(rhi, &raw, LDK_RHI_GL33_SSAO_RAW);
+  if (b->ao_raw)
+    b->ao_resolve = gl33_fragment_pipeline(rhi, base, LDK_RHI_GL33_SSAO_RESOLVE);
+  if (LDK_GL33_FAST_HALF_SSAO)
+  {
+    raw.color_formats[0] = LDK_GL33_HALF_SSAO_FORMAT;
+    b->half_raw = gl33_fragment_pipeline(rhi, &raw, LDK_GL33_HALF_RAW);
+    if (b->half_raw)
+      b->half_resolve = gl33_fragment_pipeline(rhi, base, LDK_GL33_HALF_RESOLVE);
+  }
+}
+
+LDKRHIPipeline ldki_gl33_half_ssao_pipeline(LDKRHIContext* rhi, bool resolve)
+{
+  LDKRHIGL33Backend* b = gl33_output_backend(rhi);
+  if (!b || !b->half_raw || !b->half_resolve) return LDK_RHI_INVALID_RESOURCE;
+  return resolve ? b->half_resolve : b->half_raw;
+}
+
+LDKRHIPipeline ldki_gl33_ssao_pipeline(LDKRHIContext* rhi, bool resolve)
+{
+  LDKRHIGL33Backend* b = gl33_output_backend(rhi);
+  if (!b || !b->ao_raw || !b->ao_resolve) return LDK_RHI_INVALID_RESOURCE;
+  return resolve ? b->ao_resolve : b->ao_raw;
+}
+
+void ldki_gl33_output_free(LDKRHIContext* rhi)
+{
+  LDKRHIGL33Backend* b = gl33_output_backend(rhi);
+  if (!b) return;
+  for (unsigned i = 0; i < 4; ++i)
+    for (unsigned j = 0; j < 2; ++j)
+    {
+      if (b->simple_post[i][j])
+        ldk_rhi_pipeline_destroy(rhi, b->simple_post[i][j]);
+      b->simple_post[i][j] = 0;
+    }
+  if (b->ao_raw) ldk_rhi_pipeline_destroy(rhi, b->ao_raw);
+  if (b->ao_resolve) ldk_rhi_pipeline_destroy(rhi, b->ao_resolve);
+  b->ao_raw = b->ao_resolve = 0;
+  if (b->half_raw) ldk_rhi_pipeline_destroy(rhi, b->half_raw);
+  if (b->half_resolve) ldk_rhi_pipeline_destroy(rhi, b->half_resolve);
+  b->half_raw = b->half_resolve = 0;
+  b->supports_views = false;
+}
+
+/* Write through the sRGB view. The UI samples the original UNORM name
+ * so that encoded values are never implicitly decoded a second time. */
+LDKRHITexture ldki_gl33_display_create(LDKRHIContext* rhi, const LDKRHITextureDesc* desc)
+{
+  LDKRHIGL33Backend* b = gl33_output_backend(rhi);
+  if (!b || !b->supports_views) return ldk_rhi_texture_create(rhi, desc);
+  b->display_storage = true;
+  LDKRHITexture t = ldk_rhi_texture_create(rhi, desc);
+  b->display_storage = false;
+  return t;
+}
+
+/* Consumed only by the immediately following matching pass. */
+static bool gl33_schedule_srgb(LDKRHIGL33Backend* b, LDKRHITexture t)
+{
+  if (!b || !t || t >= b->texture_capacity || !b->textures[t].srgb_view)
+    return false;
+  b->next_srgb = t;
+  return true;
+}
+
+bool ldki_gl33_direct(LDKRHIContext* rhi, LDKRHITexture t)
+{
+  return LDK_GL33_OUTPUT_MODE == 0 && gl33_schedule_srgb(gl33_output_backend(rhi), t);
+}
+
+LDKRHIPipeline ldki_gl33_encode(LDKRHIContext* rhi, LDKRHITexture t, bool* hardware)
+{
+  return ldki_gl33_simple_post(rhi, t, false, false, hardware);
+}
+
+LDKRHIPipeline ldki_gl33_simple_post(LDKRHIContext* rhi, LDKRHITexture t,
+    bool tone, bool blur, bool* hardware)
+{
+  LDKRHIGL33Backend* b = gl33_output_backend(rhi);
+  unsigned index = (tone ? 1u : 0u) | (blur ? 2u : 0u);
+  *hardware = b && b->simple_post[index][1] && gl33_schedule_srgb(b, t);
+  if (!b) return LDK_RHI_INVALID_RESOURCE;
+  return b->simple_post[index][*hardware ? 1 : 0];
+}
+
 static void ldk_rhi_gl33_frame_end(void* backend_user_data)
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
+#ifdef LDK_EDITOR
+  gl33_timers_end(&backend->timers);
+  LDK_PROFILE_COUNTER_SET("GL vertex slots updated", backend->layout_updates);
+  LDK_PROFILE_COUNTER_SET("GL redundant bindings skipped", backend->skipped_bindings);
+#endif
   backend->last_frame_stats = backend->pending_frame_stats;
   memset(&backend->pending_frame_stats, 0, sizeof(backend->pending_frame_stats));
 }
@@ -1358,6 +1633,11 @@ static void ldk_rhi_gl33_pass_begin(void* backend_user_data, const LDKRHIPassDes
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
   bool use_default_framebuffer = false;
+  LDKRHITexture requested = backend->next_srgb;
+  backend->next_srgb = 0;
+  GLuint alias = requested && desc->color_attachment_count == 1 &&
+      desc->color_attachments[0].texture == requested
+      ? backend->textures[requested].srgb_view : 0;
 
   ldk_rhi_gl33_reset_bound_state(backend);
 
@@ -1383,6 +1663,11 @@ static void ldk_rhi_gl33_pass_begin(void* backend_user_data, const LDKRHIPassDes
 
     glBindFramebuffer(GL_FRAMEBUFFER, backend->pass_fbo);
     backend->current_fbo = backend->pass_fbo;
+    if (alias && !glIsEnabled(GL_FRAMEBUFFER_SRGB))
+    {
+      glEnable(GL_FRAMEBUFFER_SRGB);
+      backend->disable_srgb = true;
+    }
 
     /*
      * pass_fbo is intentionally persistent. Detach the previous pass first so
@@ -1413,7 +1698,7 @@ static void ldk_rhi_gl33_pass_begin(void* backend_user_data, const LDKRHIPassDes
           GL_FRAMEBUFFER,
           attachment,
           GL_TEXTURE_2D,
-          (GLuint)desc->color_attachments[i].texture,
+          alias ? alias : (GLuint)desc->color_attachments[i].texture,
           (GLint)desc->color_attachments[i].mip_level);
       draw_buffers[i] = attachment;
     }
@@ -1524,6 +1809,11 @@ static void ldk_rhi_gl33_pass_begin(void* backend_user_data, const LDKRHIPassDes
 static void ldk_rhi_gl33_pass_end(void* backend_user_data)
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
+  if (backend->disable_srgb)
+  {
+    glDisable(GL_FRAMEBUFFER_SRGB);
+    backend->disable_srgb = false;
+  }
   if (backend->current_fbo != 0)
   {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1547,14 +1837,25 @@ static void ldk_rhi_gl33_pipeline_bind(void* backend_user_data, LDKRHIPipeline p
     return;
   }
 
+  if (backend->current_pipeline == pipeline)
+  {
+    if (backend->scissor_enabled && !object->raster_state.scissor_enabled)
+    {
+      glDisable(GL_SCISSOR_TEST);
+      backend->scissor_enabled = false;
+    }
+    return;
+  }
   backend->current_pipeline = pipeline;
   glUseProgram(object->program);
   glBindVertexArray(object->vao);
   ldk_rhi_gl33_apply_pipeline_state(object);
-  ldk_rhi_gl33_apply_vertex_layout(backend, object);
+  backend->scissor_enabled = object->raster_state.scissor_enabled;
 
-  if (backend->current_index_buffer != LDK_RHI_INVALID_RESOURCE)
+  if (backend->current_index_buffer != LDK_RHI_INVALID_RESOURCE &&
+      object->element != backend->current_index_buffer)
   {
+    object->element = backend->current_index_buffer;
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, (GLuint)backend->current_index_buffer);
   }
 }
@@ -1576,6 +1877,8 @@ static void ldk_rhi_gl33_bindings_bind(void* backend_user_data, LDKRHIBindings b
   for (uint32_t i = 0; i < object->binding_count; i++)
   {
     LDKRHIGL33BindingObject binding = object->bindings[i];
+    GL33SlotCache* slot = binding.slot < LDK_RHI_BINDING_MAX ?
+        &backend->slots[binding.slot] : NULL;
     if (binding.type == LDK_RHI_BINDING_TYPE_TEXTURE || binding.type == LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER)
     {
       GLenum target = GL_TEXTURE_2D;
@@ -1584,17 +1887,40 @@ static void ldk_rhi_gl33_bindings_bind(void* backend_user_data, LDKRHIBindings b
         target = backend->textures[binding.texture].target;
       }
 
-      glActiveTexture(GL_TEXTURE0 + binding.slot);
-      glBindTexture(target, (GLuint)binding.texture);
+      if (!slot || slot->target != target || slot->texture != binding.texture)
+      {
+        glActiveTexture(GL_TEXTURE0 + binding.slot);
+        glBindTexture(target, (GLuint)binding.texture);
+        if (slot) { slot->target = target; slot->texture = binding.texture; }
+      }
+      else backend->skipped_bindings++;
     }
 
     if (binding.type == LDK_RHI_BINDING_TYPE_SAMPLER || binding.type == LDK_RHI_BINDING_TYPE_TEXTURE_SAMPLER)
     {
-      glBindSampler(binding.slot, (GLuint)binding.sampler);
+      if (!slot || !slot->sampler_known || slot->sampler != binding.sampler)
+      {
+        glBindSampler(binding.slot, (GLuint)binding.sampler);
+        if (slot) { slot->sampler_known = true; slot->sampler = binding.sampler; }
+      }
+      else backend->skipped_bindings++;
     }
 
     if (binding.type == LDK_RHI_BINDING_TYPE_UNIFORM_BUFFER)
     {
+      if (slot && slot->uniform_known && slot->buffer == binding.buffer &&
+          slot->offset == binding.buffer_offset && slot->size == binding.buffer_size)
+      {
+        backend->skipped_bindings++;
+        continue;
+      }
+      if (slot)
+      {
+        slot->uniform_known = true;
+        slot->buffer = binding.buffer;
+        slot->offset = binding.buffer_offset;
+        slot->size = binding.buffer_size;
+      }
       if (binding.buffer_size > 0)
       {
         glBindBufferRange(GL_UNIFORM_BUFFER, binding.slot, (GLuint)binding.buffer, (GLintptr)binding.buffer_offset, (GLsizeiptr)binding.buffer_size);
@@ -1614,15 +1940,6 @@ static void ldk_rhi_gl33_vertext_buffer_bind(void* backend_user_data, LDKRHIBuff
   backend->current_vertex_buffer_offset = offset;
   backend->current_vertex_buffers[0] = buffer;
   backend->current_vertex_buffer_offsets[0] = offset;
-
-  if (backend->current_pipeline != LDK_RHI_INVALID_RESOURCE && backend->current_pipeline < backend->pipeline_capacity)
-  {
-    LDKRHIGL33PipelineObject* pipeline = &backend->pipelines[backend->current_pipeline];
-    if (pipeline->alive)
-    {
-      ldk_rhi_gl33_apply_vertex_layout(backend, pipeline);
-    }
-  }
 }
 
 static void ldk_rhi_gl33_vertex_buffer_bind_at(void* backend_user_data, uint32_t slot, LDKRHIBuffer buffer, uint32_t offset)
@@ -1642,15 +1959,6 @@ static void ldk_rhi_gl33_vertex_buffer_bind_at(void* backend_user_data, uint32_t
     backend->current_vertex_buffer = buffer;
     backend->current_vertex_buffer_offset = offset;
   }
-
-  if (backend->current_pipeline != LDK_RHI_INVALID_RESOURCE && backend->current_pipeline < backend->pipeline_capacity)
-  {
-    LDKRHIGL33PipelineObject* pipeline = &backend->pipelines[backend->current_pipeline];
-    if (pipeline->alive)
-    {
-      ldk_rhi_gl33_apply_vertex_layout(backend, pipeline);
-    }
-  }
 }
 
 static void ldk_rhi_gl33_index_buffer_bind(void* backend_user_data, LDKRHIBuffer buffer, uint32_t offset, LDKRHIIndexType index_type)
@@ -1659,7 +1967,15 @@ static void ldk_rhi_gl33_index_buffer_bind(void* backend_user_data, LDKRHIBuffer
   backend->current_index_buffer = buffer;
   backend->current_index_buffer_offset = offset;
   backend->current_index_type = index_type;
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, (GLuint)buffer);
+  if (backend->current_pipeline)
+  {
+    LDKRHIGL33PipelineObject* p = &backend->pipelines[backend->current_pipeline];
+    if (p->element != buffer)
+    {
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, (GLuint)buffer);
+      p->element = buffer;
+    }
+  }
 }
 
 static void ldk_rhi_gl33_viewport_set(void* backend_user_data, const LDKRHIViewport* viewport)
@@ -1672,7 +1988,17 @@ static void ldk_rhi_gl33_viewport_set(void* backend_user_data, const LDKRHIViewp
 static void ldk_rhi_gl33_scissor_set(void* backend_user_data, const LDKRHIRect* scissor)
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
-  glEnable(GL_SCISSOR_TEST);
+  if (!backend->scissor_enabled)
+  {
+    glEnable(GL_SCISSOR_TEST);
+    backend->scissor_enabled = true;
+  }
+  LDKRHIRect old = backend->last_rect;
+  if (backend->rect_known && old.x == scissor->x && old.y == scissor->y &&
+      old.width == scissor->width && old.height == scissor->height)
+    return;
+  backend->last_rect = *scissor;
+  backend->rect_known = true;
   i32 y = backend->current_framebuffer_height - scissor->y - scissor->height;
   glScissor(scissor->x, y, scissor->width, scissor->height);
 }
@@ -1718,7 +2044,7 @@ static void ldk_rhi_gl33_draw(void* backend_user_data, const LDKRHIDrawDesc* des
   }
 
   LDKRHIGL33PipelineObject* pipeline = &backend->pipelines[backend->current_pipeline];
-  if (!ldk_rhi_gl33_pipeline_vertex_buffers_bound(backend, pipeline))
+  if (!ldk_rhi_gl33_prepare_draw(backend, pipeline))
   {
     return;
   }
@@ -1736,7 +2062,7 @@ static void ldk_rhi_gl33_draw_indexed(void* backend_user_data, const LDKRHIDrawI
   }
 
   LDKRHIGL33PipelineObject* pipeline = &backend->pipelines[backend->current_pipeline];
-  if (!ldk_rhi_gl33_pipeline_vertex_buffers_bound(backend, pipeline))
+  if (!ldk_rhi_gl33_prepare_draw(backend, pipeline))
   {
     return;
   }
@@ -1776,7 +2102,7 @@ static void ldk_rhi_gl33_draw_instanced(void* backend_user_data, const LDKRHIDra
   }
 
   LDKRHIGL33PipelineObject* pipeline = &backend->pipelines[backend->current_pipeline];
-  if (!ldk_rhi_gl33_pipeline_vertex_buffers_bound(backend, pipeline))
+  if (!ldk_rhi_gl33_prepare_draw(backend, pipeline))
   {
     return;
   }
@@ -1800,7 +2126,7 @@ static void ldk_rhi_gl33_draw_indexed_instanced(void* backend_user_data, const L
   }
 
   LDKRHIGL33PipelineObject* pipeline = &backend->pipelines[backend->current_pipeline];
-  if (!ldk_rhi_gl33_pipeline_vertex_buffers_bound(backend, pipeline))
+  if (!ldk_rhi_gl33_prepare_draw(backend, pipeline))
   {
     return;
   }
