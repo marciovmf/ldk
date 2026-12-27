@@ -328,16 +328,18 @@ static void s_editor_game_statistics_overlay(
 void ldki_editor_game_window(LDKEditor *opaque_editor, void *data)
 {
   LDKEditorContext *editor = (LDKEditorContext *)opaque_editor;
-  LDKUITextureHandle game_texture =
-      ldk_renderer_game_texture_get(editor->renderer);
-  LDKUIRect image_rect;
+  LDKUIRect image_rect = {0};
   (void)data;
+  LDKUITextureHandle game_texture = editor->debug_view.id == 0
+      ? ldk_renderer_game_texture_get(editor->renderer)
+      : ldki_editor_debug_view_texture_get(editor, editor->renderer->game_view);
 
-  if (!ldki_editor_view_texture_show(editor, game_texture,
-          0x47414D42u, 0x47414D45u, &image_rect))
-  {
+  bool displayed = ldki_editor_view_texture_show(editor, game_texture,
+      0x47414D42u, 0x47414D45u, &image_rect);
+  ldki_editor_debug_view_status_show(editor, editor->renderer->game_view,
+      game_texture, image_rect, 0x47414442u);
+  if (!displayed)
     return;
-  }
 
   s_editor_game_statistics_overlay(editor, image_rect);
 

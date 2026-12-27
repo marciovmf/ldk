@@ -221,6 +221,7 @@ static void s_renderer_post_process_bloom_textures_destroy(
   {
     if (view->post_process_bloom_textures[i] != LDK_RHI_INVALID_RESOURCE)
     {
+      s_renderer_debug_source_release(renderer, view->post_process_bloom_textures[i]);
       ldk_rhi_texture_destroy(renderer->rhi,
           view->post_process_bloom_textures[i]);
     }
@@ -247,6 +248,7 @@ static void s_renderer_post_process_blur_textures_destroy(
   {
     if (view->post_process_blur_textures[i] != LDK_RHI_INVALID_RESOURCE)
     {
+      s_renderer_debug_source_release(renderer, view->post_process_blur_textures[i]);
       ldk_rhi_texture_destroy(
           renderer->rhi, view->post_process_blur_textures[i]);
     }
@@ -273,7 +275,10 @@ static void s_renderer_ssao_destroy(LDKRenderer* renderer, LDKRendererView* view
   for (u32 i = 0; i < 2; ++i)
   {
     if (view->ssao_textures[i] != LDK_RHI_INVALID_RESOURCE)
+    {
+      s_renderer_debug_source_release(renderer, view->ssao_textures[i]);
       ldk_rhi_texture_destroy(renderer->rhi, view->ssao_textures[i]);
+    }
     view->ssao_textures[i] = LDK_RHI_INVALID_RESOURCE;
   }
   view->ssao_width = 0;
@@ -288,6 +293,7 @@ static void s_renderer_post_process_view_destroy(
     return;
   }
 
+  s_renderer_debug_view_destroy(renderer, view);
   s_renderer_ssao_destroy(renderer, view);
   s_renderer_post_process_blur_textures_destroy(renderer, view);
   s_renderer_post_process_bloom_textures_destroy(renderer, view);
@@ -305,6 +311,7 @@ static void s_renderer_post_process_view_destroy(
   s_renderer_post_process_composite_bindings_destroy(renderer, view);
   if (view->post_process_staging_texture != LDK_RHI_INVALID_RESOURCE)
   {
+    s_renderer_debug_source_release(renderer, view->post_process_staging_texture);
     ldk_rhi_texture_destroy(renderer->rhi,
         view->post_process_staging_texture);
   }
@@ -320,6 +327,7 @@ static void s_renderer_post_process_view_destroy(
   {
     ldki_renderer_ui_pass_remove_texture_bindings(
         &renderer->ui_pass, view->overlay_display_texture);
+    s_renderer_debug_source_release(renderer, view->overlay_display_texture);
     ldk_rhi_texture_destroy(renderer->rhi, view->overlay_display_texture);
   }
   view->overlay_display_texture = LDK_RHI_INVALID_RESOURCE;
@@ -1388,6 +1396,11 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
     draw_desc.first_vertex = 0;
     ldk_rhi_draw(renderer->rhi, &draw_desc);
     ldk_rhi_pass_end(renderer->rhi);
+    s_renderer_debug_capture(renderer, view,
+        i == 0 ? S_DEBUG_BLUR_FIRST : S_DEBUG_BLUR_VERTICAL,
+        view->post_process_blur_textures[i],
+        s_renderer_blur_after_dither(&view->post_processing)
+            ? S_DEBUG_ENCODED_COLOR : s_renderer_debug_color_conversion(input_format));
 
     if (stats != NULL)
     {
@@ -1495,6 +1508,9 @@ static bool s_renderer_ssao_draw(LDKRenderer* renderer, LDKRendererView* view,
     draw.vertex_count = 6;
     ldk_rhi_draw(renderer->rhi, &draw);
     ldk_rhi_pass_end(renderer->rhi);
+    s_renderer_debug_capture(renderer, view,
+        i == 0 ? S_DEBUG_SSAO_RAW : S_DEBUG_SSAO_COMPOSED,
+        view->ssao_textures[i], i == 0 ? S_DEBUG_SCALAR : S_DEBUG_HDR_COLOR);
     LDKRendererFrameDomainStats* stats = s_renderer_frame_stats_for_view(renderer, view);
     if (stats != NULL)
       stats->draw_call_count += 1;
@@ -1583,6 +1599,10 @@ static bool s_renderer_bloom_draw(LDKRenderer* renderer,
     draw_desc.vertex_count = 6;
     ldk_rhi_draw(renderer->rhi, &draw_desc);
     ldk_rhi_pass_end(renderer->rhi);
+    static const LDKRendererDebugTargetId debug_ids[] = {
+        S_DEBUG_BLOOM_EXTRACT, S_DEBUG_BLOOM_HORIZONTAL, S_DEBUG_BLOOM_FINAL};
+    s_renderer_debug_capture(renderer, view, debug_ids[i],
+        view->post_process_bloom_textures[i], S_DEBUG_HDR_COLOR);
 
     if (stats != NULL)
     {
@@ -1825,8 +1845,13 @@ static bool s_renderer_post_process_draw(
     if (!s_renderer_post_process_staging_texture_ensure(renderer, view) ||
         !s_renderer_post_process_color_draw(renderer, view,
             view->post_process_staging_texture,
-            scene_texture, scene_texture, bloom_texture, false) ||
-        !s_renderer_blur_draw(renderer, view,
+            scene_texture, scene_texture, bloom_texture, false))
+    {
+      return false;
+    }
+    s_renderer_debug_capture(renderer, view, S_DEBUG_POST_STAGING,
+        view->post_process_staging_texture, S_DEBUG_ENCODED_COLOR);
+    if (!s_renderer_blur_draw(renderer, view,
             view->post_process_staging_texture, LDK_RHI_FORMAT_RGBA8_UNORM,
             &blurred_texture) ||
         !s_renderer_post_process_composite_draw(renderer, view,

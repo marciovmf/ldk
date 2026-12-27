@@ -54,7 +54,7 @@ scene:
             bloom_intensity: 0.985446990
             bloom_radius: 0.591822565
             bloom_soft_knee: 0.674982667
-            blur_enabled: false
+            blur_enabled: true
             blur_mode: 0
             dof_focus_distance: 15.0000000
             dof_focus_target: -1

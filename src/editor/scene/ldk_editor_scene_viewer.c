@@ -7,6 +7,7 @@
 #include "../ldk_editor_hierarchy_viewer.h"
 #include "ldk_editor_scene_viewer.h"
 #include "../ldk_editor_terrain.h"
+#include "../ldk_editor_ui.h"
 #include "ldk_os.h"
 #include <ldk.h>
 #include <module/ldk_ui.h>
@@ -281,6 +282,8 @@ void ldki_editor_scene_viewer_show(LDKEditor *opaque_editor, void *data)
   {
     return;
   }
+  const bool debugging = editor->debug_view.id != 0;
+  texture = ldki_editor_debug_view_texture_get(editor, editor->scene_view);
 
   content_rect = ui->current_layout->content_rect;
   float content_bottom = content_rect.y + content_rect.h;
@@ -297,8 +300,6 @@ void ldki_editor_scene_viewer_show(LDKEditor *opaque_editor, void *data)
   ui->theme.colors[LDK_UI_COLOR_PANEL_BG] = panel_bg;
 
   image_rect = content_rect;
-  texture =
-      ldk_renderer_view_texture_get(editor->renderer, editor->scene_view);
   if (texture != (LDKUITextureHandle)LDK_RHI_INVALID_RESOURCE)
   {
     ldk_ui_widget_image(ui, 0x53434E45u, texture,
@@ -308,53 +309,59 @@ void ldki_editor_scene_viewer_show(LDKEditor *opaque_editor, void *data)
     /* Rendered after the scene but composed after component icons. */
     LDKUITextureHandle overlay = ldk_renderer_view_overlay_texture_request(
         editor->renderer, editor->scene_view);
-    ldki_editor_terrain_view_update(editor, image_rect);
-    if (!editor->terrain_editor.enabled)
-      ldki_editor_gizmo_hover_update(editor);
-    LDKEntity icon_entity = x_handle_null();
-    bool icon_hovered = !editor->terrain_editor.enabled &&
-        ldki_editor_component_icons_show(editor, &icon_entity);
-    if (overlay != (LDKUITextureHandle)LDK_RHI_INVALID_RESOURCE)
+    if (!debugging)
     {
-      ldk_ui_widget_image(&editor->ui, 0x47495A4Fu, overlay,
-          ldk_ui_rect(0.0f, 1.0f, 1.0f, -1.0f), image_rect);
-    }
-
-    /* One MouseUP decision for scene selection. An icon hit takes priority
-     * over mesh picking, so a second picker cannot overwrite its selection. */
-    if (ui->mouse && ui->current_window && ui->active_id == 0 &&
-        ui->hot_id == 0 &&
-        ui->hovered_window_id == ui->current_window->id &&
-        !editor->terrain_editor.enabled &&
-        !editor->gizmo.dragging &&
-        !editor->gizmo.drag_block_pick &&
-        editor->gizmo.hovered_axis == LDK_EDITOR_GIZMO_AXIS_NONE &&
-        ldk_os_mouse_button_up(
-            (LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT))
-    {
-      LDKPoint cursor = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
-      if (ldk_rectf_contains(
-              &image_rect, (float)cursor.x, (float)cursor.y) &&
-          ldk_rectf_contains(
-              &ui->clip_rect, (float)cursor.x, (float)cursor.y))
+      ldki_editor_terrain_view_update(editor, image_rect);
+      if (!editor->terrain_editor.enabled)
+        ldki_editor_gizmo_hover_update(editor);
+      LDKEntity icon_entity = x_handle_null();
+      bool icon_hovered = !editor->terrain_editor.enabled &&
+          ldki_editor_component_icons_show(editor, &icon_entity);
+      if (overlay != (LDKUITextureHandle)LDK_RHI_INVALID_RESOURCE)
       {
-        if (icon_hovered)
-        {
-          editor->selected_entity = icon_entity;
-        }
-        else
-        {
-          ldki_editor_scene_view_pick(editor, cursor);
-        }
+        ldk_ui_widget_image(&editor->ui, 0x47495A4Fu, overlay,
+            ldk_ui_rect(0.0f, 1.0f, 1.0f, -1.0f), image_rect);
+      }
 
-        if (!x_handle_is_null(editor->selected_entity))
+      /* One MouseUP decision for scene selection. An icon hit takes priority
+       * over mesh picking, so a second picker cannot overwrite its selection. */
+      if (ui->mouse && ui->current_window && ui->active_id == 0 &&
+          ui->hot_id == 0 &&
+          ui->hovered_window_id == ui->current_window->id &&
+          !editor->terrain_editor.enabled &&
+          !editor->gizmo.dragging &&
+          !editor->gizmo.drag_block_pick &&
+          editor->gizmo.hovered_axis == LDK_EDITOR_GIZMO_AXIS_NONE &&
+          ldk_os_mouse_button_up(
+              (LDKMouseState *)ui->mouse, LDK_MOUSE_BUTTON_LEFT))
+      {
+        LDKPoint cursor = ldk_os_mouse_cursor((LDKMouseState *)ui->mouse);
+        if (ldk_rectf_contains(
+                &image_rect, (float)cursor.x, (float)cursor.y) &&
+            ldk_rectf_contains(
+                &ui->clip_rect, (float)cursor.x, (float)cursor.y))
         {
-          editor->selected_system_id = 0;
-          editor->scene_properties_selected = false;
+          if (icon_hovered)
+          {
+            editor->selected_entity = icon_entity;
+          }
+          else
+          {
+            ldki_editor_scene_view_pick(editor, cursor);
+          }
+
+          if (!x_handle_is_null(editor->selected_entity))
+          {
+            editor->selected_system_id = 0;
+            editor->scene_properties_selected = false;
+          }
         }
       }
     }
   }
+
+  ldki_editor_debug_view_status_show(editor, editor->scene_view,
+      texture, content_rect, 0x53434442u);
 
   /*
    * Keep the current render target while the user is dragging any resize

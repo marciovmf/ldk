@@ -8,6 +8,7 @@
 #include <module/ldk_scene_manager.h>
 #include <module/ldk_ui.h>
 #include <stdx/stdx_ini.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -348,6 +349,80 @@ static void s_editor_audio_volume_popup(LDKEditorContext *editor,
   ldk_ui_end_popup(ui);
 }
 
+static void s_editor_debug_menu_show(LDKEditorContext *editor, float width,
+    const LDKRendererDebugTarget *targets, u32 count)
+{
+  const LDKUIId popup_id = 0x4442474du;
+  LDKUIContext *ui = &editor->ui;
+  struct LDKEditorDebugViewState *state = &editor->debug_view;
+  if (!targets || !count)
+  {
+    state->id = 0;
+    return;
+  }
+
+  u32 selected = 0;
+  for (u32 i = 0; i < count; ++i)
+    if (targets[i].id == state->id)
+      selected = i;
+
+  if (state->id != targets[selected].id)
+  {
+    state->id = targets[selected].id;
+    state->range_min = 0.0f;
+    state->range_max = targets[selected].default_max;
+  }
+
+  const bool locked = editor->gizmo.dragging ||
+      editor->terrain_editor.stroke_active;
+  ldk_ui_set_next_width(ui, ldk_ui_px(width));
+  ldk_ui_set_next_weight(ui, 0.0f);
+  ldk_ui_set_next_disabled(ui, locked);
+  ldk_ui_combo_box_popup(ui, targets[selected].name, popup_id);
+
+  if (!ldk_ui_begin_popup(ui, popup_id))
+    return;
+
+  /* The popup contains the renderer's catalog, not an editor-defined list. */
+  const float popup_width = 220.0f;
+  for (u32 i = 0; i < count; ++i)
+  {
+    ldk_ui_set_next_width(ui, ldk_ui_px(popup_width));
+    ldk_ui_set_next_disabled(ui, locked);
+    if (ldk_ui_button_flat(ui, targets[i].name) && !locked)
+    {
+      if (state->id != targets[i].id)
+      {
+        state->id = targets[i].id;
+        state->range_min = 0.0f;
+        state->range_max = targets[i].default_max;
+      }
+      selected = i;
+      ldk_ui_close_current_popup(ui);
+    }
+  }
+
+  const LDKRendererDebugTarget *target = &targets[selected];
+  if (target->range_limit > 0.0f)
+  {
+    ldk_ui_horizontal_line(ui);
+    if (state->range_max <= state->range_min)
+      state->range_max = target->default_max;
+    const float step = target->range_limit <= 1.0f ? 0.001f : 0.01f;
+    ldk_ui_begin_disabled(ui, locked);
+    ldk_ui_label(ui, "Min");
+    ldk_ui_set_next_width(ui, ldk_ui_px(popup_width));
+    state->range_min = ldk_ui_slider_input(ui, state->range_min, 0.0f,
+        fmaxf(0.0f, state->range_max - step));
+    ldk_ui_label(ui, "Max");
+    ldk_ui_set_next_width(ui, ldk_ui_px(popup_width));
+    state->range_max = ldk_ui_slider_input(ui, state->range_max,
+        fminf(target->range_limit, state->range_min + step), target->range_limit);
+    ldk_ui_end_disabled(ui);
+  }
+  ldk_ui_end_popup(ui);
+}
+
 static void s_editor_tool_bar(LDKEditorContext *editor)
 {
   LDKUIContext *ui = &editor->ui;
@@ -500,6 +575,15 @@ static void s_editor_tool_bar(LDKEditorContext *editor)
       }
     }
   }
+
+  u32 debug_count = 0;
+  const LDKRendererDebugTarget *debug_targets =
+      ldk_renderer_debug_targets_get(&debug_count);
+  float debug_width = 160.0f;
+  for (u32 i = 0; debug_targets && i < debug_count; ++i)
+    debug_width = fmaxf(debug_width,
+        ldk_ttf_measure_text_cstr(ui->font, debug_targets[i].name).w + 40.0f);
+  s_editor_debug_menu_show(editor, debug_width, debug_targets, debug_count);
 
   // Center the playback buttons against the full toolbar width, not the
   // remaining space between the controls on either side.

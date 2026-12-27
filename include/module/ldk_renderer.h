@@ -77,7 +77,8 @@ extern "C" {
     LDK_SHADER_SSAO_PASS,
     LDK_SHADER_VEGETATION_DITHER_PASS,
     LDK_SHADER_VEGETATION_DITHER_UNLIT_PASS,
-    LDK_SHADER_SHADOW_PASS_VEGETATION_DITHER
+    LDK_SHADER_SHADOW_PASS_VEGETATION_DITHER,
+    LDK_SHADER_DEBUG_VIEW_PASS
   } LDKShader;
 
   /** @group ldk.module.renderer */
@@ -794,6 +795,35 @@ extern "C" {
   } LDKRendererOcclusionReveal;
 
   /** @group ldk.module.renderer */
+  /* ID zero always selects the existing final presentation texture.
+   * Other IDs are opaque and come from ldk_renderer_debug_targets_get(). */
+  typedef u32 LDKRendererDebugTargetId;
+  typedef struct LDKRendererDebugTarget
+  {
+    LDKRendererDebugTargetId id;
+    const char* name;
+    /* Zero means no adjustable range; otherwise the editor can use these
+     * values without knowing what the source texture represents. */
+    float range_limit;
+    float default_max;
+  } LDKRendererDebugTarget;
+
+  typedef enum LDKRendererDebugStatus
+  {
+    LDK_RENDERER_DEBUG_PENDING = 0,
+    LDK_RENDERER_DEBUG_READY,
+    LDK_RENDERER_DEBUG_UNAVAILABLE
+  } LDKRendererDebugStatus;
+
+  typedef struct LDKRendererDebugPass
+  {
+    LDKRHIShaderModule fragment_shader_module;
+    LDKRHIBindingsLayout bindings_layout;
+    LDKRHIPipeline pipeline;
+    LDKRHIBuffer params_buffer;
+    LDKRHISampler sampler;
+  } LDKRendererDebugPass;
+
   typedef struct LDKRendererView
   {
     LDKRendererViewId id;
@@ -846,6 +876,14 @@ extern "C" {
     LDKRHIBindings ssao_bindings[2];
     u32 ssao_width;
     u32 ssao_height;
+    LDKRHITexture debug_display_texture;
+    LDKRHIBindings debug_bindings;
+    LDKRHITexture debug_source_texture;
+    LDKRendererDebugTargetId debug_target_id;
+    LDKRendererDebugTargetId debug_last_target_id;
+    LDKRendererDebugStatus debug_last_status;
+    float debug_min, debug_max;
+    bool debug_captured;
   } LDKRendererView;
 
   /** @group ldk.module.renderer */
@@ -1050,6 +1088,7 @@ extern "C" {
     LDKRendererSkyboxPass skybox_pass;
     LDKRendererBlurPass blur_pass;
     LDKRendererPostProcessPass post_process_pass;
+    LDKRendererDebugPass debug_pass;
     LDKUIRenderData const* submitted_ui;
     LDKUIRenderData const* submitted_game_ui;
     u32 game_width;
@@ -1547,6 +1586,22 @@ extern "C" {
    */
   LDK_API LDKUITextureHandle ldk_renderer_view_overlay_texture_request(
       LDKRenderer* renderer, LDKRendererViewId view_id);
+
+  /* Renderer-owned catalog of inspection sources. Entries and names are
+   * immutable for the lifetime of this renderer version. Optional passes may
+   * not produce their source on a given frame. ID 0 is always final color. */
+  LDK_API const LDKRendererDebugTarget* ldk_renderer_debug_targets_get(
+      u32* out_count);
+  /* Request one source per submitted view for this frame. The returned UI
+   * texture is populated before the editor UI pass. ID 0 uses the unchanged
+   * final texture getter. Invalid IDs or failed allocation return null. */
+  LDK_API LDKUITextureHandle ldk_renderer_view_debug_texture_request(
+      LDKRenderer* renderer, LDKRendererViewId view_id,
+      LDKRendererDebugTargetId id, float range_min, float range_max);
+  /* Status of the requested ID in the previous completed frame. */
+  LDK_API LDKRendererDebugStatus ldk_renderer_view_debug_status_get(
+      const LDKRenderer* renderer, LDKRendererViewId view_id,
+      LDKRendererDebugTargetId id);
 
   // ---------------------------------------------------------------------------
   // Mesh Resource
