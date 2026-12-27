@@ -402,6 +402,8 @@ static void s_renderer_frame_stats_finalize(LDKRendererFrameStats* stats)
       game->present_draw_call_count + non_game->present_draw_call_count;
 }
 
+#include "ldk_renderer_pass_debug.inl"
+
 static void s_renderer_target_destroy(
     LDKRenderer* renderer, LDKRendererTarget* target)
 {
@@ -414,11 +416,13 @@ static void s_renderer_target_destroy(
   {
     ldki_renderer_ui_pass_remove_texture_bindings(
         &renderer->ui_pass, target->color_texture);
+    s_renderer_debug_source_release(renderer, target->color_texture);
     ldk_rhi_texture_destroy(renderer->rhi, target->color_texture);
   }
 
   if (target->depth_texture != LDK_RHI_INVALID_RESOURCE)
   {
+    s_renderer_debug_source_release(renderer, target->depth_texture);
     ldk_rhi_texture_destroy(renderer->rhi, target->depth_texture);
   }
 
@@ -633,6 +637,10 @@ static void s_renderer_finish_views(LDKRenderer* renderer)
 
     if (view->submitted)
     {
+      if (!view->debug_target_id && view->debug_display_texture)
+        s_renderer_debug_view_destroy(renderer, view);
+      view->debug_target_id = S_DEBUG_FINAL;
+      view->debug_captured = false;
       view->submitted = false;
       view->grid_submitted = false;
       view->skybox = ldk_renderer_skybox_null();
@@ -1542,6 +1550,9 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
   LDKRendererViewLighting lighting;
   s_renderer_lighting_select(renderer, view, &lighting);
   s_renderer_shadow_pass_draw(renderer, view, &lighting);
+  if (lighting.params.count[1] >= 0)
+    s_renderer_debug_capture(renderer, view, S_DEBUG_SHADOW,
+        renderer->shadow_pass.depth_texture, S_DEBUG_SCALAR);
   ldk_rhi_buffer_update(renderer->rhi, renderer->mesh_pass.lighting_buffer, 0,
       sizeof(lighting.params), &lighting.params);
 
@@ -1619,10 +1630,18 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
       LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY |
           LDK_RENDERER_MESH_SUBMIT_FLAG_SCREEN_SPACE);
   ldk_rhi_pass_end(renderer->rhi);
-  if (view->separate_overlay &&
-      !s_renderer_overlay_display_draw(renderer, view))
+  s_renderer_debug_capture(renderer, view, S_DEBUG_SCENE_COLOR,
+      view->target.color_texture, s_renderer_debug_color_conversion(view->target.color_format));
+  s_renderer_debug_capture(renderer, view, S_DEBUG_SCENE_DEPTH,
+      view->target.depth_texture, S_DEBUG_LINEAR_DEPTH);
+  if (view->separate_overlay)
   {
-    return false;
+    if (!s_renderer_overlay_display_draw(renderer, view))
+      return false;
+    s_renderer_debug_capture(renderer, view, S_DEBUG_OVERLAY,
+        view->overlay_display_texture, S_DEBUG_ENCODED_COLOR);
+    s_renderer_debug_capture(renderer, view, S_DEBUG_OVERLAY_DEPTH,
+        view->overlay_target.depth_texture, S_DEBUG_LINEAR_DEPTH);
   }
   return true;
 }
@@ -1674,6 +1693,7 @@ bool ldk_renderer_shadow_settings_set(
   mesh->bindings = next_mesh.bindings;
   mesh->shadow_texture = next_mesh.shadow_texture;
   mesh->shadow_sampler = next_mesh.shadow_sampler;
+  s_renderer_debug_source_release(renderer, renderer->shadow_pass.depth_texture);
   s_renderer_shadow_pass_terminate(&renderer->shadow_pass);
   renderer->shadow_pass = replacement;
   return true;
@@ -1852,6 +1872,7 @@ void ldk_renderer_terminate(LDKRenderer* renderer)
   ldki_renderer_destroy_mesh_resources(renderer);
   LDK_RENDERER_FREE(renderer->submitted_water);
   s_renderer_water_pass_terminate(&renderer->water_pass);
+  s_renderer_debug_pass_destroy(renderer);
   s_renderer_post_process_pass_terminate(&renderer->post_process_pass);
   s_renderer_blur_pass_terminate(&renderer->blur_pass);
   s_renderer_ui_pass_terminate(&renderer->ui_pass);
@@ -1897,6 +1918,7 @@ void ldk_renderer_render_frame(
     {
       view->post_processing.enabled = false;
     }
+    s_renderer_debug_finish(renderer, view);
     if (rendered)
     {
       LDKRendererFrameDomainStats* stats =
@@ -2011,6 +2033,46 @@ LDKUITextureHandle ldk_renderer_view_texture_get(
   }
 
   return (LDKUITextureHandle)texture;
+}
+
+LDKUITextureHandle ldk_renderer_view_debug_texture_request(
+    LDKRenderer* renderer, LDKRendererViewId view_id,
+    LDKRendererDebugTargetId id, float range_min, float range_max)
+{
+  LDKRendererView* view = s_renderer_view_find(renderer, view_id);
+  if (id == S_DEBUG_FINAL)
+  {
+    if (view)
+      view->debug_target_id = S_DEBUG_FINAL;
+    return ldk_renderer_view_texture_get(renderer, view_id);
+  }
+  const LDKRendererDebugTarget* target = s_renderer_debug_target_find(id);
+  if (!target || !view || !view->submitted || !view->width || !view->height ||
+      !s_renderer_debug_pass_ensure(renderer) ||
+      !s_renderer_debug_display_ensure(renderer, view))
+    return (LDKUITextureHandle)LDK_RHI_INVALID_RESOURCE;
+  if (!isfinite(range_min) || !isfinite(range_max) || range_min < 0.0f ||
+      range_max <= range_min || (target->range_limit > 0.0f &&
+          range_max > target->range_limit))
+  {
+    range_min = 0.0f;
+    range_max = target->default_max;
+  }
+  view->debug_min = range_min;
+  view->debug_max = range_max > range_min ? range_max : range_min + 1.0f;
+  view->debug_target_id = id;
+  view->debug_captured = false;
+  return (LDKUITextureHandle)view->debug_display_texture;
+}
+
+LDKRendererDebugStatus ldk_renderer_view_debug_status_get(
+    const LDKRenderer* renderer, LDKRendererViewId view_id,
+    LDKRendererDebugTargetId id)
+{
+  const LDKRendererView* view = s_renderer_view_find_const(renderer, view_id);
+  if (!view || view->debug_last_target_id != id)
+    return LDK_RENDERER_DEBUG_PENDING;
+  return id == S_DEBUG_FINAL ? LDK_RENDERER_DEBUG_READY : view->debug_last_status;
 }
 
 LDKUIRect ldk_renderer_view_texture_uv_get(LDKRenderer const* renderer)

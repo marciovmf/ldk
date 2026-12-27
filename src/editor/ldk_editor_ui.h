@@ -135,6 +135,12 @@ LDKUIIcon ldki_editor_reference_clear_icon(LDKEditorContext *editor);
 bool ldki_editor_entity_reference_field(LDKEditorContext *editor, LDKEntity *entity,
     bool readonly, bool allow_clear);
 void ldki_editor_undo_frame_end(LDKEditorContext *editor);
+/* Presentation only: neither helper consumes a layout item. */
+LDKUITextureHandle ldki_editor_debug_view_texture_get(LDKEditorContext *editor,
+    LDKRendererViewId view_id);
+void ldki_editor_debug_view_status_show(LDKEditorContext *editor,
+    LDKRendererViewId view_id, LDKUITextureHandle texture,
+    LDKUIRect rect, LDKUIId id);
 bool ldki_editor_view_texture_show(LDKEditorContext *editor,
     LDKUITextureHandle texture, LDKUIId panel_id, LDKUIId image_id,
     LDKUIRect *out_image_rect);

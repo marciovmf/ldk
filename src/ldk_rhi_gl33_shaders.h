@@ -2050,6 +2050,57 @@
   "    out_color = mix(original, blurred, ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
   "}\n"
 
+#define LDK_RHI_GL33_DEBUG_VIEW_FRAGMENT_SHADER \
+  "#version 330 core\n" \
+  "in vec2 v_uv;\n" \
+  "out vec4 out_color;\n" \
+  "layout(std140) uniform LDK_UBO_0\n" \
+  "{\n" \
+  "  mat4 u_inverse_projection;\n" \
+  "  vec4 u_debug;\n" \
+  "};\n" \
+  "uniform sampler2D LDK_TEXTURE_1;\n" \
+  "float remap(float value)\n" \
+  "{\n" \
+  "  return clamp((value-u_debug.y)/max(u_debug.z-u_debug.y, 1e-6), 0.0, 1.0);\n" \
+  "}\n" \
+  "vec3 encode_color(vec3 c)\n" \
+  "{\n" \
+  "  c = clamp(c, 0.0, 1.0);\n" \
+  "  return mix(12.92*c, 1.055*pow(c, vec3(1.0/2.4))-0.055,\n" \
+  "      step(vec3(0.0031308), c));\n" \
+  "}\n" \
+  "void main()\n" \
+  "{\n" \
+  "  vec2 size = vec2(textureSize(LDK_TEXTURE_1, 0));\n" \
+  "  float ratio = size.x / max(size.y, 1.0);\n" \
+  "  vec2 scale = vec2(max(u_debug.w/ratio, 1.0), max(ratio/u_debug.w, 1.0));\n" \
+  "  vec2 uv = (v_uv-0.5)*scale+0.5;\n" \
+  "  if (any(lessThan(uv,vec2(0.0))) || any(greaterThan(uv,vec2(1.0))))\n" \
+  "  {\n" \
+  "    out_color = vec4(0.0, 0.0, 0.0, 1.0);\n" \
+  "    return;\n" \
+  "  }\n" \
+  "  vec4 tex = texture(LDK_TEXTURE_1, uv);\n" \
+  "  vec3 c = tex.rgb;\n" \
+  "  if (u_debug.x == 1.0)\n" \
+  "  {\n" \
+  "    vec4 h = u_inverse_projection * vec4(uv*2.0-1.0, tex.r*2.0-1.0, 1.0);\n" \
+  "    float d = tex.r >= 1.0 || abs(h.w) < 1e-8 ? 1.0 : remap(-h.z/h.w);\n" \
+  "    c = vec3(d);\n" \
+  "  }\n" \
+  "  else if (u_debug.x == 2.0)\n" \
+  "    c = vec3(remap(tex.r));\n" \
+  "  else if (u_debug.x == 4.0)\n" \
+  "  {\n" \
+  "    c = max(c, vec3(0.0));\n" \
+  "    c = encode_color(c/(1.0+c));\n" \
+  "  }\n" \
+  "  else if (u_debug.x == 0.0)\n" \
+  "    c = encode_color(c);\n" \
+  "  out_color = vec4(c, 1.0);\n" \
+  "}\n"
+
 #define LDK_RHI_GL33_SSAO_PASS_FRAGMENT_SHADER \
   "#version 330 core\n" \
   "in vec2 v_uv;\n" \

@@ -1232,7 +1232,7 @@ void ldki_editor_camera_update(LDKEditorContext *editor, float delta_time)
   inside = s_editor_camera_rect_contains(
       &editor->gizmo.scene_view_rect, cursor);
 
-  if (!editor->gizmo.dragging && inside &&
+  if (editor->debug_view.id == 0 && !editor->gizmo.dragging && inside &&
       ldk_os_mouse_button_up(&mouse, LDK_MOUSE_BUTTON_LEFT) &&
       s_editor_scene_view_mesh_drop(editor, cursor))
   {

@@ -1021,6 +1021,49 @@ LDKEditorUIRowSlotAction ldk_editor_ui_row_slot_material_texture(
       "Images and atlases\0*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.atlas\0\0");
 }
 
+LDKUITextureHandle ldki_editor_debug_view_texture_get(LDKEditorContext *editor,
+    LDKRendererViewId view_id)
+{
+  const struct LDKEditorDebugViewState *state = &editor->debug_view;
+  if (state->id == 0)
+    return ldk_renderer_view_texture_get(editor->renderer, view_id);
+  return ldk_renderer_view_debug_texture_request(editor->renderer,
+      view_id, state->id, state->range_min, state->range_max);
+}
+
+void ldki_editor_debug_view_status_show(LDKEditorContext *editor,
+    LDKRendererViewId view_id, LDKUITextureHandle texture,
+    LDKUIRect rect, LDKUIId id)
+{
+  if (editor->debug_view.id == 0 || rect.w <= 0.0f || rect.h <= 0.0f)
+    return;
+
+  const char *text = NULL;
+  if (texture == (LDKUITextureHandle)LDK_RHI_INVALID_RESOURCE)
+    text = "Debug texture unavailable";
+  else if (ldk_renderer_view_debug_status_get(editor->renderer,
+               view_id, editor->debug_view.id) == LDK_RENDERER_DEBUG_UNAVAILABLE)
+    text = "Pass not produced";
+
+  if (!text)
+    return;
+
+  /* Draw in the existing image area, never create a layout row. */
+  LDKUIContext *ui = &editor->ui;
+  rect.x += LDK_UI_DEFAULT_SPACING;
+  rect.y += LDK_UI_DEFAULT_SPACING;
+  rect.w = fmaxf(0.0f, rect.w - 2.0f * LDK_UI_DEFAULT_SPACING);
+  rect.h = fminf(rect.h, LDK_UI_DEFAULT_CONTROL_HEIGHT);
+  rect.w = fminf(rect.w, ldk_ttf_measure_text_cstr(ui->font, text).w +
+      2.0f * LDK_UI_DEFAULT_SPACING);
+  rgba32 color = ui->theme.colors[LDK_UI_COLOR_TEXT];
+  ldk_ui_widget_gradient(ui, 0, 0x202020FFu, 0x202020FFu,
+      0x202020FFu, 0x202020FFu, rect);
+  ui->theme.colors[LDK_UI_COLOR_TEXT] = 0xFFFFFFFFu;
+  ldk_ui_widget_label(ui, id, text, rect);
+  ui->theme.colors[LDK_UI_COLOR_TEXT] = color;
+}
+
 bool ldki_editor_view_texture_show(LDKEditorContext *editor,
     LDKUITextureHandle texture, LDKUIId panel_id, LDKUIId image_id,
     LDKUIRect *out_image_rect)
@@ -1059,6 +1102,8 @@ bool ldki_editor_view_texture_show(LDKEditorContext *editor,
 
   if (texture == (LDKUITextureHandle)LDK_RHI_INVALID_RESOURCE)
   {
+    if (out_image_rect != NULL)
+      *out_image_rect = content_rect;
     return false;
   }
 

@@ -427,6 +427,11 @@ typedef struct LDKEditorContext
   bool selected_material_readonly;
   LDKEntity editor_camera;
   LDKRendererViewId scene_view;
+  struct LDKEditorDebugViewState
+  {
+    LDKRendererDebugTargetId id;
+    float range_min, range_max;
+  } debug_view;
   LDKEditorCameraControllerState camera_controller;
   bool camera_navigation_enabled;
   bool camera_navigation_captured;

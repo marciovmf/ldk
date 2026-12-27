@@ -35,6 +35,8 @@ typedef struct TestRHIBackend
   int pipeline_destroy_count;
   int bindings_destroy_count;
   u32 texture_update_count;
+  u32 debug_texture_create_count;
+  LDKRHITextureDesc last_debug_texture_desc;
   LDKRHITexture fail_texture;
   LDKRHITexture updated_textures[8];
   u8 updated_pixels[8][8];
@@ -169,6 +171,14 @@ static LDKRHIBuffer test_backend_create_buffer(void *user_data,
   ++backend->create_buffer_count;
   return backend->create_buffer_count == backend->fail_create_at ?
       LDK_RHI_INVALID_RESOURCE : (LDKRHIBuffer)backend->create_buffer_count;
+}
+
+static LDKRHITexture test_backend_debug_texture_create(
+    void* user_data, const LDKRHITextureDesc* desc)
+{
+  TestRHIBackend* backend = user_data;
+  backend->last_debug_texture_desc = *desc;
+  return (LDKRHITexture)(100u + ++backend->debug_texture_create_count);
 }
 
 static bool test_backend_texture_update(void *user_data, LDKRHITexture texture,
@@ -686,6 +696,74 @@ int test_rhi_destroy_bound_bindings_clears_bound_bindings(void)
   return 0;
 }
 
+static int test_renderer_debug_catalog_and_request(void)
+{
+  u32 count = 0;
+  const LDKRendererDebugTarget* targets = ldk_renderer_debug_targets_get(&count);
+  ASSERT_TRUE(targets && count > 1u);
+  ASSERT_EQ(targets[0].id, 0u);
+  for (u32 i = 0; i < count; ++i)
+  {
+    ASSERT_TRUE(targets[i].name && targets[i].name[0]);
+    for (u32 j = 0; j < i; ++j)
+      ASSERT_TRUE(targets[i].id != targets[j].id);
+  }
+
+  TestRHIBackend backend = {0};
+  LDKRHIContext rhi = {0};
+  static LDKRenderer renderer;
+  LDKRendererView views[2] = {0};
+  memset(&renderer, 0, sizeof(renderer));
+  ASSERT_TRUE(test_rhi_init(&rhi, &backend));
+  rhi.functions.texture_create = test_backend_debug_texture_create;
+  renderer.rhi = &rhi;
+  renderer.is_initialized = true;
+  renderer.views = views;
+  renderer.view_count = 2;
+  renderer.game_view = 1u;
+  /* Preseed the pipeline; this test targets catalog/request/texture lifetime,
+   * not backend shader compilation. */
+  renderer.debug_pass.pipeline = 1u;
+  for (u32 i = 0; i < 2; ++i)
+  {
+    views[i].id = i + 1;
+    views[i].submitted = true;
+    views[i].width = 640;
+    views[i].height = 360;
+    views[i].post_process_texture = i + 20u;
+  }
+  ASSERT_EQ(ldk_renderer_view_debug_texture_request(&renderer, 1, 0, 0, 0),
+      ldk_renderer_game_texture_get(&renderer));
+  ASSERT_EQ(backend.debug_texture_create_count, 0u);
+  ASSERT_EQ(ldk_renderer_view_debug_texture_request(&renderer, 1, 0xffffffffu, 0, 0),
+      LDK_RHI_INVALID_RESOURCE);
+  ASSERT_EQ(ldk_renderer_view_debug_texture_request(&renderer, 99, targets[1].id, 0, 1),
+      LDK_RHI_INVALID_RESOURCE);
+
+  LDKUITextureHandle debug = ldk_renderer_view_debug_texture_request(
+      &renderer, 1, targets[1].id, 0, 1);
+  ASSERT_TRUE(debug != LDK_RHI_INVALID_RESOURCE && debug != 20u);
+  ASSERT_EQ(backend.debug_texture_create_count, 1u);
+  ASSERT_EQ(backend.last_debug_texture_desc.width, 640u);
+  ASSERT_EQ(backend.last_debug_texture_desc.height, 360u);
+  ASSERT_EQ(backend.last_debug_texture_desc.format, LDK_RHI_FORMAT_RGBA8_UNORM);
+  ASSERT_EQ(ldk_renderer_view_debug_texture_request(&renderer, 1, targets[1].id, 0, 1), debug);
+  ASSERT_EQ(backend.debug_texture_create_count, 1u);
+  ASSERT_EQ(ldk_renderer_view_debug_status_get(&renderer, 1, targets[1].id),
+      LDK_RENDERER_DEBUG_PENDING);
+  LDKUITextureHandle other = ldk_renderer_view_debug_texture_request(
+      &renderer, 2, targets[2].id, 0, 10);
+  ASSERT_TRUE(other && other != debug);
+  ASSERT_EQ(backend.debug_texture_create_count, 2u);
+  ASSERT_EQ(ldk_renderer_game_texture_get(&renderer), 20u);
+  ASSERT_EQ(ldk_renderer_view_texture_get(&renderer, 2), 21u);
+  ASSERT_EQ(ldk_renderer_view_debug_texture_request(&renderer, 1, 0, 0, 0), 20u);
+  ASSERT_EQ(views[0].debug_target_id, 0u);
+  ASSERT_EQ(views[1].debug_target_id, targets[2].id);
+  ldk_rhi_terminate(&rhi);
+  return 0;
+}
+
 static int test_renderer_shared_mesh_update(void)
 {
   TestRHIBackend backend = {0};
@@ -843,6 +921,7 @@ int main(void)
 {
   STDXTestCase tests[] =
   {
+    X_TEST(test_renderer_debug_catalog_and_request),
     X_TEST(test_renderer_shared_mesh_update),
     X_TEST(test_renderer_wireframe_overlay_submit),
     X_TEST(test_renderer_shared_image_refresh),
