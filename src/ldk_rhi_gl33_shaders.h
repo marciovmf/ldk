@@ -2050,6 +2050,37 @@
   "    out_color = mix(original, blurred, ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
   "}\n"
 
+/* Share the original SSAO reconstruction with the debug view. */
+#define LDK_RHI_GL33_DEPTH_RECONSTRUCTION_GLSL \
+  "bool depth_position(vec2 uv, out vec3 p)\n" \
+  "{\n" \
+  "  ivec2 size = textureSize(LDK_TEXTURE_3, 0);\n" \
+  "  ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);\n" \
+  "  float depth = texelFetch(LDK_TEXTURE_3, pixel, 0).r;\n" \
+  "  p = vec3(0.0);\n" \
+  "  if (depth >= 1.0) return false;\n" \
+  "  vec2 center = (vec2(pixel) + 0.5) / vec2(size);\n" \
+  "  vec4 h = u_inverse_projection * vec4(center * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);\n" \
+  "  if (abs(h.w) < 1e-8) return false;\n" \
+  "  p = h.xyz / h.w;\n" \
+  "  return true;\n" \
+  "}\n" \
+  "vec3 depth_normal(vec2 uv, vec3 p)\n" \
+  "{\n" \
+  "  vec2 t = 1.0 / vec2(textureSize(LDK_TEXTURE_3, 0));\n" \
+  "  vec3 l, r, b, a;\n" \
+  "  bool vl = uv.x > t.x && depth_position(uv - vec2(t.x, 0.0), l);\n" \
+  "  bool vr = uv.x < 1.0 - t.x && depth_position(uv + vec2(t.x, 0.0), r);\n" \
+  "  bool vb = uv.y > t.y && depth_position(uv - vec2(0.0, t.y), b);\n" \
+  "  bool va = uv.y < 1.0 - t.y && depth_position(uv + vec2(0.0, t.y), a);\n" \
+  "  if ((!vl && !vr) || (!vb && !va)) return vec3(0.0, 0.0, 1.0);\n" \
+  "  vec3 dx = vr && (!vl || abs(r.z-p.z) < abs(p.z-l.z)) ? r-p : p-l;\n" \
+  "  vec3 dy = va && (!vb || abs(a.z-p.z) < abs(p.z-b.z)) ? a-p : p-b;\n" \
+  "  vec3 n = cross(dx, dy);\n" \
+  "  float len = length(n);\n" \
+  "  return len > 1e-10 ? n / len : vec3(0.0, 0.0, 1.0);\n" \
+  "}\n"
+
 #define LDK_RHI_GL33_DEBUG_VIEW_FRAGMENT_SHADER \
   "#version 330 core\n" \
   "in vec2 v_uv;\n" \
@@ -2060,6 +2091,9 @@
   "  vec4 u_debug;\n" \
   "};\n" \
   "uniform sampler2D LDK_TEXTURE_1;\n" \
+  "#define LDK_TEXTURE_3 LDK_TEXTURE_1\n" \
+  LDK_RHI_GL33_DEPTH_RECONSTRUCTION_GLSL \
+  "#undef LDK_TEXTURE_3\n" \
   "float remap(float value)\n" \
   "{\n" \
   "  return clamp((value-u_debug.y)/max(u_debug.z-u_debug.y, 1e-6), 0.0, 1.0);\n" \
@@ -2089,6 +2123,11 @@
   "    float d = tex.r >= 1.0 || abs(h.w) < 1e-8 ? 1.0 : remap(-h.z/h.w);\n" \
   "    c = vec3(d);\n" \
   "  }\n" \
+  "  else if (u_debug.x == 5.0)\n" \
+  "  {\n" \
+  "    vec3 p;\n" \
+  "    c = depth_position(uv, p) ? depth_normal(uv, p) * 0.5 + 0.5 : vec3(0.0);\n" \
+  "  }\n" \
   "  else if (u_debug.x == 2.0)\n" \
   "    c = vec3(remap(tex.r));\n" \
   "  else if (u_debug.x == 4.0)\n" \
@@ -2114,34 +2153,7 @@
   "uniform sampler2D LDK_TEXTURE_1; // scene color\n" \
   "uniform sampler2D LDK_TEXTURE_2; // raw occlusion\n" \
   "uniform sampler2D LDK_TEXTURE_3; // scene depth\n" \
-  "bool depth_position(vec2 uv, out vec3 p)\n" \
-  "{\n" \
-  "  ivec2 size = textureSize(LDK_TEXTURE_3, 0);\n" \
-  "  ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);\n" \
-  "  float depth = texelFetch(LDK_TEXTURE_3, pixel, 0).r;\n" \
-  "  p = vec3(0.0);\n" \
-  "  if (depth >= 1.0) return false;\n" \
-  "  vec2 center = (vec2(pixel) + 0.5) / vec2(size);\n" \
-  "  vec4 h = u_inverse_projection * vec4(center * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);\n" \
-  "  if (abs(h.w) < 1e-8) return false;\n" \
-  "  p = h.xyz / h.w;\n" \
-  "  return true;\n" \
-  "}\n" \
-  "vec3 depth_normal(vec2 uv, vec3 p)\n" \
-  "{\n" \
-  "  vec2 t = 1.0 / vec2(textureSize(LDK_TEXTURE_3, 0));\n" \
-  "  vec3 l, r, b, a;\n" \
-  "  bool vl = uv.x > t.x && depth_position(uv - vec2(t.x, 0.0), l);\n" \
-  "  bool vr = uv.x < 1.0 - t.x && depth_position(uv + vec2(t.x, 0.0), r);\n" \
-  "  bool vb = uv.y > t.y && depth_position(uv - vec2(0.0, t.y), b);\n" \
-  "  bool va = uv.y < 1.0 - t.y && depth_position(uv + vec2(0.0, t.y), a);\n" \
-  "  if ((!vl && !vr) || (!vb && !va)) return vec3(0.0, 0.0, 1.0);\n" \
-  "  vec3 dx = vr && (!vl || abs(r.z-p.z) < abs(p.z-l.z)) ? r-p : p-l;\n" \
-  "  vec3 dy = va && (!vb || abs(a.z-p.z) < abs(p.z-b.z)) ? a-p : p-b;\n" \
-  "  vec3 n = cross(dx, dy);\n" \
-  "  float len = length(n);\n" \
-  "  return len > 1e-10 ? n / len : vec3(0.0, 0.0, 1.0);\n" \
-  "}\n" \
+  LDK_RHI_GL33_DEPTH_RECONSTRUCTION_GLSL \
   "float occlusion(vec3 p, vec3 n)\n" \
   "{\n" \
   "  float radius = u_ssao.x;\n" \

@@ -1634,6 +1634,8 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
       view->target.color_texture, s_renderer_debug_color_conversion(view->target.color_format));
   s_renderer_debug_capture(renderer, view, S_DEBUG_SCENE_DEPTH,
       view->target.depth_texture, S_DEBUG_LINEAR_DEPTH);
+  s_renderer_debug_capture(renderer, view, S_DEBUG_RECONSTRUCTED_NORMALS,
+      view->target.depth_texture, S_DEBUG_NORMALS);
   if (view->separate_overlay)
   {
     if (!s_renderer_overlay_display_draw(renderer, view))

@@ -383,6 +383,7 @@ static void s_editor_update(LDKEditorContext *editor, i32 window_width,
   }
 
   LDK_PROFILE_BEGIN("Editor UI End Frame");
+  ldki_editor_dock_frame_end(editor);
   ldk_ui_end_frame(&editor->ui);
   LDK_PROFILE_END();
 

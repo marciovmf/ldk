@@ -73,6 +73,8 @@ bool ldki_editor_window_add(LDKEditor *editor, const LDKEditorWindow *window);
 bool ldki_editor_dock_windows_register(LDKEditorContext *editor);
 bool ldki_editor_dock_init(LDKEditorContext *editor);
 void ldki_editor_dock_update(LDKEditorContext *editor);
+/* Commit a flyout's requested focus after the entire editor UI is built. */
+void ldki_editor_dock_frame_end(LDKEditorContext *editor);
 void ldki_editor_dock_terminate(LDKEditorContext *editor);
 bool ldki_editor_dock_switcher_key(
     LDKEditorContext *editor, const LDKKeyboardEvent *key);

@@ -1613,6 +1613,24 @@ extern "C"
   LDK_API LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
       LDKUITabBarItem const *items, u32 item_count, u32 active_index);
 
+  /** Tab bar with a pin control on each visible tab and a reserved right margin.
+   * pin_index receives UINT32_MAX or the index of the clicked pin. */
+  LDK_API LDKUITabBarResult ldk_ui_tab_bar_pinnable(LDKUIContext *ctx,
+      LDKUITabBarItem const *items, u32 item_count, u32 active_index,
+      float right_margin, u32 *pin_index);
+  /** Draw the supplied context menu inside a popup for the clicked tab. */
+  typedef void (*LDKUITabContextFunction)(LDKUIContext *ctx,
+      LDKUIId item_id, void *user);
+  LDK_API LDKUITabBarResult ldk_ui_tab_bar_pinnable_context(LDKUIContext *ctx,
+      LDKUITabBarItem const *items, u32 item_count, u32 active_index,
+      float right_margin, u32 *pin_index, LDKUITabContextFunction context,
+      void *user);
+  LDK_API bool ldk_ui_widget_pin_button(LDKUIContext *ctx, LDKUIId id,
+      bool pinned, LDKUIRect rect);
+  /** Edge label button; rotation is -1 (up), 0 (horizontal), or 1 (down). */
+  LDK_API bool ldk_ui_widget_edge_label(LDKUIContext *ctx, LDKUIId id,
+      const char *text, i32 rotation, bool selected, LDKUIRect rect);
+
   //----------------------------------------------------------
   // Base widgets
   //----------------------------------------------------------

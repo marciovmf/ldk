@@ -25,6 +25,9 @@ typedef struct LDKEditorDockLayoutWindow
   LDKEditorWindowId id;
   LDKUIRect floating_rect;
   bool open;
+  LDKEditorDockAutoHideEdge auto_hide_edge;
+  LDKEditorDockAutoHideEdge auto_hide_preferred_edge;
+  float auto_hide_extent;
 } LDKEditorDockLayoutWindow;
 
 typedef struct LDKEditorDockLayoutNode
@@ -469,6 +472,9 @@ static bool s_editor_dock_layout_snapshot(LDKEditorDockLayout *layout,
     saved->id = window->window.id;
     saved->floating_rect = window->floating_rect;
     saved->open = window->open;
+    saved->auto_hide_edge = window->auto_hide_edge;
+    saved->auto_hide_preferred_edge = window->auto_hide_preferred_edge;
+    saved->auto_hide_extent = window->auto_hide_extent;
   }
 
   if (dock->root == LDK_EDITOR_DOCK_INVALID_NODE)
@@ -617,6 +623,25 @@ static bool s_editor_dock_layout_write(
     x_strbuilder_append_format(out, "- id: %u\n", window->id);
     s_editor_dock_tml_indent(out, 5);
     x_strbuilder_append_format(out, "open: %s\n", window->open ? "true" : "false");
+    if (window->auto_hide_edge != LDK_EDITOR_DOCK_PINNED)
+    {
+      s_editor_dock_tml_indent(out, 5);
+      const char *edge = window->auto_hide_edge == LDK_EDITOR_DOCK_AUTO_HIDE_LEFT
+          ? "left" : window->auto_hide_edge == LDK_EDITOR_DOCK_AUTO_HIDE_RIGHT
+          ? "right" : "bottom";
+      x_strbuilder_append_format(out, "auto_hide: \"%s\"\n", edge);
+      s_editor_dock_tml_indent(out, 5);
+      x_strbuilder_append_format(out, "auto_hide_extent: %.9g\n",
+          (double)window->auto_hide_extent);
+    }
+    if (window->auto_hide_preferred_edge != LDK_EDITOR_DOCK_PINNED)
+    {
+      s_editor_dock_tml_indent(out, 5);
+      const char *edge = window->auto_hide_preferred_edge == LDK_EDITOR_DOCK_AUTO_HIDE_LEFT
+          ? "left" : window->auto_hide_preferred_edge == LDK_EDITOR_DOCK_AUTO_HIDE_RIGHT
+          ? "right" : "bottom";
+      x_strbuilder_append_format(out, "auto_hide_preferred_edge: \"%s\"\n", edge);
+    }
     s_editor_dock_tml_indent(out, 5);
     x_strbuilder_append_format(out, "floating_rect: [%.9g, %.9g, %.9g, %.9g]\n",
         (double)rect->x, (double)rect->y, (double)rect->w, (double)rect->h);
@@ -732,6 +757,47 @@ static bool s_editor_dock_layout_windows_read(
     window->id = id;
     window->floating_rect = rect;
     window->open = open_entry != NULL ? open != 0 : dock_window->open;
+    const TMLEntry *edge_entry =
+        tml_node_find_entry(context->document, window_node, "auto_hide");
+    const TMLEntry *extent_entry =
+        tml_node_find_entry(context->document, window_node, "auto_hide_extent");
+    const TMLEntry *preferred_entry =
+        tml_node_find_entry(context->document, window_node, "auto_hide_preferred_edge");
+    window->auto_hide_edge = LDK_EDITOR_DOCK_PINNED;
+    window->auto_hide_preferred_edge = LDK_EDITOR_DOCK_PINNED;
+    window->auto_hide_extent = 0.0f;
+    if (preferred_entry != NULL)
+    {
+      TMLString edge;
+      if (!tml_entry_get_string(preferred_entry, &edge))
+        return false;
+      if (s_editor_dock_tml_string_equals(edge, "left"))
+        window->auto_hide_preferred_edge = LDK_EDITOR_DOCK_AUTO_HIDE_LEFT;
+      else if (s_editor_dock_tml_string_equals(edge, "right"))
+        window->auto_hide_preferred_edge = LDK_EDITOR_DOCK_AUTO_HIDE_RIGHT;
+      else if (s_editor_dock_tml_string_equals(edge, "bottom"))
+        window->auto_hide_preferred_edge = LDK_EDITOR_DOCK_AUTO_HIDE_BOTTOM;
+      else
+        return false;
+    }
+    if (edge_entry != NULL)
+    {
+      TMLString edge;
+      if (!tml_entry_get_string(edge_entry, &edge))
+        return false;
+      if (s_editor_dock_tml_string_equals(edge, "left"))
+        window->auto_hide_edge = LDK_EDITOR_DOCK_AUTO_HIDE_LEFT;
+      else if (s_editor_dock_tml_string_equals(edge, "right"))
+        window->auto_hide_edge = LDK_EDITOR_DOCK_AUTO_HIDE_RIGHT;
+      else if (s_editor_dock_tml_string_equals(edge, "bottom"))
+        window->auto_hide_edge = LDK_EDITOR_DOCK_AUTO_HIDE_BOTTOM;
+      else
+        return false;
+    }
+    if (extent_entry != NULL &&
+        (!s_editor_dock_float_from_entry(extent_entry, &window->auto_hide_extent) ||
+         window->auto_hide_extent < 0.0f))
+      return false;
   }
 
   return true;
@@ -1090,6 +1156,12 @@ static bool s_editor_dock_layout_apply(
   memset(candidate.nodes, 0, sizeof(candidate.nodes));
   candidate.root = LDK_EDITOR_DOCK_INVALID_NODE;
   candidate.target_overlay_window_id = 0;
+  candidate.auto_hide_active = LDK_EDITOR_WINDOW_ID_INVALID;
+  candidate.auto_hide_rect = (LDKUIRect){0};
+  candidate.auto_hide_ui_id = 0;
+  memset(candidate.auto_hide_rail_ids, 0, sizeof(candidate.auto_hide_rail_ids));
+  candidate.pin_requested = LDK_EDITOR_WINDOW_ID_INVALID;
+  candidate.pin_requested_edge = LDK_EDITOR_DOCK_PINNED;
   candidate.pending_focus_window = LDK_EDITOR_WINDOW_ID_INVALID;
   candidate.last_focused_window = LDK_EDITOR_WINDOW_ID_INVALID;
   candidate.last_focused_leaf = LDK_EDITOR_DOCK_INVALID_NODE;
@@ -1100,6 +1172,9 @@ static bool s_editor_dock_layout_apply(
   {
     candidate.windows[i].leaf = LDK_EDITOR_DOCK_INVALID_NODE;
     candidate.windows[i].ui_window_id = 0;
+    candidate.windows[i].auto_hide_edge = LDK_EDITOR_DOCK_PINNED;
+    candidate.windows[i].auto_hide_preferred_edge = LDK_EDITOR_DOCK_PINNED;
+    candidate.windows[i].auto_hide_extent = 0.0f;
   }
 
   for (u32 i = 0; i < layout->window_count; ++i)
@@ -1110,6 +1185,9 @@ static bool s_editor_dock_layout_apply(
     {
       window->floating_rect = layout->windows[i].floating_rect;
       window->open = layout->windows[i].open;
+      window->auto_hide_edge = layout->windows[i].auto_hide_edge;
+      window->auto_hide_preferred_edge = layout->windows[i].auto_hide_preferred_edge;
+      window->auto_hide_extent = layout->windows[i].auto_hide_extent;
     }
   }
 
@@ -1126,6 +1204,12 @@ static bool s_editor_dock_layout_apply(
   }
 
   ldki_editor_dock_window_locations_refresh(&candidate);
+  for (u32 i = 0; i < candidate.window_count; ++i)
+  {
+    if (!candidate.windows[i].open ||
+        candidate.windows[i].leaf == LDK_EDITOR_DOCK_INVALID_NODE)
+      candidate.windows[i].auto_hide_edge = LDK_EDITOR_DOCK_PINNED;
+  }
 
   for (u32 i = 0; i < candidate.window_count; ++i)
   {
@@ -1138,6 +1222,7 @@ static bool s_editor_dock_layout_apply(
     }
   }
 
+  ldki_editor_dock_auto_hide_reset(dock);
   *dock = candidate;
   if (dock->editor)
   {

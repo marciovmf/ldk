@@ -55,6 +55,12 @@ LDKEditorDockState *ldki_editor_dock_state_get(void)
 // Window registry
 //----------------------------------------------------------
 
+static void s_editor_dock_ui_window_bring_to_front(
+    LDKUIContext *ui, LDKUIId window_id);
+static void s_editor_dock_auto_hide_collapse(LDKEditorDockState *dock);
+static void s_editor_dock_auto_hide_open(
+    LDKEditorDockState *dock, LDKEditorWindowId id);
+
 static bool s_editor_dock_local_center(
     LDKEditorDockState *dock, LDKEditorWindowId window, i32 target_leaf);
 
@@ -124,6 +130,7 @@ static i32 s_editor_dock_new_window_leaf(const LDKEditorDockState *dock)
   const LDKEditorDockWindow *last_window =
       ldki_editor_dock_window_get_const(dock, dock->last_focused_window);
   if (last_window != NULL && last_window->open &&
+      last_window->auto_hide_edge == LDK_EDITOR_DOCK_PINNED &&
       ldki_editor_dock_leaf_can_add(dock, last_window->leaf))
   {
     return last_window->leaf;
@@ -291,7 +298,11 @@ void ldki_editor_window_invalidate(
     return;
   }
 
-  if (window->leaf != LDK_EDITOR_DOCK_INVALID_NODE)
+  if (window->auto_hide_edge != LDK_EDITOR_DOCK_PINNED)
+  {
+    ui_window_id = window->ui_window_id;
+  }
+  else if (window->leaf != LDK_EDITOR_DOCK_INVALID_NODE)
   {
     LDKEditorDockNode *node = &s_editor_dock.nodes[window->leaf];
     if (node->used && node->type == LDK_EDITOR_DOCK_NODE_LEAF)
@@ -338,6 +349,15 @@ bool ldki_editor_window_show(LDKEditorWindowId window_id)
   }
 
   window->open = true;
+  if (window->auto_hide_edge == LDK_EDITOR_DOCK_PINNED &&
+      dock->auto_hide_active != LDK_EDITOR_WINDOW_ID_INVALID)
+    s_editor_dock_auto_hide_collapse(dock);
+  if (window->auto_hide_edge != LDK_EDITOR_DOCK_PINNED &&
+      window->leaf != LDK_EDITOR_DOCK_INVALID_NODE)
+  {
+    s_editor_dock_auto_hide_open(dock, window_id);
+    return true;
+  }
   if (window->leaf != LDK_EDITOR_DOCK_INVALID_NODE)
   {
     dock->nodes[window->leaf].data.leaf.active_window = window_id;
@@ -890,6 +910,10 @@ bool ldki_editor_window_hide(LDKEditorWindowId window_id)
   }
 
   was_open = window->open;
+  if (s_editor_dock.auto_hide_active == window_id)
+    s_editor_dock_auto_hide_collapse(&s_editor_dock);
+  window->auto_hide_edge = LDK_EDITOR_DOCK_PINNED;
+  window->auto_hide_extent = 0.0f;
   window->open = false;
   if (s_editor_dock.pending_focus_window == window_id)
   {
@@ -929,6 +953,8 @@ bool ldki_editor_window_remove(LDKEditorWindowId window_id)
   }
 
   was_open = window->open;
+  if (dock->auto_hide_active == window_id)
+    s_editor_dock_auto_hide_collapse(dock);
   if (dock->pending_focus_window == window_id)
   {
     dock->pending_focus_window = LDK_EDITOR_WINDOW_ID_INVALID;
@@ -1174,6 +1200,200 @@ static void s_editor_dock_drop_commit(
 // Layout and splitter interaction
 //----------------------------------------------------------
 
+/* Keep hidden tabs in the logical tree. A split with one invisible child
+ * allocates its whole rectangle to the other child without changing its ratio. */
+static bool s_editor_dock_window_is_pinned(const LDKEditorDockWindow *window)
+{
+  return window != NULL && window->open &&
+      window->auto_hide_edge == LDK_EDITOR_DOCK_PINNED;
+}
+
+static bool s_editor_dock_node_visible(const LDKEditorDockState *dock, i32 index)
+{
+  if (index < 0 || index >= LDK_EDITOR_DOCK_NODE_CAPACITY ||
+      !dock->nodes[index].used)
+    return false;
+  const LDKEditorDockNode *node = &dock->nodes[index];
+  if (node->type == LDK_EDITOR_DOCK_NODE_LEAF)
+  {
+    for (u32 i = 0; i < node->data.leaf.window_count; ++i)
+      if (s_editor_dock_window_is_pinned(ldki_editor_dock_window_get_const(
+              dock, node->data.leaf.windows[i])))
+        return true;
+    return false;
+  }
+  return node->type == LDK_EDITOR_DOCK_NODE_SPLIT &&
+      (s_editor_dock_node_visible(dock, node->data.split.first) ||
+       s_editor_dock_node_visible(dock, node->data.split.second));
+}
+
+static void s_editor_dock_ui_window_deactivate(LDKUIContext *ui, LDKUIId id)
+{
+  if (id == 0 || ui == NULL || ui->windows == NULL)
+    return;
+  for (u32 i = 0; i < x_array_ldk_ui_window_count(ui->windows); ++i)
+  {
+    LDKUIWindow *window = x_array_ldk_ui_window_get(ui->windows, i);
+    if (window != NULL && window->id == id)
+    {
+      window->rect = (LDKUIRect){0};
+      window->content_rect = (LDKUIRect){0};
+      window->title_bar_rect = (LDKUIRect){0};
+      ldk_ui_window_invalidate(ui, id);
+      break;
+    }
+  }
+}
+
+static void s_editor_dock_auto_hide_collapse(LDKEditorDockState *dock)
+{
+  LDKEditorDockWindow *window =
+      ldki_editor_dock_window_get(dock, dock->auto_hide_active);
+  if (window != NULL)
+    window->ui_window_id = 0;
+  if (dock->pending_focus_window == dock->auto_hide_active)
+    dock->pending_focus_window = LDK_EDITOR_WINDOW_ID_INVALID;
+  if (dock->editor != NULL)
+    s_editor_dock_ui_window_deactivate(&dock->editor->ui, dock->auto_hide_ui_id);
+  dock->auto_hide_active = LDK_EDITOR_WINDOW_ID_INVALID;
+  dock->auto_hide_ui_id = 0;
+  dock->auto_hide_rect = (LDKUIRect){0};
+}
+
+void ldki_editor_dock_auto_hide_reset(LDKEditorDockState *dock)
+{
+  s_editor_dock_auto_hide_collapse(dock);
+  if (dock->editor == NULL)
+    return;
+  for (u32 i = 0; i < 3; ++i)
+    s_editor_dock_ui_window_deactivate(&dock->editor->ui, dock->auto_hide_rail_ids[i]);
+  for (i32 i = 0; i < LDK_EDITOR_DOCK_NODE_CAPACITY; ++i)
+    if (dock->nodes[i].used && dock->nodes[i].type == LDK_EDITOR_DOCK_NODE_LEAF)
+      s_editor_dock_ui_window_deactivate(&dock->editor->ui,
+          dock->nodes[i].data.leaf.cache_window_id);
+}
+
+static void s_editor_dock_auto_hide_open(
+    LDKEditorDockState *dock, LDKEditorWindowId id)
+{
+  if (dock->auto_hide_active != id)
+    s_editor_dock_auto_hide_collapse(dock);
+  dock->auto_hide_active = id;
+  dock->pending_focus_window = id;
+}
+
+static bool s_editor_dock_auto_hide_edge_valid(LDKEditorDockAutoHideEdge edge)
+{
+  return edge >= LDK_EDITOR_DOCK_AUTO_HIDE_LEFT &&
+      edge <= LDK_EDITOR_DOCK_AUTO_HIDE_BOTTOM;
+}
+
+static void s_editor_dock_pin_request_finish(LDKEditorDockState *dock,
+    LDKEditorDockWindow *window)
+{
+  LDKEditorDockNode *node = &dock->nodes[window->leaf];
+  ldk_ui_window_invalidate(&dock->editor->ui, node->data.leaf.cache_window_id);
+  if (!s_editor_dock_node_visible(dock, window->leaf))
+    s_editor_dock_ui_window_deactivate(&dock->editor->ui, node->data.leaf.ui_window_id);
+  ldki_editor_dock_drag_reset(&dock->drag);
+  ldki_editor_dock_resize_reset(&dock->resize);
+}
+
+static void s_editor_dock_hide_to_edge(LDKEditorDockState *dock,
+    LDKEditorDockWindow *window, LDKEditorDockAutoHideEdge edge, bool explicit_edge)
+{
+  if (window == NULL || !window->open ||
+      window->leaf == LDK_EDITOR_DOCK_INVALID_NODE ||
+      !s_editor_dock_auto_hide_edge_valid(edge))
+    return;
+  LDKEditorDockNode *node = &dock->nodes[window->leaf];
+  LDKEditorWindowId id = window->window.id;
+  LDKUIRect rect = node->rect;
+  // An entirely collapsed leaf has no allocated rectangle. If its flyout is
+  // open, use that rectangle instead to retain an appropriate extent.
+  if ((rect.w <= 0.0f || rect.h <= 0.0f) && dock->auto_hide_active == id)
+    rect = dock->auto_hide_rect;
+  bool bottom = edge == LDK_EDITOR_DOCK_AUTO_HIDE_BOTTOM;
+  bool old_bottom = window->auto_hide_edge == LDK_EDITOR_DOCK_AUTO_HIDE_BOTTOM;
+  if (window->auto_hide_edge == LDK_EDITOR_DOCK_PINNED || bottom != old_bottom)
+    window->auto_hide_extent = bottom ? rect.h : rect.w;
+
+  if (dock->auto_hide_active == id)
+    s_editor_dock_auto_hide_collapse(dock);
+
+  window->auto_hide_edge = edge;
+  if (explicit_edge)
+    window->auto_hide_preferred_edge = edge;
+  window->ui_window_id = 0;
+  if (node->data.leaf.active_window == id)
+    node->data.leaf.active_window = LDK_EDITOR_WINDOW_ID_INVALID;
+  if (dock->pending_focus_window == id)
+    dock->pending_focus_window = LDK_EDITOR_WINDOW_ID_INVALID;
+  s_editor_dock_pin_request_finish(dock, window);
+}
+
+static void s_editor_dock_pin_toggle(LDKEditorDockState *dock,
+    LDKEditorWindowId id, LDKUIRect workspace)
+{
+  LDKEditorDockWindow *window = ldki_editor_dock_window_get(dock, id);
+  if (window == NULL || !window->open ||
+      window->leaf == LDK_EDITOR_DOCK_INVALID_NODE)
+    return;
+  LDKEditorDockNode *node = &dock->nodes[window->leaf];
+  if (window->auto_hide_edge != LDK_EDITOR_DOCK_PINNED)
+  {
+    if (dock->auto_hide_active == id)
+      s_editor_dock_auto_hide_collapse(dock);
+    window->auto_hide_edge = LDK_EDITOR_DOCK_PINNED;
+    node->data.leaf.active_window = id;
+    dock->pending_focus_window = id;
+    s_editor_dock_pin_request_finish(dock, window);
+    return;
+  }
+
+  LDKEditorDockAutoHideEdge edge = window->auto_hide_preferred_edge;
+  if (!s_editor_dock_auto_hide_edge_valid(edge))
+  {
+    float x = node->rect.x + node->rect.w * 0.5f;
+    float y = node->rect.y + node->rect.h * 0.5f;
+    float left = x - workspace.x;
+    float right = workspace.x + workspace.w - x;
+    float bottom = workspace.y + workspace.h - y;
+    edge = left <= right && left <= bottom
+        ? LDK_EDITOR_DOCK_AUTO_HIDE_LEFT
+        : right <= bottom ? LDK_EDITOR_DOCK_AUTO_HIDE_RIGHT
+                          : LDK_EDITOR_DOCK_AUTO_HIDE_BOTTOM;
+  }
+  s_editor_dock_hide_to_edge(dock, window, edge, false);
+}
+
+/* Shared menu for ordinary tabs, the flyout header and collapsed edge labels.
+ * The request is deferred until the end of dock drawing, where changes to the
+ * tree's visible layout cannot invalidate the current UI iteration. */
+static void s_editor_dock_tab_context_menu(LDKUIContext *ui,
+    LDKUIId item_id, void *user)
+{
+  LDKEditorDockState *dock = (LDKEditorDockState *)user;
+  LDKEditorDockWindow *window = ldki_editor_dock_window_get(dock, item_id);
+  if (window == NULL || !window->open ||
+      window->leaf == LDK_EDITOR_DOCK_INVALID_NODE)
+  {
+    ldk_ui_close_current_popup(ui);
+    return;
+  }
+
+  static const char *labels[] = {"Hide left", "Hide right", "Hide bottom"};
+  for (u32 i = 0; i < 3; ++i)
+  {
+    if (ldk_ui_button_flat(ui, labels[i]))
+    {
+      dock->pin_requested = window->window.id;
+      dock->pin_requested_edge = (LDKEditorDockAutoHideEdge)(i + 1);
+      ldk_ui_close_current_popup(ui);
+    }
+  }
+}
+
 static void s_editor_dock_layout_node(
     LDKEditorDockState *dock, i32 node_index, LDKUIRect rect)
 {
@@ -1184,11 +1404,25 @@ static void s_editor_dock_layout_node(
   }
 
   LDKEditorDockNode *node = &dock->nodes[node_index];
+  bool visible = s_editor_dock_node_visible(dock, node_index);
+  if (!visible)
+    rect = (LDKUIRect){0};
   node->rect = rect;
   node->splitter_rect = (LDKUIRect){0};
 
   if (node->type != LDK_EDITOR_DOCK_NODE_SPLIT)
   {
+    return;
+  }
+
+  bool first_visible = s_editor_dock_node_visible(dock, node->data.split.first);
+  bool second_visible = s_editor_dock_node_visible(dock, node->data.split.second);
+  if (!first_visible || !second_visible)
+  {
+    s_editor_dock_layout_node(dock, node->data.split.first,
+        first_visible ? rect : (LDKUIRect){0});
+    s_editor_dock_layout_node(dock, node->data.split.second,
+        second_visible ? rect : (LDKUIRect){0});
     return;
   }
 
@@ -1329,15 +1563,26 @@ static LDKEditorWindowId s_editor_dock_leaf_draw(
 {
   LDKEditorDockNode *node = &dock->nodes[leaf_index];
   LDKEditorDockLeaf *leaf = &node->data.leaf;
-  if (leaf->window_count == 0)
+  LDKEditorWindowId visible_windows[LDK_EDITOR_DOCK_LEAF_WINDOW_CAPACITY];
+  u32 visible_count = 0;
+  bool active_visible = false;
+  for (u32 i = 0; i < leaf->window_count; ++i)
   {
+    LDKEditorDockWindow *window =
+        ldki_editor_dock_window_get(dock, leaf->windows[i]);
+    if (!s_editor_dock_window_is_pinned(window))
+      continue;
+    visible_windows[visible_count++] = window->window.id;
+    if (window->window.id == leaf->active_window)
+      active_visible = true;
+  }
+  if (visible_count == 0 || node->rect.w <= 0.0f || node->rect.h <= 0.0f)
+  {
+    s_editor_dock_ui_window_deactivate(&editor->ui, leaf->cache_window_id);
     return LDK_EDITOR_WINDOW_ID_INVALID;
   }
-
-  if (!ldki_editor_dock_leaf_contains(leaf, leaf->active_window))
-  {
-    leaf->active_window = leaf->windows[0];
-  }
+  if (!active_visible)
+    leaf->active_window = visible_windows[0];
 
   LDKUIContext *ui = &editor->ui;
   bool cacheable = ldki_editor_dock_window_cacheable(leaf->active_window);
@@ -1357,7 +1602,10 @@ static LDKEditorWindowId s_editor_dock_leaf_draw(
   }
 
   snprintf(window_title, sizeof(window_title), "Dock Leaf %d", leaf_index);
+  ldk_ui_push_id_cstr(ui, window_title);
+  ui->stable_next_item_id = true;
   ldk_ui_begin_window_fixed(ui, window_title, node->rect, window_flags);
+  ldk_ui_pop_id(ui);
   LDKUIId dock_window_id = ui->last_id;
   bool build_content = ldk_ui_window_content_should_build(ui);
 
@@ -1390,10 +1638,10 @@ static LDKEditorWindowId s_editor_dock_leaf_draw(
   char tab_titles[LDK_EDITOR_DOCK_LEAF_WINDOW_CAPACITY][64];
   u32 active_index = 0;
 
-  for (u32 i = 0; i < leaf->window_count; ++i)
+  for (u32 i = 0; i < visible_count; ++i)
   {
     const LDKEditorDockWindow *window =
-        ldki_editor_dock_window_get_const(dock, leaf->windows[i]);
+        ldki_editor_dock_window_get_const(dock, visible_windows[i]);
 
     snprintf(tab_titles[i], sizeof(tab_titles[i]), "%s",
         window != NULL ? window->window.title : "<missing window>");
@@ -1404,28 +1652,35 @@ static LDKEditorWindowId s_editor_dock_leaf_draw(
         *letter = (char)toupper((unsigned char)*letter);
       }
     }
-    tab_items[i] = (LDKUITabBarItem){.id = (LDKUIId)(i + 1),
+    tab_items[i] = (LDKUITabBarItem){.id = (LDKUIId)visible_windows[i],
         .label = tab_titles[i]};
 
-    if (leaf->windows[i] == leaf->active_window)
+    if (visible_windows[i] == leaf->active_window)
     {
       active_index = i;
     }
   }
 
-  LDKUITabBarResult tab_result =
-      ldk_ui_tab_bar(ui, tab_items, leaf->window_count, active_index);
+  u32 pin_index = UINT32_MAX;
+  LDKUITabBarResult tab_result = ldk_ui_tab_bar_pinnable_context(
+      ui, tab_items, visible_count, active_index, 28.0f, &pin_index,
+      s_editor_dock_tab_context_menu, dock);
+  if (pin_index < visible_count)
+  {
+    dock->pin_requested = visible_windows[pin_index];
+    dock->pin_requested_edge = LDK_EDITOR_DOCK_PINNED;
+  }
   leaf->tab_bar_rect = ldk_ui_last_rect(ui);
   leaf->tab_bar_rect_valid = true;
 
-  if (tab_result.pressed_index < leaf->window_count)
+  if (tab_result.pressed_index < visible_count)
   {
-    leaf->pressed_window = leaf->windows[tab_result.pressed_index];
+    leaf->pressed_window = visible_windows[tab_result.pressed_index];
   }
 
-  if (tab_result.active_index < leaf->window_count)
+  if (tab_result.active_index < visible_count)
   {
-    leaf->active_window = leaf->windows[tab_result.active_index];
+    leaf->active_window = visible_windows[tab_result.active_index];
   }
 
   LDKEditorWindowId close_requested = LDK_EDITOR_WINDOW_ID_INVALID;
@@ -1477,8 +1732,14 @@ static void s_editor_dock_floating_window_draw(LDKEditorDockState *dock,
     flags |= LDK_UI_WINDOW_CACHEABLE;
   }
 
-  if (!ldk_ui_begin_window_open(ui, window->window.title,
-          &window->floating_rect, &window->open, flags))
+  ldk_ui_push_id_cstr(ui, "Dock Floating");
+  ldk_ui_push_id_u32(ui, window->window.id);
+  ui->stable_next_item_id = true;
+  bool opened = ldk_ui_begin_window_open(ui, window->window.title,
+      &window->floating_rect, &window->open, flags);
+  ldk_ui_pop_id(ui);
+  ldk_ui_pop_id(ui);
+  if (!opened)
   {
     if (was_open && !window->open)
     {
@@ -1542,7 +1803,8 @@ static void s_editor_dock_windows_draw(
   for (u32 i = 0; i < dock->window_count; ++i)
   {
     LDKEditorDockWindow *window = &dock->windows[i];
-    if (window->open && window->leaf == LDK_EDITOR_DOCK_INVALID_NODE)
+    if (window->open && window->leaf == LDK_EDITOR_DOCK_INVALID_NODE &&
+        window->auto_hide_edge == LDK_EDITOR_DOCK_PINNED)
     {
       s_editor_dock_floating_window_draw(dock, editor, window);
     }
@@ -1557,91 +1819,6 @@ static void s_editor_dock_windows_draw(
 //----------------------------------------------------------
 // Dragging
 //----------------------------------------------------------
-
-static bool s_editor_dock_hit_candidate_is_tab_bar_item(
-    const LDKEditorDockLeaf *leaf, const LDKUIHitCandidate *candidate)
-{
-  if (leaf == NULL || candidate == NULL || !leaf->tab_bar_rect_valid)
-  {
-    return false;
-  }
-
-  return candidate->window_id == leaf->ui_window_id &&
-         candidate->rect.x >= leaf->tab_bar_rect.x &&
-         candidate->rect.x < leaf->tab_bar_rect.x + leaf->tab_bar_rect.w &&
-         candidate->rect.y == leaf->tab_bar_rect.y &&
-         candidate->rect.h == LDK_UI_TAB_BAR_TAB_HEIGHT;
-}
-
-static bool s_editor_dock_leaf_tab_at(const LDKEditorDockLeaf *leaf,
-    LDKUIContext *ui, LDKUIPoint cursor, u32 *tab_index_out)
-{
-  if (leaf == NULL || ui == NULL || tab_index_out == NULL ||
-      ui->hit_candidates == NULL || leaf->ui_window_id == 0)
-  {
-    return false;
-  }
-
-  const LDKUIHitCandidate *pressed_candidate = NULL;
-  float first_item_x = 0.0f;
-  bool has_first_item = false;
-  u32 candidate_count = x_array_ldk_ui_hit_candidate_count(ui->hit_candidates);
-
-  for (u32 i = 0; i < candidate_count; ++i)
-  {
-    const LDKUIHitCandidate *candidate =
-        x_array_ldk_ui_hit_candidate_get(ui->hit_candidates, i);
-
-    if (!s_editor_dock_hit_candidate_is_tab_bar_item(leaf, candidate))
-    {
-      continue;
-    }
-
-    if (!has_first_item || candidate->rect.x < first_item_x)
-    {
-      first_item_x = candidate->rect.x;
-      has_first_item = true;
-    }
-
-    if (s_editor_dock_rect_contains(&candidate->rect, cursor.x, cursor.y))
-    {
-      pressed_candidate = candidate;
-    }
-  }
-
-  if (pressed_candidate == NULL || !has_first_item ||
-      pressed_candidate->rect.x <= first_item_x)
-  {
-    return false;
-  }
-
-  u32 tab_index = 0;
-
-  for (u32 i = 0; i < candidate_count; ++i)
-  {
-    const LDKUIHitCandidate *candidate =
-        x_array_ldk_ui_hit_candidate_get(ui->hit_candidates, i);
-
-    if (!s_editor_dock_hit_candidate_is_tab_bar_item(leaf, candidate))
-    {
-      continue;
-    }
-
-    if (candidate->rect.x > first_item_x &&
-        candidate->rect.x < pressed_candidate->rect.x)
-    {
-      tab_index += 1;
-    }
-  }
-
-  if (tab_index >= leaf->window_count)
-  {
-    return false;
-  }
-
-  *tab_index_out = tab_index;
-  return true;
-}
 
 static void s_editor_dock_tab_drag_update(
     LDKEditorDockState *dock, LDKUIContext *ui)
@@ -1662,13 +1839,10 @@ static void s_editor_dock_tab_drag_update(
 
       LDKEditorDockLeaf *leaf = &node->data.leaf;
 
-      u32 tab_index = 0;
-
       if (!leaf->tab_bar_rect_valid ||
           leaf->pressed_window == LDK_EDITOR_WINDOW_ID_INVALID ||
           !s_editor_dock_rect_contains(
-              &leaf->tab_bar_rect, cursor.x, cursor.y) ||
-          !s_editor_dock_leaf_tab_at(leaf, ui, cursor, &tab_index))
+              &leaf->tab_bar_rect, cursor.x, cursor.y))
       {
         continue;
       }
@@ -2066,6 +2240,10 @@ bool ldki_editor_window_is_focused(
   {
     return false;
   }
+
+  if (window->auto_hide_edge != LDK_EDITOR_DOCK_PINNED)
+    return s_editor_dock.auto_hide_active == window_id &&
+        editor->ui.focused_window_id == window->ui_window_id;
 
   if (window->leaf != LDK_EDITOR_DOCK_INVALID_NODE)
   {
@@ -2482,6 +2660,9 @@ static void s_editor_dock_layout_reset_preserving_windows(
   {
     dock->windows[i].leaf = LDK_EDITOR_DOCK_INVALID_NODE;
     dock->windows[i].ui_window_id = 0;
+    dock->windows[i].auto_hide_edge = LDK_EDITOR_DOCK_PINNED;
+    dock->windows[i].auto_hide_preferred_edge = LDK_EDITOR_DOCK_PINNED;
+    dock->windows[i].auto_hide_extent = 0.0f;
   }
 
   ldki_editor_dock_drag_reset(&dock->drag);
@@ -2507,6 +2688,273 @@ bool ldki_editor_dock_init(LDKEditorContext *editor)
   return true;
 }
 
+/* Edge rails reserve only their own thickness; flyouts overlay the remaining
+ * workspace and never modify the tree or the split ratios. */
+#define LDK_EDITOR_DOCK_RAIL_SIZE 28.0f
+
+static LDKUIRect s_editor_dock_rails_layout(const LDKEditorDockState *dock,
+    LDKUIRect workspace, LDKUIRect rails[3])
+{
+  bool used[3] = {false};
+  for (u32 i = 0; i < dock->window_count; ++i)
+  {
+    const LDKEditorDockWindow *window = &dock->windows[i];
+    if (window->open && window->leaf != LDK_EDITOR_DOCK_INVALID_NODE &&
+        window->auto_hide_edge >= LDK_EDITOR_DOCK_AUTO_HIDE_LEFT &&
+        window->auto_hide_edge <= LDK_EDITOR_DOCK_AUTO_HIDE_BOTTOM)
+      used[window->auto_hide_edge - 1] = true;
+  }
+  float width = fminf(LDK_EDITOR_DOCK_RAIL_SIZE, workspace.w / 3.0f);
+  float height = fminf(LDK_EDITOR_DOCK_RAIL_SIZE, workspace.h / 2.0f);
+  if (used[2])
+  {
+    workspace.h -= height;
+    rails[2] = (LDKUIRect){workspace.x, workspace.y + workspace.h,
+        workspace.w, height};
+  }
+  if (used[0])
+  {
+    rails[0] = (LDKUIRect){workspace.x, workspace.y, width, workspace.h};
+    workspace.x += width;
+    workspace.w -= width;
+  }
+  if (used[1])
+  {
+    workspace.w -= width;
+    rails[1] = (LDKUIRect){workspace.x + workspace.w, workspace.y,
+        width, workspace.h};
+  }
+  return workspace;
+}
+
+static void s_editor_dock_rails_draw(LDKEditorDockState *dock,
+    LDKUIContext *ui, const LDKUIRect rails[3])
+{
+  static const char *titles[] = {"Dock Rail Left", "Dock Rail Right",
+      "Dock Rail Bottom"};
+  for (u32 edge = 0; edge < 3; ++edge)
+  {
+    LDKUIRect rail = rails[edge];
+    if (rail.w <= 0.0f || rail.h <= 0.0f)
+    {
+      s_editor_dock_ui_window_deactivate(ui, dock->auto_hide_rail_ids[edge]);
+      dock->auto_hide_rail_ids[edge] = 0;
+      continue;
+    }
+
+    LDKEditorDockWindow *windows[LDK_EDITOR_WINDOW_CAPACITY];
+    float lengths[LDK_EDITOR_WINDOW_CAPACITY];
+    float total = 0.0f;
+    u32 count = 0;
+    for (u32 i = 0; i < dock->window_count; ++i)
+    {
+      LDKEditorDockWindow *window = &dock->windows[i];
+      if (!window->open || window->leaf == LDK_EDITOR_DOCK_INVALID_NODE ||
+          (u32)window->auto_hide_edge != edge + 1)
+        continue;
+      windows[count] = window;
+      lengths[count] = fmaxf(28.0f,
+          ldk_ttf_measure_text_cstr(ui->font, window->window.title).w + 16.0f);
+      total += lengths[count++];
+    }
+
+    ldk_ui_push_id_cstr(ui, titles[edge]);
+    ui->stable_next_item_id = true;
+    ldk_ui_begin_window_fixed(ui, titles[edge], rail, LDK_UI_WINDOW_NO_PADDING);
+    ldk_ui_pop_id(ui);
+    dock->auto_hide_rail_ids[edge] = ui->last_id;
+    float available = edge == 2 ? rail.w : rail.h;
+    float offset = 0.0f;
+    u32 visible_count = count;
+    if (total > available)
+    {
+      // Preserve readable labels. A menu exposes every remaining tab.
+      visible_count = 0;
+      float used = 0.0f;
+      while (visible_count < count &&
+          used + lengths[visible_count] + 28.0f <= available)
+        used += lengths[visible_count++];
+    }
+    for (u32 i = 0; i < visible_count; ++i)
+    {
+      LDKEditorDockWindow *window = windows[i];
+      LDKUIRect rect = rail;
+      if (edge == 2)
+      {
+        rect.x += offset;
+        rect.w = lengths[i];
+      }
+      else
+      {
+        rect.y += offset;
+        rect.h = lengths[i];
+      }
+      offset += lengths[i];
+      if (ldk_ui_widget_edge_label(ui, window->window.id, window->window.title,
+              edge == 0 ? -1 : edge == 1 ? 1 : 0,
+              dock->auto_hide_active == window->window.id, rect))
+      {
+        s_editor_dock_auto_hide_open(dock, window->window.id);
+      }
+      LDKUIId context_id = window->window.id ^ 0x444F4843u;
+      if (context_id == 0)
+        context_id = 1;
+      LDKUIPoint cursor = s_editor_dock_cursor_get(ui);
+      if (ui->mouse != NULL && ui->current_window != NULL &&
+          ui->hovered_window_id == ui->current_window->id &&
+          ldk_os_mouse_button_down((LDKMouseState *)ui->mouse,
+              LDK_MOUSE_BUTTON_RIGHT) &&
+          s_editor_dock_rect_contains(&rect, cursor.x, cursor.y) &&
+          !s_editor_dock_pointer_over_popup(ui, cursor))
+      {
+        ldk_ui_close_all_popups(ui);
+        ldk_ui_open_popup_at(ui, context_id, cursor);
+      }
+      if (ldk_ui_begin_popup(ui, context_id))
+      {
+        s_editor_dock_tab_context_menu(ui, window->window.id, dock);
+        ldk_ui_end_popup(ui);
+      }
+    }
+    if (visible_count < count)
+    {
+      LDKUIRect more = rail;
+      if (edge == 2)
+      {
+        more.x += offset;
+        more.w = fminf(28.0f, available - offset);
+      }
+      else
+      {
+        more.y += offset;
+        more.h = fminf(28.0f, available - offset);
+      }
+      LDKUIId button_id = (LDKUIId)(0x444F4800u + edge);
+      LDKUIId popup_id = (LDKUIId)(0x444F4810u + edge);
+      if (ldk_ui_widget_button_flat(ui, button_id, "...", more))
+      {
+        LDKUIPoint pos = {edge == 1 ? rail.x - 180.0f : rail.x + rail.w,
+            edge == 2 ? rail.y - 180.0f : more.y};
+        if (edge == 2)
+          pos.x = more.x;
+        ldk_ui_open_popup_at(ui, popup_id, pos);
+      }
+      if (ldk_ui_begin_popup(ui, popup_id))
+      {
+        for (u32 i = visible_count; i < count; ++i)
+        {
+          ldk_ui_push_id_u32(ui, windows[i]->window.id);
+          if (ldk_ui_button_flat(ui, windows[i]->window.title))
+          {
+            s_editor_dock_auto_hide_open(dock, windows[i]->window.id);
+            ldk_ui_close_current_popup(ui);
+          }
+          ldk_ui_pop_id(ui);
+        }
+        ldk_ui_end_popup(ui);
+      }
+    }
+    ldk_ui_end_window(ui);
+    s_editor_dock_ui_window_bring_to_front(ui, dock->auto_hide_rail_ids[edge]);
+  }
+}
+
+static void s_editor_dock_auto_hide_draw(LDKEditorDockState *dock,
+    LDKEditorContext *editor, LDKUIRect workspace)
+{
+  LDKEditorDockWindow *window =
+      ldki_editor_dock_window_get(dock, dock->auto_hide_active);
+  if (window == NULL || !window->open ||
+      window->auto_hide_edge == LDK_EDITOR_DOCK_PINNED ||
+      window->leaf == LDK_EDITOR_DOCK_INVALID_NODE)
+  {
+    s_editor_dock_auto_hide_collapse(dock);
+    return;
+  }
+  LDKUIContext *ui = &editor->ui;
+  LDKUIRect rect = workspace;
+  bool bottom = window->auto_hide_edge == LDK_EDITOR_DOCK_AUTO_HIDE_BOTTOM;
+  float space = bottom ? workspace.h : workspace.w;
+  float extent = window->auto_hide_extent > 0.0f ?
+      window->auto_hide_extent : space * 0.4f;
+  extent = fminf(fmaxf(extent, 150.0f), space * 0.9f);
+  if (bottom)
+  {
+    rect.h = extent;
+    rect.y += workspace.h - extent;
+  }
+  else
+  {
+    rect.w = extent;
+    if (window->auto_hide_edge == LDK_EDITOR_DOCK_AUTO_HIDE_RIGHT)
+      rect.x += workspace.w - extent;
+  }
+  if (rect.w <= 0.0f || rect.h <= 0.0f)
+    return;
+
+  char name[48];
+  snprintf(name, sizeof(name), "Dock Auto Hide %u", window->window.id);
+  ldk_ui_push_id_cstr(ui, name);
+  ui->stable_next_item_id = true;
+  ldk_ui_begin_window_fixed(ui, name, rect,
+      LDK_UI_WINDOW_BORDER | LDK_UI_WINDOW_NO_PADDING);
+  ldk_ui_pop_id(ui);
+  window->ui_window_id = ui->last_id;
+  dock->auto_hide_ui_id = ui->last_id;
+  dock->auto_hide_rect = rect;
+
+  // A normal tab header preserves the same content layout as pinned docks.
+  LDKUITabBarItem item = {.id = window->window.id, .label = window->window.title};
+  ldk_ui_tab_bar_pinnable_context(ui, &item, 1, 0, 52.0f, NULL,
+      s_editor_dock_tab_context_menu, dock);
+  LDKUIRect header = ldk_ui_last_rect(ui);
+  LDKUIRect close = {header.x + header.w - 24.0f - LDK_UI_DEFAULT_PADDING,
+      header.y + (LDK_UI_TAB_BAR_TAB_HEIGHT - LDK_UI_DEFAULT_CONTROL_HEIGHT)*0.5f,
+      24.0f, LDK_UI_DEFAULT_CONTROL_HEIGHT};
+  LDKUIRect pin = close;
+  pin.x -= 24.0f;
+  bool repin = ldk_ui_widget_pin_button(ui, 0x444F4820u, false, pin);
+  LDKUIIcon icon = {0};
+  icon.color = ui->theme.colors[LDK_UI_COLOR_ICON_TINT];
+  icon.size = ldk_sizef(8, 8);
+  icon.texture = ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
+  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_CLOSE];
+  bool closed = ldk_ui_widget_icon_button_flat(ui, 0x444F4821u, icon, NULL, close);
+  LDKEditorWindowId id = window->window.id;
+  ldki_editor_dock_window_content_draw(dock, editor, id);
+  ldk_ui_end_window(ui);
+  if (closed)
+    ldki_editor_window_hide(id);
+  else if (repin)
+  {
+    dock->pin_requested = id;
+    dock->pin_requested_edge = LDK_EDITOR_DOCK_PINNED;
+  }
+}
+
+static void s_editor_dock_auto_hide_focus_update(LDKEditorDockState *dock,
+    LDKUIContext *ui, const LDKUIRect rails[3])
+{
+  if (dock->auto_hide_active == LDK_EDITOR_WINDOW_ID_INVALID ||
+      dock->pending_focus_window == dock->auto_hide_active)
+    return;
+  // Menus and combo boxes belonging to the flyout must remain usable.
+  if (ui->open_popups != NULL && !x_array_ldk_ui_id_is_empty(ui->open_popups))
+    return;
+  LDKUIPoint cursor = s_editor_dock_cursor_get(ui);
+  bool outside_click = s_editor_dock_mouse_down(ui) &&
+      !s_editor_dock_rect_contains(&dock->auto_hide_rect, cursor.x, cursor.y);
+  if (outside_click)
+  {
+    for (u32 i = 0; i < 3; ++i)
+      if (s_editor_dock_rect_contains(&rails[i], cursor.x, cursor.y))
+        return; // A rail press will select the next flyout on release.
+  }
+  if (outside_click ||
+      (dock->auto_hide_ui_id != 0 && ui->focused_window_id != dock->auto_hide_ui_id))
+    s_editor_dock_auto_hide_collapse(dock);
+}
+
 void ldki_editor_dock_update(LDKEditorContext *editor)
 {
   LDKEditorDockState *dock = &s_editor_dock;
@@ -2516,17 +2964,28 @@ void ldki_editor_dock_update(LDKEditorContext *editor)
   }
 
   LDKUIContext *ui = &editor->ui;
-  LDKUIRect workspace = s_editor_dock_workspace_rect(ui);
+  LDKUIRect full_workspace = s_editor_dock_workspace_rect(ui);
+  LDKUIRect rails[3] = {0};
+  LDKUIRect workspace = s_editor_dock_rails_layout(dock, full_workspace, rails);
+  s_editor_dock_auto_hide_focus_update(dock, ui, rails);
 
   if (dock->root != LDK_EDITOR_DOCK_INVALID_NODE)
   {
     s_editor_dock_layout_node(dock, dock->root, workspace);
   }
 
-  s_editor_dock_pointer_focus_update(dock, ui);
+  if (!s_editor_dock_rect_contains(&dock->auto_hide_rect,
+          s_editor_dock_cursor_get(ui).x, s_editor_dock_cursor_get(ui).y))
+    s_editor_dock_pointer_focus_update(dock, ui);
   s_editor_dock_windows_draw(dock, editor);
+  s_editor_dock_rails_draw(dock, ui, rails);
+  s_editor_dock_auto_hide_draw(dock, editor, workspace);
 
-  if (dock->pending_focus_window != LDK_EDITOR_WINDOW_ID_INVALID)
+  /* Flyout focus is committed at the end of the editor UI build. Windows
+   * submitted after the dock (menubar, status, etc.) may be newly created
+   * when the number of submitted dock windows changes and steal UI focus. */
+  if (dock->pending_focus_window != LDK_EDITOR_WINDOW_ID_INVALID &&
+      dock->pending_focus_window != dock->auto_hide_active)
   {
     LDKEditorDockWindow *window =
         ldki_editor_dock_window_get(dock, dock->pending_focus_window);
@@ -2537,7 +2996,8 @@ void ldki_editor_dock_update(LDKEditorContext *editor)
     else
     {
       LDKUIId ui_window_id = window->ui_window_id;
-      if (window->leaf != LDK_EDITOR_DOCK_INVALID_NODE)
+      if (window->leaf != LDK_EDITOR_DOCK_INVALID_NODE &&
+          window->auto_hide_edge == LDK_EDITOR_DOCK_PINNED)
       {
         ui_window_id = dock->nodes[window->leaf].data.leaf.ui_window_id;
       }
@@ -2562,6 +3022,26 @@ void ldki_editor_dock_update(LDKEditorContext *editor)
 
   /* Floating tools always render above the docked workspace. */
   s_editor_dock_floating_windows_bring_to_front(dock, ui);
+  s_editor_dock_ui_window_bring_to_front(ui, dock->auto_hide_ui_id);
+
+  if (dock->pin_requested != LDK_EDITOR_WINDOW_ID_INVALID)
+  {
+    LDKEditorWindowId id = dock->pin_requested;
+    LDKEditorDockAutoHideEdge edge = dock->pin_requested_edge;
+    dock->pin_requested = LDK_EDITOR_WINDOW_ID_INVALID;
+    dock->pin_requested_edge = LDK_EDITOR_DOCK_PINNED;
+    if (s_editor_dock_auto_hide_edge_valid(edge))
+      s_editor_dock_hide_to_edge(dock, ldki_editor_dock_window_get(dock, id),
+          edge, true);
+    else
+      s_editor_dock_pin_toggle(dock, id, full_workspace);
+    return;
+  }
+
+  LDKUIPoint cursor = s_editor_dock_cursor_get(ui);
+  if (!dock->drag.active && !dock->drag.pending && !dock->resize.active &&
+      s_editor_dock_rect_contains(&dock->auto_hide_rect, cursor.x, cursor.y))
+    return;
 
   bool split_resizing = s_editor_dock_split_resize_update(dock, ui);
   if (!split_resizing)
@@ -2570,6 +3050,33 @@ void ldki_editor_dock_update(LDKEditorContext *editor)
     s_editor_dock_floating_drag_update(dock, ui);
     s_editor_dock_active_drag_update(dock, editor, workspace);
   }
+}
+
+void ldki_editor_dock_frame_end(LDKEditorContext *editor)
+{
+  LDKEditorDockState *dock = &s_editor_dock;
+  if (editor == NULL || !dock->initialized ||
+      dock->auto_hide_active == LDK_EDITOR_WINDOW_ID_INVALID ||
+      dock->pending_focus_window != dock->auto_hide_active)
+    return;
+
+  LDKEditorDockWindow *window =
+      ldki_editor_dock_window_get(dock, dock->auto_hide_active);
+  if (window == NULL || !window->open ||
+      window->auto_hide_edge == LDK_EDITOR_DOCK_PINNED ||
+      window->leaf == LDK_EDITOR_DOCK_INVALID_NODE)
+  {
+    s_editor_dock_auto_hide_collapse(dock);
+    return;
+  }
+
+  /* Commit this explicit activation only once, after all UI windows have
+   * been submitted. If activation was requested after dock drawing, the
+   * flyout is not submitted yet; keep the request for the next frame. */
+  if (window->ui_window_id != 0 &&
+      window->ui_window_id == dock->auto_hide_ui_id &&
+      ldk_ui_window_focus(&editor->ui, window->ui_window_id))
+    dock->pending_focus_window = LDK_EDITOR_WINDOW_ID_INVALID;
 }
 
 void ldki_editor_dock_terminate(LDKEditorContext *editor)

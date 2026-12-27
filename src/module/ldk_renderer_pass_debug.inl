@@ -16,13 +16,16 @@ enum
   S_DEBUG_BLUR_VERTICAL = 10,
   S_DEBUG_POST_STAGING = 11,
   S_DEBUG_OVERLAY = 12,
-  S_DEBUG_OVERLAY_DEPTH = 13
+  S_DEBUG_OVERLAY_DEPTH = 13,
+  /* Keep the same ID as the optional SSAO improvements. */
+  S_DEBUG_RECONSTRUCTED_NORMALS = 15
 };
 
 static const LDKRendererDebugTarget s_debug_targets[] = {
     {S_DEBUG_FINAL, "Final Color", 0.0f, 0.0f},
     {S_DEBUG_SCENE_COLOR, "Scene Color", 0.0f, 0.0f},
     {S_DEBUG_SCENE_DEPTH, "Scene Depth", 1000.0f, 50.0f},
+    {S_DEBUG_RECONSTRUCTED_NORMALS, "Reconstructed Normals", 0.0f, 0.0f},
     {S_DEBUG_SHADOW, "Shadow Map", 1.0f, 1.0f},
     {S_DEBUG_SSAO_RAW, "SSAO Raw", 0.0f, 0.0f},
     {S_DEBUG_SSAO_COMPOSED, "Scene + SSAO", 0.0f, 0.0f},
@@ -232,7 +235,8 @@ typedef enum SRendererDebugConversion
   S_DEBUG_LINEAR_DEPTH = 1,
   S_DEBUG_SCALAR = 2,
   S_DEBUG_ENCODED_COLOR = 3,
-  S_DEBUG_HDR_COLOR = 4
+  S_DEBUG_HDR_COLOR = 4,
+  S_DEBUG_NORMALS = 5
 } SRendererDebugConversion;
 
 static void s_renderer_debug_capture(LDKRenderer* renderer, LDKRendererView* view,
@@ -243,7 +247,7 @@ static void s_renderer_debug_capture(LDKRenderer* renderer, LDKRendererView* vie
     return;
 
   SRendererDebugParams params = {0};
-  if (conversion == S_DEBUG_LINEAR_DEPTH)
+  if (conversion == S_DEBUG_LINEAR_DEPTH || conversion == S_DEBUG_NORMALS)
   {
     bool invertible = false;
     params.inverse_projection = mat4_inverse_full(view->projection, &invertible);

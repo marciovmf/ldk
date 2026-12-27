@@ -49,6 +49,14 @@ typedef enum LDKEditorDockTarget
   LDK_EDITOR_DOCK_TARGET_LOCAL_BOTTOM
 } LDKEditorDockTarget;
 
+typedef enum LDKEditorDockAutoHideEdge
+{
+  LDK_EDITOR_DOCK_PINNED = 0,
+  LDK_EDITOR_DOCK_AUTO_HIDE_LEFT,
+  LDK_EDITOR_DOCK_AUTO_HIDE_RIGHT,
+  LDK_EDITOR_DOCK_AUTO_HIDE_BOTTOM
+} LDKEditorDockAutoHideEdge;
+
 typedef struct LDKEditorDockWindow
 {
   LDKEditorWindow window;
@@ -56,6 +64,10 @@ typedef struct LDKEditorDockWindow
   LDKUIId ui_window_id;
   i32 leaf;
   bool open;
+  LDKEditorDockAutoHideEdge auto_hide_edge;
+  // Zero selects the nearest edge automatically; a context choice overrides it.
+  LDKEditorDockAutoHideEdge auto_hide_preferred_edge;
+  float auto_hide_extent;
 } LDKEditorDockWindow;
 
 typedef struct LDKEditorDockLeaf
@@ -129,6 +141,12 @@ typedef struct LDKEditorDockState
   LDKEditorInspectorWindowData inspector;
 
   LDKUIId target_overlay_window_id;
+  LDKEditorWindowId auto_hide_active;
+  LDKUIRect auto_hide_rect;
+  LDKUIId auto_hide_ui_id;
+  LDKUIId auto_hide_rail_ids[3];
+  LDKEditorWindowId pin_requested;
+  LDKEditorDockAutoHideEdge pin_requested_edge;
   LDKEditorWindowId pending_focus_window;
   LDKEditorWindowId last_focused_window;
   i32 last_focused_leaf;
@@ -170,5 +188,6 @@ i32 ldki_editor_dock_window_preferred_leaf(const LDKEditorDockState *dock);
 void ldki_editor_dock_window_hidden(LDKEditorWindowId window_id);
 void ldki_editor_dock_windows_terminate(LDKEditorContext *editor);
 void ldki_editor_dock_layout_terminate(void);
+void ldki_editor_dock_auto_hide_reset(LDKEditorDockState *dock);
 
 #endif // LDK_EDITOR_DOCK_PRIVATE_H

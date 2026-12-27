@@ -2921,9 +2921,14 @@ static LDKUIId s_ui_tab_bar_item_id(
   return id;
 }
 
-LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
-    LDKUITabBarItem const *items, u32 item_count, u32 active_index)
+static LDKUITabBarResult s_ui_tab_bar(LDKUIContext *ctx,
+    LDKUITabBarItem const *items, u32 item_count, u32 active_index,
+    float right_margin, u32 *pin_index,
+    LDKUITabContextFunction context, void *context_user)
 {
+  const float pin_width = pin_index != NULL ? 20.0f : 0.0f;
+  if (pin_index != NULL)
+    *pin_index = UINT32_MAX;
   LDKUITabBarResult result = {0};
   result.active_index = active_index;
   result.pressed_index = UINT32_MAX;
@@ -2951,11 +2956,11 @@ LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
   u32 draw_active_index = result.active_index;
   float bar_height =
       LDK_UI_TAB_BAR_TAB_HEIGHT + LDK_UI_TAB_BAR_LINE_THICKNESS;
-  float total_width = menu_button_width + LDK_UI_TAB_BAR_SPACING;
+  float total_width = menu_button_width + LDK_UI_TAB_BAR_SPACING + right_margin;
 
   for (u32 i = 0; i < item_count; ++i)
   {
-    total_width += s_ui_tab_bar_item_width(ctx, &items[i]);
+    total_width += s_ui_tab_bar_item_width(ctx, &items[i]) + pin_width;
 
     if (i + 1 < item_count)
     {
@@ -2982,6 +2987,9 @@ LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
   }
 
   LDKUIRect parent_clip = s_ui_current_clip_rect(ctx);
+  if (right_margin > 0.0f)
+    bar_rect.w = s_ui_maxf(0.0f,
+        s_ui_minf(bar_rect.w, parent_clip.x + parent_clip.w - bar_rect.x));
   LDKUIRect bar_clip = s_ui_rect_intersect(&parent_clip, &bar_rect);
 
   s_ui_render_quad(
@@ -3007,7 +3015,7 @@ LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
   }
 
   float tabs_x = bar_rect.x + menu_button_width + LDK_UI_TAB_BAR_SPACING;
-  float bar_right = bar_rect.x + bar_rect.w;
+  float bar_right = bar_rect.x + bar_rect.w - right_margin;
   LDKUIRect active_rect = {0};
   bool active_rect_visible = false;
 
@@ -3015,7 +3023,7 @@ LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
 
   for (u32 i = 0; i < item_count; ++i)
   {
-    float tab_width = s_ui_tab_bar_item_width(ctx, &items[i]);
+    float tab_width = s_ui_tab_bar_item_width(ctx, &items[i]) + pin_width;
 
     if (cursor_x >= bar_right)
     {
@@ -3027,6 +3035,16 @@ LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
     tab_rect.y = bar_rect.y;
     tab_rect.w = s_ui_minf(tab_width, bar_right - cursor_x);
     tab_rect.h = LDK_UI_TAB_BAR_TAB_HEIGHT;
+
+    LDKUIRect full_tab_rect = tab_rect;
+    LDKUIRect pin_rect = tab_rect;
+    bool show_pin = pin_index != NULL && tab_rect.w >= pin_width + 12.0f;
+    if (show_pin)
+    {
+      tab_rect.w -= pin_width;
+      pin_rect.x += tab_rect.w;
+      pin_rect.w = pin_width;
+    }
 
     if (i == draw_active_index)
     {
@@ -3048,6 +3066,43 @@ LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
       {
         result.active_index = i;
         result.changed = i != draw_active_index;
+      }
+    }
+
+    if (show_pin)
+    {
+      s_ui_render_quad(ctx, pin_rect, ctx->theme.colors[
+          i == draw_active_index ? LDK_UI_COLOR_TAB_ACTIVE_BG : LDK_UI_COLOR_TAB_BG],
+          bar_clip, 0);
+      if (ldk_ui_widget_pin_button(ctx,
+              s_ui_id_hash_u32(s_ui_tab_bar_item_id(bar_id, &items[i], i),
+                  0x50494E21u), true, pin_rect))
+        *pin_index = i;
+    }
+
+    if (context != NULL)
+    {
+      LDKUIId context_id = s_ui_id_hash_u32(
+          s_ui_tab_bar_item_id(bar_id, &items[i], i), 0x54414358u);
+      if (ctx->mouse != NULL && ctx->current_window != NULL &&
+          ctx->hovered_window_id == ctx->current_window->id &&
+          ldk_os_mouse_button_down((LDKMouseState *)ctx->mouse,
+              LDK_MOUSE_BUTTON_RIGHT) &&
+          !s_ui_cursor_inside_any_popup(ctx))
+      {
+        LDKPoint point = ldk_os_mouse_cursor((LDKMouseState *)ctx->mouse);
+        if (s_ui_rect_contains(&full_tab_rect, (float)point.x, (float)point.y) &&
+            s_ui_rect_contains(&bar_clip, (float)point.x, (float)point.y))
+        {
+          ldk_ui_close_all_popups(ctx);
+          ldk_ui_open_popup_at(ctx, context_id,
+              (LDKUIPoint){(float)point.x, (float)point.y});
+        }
+      }
+      if (ldk_ui_begin_popup(ctx, context_id))
+      {
+        context(ctx, items[i].id, context_user);
+        ldk_ui_end_popup(ctx);
       }
     }
 
@@ -3090,13 +3145,14 @@ LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
     {
       ldk_ui_push_id_u32(ctx, items[i].id != 0 ? items[i].id : i + 1);
 
-      if (i == result.active_index)
-      {
-        ldk_ui_set_next_disabled(ctx, true);
-      }
-
       char const *label = items[i].label != NULL ? items[i].label : "";
 
+      if (pin_index != NULL)
+      {
+        ldk_ui_begin_horizontal(ctx);
+      }
+      if (i == result.active_index)
+        ldk_ui_set_next_disabled(ctx, true);
       if (ldk_ui_button_flat(ctx, label))
       {
         if (result.active_index != i)
@@ -3108,6 +3164,16 @@ LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
         ldk_ui_close_current_popup(ctx);
       }
 
+      if (pin_index != NULL)
+      {
+        // A separate command also makes clipped tabs pinnable.
+        if (ldk_ui_button_flat(ctx, "Auto-hide"))
+        {
+          *pin_index = i;
+          ldk_ui_close_current_popup(ctx);
+        }
+        ldk_ui_end_horizontal(ctx);
+      }
       ldk_ui_pop_id(ctx);
     }
 
@@ -3119,6 +3185,96 @@ LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
   ctx->last_bounding_rect = bar_rect;
 
   return result;
+}
+
+LDKUITabBarResult ldk_ui_tab_bar(LDKUIContext *ctx,
+    LDKUITabBarItem const *items, u32 item_count, u32 active_index)
+{
+  return s_ui_tab_bar(ctx, items, item_count, active_index, 0.0f, NULL, NULL, NULL);
+}
+
+LDKUITabBarResult ldk_ui_tab_bar_pinnable(LDKUIContext *ctx,
+    LDKUITabBarItem const *items, u32 item_count, u32 active_index,
+    float right_margin, u32 *pin_index)
+{
+  return s_ui_tab_bar(ctx, items, item_count, active_index, right_margin,
+      pin_index, NULL, NULL);
+}
+
+LDKUITabBarResult ldk_ui_tab_bar_pinnable_context(LDKUIContext *ctx,
+    LDKUITabBarItem const *items, u32 item_count, u32 active_index,
+    float right_margin, u32 *pin_index, LDKUITabContextFunction context,
+    void *user)
+{
+  return s_ui_tab_bar(ctx, items, item_count, active_index, right_margin,
+      pin_index, context, user);
+}
+
+bool ldk_ui_widget_pin_button(LDKUIContext *ctx, LDKUIId id,
+    bool pinned, LDKUIRect rect)
+{
+  LDKUIWidgetBox box = {0};
+  if (!s_ui_widget_box_from_explicit_rect(ctx, &box, id, rect, true) ||
+      s_ui_widget_box_can_skip(ctx, &box, true))
+    return false;
+
+  LDKUIFrameState frame =
+      s_ui_frame_state(ctx, box.id, box.rect, box.clip, true, true, box.disabled);
+  if (frame.visual_state != LDK_UI_CONTROL_VISUAL_STATE_IDLE)
+    s_ui_render_quad(ctx, box.rect,
+        s_ui_render_control_bg_color(ctx, frame.visual_state), box.clip, 0);
+
+  u32 color = ctx->theme.colors[LDK_UI_COLOR_ICON_TINT];
+  float x = box.rect.x + box.rect.w * 0.5f;
+  float y = box.rect.y + box.rect.h * 0.5f;
+  // Build a small pushpin from axis-aligned strokes. Unpinned is rotated.
+  LDKUIRect strokes[] = {{-3,-6,6,1.5f}, {-2,-5,1.5f,6},
+      {0.5f,-5,1.5f,6}, {-4,0,8,1.5f}, {-0.75f,1,1.5f,5}};
+  for (u32 i = 0; i < sizeof(strokes)/sizeof(strokes[0]); ++i)
+  {
+    LDKUIRect r = strokes[i];
+    if (!pinned)
+      r = (LDKUIRect){-r.y-r.h, r.x, r.h, r.w};
+    r.x += x;
+    r.y += y;
+    s_ui_render_quad(ctx, r, color, box.clip, 0);
+  }
+  return frame.clicked;
+}
+
+bool ldk_ui_widget_edge_label(LDKUIContext *ctx, LDKUIId id,
+    const char *text, i32 rotation, bool selected, LDKUIRect rect)
+{
+  LDKUIWidgetBox box = {0};
+  if (!s_ui_widget_box_from_explicit_rect(ctx, &box, id, rect, true) ||
+      s_ui_widget_box_can_skip(ctx, &box, true))
+    return false;
+  LDKUIFrameState frame =
+      s_ui_frame_state(ctx, box.id, box.rect, box.clip, true, true, box.disabled);
+  if (selected || frame.visual_state != LDK_UI_CONTROL_VISUAL_STATE_IDLE)
+    s_ui_render_quad(ctx, box.rect,
+        s_ui_render_control_bg_color(ctx, selected ?
+            LDK_UI_CONTROL_VISUAL_STATE_ACTIVE : frame.visual_state), box.clip, 0);
+
+  LDKUISize size = s_ui_widget_text_size(ctx, text);
+  float x = box.rect.x + box.rect.w * 0.5f;
+  float y = box.rect.y + box.rect.h * 0.5f;
+  LDKUIRect clip = s_ui_rect_intersect(&box.rect, &box.clip);
+  XArray_ldk_ui_vertex *vertices = s_ui_target_vertices(ctx);
+  u32 first = x_array_ldk_ui_vertex_count(vertices);
+  s_ui_render_text(ctx, text, x-size.w*0.5f, y-size.h*0.5f,
+      s_ui_render_control_text_color(ctx, frame.visual_state), clip);
+  if (rotation != 0)
+  {
+    for (u32 i = first; i < x_array_ldk_ui_vertex_count(vertices); ++i)
+    {
+      LDKUIVertex *v = x_array_ldk_ui_vertex_get(vertices, i);
+      float dx = v->x - x, dy = v->y - y;
+      v->x = x - rotation * dy;
+      v->y = y + rotation * dx;
+    }
+  }
+  return frame.clicked;
 }
 
 float ldk_ui_slider(
