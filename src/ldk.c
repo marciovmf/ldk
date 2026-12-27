@@ -40,6 +40,10 @@
 #include <module/ldk_entity.h>
 #include <module/ldk_jobs.h>
 #include <module/ldk_renderer.h>
+#ifdef LDK_EDITOR
+#include "module/ldk_renderer_scene_view.h"
+#endif
+#include <ldk_profiler.h>
 #include <module/ldk_scenegraph.h>
 #include <module/ldk_scene_manager.h>
 
@@ -2593,6 +2597,9 @@ void ldk_engine_frame(void)
   if (e->config.presentation_mode == LDK_PRESENTATION_MODE_EXPAND)
     (void)s_engine_render_resolution_apply(e);
 #endif
+#ifdef LDK_EDITOR
+  LDKRendererViewId editor_scene_view = LDK_RENDERER_VIEW_INVALID;
+#endif
   { // Submit scene
 
     // Collect scene data from game
@@ -2659,6 +2666,14 @@ void ldk_engine_frame(void)
         continue;
       }
 
+      if (camera->role == LDK_CAMERA_ROLE_EDITOR)
+      {
+        LDK_PROFILE_COUNTER_ADD("Editor cameras submitted", 1);
+#ifdef LDK_EDITOR
+        if (ldk_entity_internal_flags_has(entity_registry, *entity, LDK_ENTITY_INTERNAL_EDITOR))
+          editor_scene_view = view_id;
+#endif
+      }
       (void)ldk_renderer_view_layer_mask_set(&e->renderer, view_id,
           camera->role == LDK_CAMERA_ROLE_EDITOR
               ? LDK_LAYER_MASK_ALL : (u16)camera->layer_mask);
@@ -3231,10 +3246,18 @@ void ldk_engine_frame(void)
     frame_desc.framebuffer_height = window_size.h;
     frame_desc.clear_color = 0xABABABFFu;
     frame_desc.clear_color_enabled = true;
+    LDK_PROFILE_BEGIN("Renderer CPU");
+#ifdef LDK_EDITOR
+    ldki_renderer_render_frame_with_scene_view(&e->renderer, &frame_desc, editor_scene_view);
+#else
     ldk_renderer_render_frame(&e->renderer, &frame_desc);
+#endif
+    LDK_PROFILE_END();
     ldki_script_ui_release_images();
 
+    LDK_PROFILE_BEGIN("SwapBuffers");
     ldk_os_window_buffers_swap(e->window);
+    LDK_PROFILE_END();
   }
   s_broadcast_frame_event(
       LDK_FRAME_EVENT_RENDER_AFTER, current_ticks, delta_time);

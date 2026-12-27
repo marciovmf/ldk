@@ -282,6 +282,7 @@ static void s_renderer_debug_capture(LDKRenderer* renderer, LDKRendererView* vie
           sizeof(params), &params))
     return;
 
+  LDK_PROFILE_BEGIN("Debug Texture Draw");
   s_renderer_debug_begin_pass(renderer, view, (LDKRHIColor){0, 0, 0, 1});
   ldk_rhi_pipeline_bind(renderer->rhi, pass->pipeline);
   ldk_rhi_bindings_bind(renderer->rhi, view->debug_bindings);
@@ -290,6 +291,7 @@ static void s_renderer_debug_capture(LDKRenderer* renderer, LDKRendererView* vie
   draw.vertex_count = 6;
   ldk_rhi_draw(renderer->rhi, &draw);
   ldk_rhi_pass_end(renderer->rhi);
+  LDK_PROFILE_END();
   view->debug_captured = true;
   LDKRendererFrameDomainStats* stats = s_renderer_frame_stats_for_view(renderer, view);
   if (stats)

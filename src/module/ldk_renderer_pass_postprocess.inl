@@ -1829,10 +1829,16 @@ static bool s_renderer_post_process_draw(
   /* Bloom remains attached to the HDR scene before tonemapping, regardless
    * of blur order. It must not be extracted from dithered LDR pixels. */
   LDKRHITexture scene_texture = view->target.color_texture;
-  if (!s_renderer_ssao_draw(renderer, view, &scene_texture))
+  LDK_PROFILE_BEGIN("SSAO Stage");
+  bool ssao_ok = s_renderer_ssao_draw(renderer, view, &scene_texture);
+  LDK_PROFILE_END();
+  if (!ssao_ok)
     return false;
   LDKRHITexture bloom_texture = scene_texture;
-  if (!s_renderer_bloom_draw(renderer, view, scene_texture, &bloom_texture))
+  LDK_PROFILE_BEGIN("BLOOM Stage");
+  bool bloom_ok = s_renderer_bloom_draw(renderer, view, scene_texture, &bloom_texture);
+  LDK_PROFILE_END();
+  if (!bloom_ok)
   {
     return false;
   }

@@ -278,6 +278,7 @@ static void s_draw_editor_ui(LDKEditorContext *editor, float delta_time)
 
   LDK_PROFILE_BEGIN("Editor Dock");
   ldki_editor_dock_update(editor);
+  LDK_PROFILE_COUNTER_SET("Scene image visible", editor->gizmo.scene_view_visible ? 1 : 0);
   LDK_PROFILE_END();
 
   LDK_PROFILE_BEGIN("Editor Scene Catalog Sync");

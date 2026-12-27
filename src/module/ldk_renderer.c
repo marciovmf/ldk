@@ -290,6 +290,7 @@
 #include <math.h>
 #include <component/ldk_post_processing.h>
 #include <module/ldk_renderer.h>
+#include <ldk_profiler.h>
 #include <module/ldk_asset_manager.h>
 
 #include <stddef.h>
@@ -297,6 +298,7 @@
 #include <string.h>
 
 #include "ldk_renderer_private.h"
+#include "ldk_renderer_scene_view.h"
 
 static void s_renderer_ui_pass_terminate(LDKRendererUIPass* renderer);
 static void s_renderer_text_pass_terminate(LDKRendererTextPass *pass);
@@ -1549,7 +1551,9 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
 
   LDKRendererViewLighting lighting;
   s_renderer_lighting_select(renderer, view, &lighting);
+  LDK_PROFILE_BEGIN("Shadow Pass");
   s_renderer_shadow_pass_draw(renderer, view, &lighting);
+  LDK_PROFILE_END();
   if (lighting.params.count[1] >= 0)
     s_renderer_debug_capture(renderer, view, S_DEBUG_SHADOW,
         renderer->shadow_pass.depth_texture, S_DEBUG_SCALAR);
@@ -1587,8 +1591,10 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
 
   ldk_rhi_pass_begin(renderer->rhi, &pass_desc);
   s_renderer_skybox_pass_draw(renderer, &renderer->skybox_pass, view);
+  LDK_PROFILE_BEGIN("Opaque Pass");
   s_renderer_mesh_pass_draw(renderer, &renderer->mesh_pass, view,
       LDK_RENDERER_MESH_SUBMIT_FLAG_NONE);
+  LDK_PROFILE_END();
   s_renderer_grid_pass_draw(renderer, &renderer->grid_pass, view);
   if (renderer->submitted_water_count)
   {
@@ -1601,8 +1607,10 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
     pass_desc.depth_attachment.depth_load_op = LDK_RHI_LOAD_OP_LOAD;
     ldk_rhi_pass_begin(renderer->rhi, &pass_desc);
   }
+  LDK_PROFILE_BEGIN("Translucent Pass");
   s_renderer_mesh_pass_draw_translucent(
       renderer, &renderer->mesh_pass, view);
+  LDK_PROFILE_END();
   s_renderer_text_pass_draw(renderer, &renderer->text_pass, view);
   s_renderer_wireframes_draw(renderer, &renderer->mesh_pass, view, false);
   // The remaining mesh submissions are editor/game overlays, not atmosphere.
@@ -1623,6 +1631,7 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
     pass_desc.depth_attachment.depth_load_op = LDK_RHI_LOAD_OP_CLEAR;
     ldk_rhi_pass_begin(renderer->rhi, &pass_desc);
   }
+  LDK_PROFILE_BEGIN("Overlay Pass");
   s_renderer_wireframes_draw(renderer, &renderer->mesh_pass, view, true);
   s_renderer_mesh_pass_draw(renderer, &renderer->mesh_pass, view,
       LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY);
@@ -1630,6 +1639,7 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
       LDK_RENDERER_MESH_SUBMIT_FLAG_OVERLAY |
           LDK_RENDERER_MESH_SUBMIT_FLAG_SCREEN_SPACE);
   ldk_rhi_pass_end(renderer->rhi);
+  LDK_PROFILE_END();
   s_renderer_debug_capture(renderer, view, S_DEBUG_SCENE_COLOR,
       view->target.color_texture, s_renderer_debug_color_conversion(view->target.color_format));
   s_renderer_debug_capture(renderer, view, S_DEBUG_SCENE_DEPTH,
@@ -1638,7 +1648,10 @@ static bool s_renderer_view_pass(LDKRenderer* renderer,
       view->target.depth_texture, S_DEBUG_NORMALS);
   if (view->separate_overlay)
   {
-    if (!s_renderer_overlay_display_draw(renderer, view))
+    LDK_PROFILE_BEGIN("Overlay Display");
+    bool overlay_ok = s_renderer_overlay_display_draw(renderer, view);
+    LDK_PROFILE_END();
+    if (!overlay_ok)
       return false;
     s_renderer_debug_capture(renderer, view, S_DEBUG_OVERLAY,
         view->overlay_display_texture, S_DEBUG_ENCODED_COLOR);
@@ -1890,6 +1903,31 @@ void ldk_renderer_terminate(LDKRenderer* renderer)
 void ldk_renderer_render_frame(
     LDKRenderer* renderer, LDKRendererFrameDesc const* desc)
 {
+  ldki_renderer_render_frame_with_scene_view(renderer, desc, LDK_RENDERER_VIEW_INVALID);
+}
+
+static bool s_scene_view_needed(const LDKUIRenderData* ui, const LDKRendererView* view)
+{
+  if (view->debug_target_id || view->separate_overlay)
+    return true;
+  if (!ui || !ui->commands)
+    return false;
+  LDKRHITexture output = s_renderer_view_output_texture(view);
+  if (!output)
+    return false;
+  for (u32 i = 0; i < ui->command_count; ++i)
+  {
+    const LDKUIDrawCmd* cmd = &ui->commands[i];
+    if (cmd->index_count && (LDKRHITexture)cmd->texture == output)
+      return true;
+  }
+  return false;
+}
+
+void ldki_renderer_render_frame_with_scene_view(
+    LDKRenderer* renderer, LDKRendererFrameDesc const* desc,
+    LDKRendererViewId scene_view)
+{
   if (renderer == NULL || !renderer->is_initialized || desc == NULL ||
       renderer->rhi == NULL)
   {
@@ -1915,12 +1953,40 @@ void ldk_renderer_render_frame(
   for (u32 i = 0; i < renderer->view_count; i++)
   {
     LDKRendererView* view = &renderer->views[i];
-    bool rendered = s_renderer_view_pass(renderer, view, desc);
-    if (rendered && !s_renderer_post_process_draw(renderer, view))
+    if (!view->submitted)
+      continue;
+    /* The dock has now built this frame's UI. Keep submitted set so
+     * finish_views retains the targets and requested extent while hidden. */
+    if (scene_view != LDK_RENDERER_VIEW_INVALID && view->id == scene_view &&
+        view != game_view && !s_scene_view_needed(renderer->submitted_ui, view) &&
+        !s_scene_view_needed(renderer->submitted_game_ui, view))
     {
-      view->post_processing.enabled = false;
+      LDK_PROFILE_COUNTER_ADD("Hidden Scene views skipped", 1);
+      continue;
+    }
+    if (view == game_view)
+    {
+      LDK_PROFILE_BEGIN("Render Game View");
+      LDK_PROFILE_COUNTER_SET("Game width", view->width);
+      LDK_PROFILE_COUNTER_SET("Game height", view->height);
+    }
+    else
+    {
+      LDK_PROFILE_BEGIN("Render Non-Game View");
+      LDK_PROFILE_COUNTER_SET("Non-game width", view->width);
+      LDK_PROFILE_COUNTER_SET("Non-game height", view->height);
+    }
+    bool rendered = s_renderer_view_pass(renderer, view, desc);
+    if (rendered)
+    {
+      LDK_PROFILE_BEGIN("Post Processing");
+      bool post_ok = s_renderer_post_process_draw(renderer, view);
+      LDK_PROFILE_END();
+      if (!post_ok)
+        view->post_processing.enabled = false;
     }
     s_renderer_debug_finish(renderer, view);
+    LDK_PROFILE_END();
     if (rendered)
     {
       LDKRendererFrameDomainStats* stats =
@@ -1943,16 +2009,20 @@ void ldk_renderer_render_frame(
       game_ui_desc.framebuffer_height = (i32)game_view->height;
       game_ui_desc.clear_color_enabled = false;
 
+      LDK_PROFILE_BEGIN("Game UI Rendering");
       s_renderer_ui_pass_to_target(renderer, &renderer->ui_pass,
           &renderer->current_frame_stats.game, renderer->submitted_game_ui,
           game_texture, &game_ui_desc, false);
+      LDK_PROFILE_END();
     }
   }
 
   bool presented_game = false;
   if (rendered_game && renderer->present_game)
   {
+    LDK_PROFILE_BEGIN("Present Game");
     s_renderer_present_view_pass(renderer, game_view, desc);
+    LDK_PROFILE_END();
     presented_game = true;
   }
 
@@ -1967,10 +2037,14 @@ void ldk_renderer_render_frame(
     LDKRendererFrameDomainStats* ui_stats = renderer->present_game
         ? &renderer->current_frame_stats.game
         : &renderer->current_frame_stats.non_game;
+    LDK_PROFILE_BEGIN("Window UI Rendering");
     s_renderer_ui_pass(renderer, &renderer->ui_pass, ui_stats,
         renderer->submitted_ui, &ui_desc, false);
+    LDK_PROFILE_END();
   }
 
+  LDK_PROFILE_COUNTER_SET("Non-game views rendered", renderer->current_frame_stats.non_game.rendered_view_count);
+  LDK_PROFILE_COUNTER_SET("Non-game UI draws", renderer->current_frame_stats.non_game.ui_draw_call_count);
   ldk_rhi_frame_end(renderer->rhi);
   renderer->current_frame_stats.rhi =
       ldk_rhi_last_frame_stats_get(renderer->rhi);
