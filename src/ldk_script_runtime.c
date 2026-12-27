@@ -852,7 +852,16 @@ static const LDKScriptBundle *s_bundle_open(void)
   if (bundle && bundle->abi == LDKI_SCRIPT_BUNDLE_ABI &&
       bundle->value_size == sizeof(LDKFunctionValue) &&
       bundle->event_size == sizeof(LDKTypedEvent) && bundle->units)
-    return bundle;
+  {
+    bool valid = true;
+    for (u32 i = 0; bundle->units[i]; ++i)
+      if (!(bundle->units[i]->source_size & LDKI_SCRIPT_SEMANTIC_TAG))
+      {
+        valid = false;
+        break;
+      }
+    if (valid) return bundle;
+  }
   ldk_log_warning("[Script] Missing or incompatible compiled script module.\n");
   return NULL;
 }

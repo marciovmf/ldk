@@ -11,8 +11,9 @@ translation units of the same game target. There is no script DLL, compiled
 script host, interpreter, compatibility emitter or fallback. A failed
 lowering is a build error; a failed emission leaves the previous C output
 untouched. Rebuild the engine, editor, game and launcher together for game
-ABI 30 / script bundle ABI 5. Old generated files and prebuilt binaries
-are incompatible. Reconfigure once to update the existing build graph.
+ABI 30 / script bundle ABI 6. Bundles with earlier ABIs or untagged
+source fingerprints are rejected. Reconfigure once and rebuild the game
+module and engine to update the existing build graph.
 
 The existing Event System, scene registrations, lifecycle order, instance
 ownership, scene bindings, timers and resource disposal remain in the
@@ -27,7 +28,12 @@ The compiler writes one .c and .h per asset into:
 
 The launcher uses scripts/game_static/<configuration>/. The file
 ldk_script_units.txt maps generated names to source paths. View Generated C
-Code uses that existing compiled-output path. Identical generated files
+uses the per-unit targets exposed in ldk_script_codegen_targets.txt. It
+configures the workspace if necessary, generates only the selected script
+and opens its C output after success, without building the game DLL. The
+aggregate target remains the dependency of the normal game build. Native
+units use ScriptState and static private names without the path hash;
+only cross-unit symbols and generated filenames retain it. Identical generated files
 retain timestamps, including after layout-only script edits. CMake continues
 to track source, metadata, generated headers and depfiles; changes to one
 script compile one changed object plus impacted dependencies. Existing
@@ -67,12 +73,16 @@ MSVC incremental link flags remain enabled for Debug and RelWithDebInfo.
 
 ## CLI
 
-- --emit-native-unit input.script output.c: strict native bundle.
-- --emit-c and --emit-auto-c: synonyms for strict native bundle, no fallback.
+- --emit-c input.script output.c: native bundle unit; the sole build mode.
 - --emit-native-c: standalone preview using the same emitter, without
-  bundle/instance services; not a substitute for the production backend.
+  bundle/instance services; for inspection and emitter regression tests.
 - --inputs: generated metadata manifest; --engine / --game: explicit
   annotated files. --root / --registry / --units resolve script imports.
+- --include-dir directory...: ordered C compiler include directories (CMake
+  supplies these from the target). Native headers are emitted relative to
+  these directories; game headers outside them are rejected instead of
+  embedding machine-specific absolute paths. For direct engine-only CLI
+  invocations, the standard engine include/ tree is recognized.
 - --asset supplies the exact runtree-relative path, --name chooses the
   generated symbol suffix, --depfile records dependencies.
 - --check validates, --catalog prints the callable catalog, --deps reports
@@ -123,6 +133,5 @@ instance-owned services. Generated source and public headers are individually
 replaced atomically, not a two-file filesystem transaction. A successful
 translation does not prove a platform-specific link succeeds.
 
-The retired interpreter .c and .h are delivered as empty replacement files
-with a retirement comment so a ZIP overlay actually removes their code.
-They can be deleted from the source tree; no CMake target referenced them.
+The retired interpreter sources have been removed from the source tree.
+No CMake target references them.

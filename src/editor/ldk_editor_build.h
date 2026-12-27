@@ -10,6 +10,8 @@ typedef struct LDKEditorProjectBuildResult
   LDKEditorJobStatus status;
   XFSPath project_file_path;
   XSmallstr project_name;
+  XFSPath script_source_path;
+  XFSPath script_output_directory;
 } LDKEditorProjectBuildResult;
 
 X_PLAT_EXPORT u32 ldk_editor_abi_get(void);

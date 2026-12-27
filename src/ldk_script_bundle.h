@@ -5,14 +5,13 @@
 #include <ldk_script.h>
 
 /* Bump when changing the module contract. */
-#define LDKI_SCRIPT_BUNDLE_ABI 5u
+#define LDKI_SCRIPT_BUNDLE_ABI 6u
 #define LDKI_SCRIPT_BUNDLE_SYMBOL "ldk_scripts_get"
 
 typedef struct LDKScriptUnit
 {
   const char *path;
-  /* Legacy raw byte count/hash, or tagged semantic fingerprint.
-   * See ldk_script_fingerprint.h; the binary layout is unchanged. */
+  /* Tagged semantic fingerprint (see ldk_script_fingerprint.h). */
   u32 source_size, source_hash;
   const LDKCompiledScript *native;
   bool (*bind)(void *state, u32 id, const LDKFunctionValue *value);

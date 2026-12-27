@@ -17,9 +17,8 @@ static void s_usage(void)
       "usage: ldk_script_compiler [--engine header...] [--game source...]\n"
       "       [--catalog] [--deps] --check file.script [more.script...]\n"
       "   or: ldk_script_compiler [same options] --emit-c file.script out.c\n"
-      "       --emit-native-c: standalone preview; --emit-native-unit: native bundle unit\n"
-      "       --emit-auto-c: alias for strict native bundle unit\n"
-      "       [--name symbol_suffix] [--inputs manifest]\n"
+      "       --emit-native-c: standalone preview\n"
+      "       [--name symbol_suffix] [--inputs manifest] [--include-dir directory...]\n"
       "       [--asset runtree/relative/path.script]\n"
       "       [--root runtree --registry project.ldk] [--units manifest] "
       "[--depfile out.d]\n");
@@ -408,7 +407,8 @@ static bool s_validate_imports(
 
 static bool s_process(const char *path, bool deps, const char *output,
     const char *name, const char *asset, const char *root, const XIni *registry,
-    const ScriptUnits *units, const char *depfile, int native)
+    const ScriptUnits *units, const char *depfile, bool preview,
+    const char **include_dirs, u32 include_dir_count)
 {
   LDKScript graph = {0};
   LDKPreparedScript prepared = {0};
@@ -423,7 +423,8 @@ static bool s_process(const char *path, bool deps, const char *output,
   else
     ok = ldki_script_from_tml_ordered(
         text, &graph, &result, NULL);
-  LDKScriptEmission unit = {0};
+  LDKScriptEmission unit = {.include_dirs = include_dirs,
+      .include_dir_count = include_dir_count};
   char relative[LDK_ASSET_PATH_MAX_LENGTH + 1u];
   if (ok && output)
   {
@@ -504,8 +505,9 @@ static bool s_process(const char *path, bool deps, const char *output,
     ok = ldki_script_error(&result, "Cannot prepare script graph.");
   if (ok && output)
   {
-    if (native == 1)
-      ok = ldki_script_emit_native_c(&graph, &prepared, name, output, &result);
+    if (preview)
+      ok = ldki_script_emit_native_c(&graph, &prepared, name, output,
+          include_dirs, include_dir_count, &result);
     else
       ok = ldki_script_emit_native_unit(&graph, &prepared, name, output, &unit, &result);
   }
@@ -532,8 +534,9 @@ static bool s_process(const char *path, bool deps, const char *output,
 int main(int argc, char **argv)
 {
   bool catalog = false, deps = false, ok = true;
-  int native = 0; /* native bundle unit or standalone preview */
-  const char **engine = NULL, **game = NULL, **scripts = NULL;
+  bool preview = false;
+  const char **engine = NULL, **game = NULL, **scripts = NULL, **includes = NULL;
+  u32 include_count = 0;
   const char *output = NULL, *name = NULL, *asset = NULL, *manifest = NULL;
   const char *root = NULL, *registry_path = NULL, *depfile = NULL,
              *units_path = NULL;
@@ -571,16 +574,20 @@ int main(int argc, char **argv)
       game = paths + start;
       game_count = (u32)(i - start);
     }
+    else if (!strcmp(option, "--include-dir") && !includes)
+    {
+      includes = paths + start;
+      include_count = (u32)(i - start);
+    }
     else if (!strcmp(option, "--check") && !scripts)
     {
       scripts = paths + start;
       script_count = (u32)(i - start);
     }
-    else if ((!strcmp(option, "--emit-c") || !strcmp(option, "--emit-native-c") ||
-        !strcmp(option, "--emit-native-unit") || !strcmp(option, "--emit-auto-c")) &&
+    else if ((!strcmp(option, "--emit-c") || !strcmp(option, "--emit-native-c")) &&
         !scripts && i - start == 2)
     {
-      native = !strcmp(option, "--emit-native-c") ? 1 : 0;
+      preview = !strcmp(option, "--emit-native-c");
       scripts = paths + start;
       script_count = 1;
       output = paths[start + 1];
@@ -608,7 +615,7 @@ int main(int argc, char **argv)
     if (!extension || strcmp(extension, ".script"))
       ok = false;
   }
-  if (!ok || (native == 1 && (units_path || depfile)) || ((name || asset || depfile) && !output) || (!!root != !!registry_path) || (manifest && (engine || game)) ||
+  if (!ok || (preview && (units_path || depfile)) || ((name || asset || depfile) && !output) || (!!root != !!registry_path) || (manifest && (engine || game)) ||
       (!scripts && (!catalog || deps)))
   {
     s_usage();
@@ -682,13 +689,31 @@ int main(int argc, char **argv)
     fprintf(stderr, "Cannot read script unit manifest '%s'.\n", units_path);
     ok = false;
   }
+  const char **include_dirs = calloc(include_count ? include_count : 1u,
+      sizeof(*include_dirs));
+  u32 include_dir_count = 0;
+  if (!include_dirs) ok = false;
+  for (u32 i = 0; ok && i < include_count; ++i)
+  {
+    char *full = s_fullpath(includes[i]);
+    if (!full)
+    {
+      fprintf(stderr, "Cannot resolve include directory '%s'.\n", includes[i]);
+      ok = false;
+    }
+    else
+      include_dirs[include_dir_count++] = full;
+  }
   if (catalog && ok) s_catalog();
   if (ok)
     for (u32 i = 0; i < script_count; ++i)
       if (!s_process(scripts[i], deps, output, name ? name : "script", asset,
               root, registry_path ? &registry : NULL,
-              units_path ? &units : NULL, depfile, native))
+              units_path ? &units : NULL, depfile, preview, include_dirs,
+              include_dir_count))
         ok = false;
+  for (u32 i = 0; i < include_dir_count; ++i) free((void *)include_dirs[i]);
+  free(include_dirs);
   s_units_clear(&units);
   x_ini_free(&registry);
   ldki_script_catalog_close();

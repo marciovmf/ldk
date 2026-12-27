@@ -12,6 +12,8 @@ bool ldki_editor_project_create_request(LDKEditorContext *editor,
 bool ldki_editor_project_open_request(
     LDKEditorContext *editor, const char *project_file_path);
 bool ldki_editor_project_build_request(LDKEditorContext *editor);
+bool ldki_editor_project_script_codegen_request(LDKEditorContext *editor,
+    const XFSPath *source_path, bool configure);
 bool ldki_editor_project_release_request(LDKEditorContext *editor);
 bool ldki_editor_show_open_project_dialog(
     LDKEditorContext *editor, XFSPath *project_path_out);

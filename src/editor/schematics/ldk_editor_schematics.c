@@ -9,6 +9,7 @@
 #include "../ldk_editor_asset_field.h"
 #include "../dock/ldk_editor_dock.h"
 #include "../scene/ldk_editor_scene_ops.h"
+#include "../project/ldk_editor_project.h"
 #include "../ldk_ui_drag_n_drop.h"
 #include <module/ldk_scene_manager.h>
 #include <module/ldk_ecs.h>
@@ -4404,6 +4405,134 @@ static void s_editor_schematics_imports_show(LDKEditorContext *editor,
   }
 }
 
+/* Match the manifest written by ldk_script_sources, not the asset basename:
+ * different directories can contain scripts with the same name. */
+bool ldki_editor_schematics_codegen_unit_find(const XFSPath *directory,
+    const XFSPath *source, char name[64])
+{
+  XFSPath manifest = {0};
+  name[0] = 0;
+  if (!directory->length || !source->length ||
+      !x_fs_path(&manifest, directory->buf, "ldk_script_codegen_targets.txt"))
+    return false;
+
+  FILE *file = fopen(manifest.buf, "rb");
+  if (!file)
+    return false;
+
+  char line[X_FS_PATH_MAX_LENGTH + 64u + 4u];
+  bool found = false;
+  while (fgets(line, sizeof(line), file))
+  {
+    /* Ignore an oversized record rather than treating its tail as a unit. */
+    if (!strchr(line, '\n') && !feof(file))
+    {
+      int c;
+      while ((c = fgetc(file)) != EOF && c != '\n')
+      {
+      }
+      continue;
+    }
+    line[strcspn(line, "\r\n")] = 0;
+    char *path = strchr(line, '\t');
+    if (!path)
+      continue;
+    *path++ = 0;
+    size_t name_length = strlen(line);
+    if (!name_length || name_length > 63u ||
+        line[strspn(line, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                          "abcdefghijklmnopqrstuvwxyz_0123456789")])
+      continue;
+
+    XFSPath candidate = {0};
+    if (!x_fs_path_set(&candidate, path))
+      continue;
+    x_fs_path_normalize(&candidate);
+#ifdef _WIN32
+    if (!x_slice_eq_ci(x_slice(candidate.buf), x_slice(source->buf)))
+#else
+    if (x_fs_path_compare(&candidate, source) != 0)
+#endif
+      continue;
+
+    memcpy(name, line, name_length + 1u);
+    found = true;
+    break;
+  }
+  fclose(file);
+  return found;
+}
+
+void ldki_editor_schematics_generated_c_open(LDKEditorContext *editor,
+    const XFSPath *directory, const XFSPath *source)
+{
+  const LDKEditorFileAssociation *tool = ldki_editor_source_editor_get(editor);
+  XFSPath output = {0};
+  char name[64], filename[64u + sizeof(".c")];
+  if (!tool)
+  {
+    ldki_editor_log_error(editor, "No Source Viewer configured.");
+    return;
+  }
+  if (!ldki_editor_schematics_codegen_unit_find(directory, source, name))
+  {
+    ldki_editor_log_error(editor, "Generated C unit not found for the requested script.");
+    return;
+  }
+  snprintf(filename, sizeof(filename), "%s.c", name);
+  if (!x_fs_path(&output, directory->buf, filename) || !x_fs_path_is_file(&output))
+  {
+    ldki_editor_log_error(editor, "Generated C not found for the requested script.");
+    return;
+  }
+
+  ldki_editor_external_program_launch(editor, tool, output.buf, 1u);
+}
+
+static void s_editor_schematics_generated_c_button(LDKEditorContext *editor,
+    const LDKEditorSchematics *graph)
+{
+  XFSPath directory = {0}, source = {0};
+  const char *config = editor->project.build_config.buf[0] ?
+      editor->project.build_config.buf : LDK_PROJECT_DEFAULT_CONFIG;
+  bool available = ldki_editor_source_editor_get(editor) &&
+      editor->project.loaded && graph->path.length &&
+      !editor->project_build.active &&
+      editor->pending_project_action.type == LDK_EDITOR_PROJECT_ACTION_NONE &&
+      editor->project.cmake_root_path.length &&
+      editor->project.run_root_path.length &&
+      x_fs_path(&directory, editor->project.cmake_root_path.buf,
+          "scripts", "game", config) &&
+      x_fs_path(&source, editor->project.run_root_path.buf, graph->path.buf);
+
+  LDKUIContext *ui = &editor->ui;
+  ldk_ui_set_next_height(ui, ldk_ui_px(LDK_UI_DEFAULT_CONTROL_HEIGHT));
+  ldk_ui_set_next_disabled(ui, !available);
+  if (ldk_ui_button(ui, "View Generated C") && available)
+  {
+    if (graph->dirty)
+    {
+      ldki_editor_log_warning(editor, "Save the script before viewing generated C.");
+      return;
+    }
+    x_fs_path_normalize(&directory);
+    x_fs_path_normalize(&source);
+    if (!x_fs_path_is_file(&source))
+    {
+      ldki_editor_log_error(editor, "The script must be saved in the project runtree.");
+      return;
+    }
+
+    /* A new asset (or a workspace without per-unit targets) needs configure.
+     * A missing C output alone does not. */
+    char name[64];
+    bool configure = !ldki_editor_schematics_codegen_unit_find(
+        &directory, &source, name);
+    if (!ldki_editor_project_script_codegen_request(editor, &source, configure))
+      ldki_editor_log_error(editor, "Could not request script C generation.");
+  }
+}
+
 static void s_editor_schematics_sidebar_show(LDKEditorContext *editor,
     LDKEditorSchematics *graph, bool readonly)
 {
@@ -4428,6 +4557,7 @@ static void s_editor_schematics_sidebar_show(LDKEditorContext *editor,
   if (ldk_ui_button(ui, "Save As"))
     s_editor_schematics_save(editor, true);
   ldk_ui_end_disabled(ui);
+  s_editor_schematics_generated_c_button(editor, graph);
   ldk_ui_horizontal_line(ui);
   static LDKUIPoint scroll;
   float height = s_editor_schematics_remaining_height(ui);

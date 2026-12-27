@@ -167,8 +167,8 @@ script:
       input_1: true
     - id: 10
       kind: "Function"
-      x: 1509.42041
-      y: -1248.05420
+      x: 1504.69397
+      y: -1243.32764
       function_id: 1092
       editor_group: 200
       function: "ldk_script_input_action_bind_mouse_delta"
@@ -197,7 +197,7 @@ script:
       input_1: 0
       input_2: true
       input_3: -2.00000000, 2.00000000
-      input_4: 0.200000003
+      input_4: 0.200010002
     - id: 13
       kind: "OnEvent"
       x: 808.940369
@@ -622,8 +622,8 @@ script:
       function_id: 1108
     - id: 1115
       kind: "LocalCall"
-      x: 620.142517
-      y: 477.323090
+      x: 605.642517
+      y: 510.323090
       callee: 1108
     - id: 1117
       kind: "FunctionEntry"

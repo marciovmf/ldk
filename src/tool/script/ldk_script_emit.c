@@ -10,7 +10,7 @@
 #include <windows.h>
 #endif
 
-/* Only the native backend writes bundle units. Preserve identical files for
+/* Preserve identical generated files for
  * incremental compilation and do not replace output on rejected lowering. */
 static void s_public_signature(FILE *file, const char *name, u32 id)
 {

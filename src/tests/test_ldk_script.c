@@ -89,7 +89,7 @@ static int test_script_semantic_fingerprint(void)
   LDKScriptUnit legacy = {.source_size = (u32)original.size,
       .source_hash = x_cstr_hash((const char *)original.data)};
   ASSERT_TRUE(ldki_script_unit_source_matches(&unit, (const char *)original.data, original.size));
-  ASSERT_TRUE(ldki_script_unit_source_matches(&legacy, (const char *)original.data, original.size));
+  ASSERT_FALSE(ldki_script_unit_source_matches(&legacy, (const char *)original.data, original.size));
 
   loaded.nodes[0].x += 150.25f;
   loaded.nodes[1].y -= 600.0f;

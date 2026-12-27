@@ -7,6 +7,8 @@ typedef struct LDKScriptEmission
 {
   const char *asset;
   u32 size, hash; /* Encoded source identity, see ldk_script_fingerprint.h. */
+  const char **include_dirs; /* normalized C compiler search directories */
+  u32 include_dir_count;
   const char **import_names; /* indexed by graph function */
 } LDKScriptEmission;
 

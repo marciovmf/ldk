@@ -26,6 +26,8 @@ typedef struct NativeEmitter
   LDKScriptResult *result;
   FILE *file;
   const char *name;
+  const char **include_dirs;
+  u32 include_dir_count;
   u32 entry, indent, steps, statement;
   u32 *visible; /* lexical scope of a previously executed result, or zero */
   u32 *used;    /* bits for connected output slots */
@@ -40,6 +42,21 @@ typedef struct NativeEmitter
 } NativeEmitter;
 
 typedef struct NativeName { char text[160]; } NativeName;
+
+static const char *s_private_prefix(const NativeEmitter *e)
+{
+  return e->unit ? "s" : e->name;
+}
+
+static NativeName s_state_name(const NativeEmitter *e)
+{
+  NativeName name = {{0}};
+  if (e->unit)
+    snprintf(name.text, sizeof(name.text), "ScriptState");
+  else
+    snprintf(name.text, sizeof(name.text), "%s_State", e->name);
+  return name;
+}
 
 static NativeName s_name(const char *prefix, const char *label, u32 id)
 {
@@ -1502,8 +1519,8 @@ static bool s_signature(NativeEmitter *e, u32 i, bool declaration)
   NativeName name = local ? s_function(e, fn) : s_name("on_", event->name, n->id);
   if (local || e->unit) fputs("static ", e->file);
   fprintf(e->file, "%s ", ret);
-  if (!local) fprintf(e->file, "%s_", e->name);
-  fprintf(e->file, "%s(%s_State *self", name.text, e->name);
+  if (!local) fprintf(e->file, "%s_", s_private_prefix(e));
+  fprintf(e->file, "%s(%s *self", name.text, s_state_name(e).text);
   u32 count = local ? fn->input_count : event->parameter_count;
   for (u32 p = 0; p < count; ++p)
   {
@@ -1544,6 +1561,92 @@ static bool s_entry(NativeEmitter *e, u32 i)
   return true;
 }
 
+/* Metadata paths may be absolute, but C includes must be relative to a
+ * directory actually supplied to the C compiler. */
+static char *s_header_fullpath(const char *path)
+{
+#ifdef _WIN32
+  char *full = _fullpath(NULL, path, 0);
+#else
+  char *full = realpath(path, NULL);
+#endif
+  if (full)
+    for (char *p = full; *p; ++p)
+      if (*p == '\\')
+        *p = '/';
+  return full;
+}
+
+static bool s_header_prefix(const char *path, const char *root, size_t length)
+{
+#ifdef _WIN32
+  return !_strnicmp(path, root, length);
+#else
+  return !strncmp(path, root, length);
+#endif
+}
+
+static bool s_header_shadowed(NativeEmitter *e, u32 root, const char *relative)
+{
+  for (u32 j = 0; j < root; ++j)
+  {
+    const char *dir = e->include_dirs[j];
+    size_t size = strlen(dir) + strlen(relative) + 2u;
+    char *candidate = malloc(size);
+    if (!candidate)
+      return true;
+    snprintf(candidate, size, "%s/%s", dir, relative);
+    FILE *file = fopen(candidate, "rb");
+    free(candidate);
+    if (file)
+    {
+      fclose(file);
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool s_header_include(NativeEmitter *e, u32 i,
+    const LDKMetaFunction *fn)
+{
+  char *full = s_header_fullpath(fn->source_path);
+  if (!full)
+    return s_error(e, i, "cannot resolve native header");
+  const char *relative = NULL;
+  for (u32 j = 0; j < e->include_dir_count; ++j)
+  {
+    const char *root = e->include_dirs[j];
+    size_t length = strlen(root);
+    while (length && root[length - 1u] == '/')
+      --length;
+    if (strlen(full) > length && full[length] == '/' &&
+        s_header_prefix(full, root, length) &&
+        !s_header_shadowed(e, j, full + length + 1u))
+    {
+      relative = full + length + 1u;
+      break;
+    }
+  }
+  /* Direct CLI calls without include directories can use the engine's
+   * standard include/ tree. Game headers require explicit include roots. */
+  if (!relative && !e->include_dir_count &&
+      !ldki_script_catalog_native_is_game(fn))
+  {
+    for (const char *p = full; *p; ++p)
+      if ((p == full || p[-1] == '/') && !strncmp(p, "include/", 8))
+        relative = p + 8;
+  }
+  if (!relative || !*relative || strpbrk(relative, "\r\n<>"))
+  {
+    free(full);
+    return s_error(e, i, "native header is outside or shadowed by include directories");
+  }
+  fprintf(e->file, "#include <%s>\n", relative);
+  free(full);
+  return true;
+}
+
 /* Include declaration headers known to Comet. Source-file-only game
  * declarations intentionally require a declaration supplied by the caller. */
 static bool s_headers(NativeEmitter *e)
@@ -1574,7 +1677,9 @@ static bool s_headers(NativeEmitter *e)
       }
       continue;
     }
-    if (!strcmp(base, "ldk_script.h") || !strcmp(base, "ldk_script_math.h")) continue;
+    if (!ldki_script_catalog_native_is_game(fn) &&
+        (!strcmp(base, "ldk_script.h") || !strcmp(base, "ldk_script_math.h")))
+      continue;
     bool seen = false;
     for (u32 j = 0; j < i; ++j)
     {
@@ -1583,28 +1688,8 @@ static bool s_headers(NativeEmitter *e)
       if (other && other->source_path && !strcmp(other->source_path, path)) seen = true;
     }
     if (seen) continue;
-    const char *relative = base;
-    for (const char *p = path; *p; ++p)
-      if (!strncmp(p, "include/", 8) || !strncmp(p, "include\\", 8))
-        relative = p+8;
-    if (e->unit && ldki_script_catalog_native_is_game(fn))
-    {
-      /* CMake supplies absolute game metadata paths. Do not guess which
-       * project directory is an include root (or collide with an engine header). */
-      if (path[0] != '/' && !(path[0] && path[1] == ':'))
-        return s_error(e, i, "native game header requires an absolute metadata path");
-      relative = path;
-    }
-    else if (e->unit && relative == base && (path[0] == '/' ||
-        (path[0] && path[1] == ':'))) relative = path;
-    fputs("#include <", e->file);
-    for (const char *p = relative; *p; ++p)
-    {
-      if (*p == '\n' || *p == '\r' || *p == '>' || *p == '<')
-        return s_error(e, i, "invalid header name");
-      fputc(*p == '\\' ? '/' : *p, e->file);
-    }
-    fputs(">\n", e->file);
+    if (!s_header_include(e, i, fn))
+      return false;
   }
   fputc('\n', e->file);
   return true;
@@ -1670,7 +1755,7 @@ static bool s_generate(NativeEmitter *e)
             "{\n    return a.index == b.index && a.version == b.version;\n}\n\n", f);
       break;
     }
-  fprintf(f, "typedef struct %s_State\n{\n", e->name);
+  fprintf(f, "typedef struct %s\n{\n", s_state_name(e).text);
   if (e->unit)
     fputs("    LDKCompiledScriptPrint print;\n    void *print_user;\n    u32 *steps;\n    u32 depth, key;\n", f);
   if (s_has_error(e))
@@ -1688,8 +1773,10 @@ static bool s_generate(NativeEmitter *e)
     for (u32 i = 0; i < e->prepared->literal_count; ++i)
       if (ldki_script_reference_type(e->prepared->literals[i].type) && e->prepared->literals[i].text[0])
         fprintf(f, "    LDKFunctionValue ref_%u;\n", i+1);
-  fprintf(f, "} %s_State;\n\n%svoid %s_init(%s_State *self)\n{\n", e->name,e->unit ? "static " : "",e->name,e->name);
-  fprintf(f, "    *self = (%s_State){0};\n", e->name);
+  fprintf(f, "} %s;\n\n%svoid %s_init(%s *self)\n{\n",
+      s_state_name(e).text, e->unit ? "static " : "",
+      s_private_prefix(e), s_state_name(e).text);
+  fprintf(f, "    *self = (%s){0};\n", s_state_name(e).text);
   for (u32 i = 0; i < e->graph->variable_count; ++i)
   {
     const LDKScriptVariable *v = &e->graph->variables[i];
@@ -1718,7 +1805,7 @@ static bool s_generate(NativeEmitter *e)
 
 bool ldki_script_emit_native_c(const LDKScript *graph,
     const LDKPreparedScript *prepared, const char *name, const char *path,
-    LDKScriptResult *result)
+    const char **include_dirs, u32 include_dir_count, LDKScriptResult *result)
 {
   if (!name || !*name || strlen(name) > 63 ||
       (*name >= '0' && *name <= '9'))
@@ -1727,7 +1814,9 @@ bool ldki_script_emit_native_c(const LDKScript *graph,
     if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
           (*p >= '0' && *p <= '9') || *p == '_'))
       return ldki_script_error(result, "Native C: invalid name");
-  NativeEmitter e = {.graph = graph, .prepared = prepared, .result = result, .name = name};
+  NativeEmitter e = {.graph = graph, .prepared = prepared, .result = result,
+      .name = name, .include_dirs = include_dirs,
+      .include_dir_count = include_dir_count};
   size_t count = graph->node_count ? graph->node_count : 1;
   e.visible = calloc(count, sizeof(*e.visible));
   e.used = calloc(count, sizeof(*e.used));
@@ -1838,8 +1927,8 @@ static bool s_public(NativeEmitter *e)
     fprintf(f, "    u32 local_steps = 0; u32 *steps = call->steps ? call->steps : &local_steps;\n"
         "    if (*steps > %uu - %uu) return (LDKCompiledScriptError){call->node_id, \"execution budget exceeded\"};\n"
         "    *steps += %uu;\n", LDKI_SCRIPT_EXECUTION_BUDGET, e->cost[i], e->cost[i]);
-    fprintf(f, "    %s_State self = {0};\n    self.print = call->print; self.print_user = call->user; "
-        "self.steps = steps; self.depth = call->depth+1u; self.key = call->key;\n", e->name);
+    fprintf(f, "    %s self = {0};\n    self.print = call->print; self.print_user = call->user; "
+        "self.steps = steps; self.depth = call->depth+1u; self.key = call->key;\n", s_state_name(e).text);
     for (u32 p=0; p<fn->output_count; ++p)
     {
       if (!s_type(fn->outputs[p].type))
@@ -1874,12 +1963,14 @@ static bool s_bundle(NativeEmitter *e)
   FILE *f = e->file;
   const LDKScript *g = e->graph;
   const char *name = e->name;
+  const char *local = s_private_prefix(e);
+  NativeName state = s_state_name(e);
   if (!s_public(e)) return false;
   fputs("/* LDK bundle ABI adapters (not script logic). */\n", f);
-  fprintf(f, "static void s_initialize(void *state)\n{\n    %s_init(state);\n}\n\n", name);
+  fprintf(f, "static void s_initialize(void *state)\n{\n    %s_init(state);\n}\n\n", local);
   fprintf(f, "static bool s_read(const void *state, u32 id, LDKFunctionValue *out)\n"
-      "{\n    const %s_State *self = state;\n    if (!self || !out) return false;\n"
-      "    switch (id)\n    {\n", name);
+      "{\n    const %s *self = state;\n    if (!self || !out) return false;\n"
+      "    switch (id)\n    {\n", state.text);
   for (u32 i = 0; i < g->variable_count; ++i)
   {
     const LDKScriptVariable *v = &g->variables[i];
@@ -1891,8 +1982,8 @@ static bool s_bundle(NativeEmitter *e)
   }
   fputs("    default: return false;\n    }\n}\n\n", f);
   fprintf(f, "static bool s_bind(void *state, u32 id, const LDKFunctionValue *value)\n"
-      "{\n    %s_State *self = state;\n    if (!self || !value) return false;\n"
-      "    switch (id)\n    {\n", name);
+      "{\n    %s *self = state;\n    if (!self || !value) return false;\n"
+      "    switch (id)\n    {\n", state.text);
   for (u32 i = 0; i < g->variable_count; ++i)
   {
     const LDKScriptVariable *v = &g->variables[i];
@@ -1907,8 +1998,8 @@ static bool s_bundle(NativeEmitter *e)
   }
   fputs("    default: return false;\n    }\n}\n\n", f);
   fprintf(f, "static bool s_resolve(void *state, LDKCompiledScriptResolve resolve, void *user)\n"
-      "{\n    %s_State *self = state;\n    LDKFunctionValue value;\n"
-      "    (void)self; (void)resolve; (void)user; (void)value;\n", name);
+      "{\n    %s *self = state;\n    LDKFunctionValue value;\n"
+      "    (void)self; (void)resolve; (void)user; (void)value;\n", state.text);
   for (u32 i = 0; i < e->prepared->literal_count; ++i)
   {
     const LDKPreparedScriptLiteral *ref = &e->prepared->literals[i];
@@ -1933,8 +2024,8 @@ static bool s_bundle(NativeEmitter *e)
     const LDKFunctionMeta *meta = e->prepared->nodes[i].meta;
     fprintf(f, "static LDKCompiledScriptError s_entry_%u(void *state, const LDKTypedEvent *event,\n"
         "    LDKCompiledScriptPrint print, void *user, u32 *steps)\n"
-        "{\n    %s_State *self = state;\n"
-        "    if (!self || !event || strncmp(event->name, ", id, name);
+        "{\n    %s *self = state;\n"
+        "    if (!self || !event || strncmp(event->name, ", id, state.text);
     s_string(f, meta->name);
     fprintf(f, ", sizeof(event->name)) ||\n        event->signature != %uu || event->count != %uu",
         meta->signature, meta->parameter_count);
@@ -1957,7 +2048,7 @@ static bool s_bundle(NativeEmitter *e)
     if (s_has_error(e))
       fputs("    self->execution_error = (LDKCompiledScriptError){0};\n", f);
     fputs("    self->print = print; self->print_user = user; self->steps = steps; self->depth = 0; self->key = 0;\n", f);
-    fprintf(f, "    %s_%s(self", name, s_name("on_",meta->name,id).text);
+    fprintf(f, "    %s_%s(self", local, s_name("on_",meta->name,id).text);
     for (u32 p = 0; p < meta->parameter_count; ++p)
       fprintf(f, ", event->args[%u].%s", p, s_member(meta->parameters[p].type));
     fputs(");\n", f);
@@ -1979,8 +2070,8 @@ static bool s_bundle(NativeEmitter *e)
     fputs("};\n\n", f);
   }
   fprintf(f, "const LDKCompiledScript ldk_compiled_%s = {\n"
-      "    sizeof(%s_State), s_initialize, s_read, %s, %uu, s_resolve};\n\n"
-      "const LDKScriptUnit ldk_unit_%s = {\n    ", name, name,
+      "    sizeof(%s), s_initialize, s_read, %s, %uu, s_resolve};\n\n"
+      "const LDKScriptUnit ldk_unit_%s = {\n    ", name, state.text,
       e->prepared->entry_count ? "s_entries" : "NULL", e->prepared->entry_count, name);
   s_string(f, e->unit->asset);
   fprintf(f, ", %uu, %uu,\n    &ldk_compiled_%s, s_bind};\n",
@@ -1993,7 +2084,8 @@ bool ldki_script_emit_native_body(const LDKScript *graph,
     const LDKScriptEmission *unit, LDKScriptResult *result)
 {
   NativeEmitter e = {.graph = graph, .prepared = prepared, .result = result,
-      .name = name, .file = file, .unit = unit};
+      .name = name, .file = file, .unit = unit,
+      .include_dirs = unit->include_dirs, .include_dir_count = unit->include_dir_count};
   for (u32 i = 0; i < graph->node_count; ++i)
   {
     if (graph->nodes[i].kind == LDK_SCRIPT_NODE_PRINT) e.has_print = true;

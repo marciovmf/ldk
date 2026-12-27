@@ -6,10 +6,8 @@
 #include <stdint.h>
 #include <string.h>
 
-/* A legacy unit stores the byte count (at most 1 MiB) and raw source hash.
- * New units store a tagged 63-bit semantic fingerprint in those same fields.
- * This keeps the bundle layout/ABI unchanged and lets the new runtime read
- * existing units. Unknown fingerprint schemes must be rebuilt. */
+/* Units store a tagged 63-bit semantic fingerprint. Untagged fingerprints
+ * are invalid and must be rebuilt. */
 #define LDKI_SCRIPT_SEMANTIC_TAG 0x80000000u
 #define LDKI_SCRIPT_SOURCE_LIMIT (1024u * 1024u)
 
@@ -139,15 +137,14 @@ static inline LDKScriptFingerprint ldki_script_fingerprint(const LDKScript *grap
 }
 
 /* The caller supplies NUL-terminated source, plus the actual byte count.
- * Old DLLs still use exact byte matching. Never accept malformed input or
- * fall back to executing stale code if the semantic parse fails. */
+ * Never accept malformed input or untagged fingerprints. */
 static inline bool ldki_script_unit_source_matches(const LDKScriptUnit *unit,
     const char *text, size_t size)
 {
   if (!unit || !text || size > LDKI_SCRIPT_SOURCE_LIMIT ||
       memchr(text, 0, size) || text[size] != 0) return false;
   if (!(unit->source_size & LDKI_SCRIPT_SEMANTIC_TAG))
-    return size == unit->source_size && x_cstr_hash(text) == unit->source_hash;
+    return false;
   LDKScript graph = {0};
   LDKScriptResult result = {0};
   bool same = ldk_script_from_tml(text, &graph, &result);

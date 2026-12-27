@@ -1,4 +1,5 @@
 #include "ldk_script_bundle.h"
+#include "ldk_script_fingerprint.h"
 #include <ldk_input_action.h>
 #include <component/ldk_character_movement.h>
 #include <component/ldk_spring_arm.h>
@@ -53,6 +54,19 @@ bool ldk_script_world_rotation_set(LDKEntity e,Quat r)
 int main(void)
 {
   const LDKScriptUnit *unit = &ldk_unit_controller_reference;
+  const char source[] = "script:\n  version: 13\n  nodes:\n  links:\n";
+  LDKScript graph = {0};
+  LDKScriptResult result = {0};
+  CHECK(ldk_script_from_tml(source, &graph, &result));
+  LDKScriptFingerprint fingerprint = ldki_script_fingerprint(&graph);
+  ldk_script_clear(&graph);
+  LDKScriptUnit semantic = {.source_size = fingerprint.size,
+      .source_hash = fingerprint.hash};
+  LDKScriptUnit raw = {.source_size = sizeof(source) - 1u,
+      .source_hash = x_cstr_hash(source)};
+  CHECK(ldki_script_unit_source_matches(&semantic, source, sizeof(source) - 1u));
+  CHECK(!ldki_script_unit_source_matches(&raw, source, sizeof(source) - 1u));
+  CHECK(!ldki_script_unit_source_matches(&semantic, "invalid", 7u));
 #ifdef LDK_TEST_NATIVE_UNIT
   const LDKScriptBundle *bundle = ldk_scripts_get();
   CHECK(bundle && bundle->abi == LDKI_SCRIPT_BUNDLE_ABI);

@@ -14,6 +14,7 @@
 #include "../ldk_editor_asset_registry.h"
 #include "../ldk_editor_callbacks_internal.h"
 #include "../scene/ldk_editor_scene_ops.h"
+#include "../schematics/ldk_editor_schematics.h"
 #include "../ldk_editor_package_catalog.h"
 #include <ldk_os.h>
 #include <ldk_package.h>
@@ -606,6 +607,18 @@ static void s_editor_project_build_completion_handle(
     return;
   }
 
+  if (result->action_type == LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN)
+  {
+    if (result->status == LDK_EDITOR_JOB_STATUS_DONE)
+      ldki_editor_schematics_generated_c_open(editor,
+          &result->script_output_directory, &result->script_source_path);
+    else if (result->status == LDK_EDITOR_JOB_STATUS_CANCELLED)
+      ldki_editor_log_warning(editor, "Script C generation cancelled.");
+    else
+      ldki_editor_log_error(editor, "Script C generation failed.");
+    return;
+  }
+
   if (result->action_type == LDK_EDITOR_PROJECT_ACTION_CLEAN &&
       ldk_game_get() != NULL)
   {
@@ -777,7 +790,8 @@ bool ldki_editor_project_action_process(LDKEditorContext *editor)
   if (action.type == LDK_EDITOR_PROJECT_ACTION_CREATE ||
       action.type == LDK_EDITOR_PROJECT_ACTION_BUILD ||
       action.type == LDK_EDITOR_PROJECT_ACTION_CLEAN ||
-      action.type == LDK_EDITOR_PROJECT_ACTION_RELEASE)
+      action.type == LDK_EDITOR_PROJECT_ACTION_RELEASE ||
+      action.type == LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN)
   {
     result = ldki_editor_project_build_begin(editor, &action);
     if (!result && action.type == LDK_EDITOR_PROJECT_ACTION_CREATE)
@@ -795,6 +809,10 @@ bool ldki_editor_project_action_process(LDKEditorContext *editor)
     else if (!result && action.type == LDK_EDITOR_PROJECT_ACTION_CLEAN)
     {
       ldki_editor_log_error(editor, "Project clean failed.");
+    }
+    else if (!result && action.type == LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN)
+    {
+      ldki_editor_log_error(editor, "Script C generation failed.");
     }
     else if (!result)
     {
@@ -837,6 +855,23 @@ bool ldki_editor_project_build_request_with_continuation(
   editor->pending_project_action = (LDKEditorProjectAction){0};
   editor->pending_project_action.type = LDK_EDITOR_PROJECT_ACTION_BUILD;
   editor->pending_project_action.build_continuation = continuation;
+  return true;
+}
+
+bool ldki_editor_project_script_codegen_request(LDKEditorContext *editor,
+    const XFSPath *source_path, bool configure)
+{
+  if (editor == NULL || !editor->project.loaded || source_path == NULL ||
+      source_path->length == 0 || editor->project_build.active ||
+      editor->pending_project_action.type != LDK_EDITOR_PROJECT_ACTION_NONE)
+  {
+    return false;
+  }
+
+  editor->pending_project_action = (LDKEditorProjectAction){0};
+  editor->pending_project_action.type = LDK_EDITOR_PROJECT_ACTION_SCRIPT_CODEGEN;
+  editor->pending_project_action.script_source_path = *source_path;
+  editor->pending_project_action.script_codegen_configure = configure;
   return true;
 }
 
