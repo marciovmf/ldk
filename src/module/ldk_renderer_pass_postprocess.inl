@@ -862,6 +862,7 @@ static bool s_renderer_blur_pass_initialize(
 
   pass->vertex_shader_module = ldk_rhi_create_builtin_shader_module(
       pass->rhi, LDK_SHADER_POST_PROCESS_PASS, LDK_RHI_SHADER_STAGE_VERTEX);
+  ldk_log_info("Renderer init: compiling Blur/DOF shader.\n");
   pass->fragment_shader_module = ldk_rhi_create_builtin_shader_module(
       pass->rhi, LDK_SHADER_BLUR_PASS, LDK_RHI_SHADER_STAGE_FRAGMENT);
   pass->bloom_extract_fragment_shader_module =
@@ -895,6 +896,7 @@ static bool s_renderer_blur_pass_initialize(
     return false;
   }
 
+  ldk_log_info("Renderer init: linking Blur/DOF pipelines.\n");
   if (!s_renderer_blur_pipeline_create(pass, LDK_RHI_FORMAT_RGBA8_UNORM,
           pass->fragment_shader_module, &pass->ldr_pipeline) ||
       !s_renderer_blur_pipeline_create(pass, LDK_RHI_FORMAT_RGBA16_FLOAT,
@@ -1026,9 +1028,11 @@ static bool s_renderer_post_process_pass_initialize(
 
   pass->vertex_shader_module = ldk_rhi_create_builtin_shader_module(
       pass->rhi, LDK_SHADER_POST_PROCESS_PASS, LDK_RHI_SHADER_STAGE_VERTEX);
+  ldk_log_info("Renderer init: compiling generic Post Color shader.\n");
   pass->fragment_shader_module = ldk_rhi_create_builtin_shader_module(
       pass->rhi, LDK_SHADER_POST_PROCESS_PASS,
       LDK_RHI_SHADER_STAGE_FRAGMENT);
+  ldk_log_info("Renderer init: compiling Post Composite shader.\n");
   pass->composite_fragment_shader_module = ldk_rhi_create_builtin_shader_module(
       pass->rhi, LDK_SHADER_POST_PROCESS_COMPOSITE_PASS,
       LDK_RHI_SHADER_STAGE_FRAGMENT);
@@ -1115,6 +1119,7 @@ static bool s_renderer_post_process_pass_initialize(
   pipeline.color_attachment_count = 1;
   pipeline.color_formats[0] = LDK_RHI_FORMAT_RGBA8_UNORM;
   pipeline.depth_format = LDK_RHI_FORMAT_INVALID;
+  ldk_log_info("Renderer init: linking generic Post Color pipeline.\n");
   pass->pipeline = ldk_rhi_pipeline_create(pass->rhi, &pipeline);
   if (pass->pipeline == LDK_RHI_INVALID_RESOURCE)
   {
@@ -1122,11 +1127,13 @@ static bool s_renderer_post_process_pass_initialize(
     return false;
   }
 
+  ldk_log_info("Renderer init: compiling/linking simple Post Color variants.\n");
   ldki_gl33_output_init(pass->rhi, &pipeline);
 
   /* Reuse precisely the same fullscreen vertex layout and raster state. */
   pipeline.fragment_shader_module = pass->composite_fragment_shader_module;
   pipeline.bindings_layout = pass->composite_bindings_layout;
+  ldk_log_info("Renderer init: linking Post Composite pipeline.\n");
   pass->composite_pipeline = ldk_rhi_pipeline_create(pass->rhi, &pipeline);
   if (pass->composite_pipeline == LDK_RHI_INVALID_RESOURCE)
   {
@@ -1134,6 +1141,7 @@ static bool s_renderer_post_process_pass_initialize(
     return false;
   }
 
+  ldk_log_info("Renderer init: compiling/linking SSAO pipelines.\n");
   pass->ssao_fragment_shader_module = ldk_rhi_create_builtin_shader_module(
       pass->rhi, LDK_SHADER_SSAO_PASS, LDK_RHI_SHADER_STAGE_FRAGMENT);
   if (!pass->ssao_fragment_shader_module)
@@ -1149,6 +1157,7 @@ static bool s_renderer_post_process_pass_initialize(
     s_renderer_post_process_pass_terminate(pass);
     return false;
   }
+  ldk_log_info("Renderer init: compiling/linking optimized SSAO variants.\n");
   ldki_gl33_ssao_init(pass->rhi, &pipeline);
 
   LDKRHIBufferDesc vertex_buffer = {0};
@@ -1281,6 +1290,45 @@ static LDKRHITexture s_renderer_view_output_texture(
   return view->target.color_texture;
 }
 
+/* Reduced DOF is composed once per output pixel. Multiple independent
+ * color samples (drunk/heat/chromatic) in the before-dither path need
+ * the original full-resolution DOF so their per-sample colors stay correct.
+ * After-dither also requires aligned staged color and scene depth UV. */
+static u32 s_renderer_blur_resolution_divisor(
+    const LDKRendererPostProcessing* post_processing)
+{
+  if (post_processing->blur_mode == LDK_BLUR_MODE_DOF)
+  {
+    bool drunk = post_processing->drunk_enabled &&
+        s_renderer_saturate(post_processing->drunk_strength) > 0.0f;
+    if (s_renderer_blur_after_dither(post_processing))
+    {
+      if (drunk ||
+          (post_processing->screen_distortion_enabled &&
+           isfinite(post_processing->screen_distortion_strength) &&
+           post_processing->screen_distortion_strength != 0.0f) ||
+          (post_processing->retro_enabled &&
+           s_renderer_clamp_finite(post_processing->retro_pixel_size,
+               1.0f, 16.0f, 2.0f) >= 1.5f))
+        return 1u;
+    }
+    else if (drunk ||
+        (post_processing->heat_enabled &&
+         s_renderer_saturate(post_processing->heat_strength) > 0.0f &&
+         s_renderer_clamp_finite(post_processing->heat_amplitude,
+             0.0f, 32.0f, 4.0f) > 0.0f) ||
+        (post_processing->chromatic_aberration_enabled &&
+         s_renderer_saturate(post_processing->chromatic_aberration_strength) > 0.0f))
+      return 1u;
+  }
+  switch (post_processing->blur_resolution)
+  {
+  case LDK_BLUR_RESOLUTION_HALF: return 2u;
+  case LDK_BLUR_RESOLUTION_QUARTER: return 4u;
+  default: return 1u;
+  }
+}
+
 /* Shared separable blur: works on scene-linear LDR/HDR (before) and on the
  * already encoded LDR post-process texture (after) without resampling scene. */
 static void s_renderer_dof_params_get(
@@ -1288,7 +1336,11 @@ static void s_renderer_dof_params_get(
     LDKRendererView const* view, float options[4], float focus[4],
     float projection[4])
 {
-  options[3] = post_processing->blur_mode == LDK_BLUR_MODE_DOF ? 1.0f : 0.0f;
+  // Shader encoding: 0 = Gaussian, 1 = full DOF, 2 = reduced DOF.
+  options[3] = post_processing->blur_mode == LDK_BLUR_MODE_DOF
+      ? (s_renderer_blur_resolution_divisor(post_processing) > 1u
+          ? 2.0f : 1.0f)
+      : 0.0f;
   if (options[3] > 0.5f)
   {
     options[1] = 12.0f * s_renderer_saturate(post_processing->blur_strength);
@@ -1306,18 +1358,6 @@ static void s_renderer_dof_params_get(
   projection[1] = view->projection.m[14];
   projection[2] = view->projection.m[11];
   projection[3] = view->projection.m[15];
-}
-
-static u32 s_renderer_blur_resolution_divisor(u32 resolution, bool dof)
-{
-  if (dof)
-    return 1u;
-  switch (resolution)
-  {
-  case LDK_BLUR_RESOLUTION_HALF: return 2u;
-  case LDK_BLUR_RESOLUTION_QUARTER: return 4u;
-  default: return 1u;
-  }
 }
 
 static void s_renderer_blur_profile_extent(LDKRenderer* renderer,
@@ -1347,15 +1387,16 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
   }
 
   bool dof = view->post_processing.blur_mode == LDK_BLUR_MODE_DOF;
-  // LDR DOF is resolved directly by the final compositor.
-  if (dof && s_renderer_blur_after_dither(&view->post_processing))
+  u32 divisor = s_renderer_blur_resolution_divisor(&view->post_processing);
+  // Full-resolution LDR DOF retains its existing fused compositor.
+  // Reduced LDR DOF gathers into the low-resolution target first.
+  if (dof && divisor == 1u &&
+      s_renderer_blur_after_dither(&view->post_processing))
   {
     s_renderer_blur_profile_extent(renderer, view, 0, 0);
     return true;
   }
 
-  u32 divisor = s_renderer_blur_resolution_divisor(
-      view->post_processing.blur_resolution, dof);
   // Ceiling division keeps odd extents and one-pixel views valid.
   u32 width = view->width / divisor + (view->width % divisor != 0u);
   u32 height = view->height / divisor + (view->height % divisor != 0u);

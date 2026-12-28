@@ -2001,8 +2001,7 @@ void ldki_editor_inspector_fields_draw(
               strcmp(field->name, "dof_focus_padding") == 0) ||
           (!dof && strncmp(field->name, "dof_", 4) == 0) ||
           (dof && (strncmp(field->name, "blur_focus_", 11) == 0 ||
-                      strcmp(field->name, "blur_inverted") == 0 ||
-                      strcmp(field->name, "blur_resolution") == 0)))
+                      strcmp(field->name, "blur_inverted") == 0)))
       {
         continue;
       }

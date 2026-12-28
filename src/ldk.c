@@ -2171,6 +2171,7 @@ bool ldk_engine_initialize_with_config(const LDKConfig *config)
   ldk_os_graphics_context_make_current(e->window, e->graphics);
   (void)s_engine_vsync_apply(e, e->config.vsync);
 
+  ldk_log_info("Engine init: event queue.\n");
   if (!ldk_event_queue_initialize(&e->event_queue))
   {
     ldk_log_error("Failed to initialize module: Event Queue.");
@@ -2179,12 +2180,14 @@ bool ldk_engine_initialize_with_config(const LDKConfig *config)
 
   ldk_event_queue_typed_pending_limit_set(&e->event_queue, 4096u);
 
+  ldk_log_info("Engine init: jobs.\n");
   if (!ldk_jobs_initialize(&e->jobs, LDK_JOBS_DEFAULT_WORKER_COUNT))
   {
     ldk_log_error("Failed to initialize module: Jobs.");
     engine_init_failed = true;
   }
 
+  ldk_log_info("Engine init: asset source.\n");
   if (!ldk_asset_source_initialize(
           &e->asset_source, x_fs_path_cstr(&e->config.runtree_path)))
   {
@@ -2192,6 +2195,7 @@ bool ldk_engine_initialize_with_config(const LDKConfig *config)
     engine_init_failed = true;
   }
 
+  ldk_log_info("Engine init: asset manager.\n");
   if (!ldk_asset_manager_initialize(
           &e->asset_manager, &e->asset_source, 16, 1))
   {
@@ -2199,18 +2203,21 @@ bool ldk_engine_initialize_with_config(const LDKConfig *config)
     engine_init_failed = true;
   }
 
+  ldk_log_info("Engine init: audio.\n");
   if (!ldk_audio_initialize(&e->audio, &e->asset_manager))
   {
     ldk_log_error("Failed to initialize module: Audio.");
     engine_init_failed = true;
   }
 
+  ldk_log_info("Engine init: scene manager.\n");
   if (!ldk_scene_manager_initialize(&e->scene_manager))
   {
     ldk_log_error("Failed to initialize module: Scene Manager.");
     engine_init_failed = true;
   }
 
+  ldk_log_info("Engine init: ECS.\n");
   if (!ldk_ecs_initialize(&e->ecs, 64, 1))
   {
     ldk_log_error("Failed to initialize module: ECS.");
@@ -2232,6 +2239,7 @@ bool ldk_engine_initialize_with_config(const LDKConfig *config)
 #else
   renderer_config.present_game = true;
 #endif
+  ldk_log_info("Engine init: renderer.\n");
   if (!ldk_renderer_initialize(&e->renderer, &renderer_config))
   {
     ldk_log_error("Failed to initialize module: UI Renderer.");

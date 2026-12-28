@@ -1539,7 +1539,9 @@
   "  float distance_to_band = max(abs(delta) - focus.y, 0.0);\n" \
   "  float coc = transition > 0.0 ? smoothstep(0.0, transition, distance_to_band) : 0.0;\n" \
   "  return delta < 0.0 ? -coc : coc;\n" \
-  "}\n" \
+  "}\n"
+
+#define LDK_RHI_GL33_DOF_DISK_GLSL \
   "const vec2 ldk_dof_disk[32] = vec2[32](\n" \
   "    vec2(0.12500000, 0.00000000),\n" \
   "    vec2(-0.15964505, 0.14624794),\n" \
@@ -1576,7 +1578,7 @@
 
 #define LDK_RHI_GL33_DOF_RESOLVE_GLSL \
   "vec4 ldk_dof_resolve(sampler2D source, sampler2D depth_texture, vec2 uv,\n" \
-  "    vec4 focus, vec4 projection, float max_radius)\n" \
+  "    vec4 focus, vec4 projection, float max_radius, bool reduced)\n" \
   "{\n" \
   "  vec2 texel = 1.0 / vec2(textureSize(source, 0));\n" \
   "  vec2 lo = texel * 0.5;\n" \
@@ -1620,10 +1622,60 @@
   "    }\n" \
   "  }\n" \
   "  vec4 local_color = local_weight > 1e-5 ? local_sum / local_weight : original;\n" \
+  "  // Reduced DOF stores a premultiplied blur contribution, not a\n" \
+  "  // downsampled copy of the focused image.\n" \
+  "  if (reduced)\n" \
+  "  {\n" \
+  "    float local_opacity = radius > 0.01 && local_weight > 1e-5 ? 1.0 : 0.0;\n" \
+  "    float near_opacity = near_weight > 1e-5 ? clamp(near_coverage / 32.0, 0.0, 1.0) : 0.0;\n" \
+  "    vec3 near_color = near_sum.rgb / max(near_weight, 1e-5);\n" \
+  "    float opacity = local_opacity * (1.0 - near_opacity) + near_opacity;\n" \
+  "    return vec4(local_color.rgb * local_opacity * (1.0 - near_opacity) +\n" \
+  "        near_color * near_opacity, opacity);\n" \
+  "  }\n" \
   "  // Foreground coverage is a separate occlusion layer, not a focus-mask mix.\n" \
   "  if (near_weight > 1e-5)\n" \
   "    local_color = mix(local_color, near_sum / near_weight, clamp(near_coverage / 32.0, 0.0, 1.0));\n" \
   "  return local_color;\n" \
+  "}\n"
+
+#define LDK_RHI_GL33_DOF_UPSAMPLE_GLSL \
+  "int ldk_dof_class(float coc, float radius)\n" \
+  "{\n" \
+  "  if (abs(coc) * radius <= 0.01) return 0;\n" \
+  "  return coc < 0.0 ? -1 : 1;\n" \
+  "}\n" \
+  "vec4 ldk_dof_upsample(sampler2D blurred, sampler2D depth_texture,\n" \
+  "    vec2 uv, vec4 original, vec4 focus, vec4 projection, float radius)\n" \
+  "{\n" \
+  "  if (radius <= 0.01) return original;\n" \
+  "  int center = ldk_dof_class(ldk_dof_coc(depth_texture, uv, focus, projection), radius);\n" \
+  "  if (center == 0 && focus.z <= 0.0) return original;\n" \
+  "  ivec2 size = textureSize(blurred, 0);\n" \
+  "  vec2 texel = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));\n" \
+  "  ivec2 base = ivec2(floor(texel));\n" \
+  "  vec2 f = fract(texel);\n" \
+  "  vec4 sum = vec4(0.0);\n" \
+  "  float total = 0.0;\n" \
+  "  // Bilinear reconstruction restricted to the same signed focus region.\n" \
+  "  // If a thin surface was missed by the coarse image, keep the full-res pixel.\n" \
+  "  for (int y = 0; y < 2; ++y)\n" \
+  "  {\n" \
+  "    for (int x = 0; x < 2; ++x)\n" \
+  "    {\n" \
+  "      float w = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);\n" \
+  "      if (w <= 0.0) continue;\n" \
+  "      ivec2 p = min(base + ivec2(x, y), size - 1);\n" \
+  "      vec2 tap_uv = (vec2(p) + 0.5) / vec2(size);\n" \
+  "      int tap = ldk_dof_class(ldk_dof_coc(depth_texture, tap_uv, focus, projection), radius);\n" \
+  "      if (tap != center) continue;\n" \
+  "      sum += texelFetch(blurred, p, 0) * w;\n" \
+  "      total += w;\n" \
+  "    }\n" \
+  "  }\n" \
+  "  if (total <= 1e-5) return original;\n" \
+  "  vec4 layer = sum / total;\n" \
+  "  return vec4(original.rgb * (1.0 - clamp(layer.a, 0.0, 1.0)) + layer.rgb, original.a);\n" \
   "}\n"
 
 #define LDK_RHI_GL33_POST_PROCESS_UBO_GLSL \
@@ -1756,7 +1808,10 @@
   LDK_RHI_GL33_POST_PROCESS_UBO_GLSL \
   "#ifdef USE_BLUR\n" \
   "uniform sampler2D LDK_TEXTURE_2;\n" \
+  "uniform sampler2D LDK_TEXTURE_4;\n" \
   LDK_RHI_GL33_BLUR_MASK_GLSL \
+  LDK_RHI_GL33_DOF_COC_GLSL \
+  LDK_RHI_GL33_DOF_UPSAMPLE_GLSL \
   "#endif\n" \
   "#ifdef USE_TONE\n" \
   LDK_GL33_POST_ACES \
@@ -1764,9 +1819,15 @@
   "void main() {\n" \
   "  vec4 color = texture(LDK_TEXTURE_1, v_uv);\n" \
   "#ifdef USE_BLUR\n" \
-  "  vec4 blurred = texture(LDK_TEXTURE_2, v_uv);\n" \
-  "  color = u_blur_options.w > 0.5 ? blurred :\n" \
-  "      mix(color, blurred, ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
+  "  if (u_blur_options.w > 1.5)\n" \
+  "    color = ldk_dof_upsample(LDK_TEXTURE_2, LDK_TEXTURE_4, v_uv, color,\n" \
+  "        u_dof_focus, u_dof_projection, u_blur_options.y);\n" \
+  "  else\n" \
+  "  {\n" \
+  "    vec4 blurred = texture(LDK_TEXTURE_2, v_uv);\n" \
+  "    color = u_blur_options.w > 0.5 ? blurred :\n" \
+  "        mix(color, blurred, ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
+  "  }\n" \
   "#endif\n" \
   "#ifdef USE_TONE\n" \
   "  color.rgb = ldk_aces_tonemap(color.rgb * exp2(u_tonemapping.x));\n" \
@@ -1877,6 +1938,8 @@
   "  return color;\n" \
   "}\n" \
   LDK_RHI_GL33_BLUR_MASK_GLSL \
+  LDK_RHI_GL33_DOF_COC_GLSL \
+  LDK_RHI_GL33_DOF_UPSAMPLE_GLSL \
   "// Compute the Bayer rank from interleaved bits instead of dynamically\n" \
   "// indexing arrays. The existing 4x4 pattern is transposed relative to 8x8.\n" \
   "int ldk_retro_bayer_rank4(ivec2 cell)\n" \
@@ -1960,9 +2023,16 @@
   "  vec4 color = original;\n" \
   "  if (u_blur_options.x > 0.5)\n" \
   "  {\n" \
-  "    vec4 blurred = ldk_sample_drunk_source(LDK_TEXTURE_2, sample_uv);\n" \
-  "    color = u_blur_options.w > 0.5 ? blurred :\n" \
-  "        mix(original, blurred, ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
+  "    if (u_blur_options.w > 1.5)\n" \
+  "      color = ldk_dof_upsample(LDK_TEXTURE_2, LDK_TEXTURE_4,\n" \
+  "          ldk_retro_uv(sample_uv, vec2(textureSize(LDK_TEXTURE_1, 0))), original,\n" \
+  "          u_dof_focus, u_dof_projection, u_blur_options.y);\n" \
+  "    else\n" \
+  "    {\n" \
+  "      vec4 blurred = ldk_sample_drunk_source(LDK_TEXTURE_2, sample_uv);\n" \
+  "      color = u_blur_options.w > 0.5 ? blurred :\n" \
+  "          mix(original, blurred, ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
+  "    }\n" \
   "  }\n" \
   "  if (u_bloom_options.x > 0.0)\n" \
   "    color.rgb += max(texture(LDK_TEXTURE_3, sample_uv).rgb,\n" \
@@ -2068,16 +2138,21 @@
   "{\n" \
   "  return ldk_retro_uv(ldk_drunk_uv(ldk_distort_uv(uv)), vec2(textureSize(LDK_TEXTURE_1, 0)));\n" \
   "}\n" \
+  LDK_RHI_GL33_DOF_DISK_GLSL \
   LDK_RHI_GL33_DOF_RESOLVE_GLSL \
+  LDK_RHI_GL33_DOF_UPSAMPLE_GLSL \
   "void main()\n" \
   "{\n" \
   "  vec4 original = texture(LDK_TEXTURE_1, v_uv);\n" \
-  "  vec4 blurred = texture(LDK_TEXTURE_2, v_uv);\n" \
-  "  if (u_blur_options.w > 0.5)\n" \
-  "    out_color = ldk_dof_resolve(LDK_TEXTURE_1, LDK_TEXTURE_3, v_uv,\n" \
+  "  if (u_blur_options.w > 1.5)\n" \
+  "    out_color = ldk_dof_upsample(LDK_TEXTURE_2, LDK_TEXTURE_3, v_uv, original,\n" \
   "        u_dof_focus, u_dof_projection, u_blur_options.y);\n" \
+  "  else if (u_blur_options.w > 0.5)\n" \
+  "    out_color = ldk_dof_resolve(LDK_TEXTURE_1, LDK_TEXTURE_3, v_uv,\n" \
+  "        u_dof_focus, u_dof_projection, u_blur_options.y, false);\n" \
   "  else\n" \
-  "    out_color = mix(original, blurred, ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
+  "    out_color = mix(original, texture(LDK_TEXTURE_2, v_uv),\n" \
+  "        ldk_blur_mask(v_uv, u_blur_focus, u_blur_options));\n" \
   "}\n"
 
 /* Share the original SSAO reconstruction with the debug view. */
@@ -2493,13 +2568,14 @@
   "uniform sampler2D LDK_TEXTURE_2;\n" \
   LDK_RHI_GL33_DOF_COC_GLSL \
   "vec2 ldk_dof_depth_uv(vec2 uv) { return uv; }\n" \
+  LDK_RHI_GL33_DOF_DISK_GLSL \
   LDK_RHI_GL33_DOF_RESOLVE_GLSL \
   "void main()\n" \
   "{\n" \
   "  if (u_direction.z > 0.5)\n" \
   "  {\n" \
   "    out_color = ldk_dof_resolve(LDK_TEXTURE_1, LDK_TEXTURE_2, v_uv,\n" \
-  "        u_dof_focus, u_dof_projection, u_direction.w);\n" \
+  "        u_dof_focus, u_dof_projection, u_direction.w, u_direction.z > 1.5);\n" \
   "    return;\n" \
   "  }\n" \
   "  vec2 direction = u_direction.xy;\n" \

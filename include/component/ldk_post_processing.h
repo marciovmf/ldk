@@ -52,7 +52,7 @@ extern "C" {
   } LDKBlurMode;
 
   /** @group ldk.component.post_processing */
-  // Resolution of the conventional blur buffers; DOF remains full resolution.
+  // Resolution of the intermediate blur/DOF buffers; final output stays full size.
   //@enum
   typedef enum LDKBlurResolution
   {

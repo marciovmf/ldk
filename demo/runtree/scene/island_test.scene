@@ -117,8 +117,8 @@ scene:
           fields:
             target: 2
             pivot_offset: 0.00000000, 0.610000014, 0.00000000
-            length: 5.00000000
-            rotation: -0.422618300, 0.00000000, 0.00000000, 0.906307817
+            length: 10.0000000
+            rotation: 0.298836321, -0.640856385, -0.298836321, -0.640856385
             inherit_target_rotation: false
             orbit_step: 90.0000000
             position_damping: 10.0000000
