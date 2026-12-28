@@ -25,6 +25,7 @@ static LDKPostProcessing s_post_processing_make_default(void)
   post_processing.bloom_soft_knee = 0.5f;
   post_processing.blur_enabled = false;
   post_processing.blur_mode = LDK_BLUR_MODE_BLUR;
+  post_processing.blur_resolution = LDK_BLUR_RESOLUTION_FULL;
   post_processing.dof_focus_distance = 15.0f;
   post_processing.dof_focus_target = x_handle_null();
   post_processing.dof_focus_range = 5.0f;

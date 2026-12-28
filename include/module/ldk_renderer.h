@@ -715,6 +715,7 @@ extern "C" {
     float ssao_intensity;
     float ssao_bias;
     bool ssao_half_resolution;
+    u32 blur_resolution; // LDKBlurResolution; zero preserves full resolution.
   } LDKRendererPostProcessing;
 
   /** @group ldk.module.renderer */
@@ -859,6 +860,8 @@ extern "C" {
     LDKRHIBindings post_process_blur_bindings[2];
     LDKRHITexture post_process_blur_input_textures[2];
     LDKRHIFormat post_process_blur_format;
+    u32 post_process_blur_width;
+    u32 post_process_blur_height;
     LDKRendererPostProcessing post_processing;
     LDKRendererOcclusionReveal occlusion_reveal;
     rgba32 clear_color;

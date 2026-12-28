@@ -51,6 +51,16 @@ extern "C" {
   } LDKBlurMode;
 
   /** @group ldk.component.post_processing */
+  // Resolution of the conventional blur buffers; DOF remains full resolution.
+  //@enum
+  typedef enum LDKBlurResolution
+  {
+    LDK_BLUR_RESOLUTION_FULL = 0,
+    LDK_BLUR_RESOLUTION_HALF,
+    LDK_BLUR_RESOLUTION_QUARTER
+  } LDKBlurResolution;
+
+  /** @group ldk.component.post_processing */
   //@component
   typedef struct LDKPostProcessing
   {
@@ -79,6 +89,8 @@ extern "C" {
     bool blur_enabled;
     //@inspect label=Mode
     LDKBlurMode blur_mode;
+    //@inspect label=Resolution
+    LDKBlurResolution blur_resolution;
     // Distances in view space, in world units. Range is the full sharp band.
     // A zero transition disables blur on that side.
     //@inspect slider min=0.0 max=100.0

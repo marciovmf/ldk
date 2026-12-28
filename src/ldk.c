@@ -2821,6 +2821,8 @@ void ldk_engine_frame(void)
             post_processing->dof_near_transition;
         renderer_post_processing.dof_far_transition =
             post_processing->dof_far_transition;
+        renderer_post_processing.blur_resolution =
+            (u32)post_processing->blur_resolution;
         renderer_post_processing.blur_strength =
             post_processing->blur_strength;
         renderer_post_processing.blur_focus_x =

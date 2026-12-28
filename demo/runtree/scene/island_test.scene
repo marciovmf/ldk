@@ -37,7 +37,7 @@ scene:
             skybox_asset: -1
         - type: 4294967286 # LDKPostProcessing
           fields:
-            tonemapping_enabled: false
+            tonemapping_enabled: true
             exposure: 0.00000000
             bloom_enabled: false
             bloom_threshold: 4.63858891
@@ -46,6 +46,7 @@ scene:
             bloom_soft_knee: 0.500000000
             blur_enabled: true
             blur_mode: 0
+            blur_resolution: 2
             dof_focus_distance: 23.9531898
             dof_focus_target: -1
             dof_focus_range: 14.4691172
@@ -58,7 +59,7 @@ scene:
             blur_order: 0
             blur_focus_offset_x: 0.00000000
             blur_focus_offset_y: 0.00000000
-            color_enabled: true
+            color_enabled: false
             brightness: 0.00000000
             contrast: 1.00000000
             saturation: 1.00000000
@@ -77,8 +78,8 @@ scene:
             heat_speed: 1.00000000
             inverse_enabled: false
             black_and_white_enabled: false
-            retro_enabled: false
-            retro_pixel_size: 2.00000000
+            retro_enabled: true
+            retro_pixel_size: 1.34554195
             retro_color_levels: 4.00000000
             retro_dither_strength: 1.00000000
             retro_dither_contrast: 0.500000000

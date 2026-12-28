@@ -1784,21 +1784,6 @@
   "uniform sampler2D LDK_TEXTURE_2;\n" \
   "uniform sampler2D LDK_TEXTURE_3;\n" \
   "uniform sampler2D LDK_TEXTURE_4;\n" \
-  "const float LDK_RETRO_CLUSTERED_4X4[16] = float[16](\n" \
-  "    12.0, 5.0, 6.0, 13.0,\n" \
-  "    4.0, 0.0, 1.0, 7.0,\n" \
-  "    11.0, 3.0, 2.0, 8.0,\n" \
-  "    15.0, 10.0, 9.0, 14.0);\n" \
-  LDK_GL33_BAYER_4X4_GLSL \
-  "const float LDK_RETRO_BAYER_8X8[64] = float[64](\n" \
-  "    0.0, 48.0, 12.0, 60.0, 3.0, 51.0, 15.0, 63.0,\n" \
-  "    32.0, 16.0, 44.0, 28.0, 35.0, 19.0, 47.0, 31.0,\n" \
-  "    8.0, 56.0, 4.0, 52.0, 11.0, 59.0, 7.0, 55.0,\n" \
-  "    40.0, 24.0, 36.0, 20.0, 43.0, 27.0, 39.0, 23.0,\n" \
-  "    2.0, 50.0, 14.0, 62.0, 1.0, 49.0, 13.0, 61.0,\n" \
-  "    34.0, 18.0, 46.0, 30.0, 33.0, 17.0, 45.0, 29.0,\n" \
-  "    10.0, 58.0, 6.0, 54.0, 9.0, 57.0, 5.0, 53.0,\n" \
-  "    42.0, 26.0, 38.0, 22.0, 41.0, 25.0, 37.0, 21.0);\n" \
   LDK_GL33_POST_ACES \
   LDK_RHI_GL33_POST_DISTORT_UV_GLSL \
   "vec2 ldk_heat_uv(vec2 uv, vec2 texture_size)\n" \
@@ -1835,7 +1820,8 @@
   "}\n" \
   "vec4 ldk_sample_post_source(sampler2D source, vec2 uv)\n" \
   "{\n" \
-  "  vec2 texture_size = vec2(textureSize(source, 0));\n" \
+  "  // Retro and heat are measured in original scene pixels, not blur texels.\n" \
+  "  vec2 texture_size = vec2(textureSize(LDK_TEXTURE_1, 0));\n" \
   "  vec2 base_uv = ldk_retro_uv(uv, texture_size);\n" \
   "  vec4 base = ldk_sample_color(source, base_uv);\n" \
   "  if (u_stylization_options.x <= 0.5 || u_heat.x <= 0.0 ||\n" \
@@ -1891,22 +1877,32 @@
   "  return color;\n" \
   "}\n" \
   LDK_RHI_GL33_BLUR_MASK_GLSL \
+  "// Compute the Bayer rank from interleaved bits instead of dynamically\n" \
+  "// indexing arrays. The existing 4x4 pattern is transposed relative to 8x8.\n" \
+  "int ldk_retro_bayer_rank4(ivec2 cell)\n" \
+  "{\n" \
+  "  int xy = cell.x ^ cell.y;\n" \
+  "  return ((xy & 1) << 3) | ((cell.x & 1) << 2) |\n" \
+  "      (xy & 2) | ((cell.x & 2) >> 1);\n" \
+  "}\n" \
   "float ldk_retro_threshold()\n" \
   "{\n" \
   "  float pattern_scale = max(floor(u_retro.w + 0.5), 1.0);\n" \
-  "  vec2 cell = floor(gl_FragCoord.xy / pattern_scale);\n" \
+  "  ivec2 cell = ivec2(floor(gl_FragCoord.xy / pattern_scale));\n" \
   "  int pattern = int(u_retro_options.x + 0.5);\n" \
   "  if (pattern == 2)\n" \
   "  {\n" \
-  "    ivec2 coord = ivec2(mod(cell, 8.0));\n" \
-  "    int index = coord.y * 8 + coord.x;\n" \
-  "    return (LDK_RETRO_BAYER_8X8[index] + 0.5) / 64.0;\n" \
+  "    int rank = (ldk_retro_bayer_rank4(cell) << 2) |\n" \
+  "        (((cell.x ^ cell.y) & 4) >> 1) | ((cell.x & 4) >> 2);\n" \
+  "    return (float(rank) + 0.5) / 64.0;\n" \
   "  }\n" \
-  "  ivec2 coord = ivec2(mod(cell, 4.0));\n" \
-  "  int index = coord.y * 4 + coord.x;\n" \
-  "  float value = pattern == 1 ? LDK_RETRO_BAYER_4X4[index] :\n" \
-  "      LDK_RETRO_CLUSTERED_4X4[index];\n" \
-  "  return (value + 0.5) / 16.0;\n" \
+  "  if (pattern == 1)\n" \
+  "    return (float(ldk_retro_bayer_rank4(cell.yx)) + 0.5) / 16.0;\n" \
+  "  // Clustered 4x4: one nibble per cell, two unsigned 32-bit words.\n" \
+  "  int index = ((cell.y & 3) << 2) | (cell.x & 3);\n" \
+  "  uint ranks = index < 8 ? 0x7104D65Cu : 0xE9AF823Bu;\n" \
+  "  uint rank = (ranks >> uint((index & 7) << 2)) & 15u;\n" \
+  "  return (float(rank) + 0.5) / 16.0;\n" \
   "}\n" \
   "vec3 ldk_retro_dither(vec3 color, vec2 screen_uv)\n" \
   "{\n" \

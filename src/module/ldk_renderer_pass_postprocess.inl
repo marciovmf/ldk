@@ -255,6 +255,8 @@ static void s_renderer_post_process_blur_textures_destroy(
     view->post_process_blur_textures[i] = LDK_RHI_INVALID_RESOURCE;
   }
   view->post_process_blur_format = LDK_RHI_FORMAT_INVALID;
+  view->post_process_blur_width = 0;
+  view->post_process_blur_height = 0;
 }
 
 static void s_renderer_ssao_destroy(LDKRenderer* renderer, LDKRendererView* view)
@@ -487,10 +489,11 @@ static bool s_renderer_post_process_staging_texture_ensure(
 }
 
 static bool s_renderer_post_process_blur_textures_ensure(
-    LDKRenderer* renderer, LDKRendererView* view, LDKRHIFormat format)
+    LDKRenderer* renderer, LDKRendererView* view, LDKRHIFormat format,
+    u32 width, u32 height)
 {
   if (renderer == NULL || renderer->rhi == NULL || view == NULL ||
-      view->width == 0 || view->height == 0 ||
+      width == 0 || height == 0 ||
       (format != LDK_RHI_FORMAT_RGBA8_UNORM &&
           format != LDK_RHI_FORMAT_RGBA16_FLOAT))
   {
@@ -499,7 +502,9 @@ static bool s_renderer_post_process_blur_textures_ensure(
 
   if (view->post_process_blur_textures[0] != LDK_RHI_INVALID_RESOURCE &&
       view->post_process_blur_textures[1] != LDK_RHI_INVALID_RESOURCE &&
-      view->post_process_blur_format == format)
+      view->post_process_blur_format == format &&
+      view->post_process_blur_width == width &&
+      view->post_process_blur_height == height)
   {
     return true;
   }
@@ -510,8 +515,8 @@ static bool s_renderer_post_process_blur_textures_ensure(
   ldk_rhi_texture_desc_defaults(&desc);
   desc.type = LDK_RHI_TEXTURE_TYPE_2D;
   desc.format = format;
-  desc.width = view->width;
-  desc.height = view->height;
+  desc.width = width;
+  desc.height = height;
   desc.depth = 1;
   desc.mip_count = 1;
   desc.layer_count = 1;
@@ -530,6 +535,8 @@ static bool s_renderer_post_process_blur_textures_ensure(
   }
 
   view->post_process_blur_format = format;
+  view->post_process_blur_width = width;
+  view->post_process_blur_height = height;
   return true;
 }
 
@@ -1301,6 +1308,28 @@ static void s_renderer_dof_params_get(
   projection[3] = view->projection.m[15];
 }
 
+static u32 s_renderer_blur_resolution_divisor(u32 resolution, bool dof)
+{
+  if (dof)
+    return 1u;
+  switch (resolution)
+  {
+  case LDK_BLUR_RESOLUTION_HALF: return 2u;
+  case LDK_BLUR_RESOLUTION_QUARTER: return 4u;
+  default: return 1u;
+  }
+}
+
+static void s_renderer_blur_profile_extent(LDKRenderer* renderer,
+    LDKRendererView* view, u32 width, u32 height)
+{
+  if (view->id == renderer->game_view)
+  {
+    LDK_PROFILE_COUNTER_SET("Game blur target width", width);
+    LDK_PROFILE_COUNTER_SET("Game blur target height", height);
+  }
+}
+
 static bool s_renderer_blur_draw(LDKRenderer* renderer,
     LDKRendererView* view, LDKRHITexture input_texture,
     LDKRHIFormat input_format, LDKRHITexture* out_texture)
@@ -1313,6 +1342,7 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
   *out_texture = input_texture;
   if (!s_renderer_blur_active(&view->post_processing))
   {
+    s_renderer_blur_profile_extent(renderer, view, 0, 0);
     return true;
   }
 
@@ -1320,11 +1350,17 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
   // LDR DOF is resolved directly by the final compositor.
   if (dof && s_renderer_blur_after_dither(&view->post_processing))
   {
+    s_renderer_blur_profile_extent(renderer, view, 0, 0);
     return true;
   }
 
+  u32 divisor = s_renderer_blur_resolution_divisor(
+      view->post_processing.blur_resolution, dof);
+  // Ceiling division keeps odd extents and one-pixel views valid.
+  u32 width = view->width / divisor + (view->width % divisor != 0u);
+  u32 height = view->height / divisor + (view->height % divisor != 0u);
   if (!s_renderer_post_process_blur_textures_ensure(
-          renderer, view, input_format) ||
+          renderer, view, input_format, width, height) ||
       !s_renderer_post_process_blur_bindings_ensure(
           renderer, view, 0, input_texture) ||
       (!dof && !s_renderer_post_process_blur_bindings_ensure(
@@ -1347,7 +1383,11 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
     return false;
   }
 
+  s_renderer_blur_profile_extent(renderer, view, width, height);
+
   float strength = s_renderer_saturate(view->post_processing.blur_strength);
+  // Keep the Gaussian tap spacing in original screen pixels, independent
+  // of the size of the intermediate targets. Upsampling is bilinear.
   float sample_scale = strength * 4.0f;
   LDKRendererFrameDomainStats* stats =
       s_renderer_frame_stats_for_view(renderer, view);
@@ -1386,8 +1426,8 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
     pass_desc.has_viewport = true;
     pass_desc.viewport.x = 0.0f;
     pass_desc.viewport.y = 0.0f;
-    pass_desc.viewport.width = (float)view->width;
-    pass_desc.viewport.height = (float)view->height;
+    pass_desc.viewport.width = (float)width;
+    pass_desc.viewport.height = (float)height;
     pass_desc.viewport.min_depth = 0.0f;
     pass_desc.viewport.max_depth = 1.0f;
 
