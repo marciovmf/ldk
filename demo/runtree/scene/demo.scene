@@ -46,15 +46,16 @@ scene:
             background_color: 2880154623
             skybox_asset: "guid:893154950fb043dfaa01290b8d6d6448"
         - type: 4294967286 # LDKPostProcessing
+          enabled: false
           fields:
-            tonemapping_enabled: true
+            tonemapping_enabled: false
             exposure: 0.00000000
-            bloom_enabled: true
+            bloom_enabled: false
             bloom_threshold: 4.53222466
             bloom_intensity: 0.985446990
             bloom_radius: 0.591822565
             bloom_soft_knee: 0.674982667
-            blur_enabled: true
+            blur_enabled: false
             blur_mode: 0
             dof_focus_distance: 15.0000000
             dof_focus_target: -1
@@ -107,7 +108,7 @@ scene:
             retro_dither_offset_y: 0.00000000
             retro_dither_horizontal_band_enabled: false
             retro_dither_band_half_height: 0.200000003
-            ssao_enabled: true
+            ssao_enabled: false
             ssao_radius: 2.95060968
             ssao_intensity: 1.99246693
             ssao_bias: 0.0364735387

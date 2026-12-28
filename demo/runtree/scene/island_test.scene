@@ -29,7 +29,7 @@ scene:
             fov_y: 1.00000000
             orthographic_height: 15.0000000
             near_plane: 0.100000001
-            far_plane: 1000.00000
+            far_plane: 50.0000000
             enabled: true
             layer_mask: 65535
             background_mode: 1
@@ -997,7 +997,7 @@ scene:
                     noise_color_stop_1_color: 2797234943
                     noise_color_stop_2_color: 1890277119
                     noise_color_stop_3_color: 1115506943
-            chunk_size: 16
+            chunk_size: 64
             mesh_sample_step: 1
             cull: true
             casts_shadows: true
@@ -1230,8 +1230,8 @@ scene:
         emission: 0.0783132613
         casts_shadows: false
         unlit: true
-        lod_start_distance: 25.0000000
-        lod_end_distance: 30.0000000
+        lod_start_distance: 8.00000000
+        lod_end_distance: 16.0000000
         lod_min_density: 0.300000012
     - id: "0x16579764b6b8ca95"
       data:

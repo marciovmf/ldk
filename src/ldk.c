@@ -2915,6 +2915,21 @@ void ldk_engine_frame(void)
       ldk_log_error("No main camera found!\n");
     }
 
+#ifdef LDK_EDITOR
+    /* PLAY (including paused PLAY) inspects the same visible world from two
+     * viewpoints. Configure CPU culling after all cameras are submitted and
+     * before render systems run. Do not change auxiliary camera visibility. */
+    bool shared_game_culling = false;
+    (void)ldk_renderer_view_share_game_culling(
+        &e->renderer, LDK_RENDERER_VIEW_INVALID);
+    if (e->game_started && !e->game_stop_requested && has_main_camera &&
+        editor_scene_view != LDK_RENDERER_VIEW_INVALID)
+    {
+      shared_game_culling = ldk_renderer_view_share_game_culling(
+          &e->renderer, editor_scene_view);
+    }
+    LDK_PROFILE_COUNTER_SET("Scene shares game frustum", shared_game_culling ? 1 : 0);
+#endif
     ldki_script_debug_submit(has_main_camera);
 
     // Collect all scene lights before editor views are submitted.

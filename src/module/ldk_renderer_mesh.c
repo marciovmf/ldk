@@ -679,6 +679,39 @@ bool ldk_renderer_instance_set_update_colored(LDKRenderer *renderer,
   return true;
 }
 
+bool ldk_renderer_instance_set_update_colored_range(LDKRenderer *renderer,
+    LDKResourceInstanceSet instance_set, u32 first_instance,
+    const Mat4 *instances, const u32 *colors, u32 instance_count)
+{
+  LDKRendererInstanceSetResource *resource =
+      ldki_renderer_instance_set_get_resource(renderer, instance_set);
+  if (!resource || first_instance > resource->instance_count ||
+      instance_count > resource->instance_count - first_instance)
+    return false;
+  if (!instance_count) return true;
+  if (resource->instance_count > UINT32_MAX / sizeof(Mat4) ||
+      resource->instance_count > UINT32_MAX / sizeof(LDKRHIColor) ||
+      !s_renderer_instance_matrices_are_valid(instances, instance_count))
+    return false;
+
+  /* Allocate/convert before the first GPU write. A backend failure between
+   * the two writes is reported so the caller can invalidate the range. */
+  LDKRHIColor *converted = LDK_RENDERER_ALLOC(
+      (size_t)instance_count * sizeof(*converted));
+  if (!converted) return false;
+  for (u32 i = 0u; i < instance_count; ++i)
+    converted[i] = ldki_renderer_color_from_rgba32(
+        colors ? colors[i] : 0xffffffffu);
+  const bool ok = ldk_rhi_buffer_update(renderer->rhi,
+      resource->transform_buffer, first_instance * (u32)sizeof(Mat4),
+      instance_count * (u32)sizeof(Mat4), instances) &&
+      ldk_rhi_buffer_update(renderer->rhi, resource->color_buffer,
+          first_instance * (u32)sizeof(LDKRHIColor),
+          instance_count * (u32)sizeof(LDKRHIColor), converted);
+  LDK_RENDERER_FREE(converted);
+  return ok;
+}
+
 bool ldk_renderer_instance_set_update(LDKRenderer *renderer,
     LDKResourceInstanceSet instance_set, const Mat4 *instances,
     u32 instance_count)

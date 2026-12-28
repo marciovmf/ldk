@@ -1101,6 +1101,9 @@ extern "C" {
     u32 view_count;
     u32 view_capacity;
     LDKRendererViewId game_view;
+    /* Optional additional destination using the game view's CPU frustum.
+     * Rendering matrices, layer masks and targets remain independent. */
+    LDKRendererViewId shared_game_culling_view;
 
     // Mesh cache
     LDKRendererMeshResource* meshes;
@@ -2275,6 +2278,14 @@ extern "C" {
       LDKRenderer *renderer, LDKResourceInstanceSet instance_set,
       const Mat4 *instances, const u32 *colors, u32 instance_count);
 
+  /** Update a range of an existing instance set without reallocating it or
+   * changing its logical instance count. On failure, callers must retry or
+   * replace the data before submitting the affected range. */
+  LDK_API bool ldk_renderer_instance_set_update_colored_range(
+      LDKRenderer *renderer, LDKResourceInstanceSet instance_set,
+      u32 first_instance, const Mat4 *instances, const u32 *colors,
+      u32 instance_count);
+
   /** Persistent world-space instances uploaded only when the set changes.
    * @param renderer Renderer receiving this request.
    * @param instances Instances used by this operation.
@@ -2358,8 +2369,20 @@ extern "C" {
       LDKResourceInstanceSet instance_set, u32 first_instance,
       u32 instance_count, u32 flags);
 
-  /** True when an AABB is visible to the selected submitted view. VIEW_ALL
-   * tests every submitted view and succeeds when any view intersects it.
+  /** Share the current game view's culling frustum with one other submitted
+   * view, without changing its rendering matrices or layer mask.
+   * INVALID clears the share. The share is cleared after every frame.
+   * Both views must be submitted and the game view selected first. */
+  LDK_API bool ldk_renderer_view_share_game_culling(
+      LDKRenderer *renderer, LDKRendererViewId view_id);
+
+  /** The effective frustum source for a submitted destination. If the game
+   * source is unavailable, the destination uses its own frustum. */
+  LDK_API LDKRendererViewId ldk_renderer_view_culling_source_get(
+      const LDKRenderer *renderer, LDKRendererViewId view_id);
+
+  /** True when an AABB is visible to the selected submitted view's effective
+   * frustum. VIEW_ALL tests the union of distinct submitted frusta.
    * Invalid bounds or unavailable frusta fail open and return true.
    * @param renderer Renderer receiving this request.
    * @param view_id Renderer view receiving this operation.

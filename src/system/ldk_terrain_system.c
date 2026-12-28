@@ -3,6 +3,7 @@
 
 #include <ldk.h>
 #include <ldk_image.h>
+#include <ldk_profiler.h>
 #include <ldk_material_asset.h>
 #include <ldk_mesh.h>
 #include <component/ldk_terrain_component.h>
@@ -1375,6 +1376,82 @@ LDK_API bool ldk_terrain_normal_at_world(
   return found;
 }
 
+/* Compute world bounds once per chunk, and evaluate the game frustum at
+ * most once for the game/Scene pair. Each destination retains its own mask
+ * and submit, so auxiliary cameras and shadow routing are unchanged. */
+static void s_terrain_submit_chunks(LDKTerrainSystem *system,
+    LDKRenderer *renderer, const LDKTerrainRuntime *entry, Mat4 world,
+    u16 layer_mask, bool cull, u32 flags)
+{
+  const LDKRendererViewId game = renderer->game_view;
+  const LDKRendererViewId shared = renderer->shared_game_culling_view;
+  const bool sharing = shared != LDK_RENDERER_VIEW_INVALID &&
+      ldk_renderer_view_culling_source_get(renderer, shared) == game &&
+      game != shared;
+  u64 bounds_count = 0u, cull_tests = 0u, shared_reuse = 0u;
+
+  /* No work for terrains not visible to any submitted layer mask. */
+  bool eligible = false;
+  for (u32 v = 0u; v < renderer->view_count; ++v)
+  {
+    const LDKRendererView *view = &renderer->views[v];
+    if (view->submitted && (view->layer_mask & layer_mask))
+    {
+      eligible = true;
+      break;
+    }
+  }
+  if (!eligible) return;
+
+  for (u32 i = 0u; i < entry->chunk_count; ++i)
+  {
+    const LDKTerrainChunk *chunk = &entry->chunks[i];
+    Vec3 bmin, bmax;
+    if (cull)
+    {
+      s_terrain_chunk_world_bounds(chunk, world, &bmin, &bmax);
+      ++bounds_count;
+    }
+    bool game_tested = false, game_visible = false;
+    for (u32 v = 0u; v < renderer->view_count; ++v)
+    {
+      const LDKRendererView *view = &renderer->views[v];
+      if (!view->submitted || !(view->layer_mask & layer_mask))
+        continue;
+      if (cull)
+      {
+        bool visible;
+        if (sharing && (view->id == game || view->id == shared))
+        {
+          if (!game_tested)
+          {
+            game_visible = ldk_renderer_view_bounds_visible(
+                renderer, game, bmin, bmax);
+            game_tested = true;
+            ++cull_tests;
+          }
+          else ++shared_reuse;
+          visible = game_visible;
+        }
+        else
+        {
+          visible = ldk_renderer_view_bounds_visible(
+              renderer, view->id, bmin, bmax);
+          ++cull_tests;
+        }
+        if (!visible) continue;
+      }
+      if (ldk_renderer_submit_mesh_to_view_with_flags(renderer,
+              view->id, chunk->mesh, entry->material, world, flags))
+        system->visible_chunk_count++;
+    }
+  }
+  /* Aggregate per terrain, never submit profiler events inside the loop. */
+  LDK_PROFILE_COUNTER_ADD("Terrain world bounds computed", bounds_count);
+  LDK_PROFILE_COUNTER_ADD("Terrain frustum tests", cull_tests);
+  LDK_PROFILE_COUNTER_ADD("Terrain shared frustum reuse", shared_reuse);
+}
+
 typedef struct LDKTerrainTraversal
 {
   LDKTerrainSystem *system;
@@ -1485,28 +1562,8 @@ static bool s_terrain_visit(LDKEntity entity, void *user)
   u32 flags = component->casts_shadows
       ? LDK_RENDERER_MESH_SUBMIT_FLAG_CAST_SHADOWS
       : LDK_RENDERER_MESH_SUBMIT_FLAG_NONE;
-  for (u32 view_index = 0u; view_index < renderer->view_count; ++view_index)
-  {
-    const LDKRendererView *view = &renderer->views[view_index];
-    if (!view->submitted ||
-        !(view->layer_mask &
-            ldk_ecs_entity_layer_mask_get(entity)))
-      continue;
-    for (u32 i = 0u; i < entry->chunk_count; ++i)
-    {
-      const LDKTerrainChunk *chunk = &entry->chunks[i];
-      Vec3 bmin, bmax;
-      if (component->cull)
-      {
-        s_terrain_chunk_world_bounds(chunk, world, &bmin, &bmax);
-        if (!ldk_renderer_view_bounds_visible(
-                renderer, view->id, bmin, bmax)) continue;
-      }
-      if (ldk_renderer_submit_mesh_to_view_with_flags(renderer,
-              view->id, chunk->mesh, entry->material, world, flags))
-        system->visible_chunk_count++;
-    }
-  }
+  s_terrain_submit_chunks(system, renderer, entry, world,
+      ldk_ecs_entity_layer_mask_get(entity), component->cull, flags);
   return true;
 }
 

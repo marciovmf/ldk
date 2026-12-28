@@ -1,6 +1,8 @@
 #include <system/ldk_grass_system.h>
 
 #include <ldk.h>
+#include <ldk_profiler.h>
+#include <ldk_os.h>
 #include <ldk_image.h>
 #include <ldk_terrain.h>
 #include <ldk_mesh.h>
@@ -150,7 +152,10 @@ typedef struct LDKGrassPatchEntry
   u32 instance_count;
   u32 instance_capacity;
   u32 instance_offset;
-  u32 lod_selected_count;
+  /* Reserved range in the batch, fixed until the next full rebuild.
+   * A cut can shrink the live prefix without relocating other patches. */
+  u32 instance_span;
+  bool instance_range_dirty;
   /* Cached packed terrain colors, aligned with the dense instance array.
    * [0, terrain_color_count) is valid for terrain_color_hash. Appends
    * preserve this prefix; swap-removal moves the matching color too. */
@@ -220,22 +225,13 @@ typedef struct LDKGrassBatch
   float mesh_min_y;
   float mesh_inv_height;
   LDKResourceInstanceSet instance_set;
-  LDKResourceInstanceSet lod_instance_set;
-  Mat4 *lod_instances;
-  u32 *lod_instance_colors;
-  u32 lod_instance_count;
-  u32 lod_instance_capacity;
-  u32 lod_required_count;
-  u16 lod_layer_mask;
-  bool lod_mixed_layers;
-  u64 lod_selection_hash;
-  u64 lod_frame_hash;
   u32 submit_offset;
   u32 submit_count;
   u16 submit_layer_mask;
+  bool submit_lod;
   bool submit_ready;
-  bool lod_dirty;
   bool dirty;
+  bool partial_dirty;
 } LDKGrassBatch;
 
 typedef struct LDKGrassInteraction
@@ -302,6 +298,15 @@ typedef struct LDKGrassRuntime
   Vec2 *interaction_stamps;
   LDKGrassInteractionFieldCell *interaction_scratch;
   u8 *interaction_pixels;
+  /* At update boundaries, the list contains exactly the non-neutral cells.
+   * During stamping it also contains newly touched cells, once each. */
+  u32 *interaction_active_cells;
+  u8 *interaction_tracked;
+  u32 interaction_active_count;
+  u8 *interaction_upload_scratch;
+  u32 interaction_dirty_min_x, interaction_dirty_min_z;
+  u32 interaction_dirty_max_x, interaction_dirty_max_z;
+  bool interaction_dirty_valid;
   LDKResourceTexture interaction_texture;
   Vec2 interaction_origin;
   bool interaction_origin_initialized;
@@ -319,6 +324,157 @@ typedef struct LDKGrassRuntime
 
 static LDKGrassRuntime s_grass;
 static bool s_grass_editor_preview_active;
+
+/* Diagnostics only. The render bucket is single-threaded; accumulate locally
+ * and publish once per update instead of emitting events in the patch loop. */
+typedef struct LDKGrassProfile
+{
+  bool active;
+  bool lod_enabled;
+  bool update_completed;
+  float lod_camera_y;
+  u64 patches_alive, patches_nonempty, patches_tested, patches_culled;
+  u64 patches_visible, patches_unready, patches_lod;
+  u64 instances_total, instances_culled, instances_visible, instances_unready;
+  u64 instances_lod_selected, instances_lod_removed;
+  u64 instances_full_submitted, instances_lod_submitted, triangles_submitted;
+  u64 instances_simplified_geometry;
+  u64 submissions, submission_ranges;
+  u64 cull_ticks, lod_ticks;
+  u64 full_rebuilds, full_upload_instances;
+  u64 full_uploads, upload_failures;
+  u64 lod_submission_ranges, lod_mesh_submissions, lod_merged_patches;
+  u64 range_submission_failures;
+  u64 density_refreshes, density_patches, density_indexed, density_generated;
+  u64 full_layer_creates, regional_layer_creates, interaction_upload_bytes;
+  u64 interaction_cells_processed, interaction_cells_shifted;
+  u64 interaction_pixels_changed, interaction_region_uploads;
+  u64 interaction_full_uploads, interaction_upload_skips;
+  u64 partial_batches, partial_patches, partial_uploads;
+  u64 partial_uploaded_instances, partial_changed_instances;
+  u64 partial_fallbacks;
+} LDKGrassProfile;
+
+static LDKGrassProfile s_grass_profile;
+
+static void s_grass_profile_begin(void)
+{
+  memset(&s_grass_profile, 0, sizeof(s_grass_profile));
+  s_grass_profile.active = ldk_profiler_capture_is_active();
+}
+
+static void s_grass_profile_end(const LDKGrassSystem *system)
+{
+  const LDKGrassProfile *p = &s_grass_profile;
+  if (!p->active) return;
+
+  LDK_PROFILE_COUNTER_SET("Grass update completed", p->update_completed);
+  LDK_PROFILE_COUNTER_SET("Grass LOD enabled", p->lod_enabled);
+  LDK_PROFILE_COUNTER_SET("Grass LOD camera Y", p->lod_camera_y);
+  LDK_PROFILE_COUNTER_SET("Grass LOD start distance", system->lod_start_distance);
+  LDK_PROFILE_COUNTER_SET("Grass LOD end distance", system->lod_end_distance);
+  LDK_PROFILE_COUNTER_SET("Grass LOD min density", system->lod_min_density);
+  LDK_PROFILE_COUNTER_SET("Grass patches alive", p->patches_alive);
+  LDK_PROFILE_COUNTER_SET("Grass patches nonempty", p->patches_nonempty);
+  LDK_PROFILE_COUNTER_SET("Grass patches tested", p->patches_tested);
+  LDK_PROFILE_COUNTER_SET("Grass patches culled", p->patches_culled);
+  LDK_PROFILE_COUNTER_SET("Grass patches visible", p->patches_visible);
+  LDK_PROFILE_COUNTER_SET("Grass patches unready", p->patches_unready);
+  LDK_PROFILE_COUNTER_SET("Grass patches LOD", p->patches_lod);
+  LDK_PROFILE_COUNTER_SET("Grass instances total", p->instances_total);
+  LDK_PROFILE_COUNTER_SET("Grass instances culled", p->instances_culled);
+  LDK_PROFILE_COUNTER_SET("Grass instances visible before LOD", p->instances_visible);
+  LDK_PROFILE_COUNTER_SET("Grass instances unready", p->instances_unready);
+  LDK_PROFILE_COUNTER_SET("Grass instances LOD selected", p->instances_lod_selected);
+  LDK_PROFILE_COUNTER_SET("Grass instances LOD removed", p->instances_lod_removed);
+  LDK_PROFILE_COUNTER_SET("Grass instances full submitted", p->instances_full_submitted);
+  LDK_PROFILE_COUNTER_SET("Grass instances LOD submitted", p->instances_lod_submitted);
+  LDK_PROFILE_COUNTER_SET("Grass simplified geometry instances", p->instances_simplified_geometry);
+  LDK_PROFILE_COUNTER_SET("Grass triangles submitted", p->triangles_submitted);
+  LDK_PROFILE_COUNTER_SET("Grass mesh submissions", p->submissions);
+  LDK_PROFILE_COUNTER_SET("Grass submission ranges", p->submission_ranges);
+  LDK_PROFILE_COUNTER_SET("Grass frustum culling ms",
+      ldk_os_time_ticks_interval_get_milliseconds(0u, p->cull_ticks));
+  LDK_PROFILE_COUNTER_SET("Grass LOD selection ms",
+      ldk_os_time_ticks_interval_get_milliseconds(0u, p->lod_ticks));
+  LDK_PROFILE_COUNTER_SET("Grass full batch rebuilds", p->full_rebuilds);
+  LDK_PROFILE_COUNTER_SET("Grass partial batch updates", p->partial_batches);
+  LDK_PROFILE_COUNTER_SET("Grass partial patches updated", p->partial_patches);
+  LDK_PROFILE_COUNTER_SET("Grass partial range uploads", p->partial_uploads);
+  LDK_PROFILE_COUNTER_SET("Grass partial uploaded instances", p->partial_uploaded_instances);
+  LDK_PROFILE_COUNTER_SET("Grass partial changed instances", p->partial_changed_instances);
+  LDK_PROFILE_COUNTER_SET("Grass partial upload payload bytes",
+      p->partial_uploaded_instances * (sizeof(Mat4) + sizeof(LDKRHIColor)));
+  LDK_PROFILE_COUNTER_SET("Grass partial rebuild fallbacks", p->partial_fallbacks);
+  LDK_PROFILE_COUNTER_SET("Grass full uploads", p->full_uploads);
+  /* LOD reuses the source instance set; retain zero upload counters for
+   * comparison with captures made using the old compact buffer. */
+  LDK_PROFILE_COUNTER_SET("Grass LOD uploads", 0u);
+  LDK_PROFILE_COUNTER_SET("Grass full uploaded instances", p->full_upload_instances);
+  LDK_PROFILE_COUNTER_SET("Grass LOD uploaded instances", 0u);
+  /* Logical payload on successful uploads, excluding allocation padding,
+   * driver copies and partial writes on failure. Colors expand to RHIColor. */
+  LDK_PROFILE_COUNTER_SET("Grass full upload payload bytes",
+      p->full_upload_instances * (sizeof(Mat4) + sizeof(LDKRHIColor)));
+  LDK_PROFILE_COUNTER_SET("Grass LOD upload payload bytes", 0u);
+  LDK_PROFILE_COUNTER_SET("Grass upload failures", p->upload_failures);
+  LDK_PROFILE_COUNTER_SET("Grass LOD submission ranges", p->lod_submission_ranges);
+  LDK_PROFILE_COUNTER_SET("Grass LOD mesh submissions", p->lod_mesh_submissions);
+  LDK_PROFILE_COUNTER_SET("Grass LOD merged patches", p->lod_merged_patches);
+  LDK_PROFILE_COUNTER_SET("Grass range submission failures", p->range_submission_failures);
+  LDK_PROFILE_COUNTER_SET("Grass density refreshes", p->density_refreshes);
+  LDK_PROFILE_COUNTER_SET("Grass density patches updated", p->density_patches);
+  LDK_PROFILE_COUNTER_SET("Grass density patches using cached index", p->density_indexed);
+  LDK_PROFILE_COUNTER_SET("Grass density generated instances", p->density_generated);
+  LDK_PROFILE_COUNTER_SET("Grass full layer creates", p->full_layer_creates);
+  LDK_PROFILE_COUNTER_SET("Grass regional layer creates", p->regional_layer_creates);
+  LDK_PROFILE_COUNTER_SET("Grass interaction upload bytes", p->interaction_upload_bytes);
+  LDK_PROFILE_COUNTER_SET("Grass interaction active cells", s_grass.interaction_active_count);
+  LDK_PROFILE_COUNTER_SET("Grass interaction cells processed", p->interaction_cells_processed);
+  LDK_PROFILE_COUNTER_SET("Grass interaction cells shifted", p->interaction_cells_shifted);
+  LDK_PROFILE_COUNTER_SET("Grass interaction pixels changed", p->interaction_pixels_changed);
+  LDK_PROFILE_COUNTER_SET("Grass interaction region uploads", p->interaction_region_uploads);
+  LDK_PROFILE_COUNTER_SET("Grass interaction full uploads", p->interaction_full_uploads);
+  LDK_PROFILE_COUNTER_SET("Grass interaction upload skips", p->interaction_upload_skips);
+  s_grass_profile.active = false;
+}
+
+static void s_grass_profile_upload(bool ok, u32 count)
+{
+  if (!s_grass_profile.active) return;
+  if (!ok)
+  {
+    ++s_grass_profile.upload_failures;
+    return;
+  }
+  ++s_grass_profile.full_uploads;
+  s_grass_profile.full_upload_instances += count;
+}
+
+/* Preserve the existing create/update semantics, including error handling. */
+static bool s_grass_instance_update(LDKResourceInstanceSet set,
+    const Mat4 *instances, const u32 *colors, u32 count)
+{
+  LDK_PROFILE_BEGIN("Grass Instance Buffer Update");
+  bool ok = ldk_renderer_instance_set_update_colored(
+      s_grass.renderer, set, instances, colors, count);
+  LDK_PROFILE_END();
+  s_grass_profile_upload(ok, count);
+  return ok;
+}
+
+static LDKResourceInstanceSet s_grass_instance_create(
+    const Mat4 *instances, const u32 *colors, u32 count)
+{
+  LDK_PROFILE_BEGIN("Grass Instance Buffer Create");
+  LDKResourceInstanceSet set = ldk_renderer_instance_set_create_colored(
+      s_grass.renderer, instances, colors, count);
+  LDK_PROFILE_END();
+  if (s_grass_profile.active)
+    s_grass_profile_upload(
+        ldk_renderer_instance_set_is_valid(s_grass.renderer, set), count);
+  return set;
+}
 
 static void s_decoration_patch_apply_suppressions(LDKGrassPatchEntry *entry);
 
@@ -647,8 +803,13 @@ static bool s_interaction_field_allocate(void)
   s_grass.interaction_scratch =
       malloc((size_t)cell_count * sizeof(LDKGrassInteractionFieldCell));
   s_grass.interaction_pixels = malloc(pixel_count);
+  s_grass.interaction_active_cells = malloc((size_t)cell_count * sizeof(u32));
+  s_grass.interaction_tracked = calloc(cell_count, sizeof(u8));
+  s_grass.interaction_upload_scratch = malloc(pixel_count);
   if (!s_grass.interaction_field || !s_grass.interaction_stamps ||
-      !s_grass.interaction_scratch || !s_grass.interaction_pixels)
+      !s_grass.interaction_scratch || !s_grass.interaction_pixels ||
+      !s_grass.interaction_active_cells || !s_grass.interaction_tracked ||
+      !s_grass.interaction_upload_scratch)
   {
     return false;
   }
@@ -727,6 +888,9 @@ static void s_interaction_field_release(void)
   free(s_grass.interaction_stamps);
   free(s_grass.interaction_scratch);
   free(s_grass.interaction_pixels);
+  free(s_grass.interaction_active_cells);
+  free(s_grass.interaction_tracked);
+  free(s_grass.interaction_upload_scratch);
   s_grass.interactions = NULL;
   s_grass.interactor_states = NULL;
   s_grass.interactor_state_count = 0u;
@@ -735,11 +899,45 @@ static void s_interaction_field_release(void)
   s_grass.interaction_stamps = NULL;
   s_grass.interaction_scratch = NULL;
   s_grass.interaction_pixels = NULL;
+  s_grass.interaction_active_cells = NULL;
+  s_grass.interaction_tracked = NULL;
+  s_grass.interaction_upload_scratch = NULL;
+  s_grass.interaction_active_count = 0u;
+  s_grass.interaction_dirty_valid = false;
   s_grass.interaction_count = 0u;
   s_grass.interaction_capacity = 0u;
   s_grass.interaction_texture = ldk_renderer_texture_null();
   s_grass.interaction_origin_initialized = false;
   s_grass.interaction_field_active = false;
+}
+
+/* Update the CPU image only when an encoded texel changes. Keep the union
+ * of pending changes until a successful GPU upload, including across errors. */
+static void s_interaction_pixel_write(u32 index, u8 x, u8 z, u8 age)
+{
+  u8 *pixel = s_grass.interaction_pixels + index * 4u;
+  if (pixel[0] == x && pixel[1] == z && pixel[2] == age)
+    return;
+
+  pixel[0] = x;
+  pixel[1] = z;
+  pixel[2] = age;
+  const u32 px = index % LDK_GRASS_INTERACTION_RESOLUTION;
+  const u32 pz = index / LDK_GRASS_INTERACTION_RESOLUTION;
+  if (!s_grass.interaction_dirty_valid)
+  {
+    s_grass.interaction_dirty_min_x = s_grass.interaction_dirty_max_x = px;
+    s_grass.interaction_dirty_min_z = s_grass.interaction_dirty_max_z = pz;
+    s_grass.interaction_dirty_valid = true;
+  }
+  else
+  {
+    if (px < s_grass.interaction_dirty_min_x) s_grass.interaction_dirty_min_x = px;
+    if (px > s_grass.interaction_dirty_max_x) s_grass.interaction_dirty_max_x = px;
+    if (pz < s_grass.interaction_dirty_min_z) s_grass.interaction_dirty_min_z = pz;
+    if (pz > s_grass.interaction_dirty_max_z) s_grass.interaction_dirty_max_z = pz;
+  }
+  if (s_grass_profile.active) ++s_grass_profile.interaction_pixels_changed;
 }
 
 static void s_interaction_field_shift(Vec2 desired_origin)
@@ -757,40 +955,49 @@ static void s_interaction_field_shift(Vec2 desired_origin)
     return;
   }
 
-  offset_x = (i32)lroundf(
-      (desired_origin.x - s_grass.interaction_origin.x) / texel_size);
-  offset_z = (i32)lroundf(
-      (desired_origin.y - s_grass.interaction_origin.y) / texel_size);
+  /* Clamp before converting to an integer: a teleport past the entire
+   * field has no overlapping cells, regardless of its exact distance. */
+  const float dx = (desired_origin.x - s_grass.interaction_origin.x) / texel_size;
+  const float dz = (desired_origin.y - s_grass.interaction_origin.y) / texel_size;
+  offset_x = dx >= (float)resolution ? resolution :
+      dx <= -(float)resolution ? -resolution : (i32)lroundf(dx);
+  offset_z = dz >= (float)resolution ? resolution :
+      dz <= -(float)resolution ? -resolution : (i32)lroundf(dz);
   if (offset_x == 0 && offset_z == 0)
   {
     return;
   }
 
-  s_interaction_field_cells_clear(s_grass.interaction_scratch,
-      LDK_GRASS_INTERACTION_RESOLUTION *
-          LDK_GRASS_INTERACTION_RESOLUTION);
-
-  if (abs(offset_x) < resolution && abs(offset_z) < resolution)
+  /* Clear all old memberships/texels before assigning destinations. Old
+   * and new indices may overlap. The scratch field is already neutral. */
+  const u32 count = s_grass.interaction_active_count;
+  if (s_grass_profile.active) s_grass_profile.interaction_cells_shifted += count;
+  for (u32 i = 0u; i < count; ++i)
   {
-    for (i32 z = 0; z < resolution; ++z)
-    {
-      i32 old_z = z + offset_z;
-      if (old_z < 0 || old_z >= resolution)
-      {
-        continue;
-      }
-      for (i32 x = 0; x < resolution; ++x)
-      {
-        i32 old_x = x + offset_x;
-        if (old_x < 0 || old_x >= resolution)
-        {
-          continue;
-        }
-        s_grass.interaction_scratch[z * resolution + x] =
-            s_grass.interaction_field[old_z * resolution + old_x];
-      }
-    }
+    const u32 old_index = s_grass.interaction_active_cells[i];
+    s_grass.interaction_tracked[old_index] = 0u;
+    s_interaction_pixel_write(old_index, 128u, 128u, 255u);
   }
+
+  u32 retained = 0u;
+  for (u32 i = 0u; i < count; ++i)
+  {
+    const u32 old_index = s_grass.interaction_active_cells[i];
+    const i32 x = (i32)(old_index % (u32)resolution) - offset_x;
+    const i32 z = (i32)(old_index / (u32)resolution) - offset_z;
+    LDKGrassInteractionFieldCell *old_cell = &s_grass.interaction_field[old_index];
+    if (x >= 0 && x < resolution && z >= 0 && z < resolution)
+    {
+      const u32 index = (u32)z * (u32)resolution + (u32)x;
+      s_grass.interaction_scratch[index] = *old_cell;
+      s_grass.interaction_tracked[index] = 1u;
+      s_grass.interaction_active_cells[retained++] = index;
+    }
+    /* Leave this array neutral, ready to be scratch after the swap. */
+    old_cell->bend = vec2_make(0.0f, 0.0f);
+    old_cell->age = LDK_GRASS_INTERACTION_MAX_RECOVERY_TIME;
+  }
+  s_grass.interaction_active_count = retained;
 
   {
     LDKGrassInteractionFieldCell *tmp = s_grass.interaction_field;
@@ -952,6 +1159,12 @@ static void s_interaction_stamp(const LDKGrassInteraction *interaction)
         stamp = vec2_mul(stamp, 1.0f / sqrtf(stamp_len2));
       }
       s_grass.interaction_stamps[index] = stamp;
+      if (!s_grass.interaction_tracked[index])
+      {
+        /* Unique indices bound the list to the number of field cells. */
+        s_grass.interaction_tracked[index] = 1u;
+        s_grass.interaction_active_cells[s_grass.interaction_active_count++] = index;
+      }
     }
   }
 }
@@ -988,88 +1201,145 @@ static u8 s_interaction_age_encode(float age)
   return (u8)encoded;
 }
 
+/* One tightly packed dirty rectangle per update. A backend without region
+ * support (or a failed region write) uses the original full texture path.
+ * If both fail, retain a full-field retry even when gameplay is paused. */
+static bool s_interaction_texture_flush(void)
+{
+  if (!s_grass.interaction_dirty_valid)
+  {
+    if (s_grass_profile.active) ++s_grass_profile.interaction_upload_skips;
+    return true;
+  }
+
+  const u32 resolution = LDK_GRASS_INTERACTION_RESOLUTION;
+  const u32 x = s_grass.interaction_dirty_min_x;
+  const u32 z = s_grass.interaction_dirty_min_z;
+  const u32 width = s_grass.interaction_dirty_max_x - x + 1u;
+  const u32 height = s_grass.interaction_dirty_max_z - z + 1u;
+  const u32 full_bytes = resolution * resolution * 4u;
+  u32 bytes = width * height * 4u;
+  bool full = bytes == full_bytes;
+  bool ok = false;
+
+  LDK_PROFILE_BEGIN("Grass Interaction Texture Upload");
+  if (!full)
+  {
+    const u8 *pixels = s_grass.interaction_pixels + (z * resolution + x) * 4u;
+    if (width != resolution && height > 1u)
+    {
+      for (u32 row = 0u; row < height; ++row)
+        memcpy(s_grass.interaction_upload_scratch + row * width * 4u,
+            pixels + row * resolution * 4u, width * 4u);
+      pixels = s_grass.interaction_upload_scratch;
+    }
+    ok = ldk_renderer_texture_rgba8_region_update(s_grass.renderer,
+        s_grass.interaction_texture, x, z, width, height, pixels);
+  }
+  if (full || !ok)
+  {
+    full = true;
+    bytes = full_bytes;
+    ok = ldk_renderer_texture_update(s_grass.renderer,
+        s_grass.interaction_texture, s_grass.interaction_pixels, bytes);
+  }
+  LDK_PROFILE_END();
+
+  if (!ok)
+  {
+    s_grass.interaction_dirty_min_x = s_grass.interaction_dirty_min_z = 0u;
+    s_grass.interaction_dirty_max_x = s_grass.interaction_dirty_max_z = resolution - 1u;
+    return false;
+  }
+
+  s_grass.interaction_dirty_valid = false;
+  if (s_grass_profile.active)
+  {
+    s_grass_profile.interaction_upload_bytes += bytes;
+    if (full) ++s_grass_profile.interaction_full_uploads;
+    else ++s_grass_profile.interaction_region_uploads;
+  }
+  return true;
+}
+
 static bool s_interaction_field_update(float dt)
 {
-  const u32 cell_count = LDK_GRASS_INTERACTION_RESOLUTION *
-      LDK_GRASS_INTERACTION_RESOLUTION;
-  const u64 byte_count = (u64)cell_count * 4u;
-  bool field_active = false;
-
   if (!s_grass.interaction_field || !s_grass.interaction_stamps ||
-      !s_grass.interaction_pixels || !s_grass.renderer)
+      !s_grass.interaction_pixels || !s_grass.interaction_active_cells ||
+      !s_grass.interaction_tracked || !s_grass.interaction_upload_scratch ||
+      !s_grass.renderer)
   {
     return false;
   }
 
-  if (s_grass.interaction_count == 0u &&
-      (!s_grass.interaction_field_active || dt == 0.0f))
+  if (s_grass.interaction_count != 0u ||
+      (s_grass.interaction_field_active && dt != 0.0f))
   {
-    return ldk_renderer_vegetation_interaction_set(s_grass.renderer,
-        s_grass.interaction_texture, s_grass.interaction_origin,
-        LDK_GRASS_INTERACTION_WORLD_SIZE);
-  }
+    s_interaction_field_recenter();
+    for (u32 i = 0u; i < s_grass.interaction_count; ++i)
+      s_interaction_stamp(&s_grass.interactions[i]);
 
-  s_interaction_field_recenter();
-  memset(s_grass.interaction_stamps, 0, (size_t)cell_count * sizeof(Vec2));
-  for (u32 i = 0u; i < s_grass.interaction_count; ++i)
-  {
-    s_interaction_stamp(&s_grass.interactions[i]);
-  }
-
-  for (u32 i = 0u; i < cell_count; ++i)
-  {
-    LDKGrassInteractionFieldCell *cell = &s_grass.interaction_field[i];
-    Vec2 stamp = s_grass.interaction_stamps[i];
-
-    if (vec2_len2(stamp) >
-        LDK_GRASS_INTERACTION_EPSILON * LDK_GRASS_INTERACTION_EPSILON)
+    /* Stamps are reset as they are consumed. Untouched neutral cells
+     * need neither aging nor encoding, and are never in this list. */
+    const u32 count = s_grass.interaction_active_count;
+    u32 active = 0u;
+    if (s_grass_profile.active) s_grass_profile.interaction_cells_processed += count;
+    for (u32 i = 0u; i < count; ++i)
     {
-      cell->bend = stamp;
-      cell->age = 0.0f;
-    }
-    else if (vec2_len2(cell->bend) >
-        LDK_GRASS_INTERACTION_EPSILON * LDK_GRASS_INTERACTION_EPSILON)
-    {
-      cell->age += dt;
-      if (cell->age >= LDK_GRASS_INTERACTION_MAX_RECOVERY_TIME)
+      const u32 index = s_grass.interaction_active_cells[i];
+      LDKGrassInteractionFieldCell *cell = &s_grass.interaction_field[index];
+      const Vec2 stamp = s_grass.interaction_stamps[index];
+      s_grass.interaction_stamps[index] = vec2_make(0.0f, 0.0f);
+
+      if (vec2_len2(stamp) >
+          LDK_GRASS_INTERACTION_EPSILON * LDK_GRASS_INTERACTION_EPSILON)
+      {
+        cell->bend = stamp;
+        cell->age = 0.0f;
+      }
+      else if (vec2_len2(cell->bend) >
+          LDK_GRASS_INTERACTION_EPSILON * LDK_GRASS_INTERACTION_EPSILON)
+      {
+        cell->age += dt;
+        if (cell->age >= LDK_GRASS_INTERACTION_MAX_RECOVERY_TIME)
+        {
+          cell->bend = vec2_make(0.0f, 0.0f);
+          cell->age = LDK_GRASS_INTERACTION_MAX_RECOVERY_TIME;
+        }
+      }
+      else
       {
         cell->bend = vec2_make(0.0f, 0.0f);
         cell->age = LDK_GRASS_INTERACTION_MAX_RECOVERY_TIME;
       }
-    }
-    else
-    {
-      cell->bend = vec2_make(0.0f, 0.0f);
-      cell->age = LDK_GRASS_INTERACTION_MAX_RECOVERY_TIME;
+
+      if (vec2_len2(cell->bend) >
+          LDK_GRASS_INTERACTION_EPSILON * LDK_GRASS_INTERACTION_EPSILON)
+      {
+        s_grass.interaction_active_cells[active++] = index;
+        s_interaction_pixel_write(index, s_interaction_encode(cell->bend.x),
+            s_interaction_encode(cell->bend.y), s_interaction_age_encode(cell->age));
+      }
+      else
+      {
+        s_grass.interaction_tracked[index] = 0u;
+        s_interaction_pixel_write(index, 128u, 128u, 255u);
+      }
     }
 
-    if (vec2_len2(cell->bend) >
-        LDK_GRASS_INTERACTION_EPSILON * LDK_GRASS_INTERACTION_EPSILON)
-    {
-      field_active = true;
-    }
-
-    s_grass.interaction_pixels[i * 4u] = s_interaction_encode(cell->bend.x);
-    s_grass.interaction_pixels[i * 4u + 1u] =
-        s_interaction_encode(cell->bend.y);
-    s_grass.interaction_pixels[i * 4u + 2u] =
-        s_interaction_age_encode(cell->age);
-    s_grass.interaction_pixels[i * 4u + 3u] = 255u;
+    s_grass.interaction_active_count = active;
+    s_grass.interaction_field_active = active != 0u;
+    s_grass.interaction_count = 0u;
   }
 
-  if (!ldk_renderer_texture_update(s_grass.renderer,
-          s_grass.interaction_texture, s_grass.interaction_pixels,
-          byte_count) ||
-      !ldk_renderer_vegetation_interaction_set(s_grass.renderer,
-          s_grass.interaction_texture, s_grass.interaction_origin,
-          LDK_GRASS_INTERACTION_WORLD_SIZE))
-  {
+  /* The CPU state is committed even if upload fails. Never stamp or age
+   * the same frame twice; retry the pending texture on the next update. */
+  if (!s_interaction_texture_flush())
     return false;
-  }
 
-  s_grass.interaction_field_active = field_active;
-  s_grass.interaction_count = 0u;
-  return true;
+  return ldk_renderer_vegetation_interaction_set(s_grass.renderer,
+      s_grass.interaction_texture, s_grass.interaction_origin,
+      LDK_GRASS_INTERACTION_WORLD_SIZE);
 }
 
 static float s_shininess_resolve(float shininess)
@@ -1891,8 +2161,6 @@ static u32 s_batch_find_or_add(const LDKGrassResolvedDesc *desc)
   batch->lod_mesh = ldk_renderer_mesh_null();
   batch->material = ldk_renderer_material_null();
   batch->instance_set = ldk_renderer_instance_set_null();
-  batch->lod_instance_set = ldk_renderer_instance_set_null();
-  batch->lod_dirty = true;
   batch->dirty = true;
   if (slot == s_grass.batch_count) ++s_grass.batch_count;
   return slot;
@@ -2764,7 +3032,7 @@ static bool s_patch_terrain_colors_refresh(LDKGrassPatchEntry *entry,
   return true;
 }
 
-static bool s_batch_rebuild(u32 batch_index)
+static bool s_batch_rebuild_impl(u32 batch_index)
 {
   LDKGrassBatch *batch;
   u64 required = 0u;
@@ -2805,6 +3073,7 @@ static bool s_batch_rebuild(u32 batch_index)
     }
 
     entry->instance_offset = write_index;
+    entry->instance_span = entry->instance_count;
     if (entry->instance_count == 0u)
     {
       continue;
@@ -2846,8 +3115,7 @@ static bool s_batch_rebuild(u32 batch_index)
   else if (ldk_renderer_instance_set_is_valid(
                s_grass.renderer, batch->instance_set))
   {
-    if (!ldk_renderer_instance_set_update_colored(s_grass.renderer,
-            batch->instance_set, batch->instances,
+    if (!s_grass_instance_update(batch->instance_set, batch->instances,
             batch->instance_colors, write_index))
     {
       return false;
@@ -2855,8 +3123,7 @@ static bool s_batch_rebuild(u32 batch_index)
   }
   else
   {
-    batch->instance_set = ldk_renderer_instance_set_create_colored(
-        s_grass.renderer, batch->instances,
+    batch->instance_set = s_grass_instance_create(batch->instances,
         batch->instance_colors, write_index);
     if (!ldk_renderer_instance_set_is_valid(
             s_grass.renderer, batch->instance_set))
@@ -2864,9 +3131,158 @@ static bool s_batch_rebuild(u32 batch_index)
       return false;
     }
   }
-  batch->lod_dirty = true;
+  /* Only commit dirty flags after the full upload succeeds. */
+  for (u32 i = 0u; i < s_grass.patch_count; ++i)
+    if (s_grass.patches[i].alive && s_grass.patches[i].batch_index == batch_index)
+      s_grass.patches[i].instance_range_dirty = false;
   batch->dirty = false;
+  batch->partial_dirty = false;
   return true;
+}
+
+static bool s_batch_rebuild(u32 batch_index)
+{
+  if (s_grass_profile.active) ++s_grass_profile.full_rebuilds;
+  LDK_PROFILE_BEGIN("Grass Full Batch Rebuild");
+  const bool ok = s_batch_rebuild_impl(batch_index);
+  LDK_PROFILE_END();
+  return ok;
+}
+
+/* Local edits preserve the batch layout. New/deleted patches and changes
+ * that exceed the reserved span still use the existing full rebuild path. */
+static void s_patch_instance_range_dirty(LDKGrassPatchEntry *entry)
+{
+  if (entry->batch_index >= s_grass.batch_count) return;
+  LDKGrassBatch *batch = &s_grass.batches[entry->batch_index];
+  entry->instance_range_dirty = true;
+  batch->partial_dirty = true;
+}
+
+typedef struct LDKGrassInstanceRange
+{
+  u32 first, end;
+} LDKGrassInstanceRange;
+
+static bool s_batch_patch_range_update(LDKGrassBatch *batch,
+    LDKGrassPatchEntry *entry)
+{
+  enum { MAX_RANGES = 4, MERGE_GAP = 32 };
+  LDKGrassInstanceRange ranges[MAX_RANGES];
+  u32 range_count = 0u;
+  const u32 count = entry->instance_count;
+  const u32 offset = entry->instance_offset;
+  if (!count)
+  {
+    if (s_grass_profile.active) ++s_grass_profile.partial_patches;
+    return true;
+  }
+
+  if (batch->use_terrain_bottom_color &&
+      !s_patch_terrain_colors_refresh(entry, batch))
+    return false;
+
+  for (u32 i = 0u; i < count; ++i)
+  {
+    const Mat4 *matrix = &entry->instances[i];
+    Mat4 *cached = &batch->instances[offset + i];
+    const bool matrix_changed = memcmp(cached, matrix, sizeof(*matrix)) != 0;
+    u32 color = batch->instance_colors[offset + i];
+    if (batch->use_terrain_bottom_color)
+      color = entry->terrain_colors[i];
+    else if (matrix_changed)
+      color = batch->use_noise_color && s_grass.color_noise_image
+          ? s_noise_color_at(batch, matrix->m[12], matrix->m[14])
+          : 0xffffffffu;
+
+    if (!matrix_changed && color == batch->instance_colors[offset + i])
+      continue;
+
+    *cached = *matrix;
+    batch->instance_colors[offset + i] = color;
+    if (s_grass_profile.active) ++s_grass_profile.partial_changed_instances;
+
+    /* Sparse swap-removals usually touch only a few slots. Merge nearby
+     * writes and cap the number of driver calls for fragmented edits. */
+    if (range_count &&
+        (i - ranges[range_count - 1u].end <= MERGE_GAP ||
+            range_count == MAX_RANGES))
+      ranges[range_count - 1u].end = i + 1u;
+    else
+      ranges[range_count++] = (LDKGrassInstanceRange){i, i + 1u};
+  }
+
+  for (u32 i = 0u; i < range_count; ++i)
+  {
+    const u32 first = offset + ranges[i].first;
+    const u32 length = ranges[i].end - ranges[i].first;
+    LDK_PROFILE_BEGIN("Grass Partial Instance Buffer Update");
+    const bool ok = ldk_renderer_instance_set_update_colored_range(
+        s_grass.renderer, batch->instance_set, first,
+        batch->instances + first, batch->instance_colors + first, length);
+    LDK_PROFILE_END();
+    if (!ok)
+    {
+      if (s_grass_profile.active) ++s_grass_profile.upload_failures;
+      return false;
+    }
+    if (s_grass_profile.active)
+    {
+      ++s_grass_profile.partial_uploads;
+      s_grass_profile.partial_uploaded_instances += length;
+    }
+  }
+
+  /* Shrinking the live prefix needs no upload for the removed tail.
+   * Submission counts, not stale bytes in the reserved span, control draws. */
+  if (s_grass_profile.active) ++s_grass_profile.partial_patches;
+  return true;
+}
+
+static bool s_batch_partial_update_impl(u32 batch_index, LDKGrassBatch *batch)
+{
+  /* Preflight every affected patch before touching any GPU/CPU ranges. */
+  if (!ldk_renderer_instance_set_is_valid(s_grass.renderer, batch->instance_set))
+    return false;
+  for (u32 i = 0u; i < s_grass.patch_count; ++i)
+  {
+    const LDKGrassPatchEntry *entry = &s_grass.patches[i];
+    if (!entry->alive || entry->batch_index != batch_index ||
+        !entry->instance_range_dirty) continue;
+    if (entry->instance_offset > batch->instance_count ||
+        entry->instance_span > batch->instance_count - entry->instance_offset ||
+        entry->instance_count > entry->instance_span)
+      return false;
+  }
+
+  /* On any failure, the full rebuild must replace all potentially partially
+   * written data. Never submit the stale cache or retry against its CPU copy. */
+  batch->dirty = true;
+  for (u32 i = 0u; i < s_grass.patch_count; ++i)
+  {
+    LDKGrassPatchEntry *entry = &s_grass.patches[i];
+    if (!entry->alive || entry->batch_index != batch_index ||
+        !entry->instance_range_dirty) continue;
+    if (!s_batch_patch_range_update(batch, entry)) return false;
+    entry->instance_range_dirty = false;
+  }
+  batch->dirty = false;
+  batch->partial_dirty = false;
+  if (s_grass_profile.active) ++s_grass_profile.partial_batches;
+  return true;
+}
+
+static bool s_batch_partial_update(u32 batch_index, LDKGrassBatch *batch)
+{
+  LDK_PROFILE_BEGIN("Grass Partial Batch Update");
+  const bool ok = s_batch_partial_update_impl(batch_index, batch);
+  LDK_PROFILE_END();
+  if (!ok)
+  {
+    batch->dirty = true;
+    if (s_grass_profile.active) ++s_grass_profile.partial_fallbacks;
+  }
+  return ok;
 }
 
 static u8 s_color_channel_lerp(u8 a, u8 b, float t)
@@ -3901,19 +4317,10 @@ static void s_batch_release(LDKGrassBatch *batch)
   {
     ldk_renderer_instance_set_destroy(s_grass.renderer, batch->instance_set);
   }
-  if (s_grass.renderer &&
-      ldk_renderer_instance_set_is_valid(
-          s_grass.renderer, batch->lod_instance_set))
-  {
-    ldk_renderer_instance_set_destroy(s_grass.renderer,
-        batch->lod_instance_set);
-  }
 
   free(batch->submeshes);
   free(batch->instances);
   free(batch->instance_colors);
-  free(batch->lod_instances);
-  free(batch->lod_instance_colors);
   memset(batch, 0, sizeof(*batch));
 }
 
@@ -4079,6 +4486,8 @@ static bool s_config_rebuild(LDKGrassSystem *system)
     entry->instance_count = 0u;
     entry->instance_capacity = 0u;
     entry->instance_offset = 0u;
+    entry->instance_span = 0u;
+    entry->instance_range_dirty = false;
     entry->batch_index = LDK_GRASS_INVALID_BATCH;
 
     if (!item->has_type)
@@ -4250,6 +4659,8 @@ LDKGrassPatch ldk_grass_add(const LDKGrassTypeDesc *type,
   entry->instance_count = instance_count;
   entry->instance_capacity = instance_count;
   entry->instance_offset = 0u;
+  entry->instance_span = 0u;
+  entry->instance_range_dirty = false;
   entry->batch_index = batch_index;
   entry->bounds_min = bounds_min;
   entry->bounds_max = bounds_max;
@@ -4306,6 +4717,8 @@ bool ldk_grass_update(LDKGrassPatch patch,
   entry->instance_count = instance_count;
   entry->instance_capacity = instance_count;
   entry->instance_offset = 0u;
+  entry->instance_span = 0u;
+  entry->instance_range_dirty = false;
   entry->batch_index = batch_index;
   entry->bounds_min = bounds_min;
   entry->bounds_max = bounds_max;
@@ -4339,6 +4752,8 @@ bool ldk_grass_remove(LDKGrassPatch patch)
   entry->instance_count = 0u;
   entry->instance_capacity = 0u;
   entry->instance_offset = 0u;
+  entry->instance_span = 0u;
+  entry->instance_range_dirty = false;
   entry->batch_index = LDK_GRASS_INVALID_BATCH;
   memset(&entry->type, 0, sizeof(entry->type));
   entry->terrain_owned = false;
@@ -4376,6 +4791,8 @@ void ldk_grass_clear(void)
     entry->instance_count = 0u;
     entry->instance_capacity = 0u;
     entry->instance_offset = 0u;
+    entry->instance_span = 0u;
+    entry->instance_range_dirty = false;
     entry->batch_index = LDK_GRASS_INVALID_BATCH;
     memset(&entry->type, 0, sizeof(entry->type));
     entry->terrain_owned = false;
@@ -4398,17 +4815,9 @@ void ldk_grass_clear(void)
           s_grass.renderer, batch->instance_set);
     }
     batch->instance_set = ldk_renderer_instance_set_null();
-    if (ldk_renderer_instance_set_is_valid(
-            s_grass.renderer, batch->lod_instance_set))
-    {
-      ldk_renderer_instance_set_destroy(
-          s_grass.renderer, batch->lod_instance_set);
-    }
-    batch->lod_instance_set = ldk_renderer_instance_set_null();
-    batch->lod_instance_count = 0u;
     batch->instance_count = 0u;
-    batch->lod_dirty = true;
     batch->dirty = false;
+    batch->partial_dirty = false;
   }
   /* A subsequent update should recreate editor-authored terrain patches. */
   s_grass.terrain_sync_hash = UINT64_MAX;
@@ -4641,7 +5050,7 @@ static u64 s_terrain_layer_hash(const LDKGrassTerrainSource *source,
 
 /* Regenerate only one changed layer, leaving every other layer and terrain
  * untouched. A failed rebuild is retried on the following frame. */
-static bool s_terrain_layer_patches_create(const LDKGrassSystem *system,
+static bool s_terrain_layer_patches_create_impl(const LDKGrassSystem *system,
     const LDKGrassTerrainSource *source,
     const LDKTerrainVegetationLayer *layer, const u8 *embedded,
     u32 *patch_total, const LDKTerrainHeightmapRegion *region,
@@ -4742,6 +5151,24 @@ static bool s_terrain_layer_patches_create(const LDKGrassSystem *system,
     }
   }
   return true;
+}
+
+static bool s_terrain_layer_patches_create(
+    const LDKGrassSystem *system, const LDKGrassTerrainSource *source,
+    const LDKTerrainVegetationLayer *layer, const u8 *embedded,
+    u32 *patch_total, const LDKTerrainHeightmapRegion *region,
+    u32 region_halo, bool only_missing, bool empty_new)
+{
+  if (s_grass_profile.active)
+  {
+    if (region) ++s_grass_profile.regional_layer_creates;
+    else ++s_grass_profile.full_layer_creates;
+  }
+  LDK_PROFILE_BEGIN("Grass Terrain Layer Create");
+  const bool ok = s_terrain_layer_patches_create_impl(system, source, layer, embedded,
+      patch_total, region, region_halo, only_missing, empty_new);
+  LDK_PROFILE_END();
+  return ok;
 }
 
 /* Height-only edits leave candidate X/Z positions and density masks unchanged.
@@ -4887,8 +5314,7 @@ static bool s_terrain_layer_patches_reproject(
               &resolved)) return false;
       s_patch_bounds_calculate(&resolved, entry->instances,
           entry->instance_count, &entry->bounds_min, &entry->bounds_max);
-      if (entry->batch_index < s_grass.batch_count)
-        s_grass.batches[entry->batch_index].dirty = true;
+      s_patch_instance_range_dirty(entry);
     }
   }
   return true;
@@ -5081,8 +5507,7 @@ static void s_decoration_patch_remove(LDKGrassPatchEntry *entry, u32 id)
       entry->candidate_index->candidate_slots[id] == UINT32_MAX) return;
   s_terrain_patch_candidate_remove(entry, id);
   /* The old bounds still conservatively contain the remaining instances. */
-  if (entry->batch_index < s_grass.batch_count)
-    s_grass.batches[entry->batch_index].dirty = true;
+  s_patch_instance_range_dirty(entry);
 }
 
 static void s_decoration_patch_apply_suppressions(LDKGrassPatchEntry *entry)
@@ -5138,8 +5563,7 @@ static bool s_decoration_patch_restore(LDKGrassPatchEntry *entry, u32 id)
     entry->candidate_index->slot_candidates[slot] = id;
     s_patch_bounds_calculate(&resolved, entry->instances, entry->instance_count,
         &entry->bounds_min, &entry->bounds_max);
-    if (entry->batch_index < s_grass.batch_count)
-      s_grass.batches[entry->batch_index].dirty = true;
+    s_patch_instance_range_dirty(entry);
     break;
   }
   free(instances);
@@ -5152,7 +5576,7 @@ static bool s_decoration_patch_restore(LDKGrassPatchEntry *entry, u32 id)
  * mask acceptance changes need to be inserted into or removed from the
  * existing dense instance array; untouched instances retain their matrices.
  * A full scatter remains necessary when layer configuration changes. */
-static bool s_terrain_layer_patches_density_refresh(
+static bool s_terrain_layer_patches_density_refresh_impl(
     const LDKGrassSystem *system, const LDKGrassTerrainSource *source,
     const LDKTerrainVegetationLayer *layer,
     const LDKTerrainHeightmapRegion *region, u32 halo,
@@ -5401,15 +5825,34 @@ static bool s_terrain_layer_patches_density_refresh(
     s_decoration_patch_apply_suppressions(entry);
     s_patch_bounds_calculate(&resolved, entry->instances,
         entry->instance_count, &entry->bounds_min, &entry->bounds_max);
-    if (entry->batch_index < s_grass.batch_count)
-      s_grass.batches[entry->batch_index].dirty = true;
+    s_patch_instance_range_dirty(entry);
     ++updated;
     generated_count += new_count;
+  }
+  if (s_grass_profile.active)
+  {
+    s_grass_profile.density_patches += updated;
+    s_grass_profile.density_indexed += indexed;
+    s_grass_profile.density_generated += generated_count;
   }
   if (out_updated) *out_updated = updated;
   if (out_candidates) *out_candidates = generated_count;
   if (out_indexed) *out_indexed = indexed;
   return true;
+}
+
+static bool s_terrain_layer_patches_density_refresh(
+    const LDKGrassSystem *system, const LDKGrassTerrainSource *source,
+    const LDKTerrainVegetationLayer *layer,
+    const LDKTerrainHeightmapRegion *region, u32 halo,
+    u32 *out_updated, u32 *out_candidates, u32 *out_indexed)
+{
+  if (s_grass_profile.active) ++s_grass_profile.density_refreshes;
+  LDK_PROFILE_BEGIN("Grass Regional Density Refresh");
+  const bool ok = s_terrain_layer_patches_density_refresh_impl(system, source, layer,
+      region, halo, out_updated, out_candidates, out_indexed);
+  LDK_PROFILE_END();
+  return ok;
 }
 
 /* Surface painting deliberately does not bump the general terrain revision.
@@ -5723,142 +6166,6 @@ static u32 s_lod_instance_count(
   return count >= (double)instance_count ? instance_count : (u32)count;
 }
 
-/* Keep a compact set for all distant blades of one compatible batch. This
- * preserves one draw per distant batch instead of splitting the immutable
- * source instance set into many short per-patch ranges. GPU uploads occur only
- * when the visible LOD selection or source instances actually change. */
-static bool s_batch_lod_instances_reserve(
-    LDKGrassBatch *batch, u32 required)
-{
-  u32 capacity;
-  Mat4 *instances;
-  u32 *colors;
-
-  if (required <= batch->lod_instance_capacity)
-  {
-    return true;
-  }
-
-  capacity = batch->lod_instance_capacity
-      ? batch->lod_instance_capacity : 256u;
-  while (capacity < required)
-  {
-    if (capacity > UINT32_MAX / 2u)
-    {
-      capacity = required;
-      break;
-    }
-    capacity *= 2u;
-  }
-  if (!s_allocation_size_is_valid(capacity, sizeof(Mat4)) ||
-      !s_allocation_size_is_valid(capacity, sizeof(u32)))
-  {
-    return false;
-  }
-
-  instances = realloc(batch->lod_instances, (size_t)capacity * sizeof(Mat4));
-  if (!instances)
-  {
-    return false;
-  }
-  batch->lod_instances = instances;
-  colors = realloc(batch->lod_instance_colors,
-      (size_t)capacity * sizeof(u32));
-  if (!colors)
-  {
-    return false;
-  }
-  batch->lod_instance_colors = colors;
-  batch->lod_instance_capacity = capacity;
-  return true;
-}
-
-static bool s_batch_lod_instances_sync(
-    u32 batch_index, LDKGrassBatch *batch)
-{
-  u32 write_index = 0u;
-
-  if (!batch || batch->lod_required_count == 0u)
-  {
-    return true;
-  }
-
-  if (!batch->lod_dirty &&
-      batch->lod_selection_hash == batch->lod_frame_hash &&
-      batch->lod_instance_count == batch->lod_required_count &&
-      ldk_renderer_instance_set_is_valid(
-          s_grass.renderer, batch->lod_instance_set))
-  {
-    return true;
-  }
-
-  /* A failed upload can partially change an existing GPU buffer. Force a
-   * complete retry even if a later frame selects the previous instance set. */
-  batch->lod_dirty = true;
-  if (!s_batch_lod_instances_reserve(batch, batch->lod_required_count))
-  {
-    return false;
-  }
-
-  for (u32 i = 0u; i < s_grass.patch_count; ++i)
-  {
-    const LDKGrassPatchEntry *entry = &s_grass.patches[i];
-    u32 count = entry->lod_selected_count;
-
-    if (!entry->alive || entry->batch_index != batch_index || count == 0u)
-    {
-      continue;
-    }
-
-    if (entry->instance_offset > batch->instance_count ||
-        count > batch->instance_count - entry->instance_offset ||
-        count > batch->lod_required_count - write_index)
-    {
-      return false;
-    }
-
-    memcpy(batch->lod_instances + write_index,
-        batch->instances + entry->instance_offset,
-        (size_t)count * sizeof(Mat4));
-    memcpy(batch->lod_instance_colors + write_index,
-        batch->instance_colors + entry->instance_offset,
-        (size_t)count * sizeof(u32));
-    write_index += count;
-  }
-
-  if (write_index != batch->lod_required_count)
-  {
-    return false;
-  }
-
-  if (ldk_renderer_instance_set_is_valid(
-          s_grass.renderer, batch->lod_instance_set))
-  {
-    if (!ldk_renderer_instance_set_update_colored(s_grass.renderer,
-            batch->lod_instance_set, batch->lod_instances,
-            batch->lod_instance_colors, write_index))
-    {
-      return false;
-    }
-  }
-  else
-  {
-    batch->lod_instance_set = ldk_renderer_instance_set_create_colored(
-        s_grass.renderer, batch->lod_instances,
-        batch->lod_instance_colors, write_index);
-    if (!ldk_renderer_instance_set_is_valid(
-            s_grass.renderer, batch->lod_instance_set))
-    {
-      return false;
-    }
-  }
-
-  batch->lod_instance_count = write_index;
-  batch->lod_selection_hash = batch->lod_frame_hash;
-  batch->lod_dirty = false;
-  return true;
-}
-
 static u16 s_patch_layer_mask(const LDKGrassPatchEntry *entry)
 {
   if (!x_handle_is_null(entry->desc.terrain_entity))
@@ -5870,18 +6177,25 @@ static u16 s_patch_layer_mask(const LDKGrassPatchEntry *entry)
   return (u16)(1u << LDK_LAYER_DEFAULT);
 }
 
-static void s_batch_submit_range(LDKGrassBatch *batch,
-    LDKResourceMesh mesh, LDKResourceInstanceSet instances,
-    u32 offset, u32 count, u32 flags, u16 layer_mask)
+/* Both detail levels reference the same immutable layout of source ranges.
+ * LOD changes only the live prefix count and (for procedural grass) mesh. */
+static void s_batch_submit_range(LDKGrassBatch *batch, bool lod,
+    u32 offset, u32 count, u16 layer_mask)
 {
-  u32 previous = s_grass.renderer->submitted_mesh_count;
+  const LDKResourceMesh mesh = lod ? batch->lod_mesh : batch->mesh;
+  const u32 flags = batch->casts_shadows
+      ? LDK_RENDERER_MESH_SUBMIT_FLAG_CAST_SHADOWS
+      : LDK_RENDERER_MESH_SUBMIT_FLAG_NONE;
+  const u32 previous = s_grass.renderer->submitted_mesh_count;
+  const u32 expected = batch->kind == LDK_GRASS_LAYER_VEGETATION
+      ? 1u : batch->submesh_count;
   if (batch->kind == LDK_GRASS_LAYER_VEGETATION)
   {
     (void)ldk_renderer_submit_mesh_instance_set_range(s_grass.renderer,
         LDK_RENDERER_VIEW_ALL, mesh, batch->material, 0u,
         (mesh.id == batch->lod_mesh.id && mesh.id != batch->mesh.id)
             ? batch->lod_index_count : batch->index_count,
-        instances, offset, count, flags);
+        batch->instance_set, offset, count, flags);
   }
   else
   {
@@ -5891,28 +6205,76 @@ static void s_batch_submit_range(LDKGrassBatch *batch,
       (void)ldk_renderer_submit_mesh_instance_set_range(s_grass.renderer,
           LDK_RENDERER_VIEW_ALL, mesh,
           batch->slot_materials[sub->material_slot], sub->first_index,
-          sub->index_count, instances, offset, count, flags);
+          sub->index_count, batch->instance_set, offset, count, flags);
     }
   }
-  for (u32 i = previous; i < s_grass.renderer->submitted_mesh_count; ++i)
+  const u32 submitted = s_grass.renderer->submitted_mesh_count;
+  if (s_grass_profile.active)
+  {
+    s_grass_profile.range_submission_failures += expected - (submitted - previous);
+    if (submitted > previous)
+    {
+      ++s_grass_profile.submission_ranges;
+      s_grass_profile.submissions += submitted - previous;
+      /* Imported meshes can use the same mesh at both detail levels. */
+      if (lod)
+      {
+        ++s_grass_profile.lod_submission_ranges;
+        s_grass_profile.lod_mesh_submissions += submitted - previous;
+        s_grass_profile.instances_lod_submitted += count;
+        if (mesh.id != batch->mesh.id)
+          s_grass_profile.instances_simplified_geometry += count;
+      }
+      else
+        s_grass_profile.instances_full_submitted += count;
+    }
+  }
+  for (u32 i = previous; i < submitted; ++i)
+  {
     s_grass.renderer->submitted_meshes[i].layer_mask = layer_mask;
+    if (s_grass_profile.active)
+      s_grass_profile.triangles_submitted +=
+          (u64)(s_grass.renderer->submitted_meshes[i].index_count / 3u) * count;
+  }
 }
 
 static void s_batch_submit_pending(LDKGrassBatch *batch)
 {
-  u32 flags;
+  if (!batch || !batch->submit_count) return;
 
-  if (!batch || batch->submit_count == 0u)
+  s_batch_submit_range(batch, batch->submit_lod, batch->submit_offset,
+      batch->submit_count, batch->submit_layer_mask);
+  batch->submit_count = 0u;
+}
+
+static void s_batch_submit_append(LDKGrassBatch *batch, bool lod,
+    u32 offset, u32 count, u16 layer_mask)
+{
+  if (!count) return;
+  if (offset > batch->instance_count ||
+      count > batch->instance_count - offset)
   {
+    if (s_grass_profile.active) ++s_grass_profile.range_submission_failures;
     return;
   }
 
-  flags = batch->casts_shadows
-      ? LDK_RENDERER_MESH_SUBMIT_FLAG_CAST_SHADOWS
-      : LDK_RENDERER_MESH_SUBMIT_FLAG_NONE;
-  s_batch_submit_range(batch, batch->mesh, batch->instance_set,
-      batch->submit_offset, batch->submit_count, flags, batch->submit_layer_mask);
-  batch->submit_count = 0u;
+  /* Never bridge a thinned/cut tail or a hidden patch. Only truly adjacent
+   * selected ranges with matching detail level and layer can share a draw. */
+  if (batch->submit_count &&
+      (batch->submit_lod != lod || batch->submit_layer_mask != layer_mask ||
+          offset != batch->submit_offset + batch->submit_count))
+    s_batch_submit_pending(batch);
+
+  if (!batch->submit_count)
+  {
+    batch->submit_offset = offset;
+    batch->submit_layer_mask = layer_mask;
+    batch->submit_lod = lod;
+  }
+  else if (lod && s_grass_profile.active)
+    ++s_grass_profile.lod_merged_patches;
+
+  batch->submit_count += count;
 }
 
 static void s_grass_submit(void)
@@ -5934,17 +6296,18 @@ static void s_grass_submit(void)
       system->lod_min_density >= 0.0f &&
       system->lod_min_density <= 1.0f &&
       s_lod_camera_position(&camera_position);
+  s_grass_profile.lod_enabled = lod_enabled;
+  s_grass_profile.lod_camera_y = camera_position.y;
 
+  LDK_PROFILE_BEGIN("Grass Batch Prepare");
   for (u32 i = 0u; i < s_grass.batch_count; ++i)
   {
     LDKGrassBatch *batch = &s_grass.batches[i];
 
     batch->submit_count = 0u;
     batch->submit_ready = false;
-    batch->lod_required_count = 0u;
-    batch->lod_layer_mask = 0u;
-    batch->lod_mixed_layers = false;
-    batch->lod_frame_hash = UINT64_C(14695981039346656037);
+    if (!batch->dirty && batch->partial_dirty)
+      (void)s_batch_partial_update(i, batch);
     if (batch->dirty && !s_batch_rebuild(i))
     {
       continue;
@@ -5965,7 +6328,9 @@ static void s_grass_submit(void)
     batch->submit_ready = ldk_renderer_instance_set_is_valid(
         s_grass.renderer, batch->instance_set);
   }
+  LDK_PROFILE_END();
 
+  LDK_PROFILE_BEGIN("Grass Patch Selection and Submit");
   for (u32 i = 0u; i < s_grass.patch_count; ++i)
   {
     LDKGrassPatchEntry *entry = &s_grass.patches[i];
@@ -5973,7 +6338,12 @@ static void s_grass_submit(void)
     bool use_lod = false;
     u32 visible_count;
 
-    entry->lod_selected_count = 0u;
+    if (s_grass_profile.active && entry->alive)
+    {
+      ++s_grass_profile.patches_alive;
+      s_grass_profile.instances_total += entry->instance_count;
+      if (entry->instance_count) ++s_grass_profile.patches_nonempty;
+    }
     if (!entry->alive || entry->instance_count == 0u ||
         entry->batch_index >= s_grass.batch_count)
     {
@@ -5983,12 +6353,34 @@ static void s_grass_submit(void)
     batch = &s_grass.batches[entry->batch_index];
     if (!batch->submit_ready)
     {
+      if (s_grass_profile.active)
+      {
+        ++s_grass_profile.patches_unready;
+        s_grass_profile.instances_unready += entry->instance_count;
+      }
       continue;
     }
 
-    if (!ldk_renderer_view_bounds_visible(s_grass.renderer,
-            LDK_RENDERER_VIEW_ALL,
-            entry->bounds_min, entry->bounds_max))
+    /* Aggregate timing without a profiler zone/event per patch. */
+    const u64 cull_start = s_grass_profile.active ? ldk_os_time_ticks_get() : 0u;
+    const bool visible = ldk_renderer_view_bounds_visible(s_grass.renderer,
+        LDK_RENDERER_VIEW_ALL, entry->bounds_min, entry->bounds_max);
+    if (s_grass_profile.active)
+    {
+      s_grass_profile.cull_ticks += ldk_os_time_ticks_get() - cull_start;
+      ++s_grass_profile.patches_tested;
+      if (visible)
+      {
+        ++s_grass_profile.patches_visible;
+        s_grass_profile.instances_visible += entry->instance_count;
+      }
+      else
+      {
+        ++s_grass_profile.patches_culled;
+        s_grass_profile.instances_culled += entry->instance_count;
+      }
+    }
+    if (!visible)
     {
       s_batch_submit_pending(batch);
       continue;
@@ -5997,6 +6389,7 @@ static void s_grass_submit(void)
     visible_count = entry->instance_count;
     if (lod_enabled)
     {
+      const u64 lod_start = s_grass_profile.active ? ldk_os_time_ticks_get() : 0u;
       float distance = s_lod_patch_distance(entry, camera_position);
       if (isfinite(distance) && distance > system->lod_start_distance &&
           (ldk_renderer_mesh_is_valid(s_grass.renderer, batch->lod_mesh) ||
@@ -6007,117 +6400,29 @@ static void s_grass_submit(void)
         visible_count = s_lod_instance_count(
             entry->instance_count, distance, system);
       }
+      if (s_grass_profile.active)
+        s_grass_profile.lod_ticks += ldk_os_time_ticks_get() - lod_start;
     }
 
-    if (use_lod)
+    if (s_grass_profile.active && use_lod)
     {
-      s_batch_submit_pending(batch);
-      if (visible_count > 0u &&
-          batch->lod_required_count <= UINT32_MAX - visible_count)
-      {
-        u16 mask = s_patch_layer_mask(entry);
-        if (!batch->lod_required_count)
-          batch->lod_layer_mask = mask;
-        else if (batch->lod_layer_mask != mask)
-          batch->lod_mixed_layers = true;
-        entry->lod_selected_count = visible_count;
-        batch->lod_required_count += visible_count;
-        s_hash_bytes(&batch->lod_frame_hash, &i, sizeof(i));
-        s_hash_bytes(&batch->lod_frame_hash,
-            &entry->instance_offset, sizeof(entry->instance_offset));
-        s_hash_bytes(&batch->lod_frame_hash,
-            &visible_count, sizeof(visible_count));
-      }
-      else if (visible_count > 0u)
-      {
-        /* A size overflow falls back to unthinned near instances. */
-        use_lod = false;
-      }
+      ++s_grass_profile.patches_lod;
+      s_grass_profile.instances_lod_selected += visible_count;
+      s_grass_profile.instances_lod_removed += entry->instance_count - visible_count;
     }
 
-    if (!use_lod)
-    {
-      u16 layer_mask = s_patch_layer_mask(entry);
-      if (batch->submit_count != 0u &&
-          (batch->submit_layer_mask != layer_mask ||
-              entry->instance_offset != batch->submit_offset + batch->submit_count))
-      {
-        s_batch_submit_pending(batch);
-      }
-      if (batch->submit_count == 0u)
-      {
-        batch->submit_offset = entry->instance_offset;
-        batch->submit_layer_mask = layer_mask;
-      }
-      batch->submit_count += entry->instance_count;
-    }
+    if (visible_count)
+      s_batch_submit_append(batch, use_lod, entry->instance_offset,
+          visible_count, s_patch_layer_mask(entry));
   }
+  LDK_PROFILE_END();
 
+  LDK_PROFILE_BEGIN("Grass Final Batch Submit");
   for (u32 i = 0u; i < s_grass.batch_count; ++i)
   {
-    LDKGrassBatch *batch = &s_grass.batches[i];
-    u32 flags;
-
-    s_batch_submit_pending(batch);
-    if (!batch->submit_ready || batch->lod_required_count == 0u)
-    {
-      continue;
-    }
-
-    if (!s_batch_lod_instances_sync(i, batch))
-    {
-      /* Do not drop grass if the compact LOD instance set cannot be built. */
-      for (u32 j = 0u; j < s_grass.patch_count; ++j)
-      {
-        const LDKGrassPatchEntry *entry = &s_grass.patches[j];
-        if (entry->alive && entry->batch_index == i &&
-            entry->lod_selected_count != 0u)
-        {
-          s_batch_submit_range(batch, batch->mesh, batch->instance_set,
-              entry->instance_offset, entry->instance_count,
-              batch->casts_shadows
-                  ? LDK_RENDERER_MESH_SUBMIT_FLAG_CAST_SHADOWS
-                  : LDK_RENDERER_MESH_SUBMIT_FLAG_NONE, s_patch_layer_mask(entry));
-        }
-      }
-      continue;
-    }
-
-    flags = batch->casts_shadows
-        ? LDK_RENDERER_MESH_SUBMIT_FLAG_CAST_SHADOWS
-        : LDK_RENDERER_MESH_SUBMIT_FLAG_NONE;
-    if (!batch->lod_mixed_layers)
-    {
-      s_batch_submit_range(batch, batch->lod_mesh, batch->lod_instance_set,
-          0u, batch->lod_required_count, flags, batch->lod_layer_mask);
-      continue;
-    }
-
-    /* The compact LOD buffer follows patch order. Split contiguous ranges
-     * only where the layer changes, without another upload or instance set. */
-    u32 offset = 0u, count = 0u;
-    u16 layer_mask = 0u;
-    for (u32 j = 0u; j < s_grass.patch_count; ++j)
-    {
-      const LDKGrassPatchEntry *entry = &s_grass.patches[j];
-      if (!entry->alive || entry->batch_index != i ||
-          !entry->lod_selected_count)
-        continue;
-      u16 next_mask = s_patch_layer_mask(entry);
-      if (count && next_mask != layer_mask)
-      {
-        s_batch_submit_range(batch, batch->lod_mesh, batch->lod_instance_set,
-            offset, count, flags, layer_mask);
-        offset += count;
-        count = 0u;
-      }
-      layer_mask = next_mask;
-      count += entry->lod_selected_count;
-    }
-    if (count)
-      s_batch_submit_range(batch, batch->lod_mesh, batch->lod_instance_set,
-          offset, count, flags, layer_mask);
+    s_batch_submit_pending(&s_grass.batches[i]);
   }
+  LDK_PROFILE_END();
 }
 
 int ldk_grass_system_initialize(void *data)
@@ -6178,6 +6483,8 @@ void ldk_grass_system_update(
     return;
   }
 
+  s_grass_profile_begin();
+  LDK_PROFILE_BEGIN("Grass Config Sync");
   config_hash = s_system_config_hash(system);
   if (config_hash != s_grass.config_hash)
   {
@@ -6186,21 +6493,37 @@ void ldk_grass_system_update(
     s_terrain_patches_remove();
     if (!s_config_rebuild(system))
     {
+      LDK_PROFILE_END();
+      s_grass_profile_end(system);
       return;
     }
   }
-  if (!s_terrain_patches_sync(system))
+  LDK_PROFILE_END();
+
+  LDK_PROFILE_BEGIN("Grass Terrain Sync");
+  const bool terrain_ok = s_terrain_patches_sync(system);
+  LDK_PROFILE_END();
+  if (!terrain_ok)
   {
+    s_grass_profile_end(system);
     return;
   }
 
+  LDK_PROFILE_BEGIN("Grass Interaction Collect");
   s_interaction_components_collect();
+  LDK_PROFILE_END();
+  LDK_PROFILE_BEGIN("Grass Interaction Field");
   if (!s_interaction_field_update(dt))
   {
     s_grass.interaction_count = 0u;
   }
+  LDK_PROFILE_END();
 
+  LDK_PROFILE_BEGIN("Grass Submit");
   s_grass_submit();
+  LDK_PROFILE_END();
+  s_grass_profile.update_completed = true;
+  s_grass_profile_end(system);
 
 }
 

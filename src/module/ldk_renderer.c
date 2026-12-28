@@ -629,6 +629,7 @@ static void s_renderer_destroy_views(LDKRenderer* renderer)
   renderer->view_count = 0;
   renderer->view_capacity = 0;
   renderer->game_view = LDK_RENDERER_VIEW_INVALID;
+  renderer->shared_game_culling_view = LDK_RENDERER_VIEW_INVALID;
 }
 
 static void s_renderer_finish_views(LDKRenderer* renderer)
@@ -668,6 +669,7 @@ static void s_renderer_finish_views(LDKRenderer* renderer)
   }
 
   renderer->game_view = LDK_RENDERER_VIEW_INVALID;
+  renderer->shared_game_culling_view = LDK_RENDERER_VIEW_INVALID;
 }
 
 /* Low 40 bits are the sortable state key: mesh 16, material 16, pipeline 8.
@@ -2346,6 +2348,45 @@ static bool s_renderer_view_bounds_visible(
   return true;
 }
 
+bool ldk_renderer_view_share_game_culling(
+    LDKRenderer *renderer, LDKRendererViewId view_id)
+{
+  if (!renderer || !renderer->is_initialized)
+    return false;
+  if (view_id == LDK_RENDERER_VIEW_INVALID)
+  {
+    renderer->shared_game_culling_view = LDK_RENDERER_VIEW_INVALID;
+    return true;
+  }
+  const LDKRendererView *source =
+      s_renderer_view_find_const(renderer, renderer->game_view);
+  const LDKRendererView *destination =
+      s_renderer_view_find_const(renderer, view_id);
+  if (!source || !source->submitted || !destination ||
+      !destination->submitted || source == destination)
+    return false;
+
+  renderer->shared_game_culling_view = view_id;
+  return true;
+}
+
+LDKRendererViewId ldk_renderer_view_culling_source_get(
+    const LDKRenderer *renderer, LDKRendererViewId view_id)
+{
+  if (renderer && view_id != LDK_RENDERER_VIEW_INVALID &&
+      view_id != LDK_RENDERER_VIEW_ALL &&
+      view_id == renderer->shared_game_culling_view)
+  {
+    const LDKRendererView *source =
+        s_renderer_view_find_const(renderer, renderer->game_view);
+    const LDKRendererView *destination =
+        s_renderer_view_find_const(renderer, view_id);
+    if (source && source->submitted && destination && destination->submitted)
+      return source->id;
+  }
+  return view_id;
+}
+
 bool ldk_renderer_view_bounds_visible(const LDKRenderer *renderer,
     LDKRendererViewId view_id, Vec3 bounds_min, Vec3 bounds_max)
 {
@@ -2368,6 +2409,11 @@ bool ldk_renderer_view_bounds_visible(const LDKRenderer *renderer,
   if (view_id == LDK_RENDERER_VIEW_ALL)
   {
     bool found = false;
+    /* If both views are active, the game frustum represents the shared
+     * destination too. Do not widen the union with its rendering frustum. */
+    const LDKRendererViewId shared = renderer->shared_game_culling_view;
+    const bool sharing = shared != LDK_RENDERER_VIEW_INVALID &&
+        ldk_renderer_view_culling_source_get(renderer, shared) != shared;
 
     for (u32 i = 0u; i < renderer->view_count; ++i)
     {
@@ -2377,6 +2423,8 @@ bool ldk_renderer_view_bounds_visible(const LDKRenderer *renderer,
       {
         continue;
       }
+      if (sharing && view->id == shared)
+        continue;
       found = true;
       if (s_renderer_view_bounds_visible(view, center, extents))
       {
@@ -2386,6 +2434,7 @@ bool ldk_renderer_view_bounds_visible(const LDKRenderer *renderer,
     return !found;
   }
 
+  view_id = ldk_renderer_view_culling_source_get(renderer, view_id);
   for (u32 i = 0u; i < renderer->view_count; ++i)
   {
     const LDKRendererView *view = &renderer->views[i];
