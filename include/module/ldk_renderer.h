@@ -716,6 +716,9 @@ extern "C" {
     float ssao_bias;
     bool ssao_half_resolution;
     u32 blur_resolution; // LDKBlurResolution; zero preserves full resolution.
+    bool dof_auto_focus_requested;
+    bool dof_target_resolved;
+    bool dof_collider_bounds;
   } LDKRendererPostProcessing;
 
   /** @group ldk.module.renderer */
@@ -1580,6 +1583,11 @@ extern "C" {
       LDKRenderer* renderer,
       LDKRendererViewId view_id,
       LDKRendererPostProcessing const* post_processing);
+
+  /* Read the latest submitted effective settings; no GPU or ECS work. */
+  LDK_API bool ldk_renderer_view_post_processing_get(
+      const LDKRenderer* renderer, LDKRendererViewId view_id,
+      LDKRendererPostProcessing* out_post_processing);
 
   /* Route overlay meshes to a transparent texture for this frame. Request
    * before rendering and compose the texture above other viewer UI layers. */

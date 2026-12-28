@@ -45,10 +45,12 @@ scene:
             bloom_radius: 0.500000000
             bloom_soft_knee: 0.500000000
             blur_enabled: true
-            blur_mode: 0
+            blur_mode: 1
             blur_resolution: 2
             dof_focus_distance: 23.9531898
-            dof_focus_target: -1
+            dof_focus_target: 2
+            dof_auto_focus: true
+            dof_focus_padding: 0.500000000
             dof_focus_range: 14.4691172
             dof_near_transition: 7.73930645
             dof_far_transition: 34.9202843
@@ -78,7 +80,7 @@ scene:
             heat_speed: 1.00000000
             inverse_enabled: false
             black_and_white_enabled: false
-            retro_enabled: true
+            retro_enabled: false
             retro_pixel_size: 1.34554195
             retro_color_levels: 4.00000000
             retro_dither_strength: 1.00000000

@@ -13,6 +13,7 @@
 #include <module/ldk_entity.h>
 
 #include <stdbool.h>
+#include <stdx/stdx_math.h>
 
 #define LDK_COMPONENT_TYPE_POST_PROCESSING LDK_BUILTIN_COMPONENT_TYPE_POST_PROCESSING
 
@@ -95,9 +96,13 @@ extern "C" {
     // A zero transition disables blur on that side.
     //@inspect slider min=0.0 max=100.0
     float dof_focus_distance;
-    // Optional entity pivot; a missing/invalid target uses the manual distance.
+    // Optional Auto Focus target; invalid/missing targets use manual settings.
     //@inspect label="Focus Target"
     LDKEntity dof_focus_target;
+    //@inspect label="Auto Focus"
+    bool dof_auto_focus;
+    //@inspect slider min=0.0 max=10.0 label="Focus Padding"
+    float dof_focus_padding;
     //@inspect slider min=0.0 max=50.0
     float dof_focus_range;
     //@inspect slider min=0.0 max=50.0
@@ -254,7 +259,22 @@ extern "C" {
     //@end_group
   } LDKPostProcessing;
 
+  /* Transient view-space values; never serialized or written back to the component. */
+  typedef struct LDKDOFFocusParams
+  {
+    float distance;
+    float range;
+    float near_transition;
+    float far_transition;
+    bool target_resolved;
+    bool collider_bounds;
+  } LDKDOFFocusParams;
+
 #ifdef LDK_ENGINE
+  /* Resolve automatic focus from the target transform/primitive collider. */
+  LDK_API LDKDOFFocusParams ldk_post_processing_dof_resolve(
+      const LDKPostProcessing* post_processing, Mat4 camera_view);
+
   /**
    * @brief Build the ECS registration descriptor for the post processing component.
    * @param initial_capacity Initial number of entries reserved in the registry.

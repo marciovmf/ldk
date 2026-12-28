@@ -2795,32 +2795,38 @@ void ldk_engine_frame(void)
         renderer_post_processing.blur_enabled =
             post_processing->blur_enabled;
         renderer_post_processing.blur_mode = (u32)post_processing->blur_mode;
-        renderer_post_processing.dof_focus_distance =
-            post_processing->dof_focus_distance;
+        renderer_post_processing.dof_focus_distance = post_processing->dof_focus_distance;
+        renderer_post_processing.dof_focus_range = post_processing->dof_focus_range;
+        renderer_post_processing.dof_near_transition = post_processing->dof_near_transition;
+        renderer_post_processing.dof_far_transition = post_processing->dof_far_transition;
         if (post_processing->blur_enabled &&
-            post_processing->blur_mode == LDK_BLUR_MODE_DOF &&
-            !x_handle_is_null(post_processing->dof_focus_target) &&
-            ldk_entity_is_alive(entity_registry, post_processing->dof_focus_target))
+            post_processing->blur_mode == LDK_BLUR_MODE_DOF)
         {
-          Vec3 target_position;
-          if (ldk_transform_get_world_position(
-                  post_processing->dof_focus_target, &target_position))
+          LDKDOFFocusParams focus = ldk_post_processing_dof_resolve(
+              post_processing, camera_view);
+          renderer_post_processing.dof_focus_distance = focus.distance;
+          renderer_post_processing.dof_focus_range = focus.range;
+          renderer_post_processing.dof_near_transition = focus.near_transition;
+          renderer_post_processing.dof_far_transition = focus.far_transition;
+          renderer_post_processing.dof_auto_focus_requested =
+              post_processing->dof_auto_focus &&
+              !x_handle_is_null(post_processing->dof_focus_target);
+          renderer_post_processing.dof_target_resolved = focus.target_resolved;
+          renderer_post_processing.dof_collider_bounds = focus.collider_bounds;
+          if (!has_main_camera && camera->role == LDK_CAMERA_ROLE_MAIN)
           {
-            // DOF reconstructs the positive view-space depth, not the
-            // Euclidean distance to the camera. The camera looks along -Z.
-            float depth = -mat4_mul_point(camera_view, target_position).z;
-            if (isfinite(depth) && depth > 0.0f)
-            {
-              renderer_post_processing.dof_focus_distance = depth;
-            }
+            LDK_PROFILE_COUNTER_SET("DOF focus target assigned",
+                !x_handle_is_null(post_processing->dof_focus_target) ? 1 : 0);
+            LDK_PROFILE_COUNTER_SET("DOF focus target resolved", focus.target_resolved ? 1 : 0);
+            LDK_PROFILE_COUNTER_SET("DOF auto focus", renderer_post_processing.dof_auto_focus_requested ? 1 : 0);
+            LDK_PROFILE_COUNTER_SET("DOF focus distance", focus.distance);
+            LDK_PROFILE_COUNTER_SET("DOF focus range", focus.range);
+            LDK_PROFILE_COUNTER_SET("DOF near transition", focus.near_transition);
+            LDK_PROFILE_COUNTER_SET("DOF far transition", focus.far_transition);
+            LDK_PROFILE_COUNTER_SET("DOF strength", post_processing->blur_strength);
+            LDK_PROFILE_COUNTER_SET("DOF blur order", (u32)post_processing->blur_order);
           }
         }
-        renderer_post_processing.dof_focus_range =
-            post_processing->dof_focus_range;
-        renderer_post_processing.dof_near_transition =
-            post_processing->dof_near_transition;
-        renderer_post_processing.dof_far_transition =
-            post_processing->dof_far_transition;
         renderer_post_processing.blur_resolution =
             (u32)post_processing->blur_resolution;
         renderer_post_processing.blur_strength =

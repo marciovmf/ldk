@@ -998,6 +998,62 @@ static bool s_editor_creature_limb_field_visible(u32 component_type,
   return true;
 }
 
+static bool s_editor_dof_auto_field(u32 component_type,
+    const LDKComponentFieldMeta* field, const void* component)
+{
+  if (component_type != LDK_COMPONENT_TYPE_POST_PROCESSING ||
+      field->type != LDK_FIELD_FLOAT)
+    return false;
+  const LDKPostProcessing* p = component;
+  return p->blur_enabled && p->blur_mode == LDK_BLUR_MODE_DOF &&
+      p->dof_auto_focus && !x_handle_is_null(p->dof_focus_target) &&
+      (field->offset == offsetof(LDKPostProcessing, dof_focus_distance) ||
+       field->offset == offsetof(LDKPostProcessing, dof_focus_range) ||
+       field->offset == offsetof(LDKPostProcessing, dof_near_transition) ||
+       field->offset == offsetof(LDKPostProcessing, dof_far_transition));
+}
+
+static void s_editor_dof_effective_draw(LDKEditorContext* editor,
+    LDKEntity entity, const LDKComponentFieldMeta* field,
+    const char* label)
+{
+  LDKDOFFocusParams focus = {0};
+  LDKRendererPostProcessing effective;
+  LDKRendererViewId view_id = ((u64)entity.version << 32u) | ((u64)entity.index + 1u);
+  if (ldk_renderer_view_post_processing_get(editor->renderer, view_id, &effective) &&
+      effective.enabled && effective.blur_enabled &&
+      effective.blur_mode == LDK_BLUR_MODE_DOF && effective.dof_auto_focus_requested)
+  {
+    focus.distance = effective.dof_focus_distance;
+    focus.range = effective.dof_focus_range;
+    focus.near_transition = effective.dof_near_transition;
+    focus.far_transition = effective.dof_far_transition;
+    focus.target_resolved = effective.dof_target_resolved;
+    focus.collider_bounds = effective.dof_collider_bounds;
+  }
+  else
+  {
+    // No effective values exist until this camera submits a view.
+    // Avoid recalculating transforms/bounds from the Inspector.
+    ldk_editor_ui_row_label(editor, label, s_editor_inspector_row_group_depth,
+        "Awaiting camera view");
+    return;
+  }
+  float value = focus.distance;
+  if (field->offset == offsetof(LDKPostProcessing, dof_focus_range))
+    value = focus.range;
+  else if (field->offset == offsetof(LDKPostProcessing, dof_near_transition))
+    value = focus.near_transition;
+  else if (field->offset == offsetof(LDKPostProcessing, dof_far_transition))
+    value = focus.far_transition;
+  char text[96];
+  snprintf(text, sizeof(text), "%.2f (%s)", value,
+      !focus.target_resolved ? "manual fallback" :
+      focus.collider_bounds ? "auto" : "auto, approx.");
+  // A label cannot acquire focus, create an undo transaction, or write a property.
+  ldk_editor_ui_row_label(editor, label, s_editor_inspector_row_group_depth, text);
+}
+
 static void s_editor_inspector_field_draw_impl(
     LDKEditorContext *editor, LDKEntity entity,
     u32 component_type, const LDKComponentMeta *meta,
@@ -1019,6 +1075,12 @@ static void s_editor_inspector_field_draw_impl(
       display_name = "Scale";
     else if (field->offset == offsetof(LDKTransform, local_rotation))
       display_name = "Rotation";
+  }
+
+  if (s_editor_dof_auto_field(component_type, field, component))
+  {
+    s_editor_dof_effective_draw(editor, entity, field, display_name);
+    return;
   }
 
   field_value = (u8 *)component + field->offset;
@@ -1551,7 +1613,8 @@ void ldki_editor_inspector_field_draw(
         (field->flags & LDK_FIELD_FLAG_READONLY) != 0);
     return;
   }
-  readonly = (field->flags & LDK_FIELD_FLAG_READONLY) != 0;
+  readonly = (field->flags & LDK_FIELD_FLAG_READONLY) != 0 ||
+      s_editor_dof_auto_field(component_type, field, component);
   if (component_type == LDK_COMPONENT_TYPE_CREATURE &&
       strcmp(meta->name,"LDKCreatureComponent")==0 &&
       ldk_ecs_component_is_enabled(entity,LDK_COMPONENT_TYPE_CHARACTER_MOVEMENT) &&
@@ -1934,7 +1997,9 @@ void ldki_editor_inspector_fields_draw(
     {
       const LDKPostProcessing *post_processing = component;
       bool dof = post_processing->blur_mode == LDK_BLUR_MODE_DOF;
-      if ((!dof && strncmp(field->name, "dof_", 4) == 0) ||
+      if ((dof && !post_processing->dof_auto_focus &&
+              strcmp(field->name, "dof_focus_padding") == 0) ||
+          (!dof && strncmp(field->name, "dof_", 4) == 0) ||
           (dof && (strncmp(field->name, "blur_focus_", 11) == 0 ||
                       strcmp(field->name, "blur_inverted") == 0 ||
                       strcmp(field->name, "blur_resolution") == 0)))

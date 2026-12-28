@@ -1736,6 +1736,23 @@ static void s_renderer_post_process_fullscreen_draw(LDKRenderer* renderer,
   }
 }
 
+static bool s_renderer_post_process_encode_draw(LDKRenderer* renderer,
+    LDKRendererView* view, LDKRHITexture output_texture)
+{
+  bool hardware;
+  LDKRHIPipeline encoder = ldki_gl33_encode(renderer->rhi, output_texture, &hardware);
+  if (!encoder)
+    return false;
+
+  if (hardware) LDKI_GPU_MARK(renderer->rhi, AUTO_SRGB, false);
+  else LDKI_GPU_MARK(renderer->rhi, MANUAL_SRGB, false);
+  s_renderer_post_process_fullscreen_draw(renderer, view, output_texture,
+      encoder, view->post_process_bindings);
+  if (hardware) LDKI_GPU_MARK(renderer->rhi, AUTO_SRGB, true);
+  else LDKI_GPU_MARK(renderer->rhi, MANUAL_SRGB, true);
+  return true;
+}
+
 static bool s_renderer_post_process_color_draw(LDKRenderer* renderer,
     LDKRendererView* view, LDKRHITexture output_texture,
     LDKRHITexture input_texture, LDKRHITexture blurred_texture,
@@ -1752,20 +1769,15 @@ static bool s_renderer_post_process_color_draw(LDKRenderer* renderer,
   const LDKRendererPostProcessing *post_processing =
       view->post_processing.enabled ? &view->post_processing : &disabled;
   bool blur_active = apply_blur && s_renderer_blur_active(post_processing);
-  if (s_renderer_encode_only(post_processing, blur_active))
+  bool encode_only = s_renderer_encode_only(post_processing, blur_active);
+  bool needs_composite = s_renderer_blur_after_dither(post_processing);
+  // Skip the UBO upload only if the encoder is the last consumer.
+  // Blur-after-dither still needs current focus/DOF parameters in its
+  // separate compositor, even when the color stage is just sRGB encoding.
+  if (encode_only && !needs_composite &&
+      s_renderer_post_process_encode_draw(renderer, view, output_texture))
   {
-    bool hardware;
-    LDKRHIPipeline encoder = ldki_gl33_encode(renderer->rhi, output_texture, &hardware);
-    if (encoder)
-    {
-      if (hardware) LDKI_GPU_MARK(renderer->rhi, AUTO_SRGB, false);
-      else LDKI_GPU_MARK(renderer->rhi, MANUAL_SRGB, false);
-      s_renderer_post_process_fullscreen_draw(renderer, view, output_texture,
-          encoder, view->post_process_bindings);
-      if (hardware) LDKI_GPU_MARK(renderer->rhi, AUTO_SRGB, true);
-      else LDKI_GPU_MARK(renderer->rhi, MANUAL_SRGB, true);
-      return true;
-    }
+    return true;
   }
 
   LDKRendererPostProcessParams params = {0};
@@ -1877,6 +1889,14 @@ static bool s_renderer_post_process_color_draw(LDKRenderer* renderer,
           &params))
   {
     return false;
+  }
+
+  // For blur-after-dither, preserve the fast encoder *after* publishing
+  // the UBO consumed by the final compositor.
+  if (encode_only && needs_composite &&
+      s_renderer_post_process_encode_draw(renderer, view, output_texture))
+  {
+    return true;
   }
 
   bool tone = post_processing->tonemapping_enabled;
@@ -2002,6 +2022,17 @@ static bool s_renderer_post_process_draw(
     }
   }
 
+  return true;
+}
+
+bool ldk_renderer_view_post_processing_get(
+    const LDKRenderer* renderer, LDKRendererViewId view_id,
+    LDKRendererPostProcessing* out_post_processing)
+{
+  const LDKRendererView* view = s_renderer_view_find_const(renderer, view_id);
+  if (!view || !out_post_processing)
+    return false;
+  *out_post_processing = view->post_processing;
   return true;
 }
 
