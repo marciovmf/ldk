@@ -26,6 +26,37 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The editor and game share a window/context. Keep the editor's previous
+ * requested policy so closing a project cannot leak its VSync setting. */
+static bool s_project_vsync_override_active;
+static bool s_project_vsync_previous;
+
+static void s_project_vsync_apply(LDKEditorContext *editor)
+{
+  if (!s_project_vsync_override_active)
+  {
+    s_project_vsync_previous = ldk_engine_config_get()->vsync;
+    s_project_vsync_override_active = true;
+  }
+  if (!ldk_engine_vsync_set(editor->project.vsync))
+  {
+    ldki_editor_log_warning(editor,
+        "Project VSync could not be applied by the graphics driver.");
+  }
+}
+
+static void s_project_vsync_restore(LDKEditorContext *editor)
+{
+  if (s_project_vsync_override_active)
+  {
+    if (!ldk_engine_vsync_set(s_project_vsync_previous))
+    {
+      ldki_editor_log_warning(editor, "Could not restore editor VSync.");
+    }
+    s_project_vsync_override_active = false;
+  }
+}
+
 static bool s_project_import_packages_mount(LDKEditorContext *editor)
 {
   XIni ini = {0};
@@ -268,6 +299,7 @@ static bool s_project_unload(LDKEditorContext *editor)
   ldki_editor_scene_dirty_set(editor, false);
   ldk_asset_source_registry_clear(
       (LDKAssetSource *)ldk_module_get(LDK_MODULE_ASSET_SOURCE));
+  s_project_vsync_restore(editor);
   ldk_project_unload(&editor->project);
   editor->editor_state = LDK_EDITOR_STATE_STOPED;
   ldki_editor_set_title(editor);
@@ -419,6 +451,7 @@ bool ldki_editor_project_load(
     }
   }
 
+  s_project_vsync_apply(editor);
   editor->editor_state = LDK_EDITOR_STATE_STOPED;
   ldki_editor_set_title(editor);
 
@@ -554,6 +587,8 @@ bool ldki_editor_project_settings_apply(
     ldki_editor_log_warning(editor,
         "Project saved, but presentation mode could not be applied.");
   }
+
+  s_project_vsync_apply(editor);
 
   if (!build_config_changed)
   {

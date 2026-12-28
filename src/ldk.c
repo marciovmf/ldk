@@ -66,6 +66,7 @@ struct LDKRoot
   LDKSceneManager scene_manager;
   LDKECS ecs;
   LDKConfig config;
+  bool vsync_applied;
 #ifdef LDK_EDITOR
   LDKUIRect editor_presentation_area;
 #endif
@@ -1358,6 +1359,7 @@ bool ldk_engine_config_from_ini(
       x_ini_get_i32(ini, "graphics", "resolution_width", 400);
   out_config->resolution_height =
       x_ini_get_i32(ini, "graphics", "resolution_height", 400);
+  out_config->vsync = x_ini_get_bool(ini, "graphics", "vsync", true);
   out_config->presentation_filter =
       strcmp(x_ini_get(ini, "graphics", "presentation_filter", "linear"),
           "nearest") == 0 ? LDK_PRESENTATION_FILTER_NEAREST
@@ -2100,6 +2102,23 @@ bool ldk_engine_initialize(const char *config_ini_path)
   return true;
 }
 
+/* Set only after the actual window/context is current. The configuration
+ * represents the requested policy; driver rejection is non-fatal. */
+static bool s_engine_vsync_apply(LDKRoot *e, bool vsync)
+{
+  e->config.vsync = vsync;
+  e->vsync_applied = ldk_os_graphics_vsync_set(vsync);
+  if (!e->vsync_applied)
+  {
+    ldk_log_warning("Could not apply VSync %s.\n", vsync ? "ON" : "OFF");
+    return false;
+  }
+
+  ldk_log_info("VSync %s (reported swap interval %d).\n",
+      vsync ? "ON" : "OFF", ldk_os_graphics_vsync_get());
+  return true;
+}
+
 bool ldk_engine_initialize_with_config(const LDKConfig *config)
 {
   LDKRoot *e = &g_engine;
@@ -2150,6 +2169,7 @@ bool ldk_engine_initialize_with_config(const LDKConfig *config)
       LDK_WINDOW_FLAG_HIDDEN | LDK_WINDOW_FLAG_CENTERED);
   ldk_os_window_icon_set(e->window, e->config.icon_path.buf);
   ldk_os_graphics_context_make_current(e->window, e->graphics);
+  (void)s_engine_vsync_apply(e, e->config.vsync);
 
   if (!ldk_event_queue_initialize(&e->event_queue))
   {
@@ -2267,6 +2287,15 @@ bool ldk_engine_render_resolution_set(i32 width, i32 height)
   e->config.resolution_width = width;
   e->config.resolution_height = height;
   return true;
+}
+
+bool ldk_engine_vsync_set(bool vsync)
+{
+  if (!g_engine_initialized)
+  {
+    return false;
+  }
+  return s_engine_vsync_apply(&g_engine, vsync);
 }
 
 bool ldk_engine_presentation_filter_set(LDKPresentationFilter filter)
@@ -3270,6 +3299,14 @@ void ldk_engine_frame(void)
     LDK_PROFILE_END();
     ldki_script_ui_release_images();
 
+    if (ldk_profiler_capture_is_active())
+    {
+      LDK_PROFILE_COUNTER_SET("Present VSync requested", e->config.vsync);
+      LDK_PROFILE_COUNTER_SET("Present VSync applied", e->vsync_applied);
+      /* The WGL getter supplies the nominal driver interval, not GPU timing. */
+      LDK_PROFILE_COUNTER_SET("Present swap interval",
+          e->vsync_applied ? ldk_os_graphics_vsync_get() : -1);
+    }
     LDK_PROFILE_BEGIN("SwapBuffers");
     ldk_os_window_buffers_swap(e->window);
     LDK_PROFILE_END();

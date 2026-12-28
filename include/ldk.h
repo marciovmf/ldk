@@ -95,6 +95,7 @@ extern "C"
     bool fullscreen;
     LDKPresentationFilter presentation_filter;
     LDKPresentationMode presentation_mode;
+    bool vsync; /* Requested presentation synchronization; INI default true. */
   } LDKConfig;
 
   /**
@@ -129,6 +130,12 @@ extern "C"
    * @group ldk.engine
    */
   LDK_API bool ldk_engine_render_resolution_set(i32 width, i32 height);
+  /** @brief Apply the requested VSync setting on the main graphics thread.
+   * Stores the requested value even when the driver cannot apply it.
+   * @return True if the platform accepted the swap interval.
+   * @group ldk.engine
+   */
+  LDK_API bool ldk_engine_vsync_set(bool vsync);
   /**
    * @brief Set filtering when presenting the game framebuffer to the window.
    * @return True if the filter was accepted.

@@ -396,6 +396,7 @@ static void s_project_append_project_file_text(
       "[graphics]\n"
       "resolution_width = 1280\n"
       "resolution_height = 720\n"
+      "vsync = true\n"
       "presentation_filter = \"linear\"\n"
       "presentation_mode = \"pillarbox\"\n"
       "shadow_map_resolution = 2048\n"
@@ -879,6 +880,7 @@ bool ldk_project_load(LDKProject *project, const char *project_file_path)
       x_ini_get_i32(&ini, "graphics", "resolution_width", 1024);
   project->project_resolution_height =
       x_ini_get_i32(&ini, "graphics", "resolution_height", 760);
+  project->vsync = x_ini_get_bool(&ini, "graphics", "vsync", true);
   project->presentation_filter =
       strcmp(x_ini_get(&ini, "graphics", "presentation_filter", "linear"),
           "nearest") == 0 ? LDK_PRESENTATION_FILTER_NEAREST
@@ -988,6 +990,7 @@ bool ldk_project_save(LDKProject *project)
            project->project_resolution_width) &&
        x_ini_set_i32(&ini, "graphics", "resolution_height",
            project->project_resolution_height) &&
+       x_ini_set_bool(&ini, "graphics", "vsync", project->vsync) &&
        x_ini_set(&ini, "graphics", "presentation_filter",
            project->presentation_filter == LDK_PRESENTATION_FILTER_NEAREST
                ? "nearest" : "linear") &&

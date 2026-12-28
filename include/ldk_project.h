@@ -79,6 +79,7 @@ extern "C"
     float shadow_distance;
     LDKPresentationFilter presentation_filter;
     LDKPresentationMode presentation_mode;
+    bool vsync;
   } LDKProject;
 
   /* Optional main-thread observer for project manifest load errors.

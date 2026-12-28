@@ -55,6 +55,7 @@ typedef struct LDKEditorProjectSettingsDraft
   char build_config[X_SMALLSTR_MAX_LENGTH];
   char cmake_generator[X_SMALLSTR_MAX_LENGTH];
   char cmake_arch[X_SMALLSTR_MAX_LENGTH];
+  bool vsync;
   u32 presentation_filter_index;
   u32 presentation_mode_index;
   u32 build_type_index;
@@ -86,6 +87,7 @@ static void s_editor_project_settings_draft_reset(
       editor->project.cmake_generator.buf);
   snprintf(draft->cmake_arch, sizeof(draft->cmake_arch), "%s",
       editor->project.cmake_arch.buf);
+  draft->vsync = editor->project.vsync;
   draft->presentation_filter_index =
       (u32)editor->project.presentation_filter;
   draft->presentation_mode_index = (u32)editor->project.presentation_mode;
@@ -342,6 +344,17 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
         draft.resolution_height, (u32)sizeof(draft.resolution_height),
         LDK_UI_INPUT_TYPE_INTEGER);
 
+    ldki_editor_project_row_begin(editor, "VSync");
+    ldk_ui_set_next_weight(ui, 0.0f);
+    bool vsync = ldk_ui_toggle(ui, draft.vsync);
+    ldk_ui_spacer(ui);
+    ldk_ui_end_horizontal(ui);
+    if (vsync != draft.vsync)
+    {
+      draft.vsync = vsync;
+      draft.dirty = true;
+    }
+
     static const char *const modes[] = {"Pillarbox", "Expand"};
     ldki_editor_project_row_begin(editor, "Presentation Mode");
     u32 mode_index = ldk_ui_combo_box(ui, modes, 2u,
@@ -475,6 +488,7 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
       x_fs_path_set(&updated.icon_path, draft.icon_path);
       updated.project_resolution_width = resolution_width;
       updated.project_resolution_height = resolution_height;
+      updated.vsync = draft.vsync;
       updated.presentation_filter =
           (LDKPresentationFilter)draft.presentation_filter_index;
       updated.presentation_mode =
