@@ -1166,6 +1166,27 @@ bool ldki_editor_view_texture_show(LDKEditorContext *editor,
     image_rect.y += (content_rect.h - image_rect.h) * 0.5f;
   }
 
+  /* When the game target is sized to the panel, present exact physical
+   * pixels, including at fractional editor UI/DPI scales. A resize can
+   * temporarily expose the previous frame's target; then fall back to fit. */
+  if (editor->use_game_view_resolution && editor->ui_frame_scale > 0.0f)
+  {
+    const float scale = editor->ui_frame_scale;
+    const float left = ceilf(content_rect.x * scale);
+    const float top = ceilf(content_rect.y * scale);
+    const float right = floorf(content_rect.x * scale + content_rect.w * scale);
+    const float bottom = floorf(content_rect.y * scale + content_rect.h * scale);
+    const float width = (float)editor->renderer->game_width;
+    const float height = (float)editor->renderer->game_height;
+    if (width <= right - left && height <= bottom - top)
+    {
+      image_rect = (LDKUIRect){
+          (left + floorf((right - left - width) * 0.5f)) / scale,
+          (top + floorf((bottom - top - height) * 0.5f)) / scale,
+          width / scale, height / scale};
+    }
+  }
+
   ldk_ui_widget_image(ui, image_id, texture,
       ldk_renderer_view_texture_uv_get(editor->renderer), image_rect);
 

@@ -677,6 +677,32 @@ static void s_editor_tool_bar(LDKEditorContext *editor)
 
   ldk_ui_spacer(ui);
 
+  /* Preview only; these controls deliberately do not write Project Settings. */
+  {
+    static const char *const aspects[] = {
+        "Project Aspect", "Free Aspect", "1:1", "4:3", "16:9",
+        "16:10", "21:9", "9:16"};
+    static const u32 ratios[][2] = {
+        {0, 0}, {1, 0}, {1, 1}, {4, 3}, {16, 9},
+        {16, 10}, {21, 9}, {9, 16}};
+    ldk_ui_push_id_cstr(ui, "game-preview-aspect");
+    ldk_ui_set_next_width(ui, ldk_ui_px(140.0f));
+    editor->game_preview_aspect = ldk_ui_combo_box(ui, aspects,
+        (u32)(sizeof(aspects) / sizeof(aspects[0])), editor->game_preview_aspect);
+    ldk_ui_pop_id(ui);
+    ldk_ui_push_id_cstr(ui, "game-preview-resolution");
+    ldk_ui_set_next_width(ui, ldk_ui_px(
+        ldk_ttf_measure_text_cstr(ui->font, "Use Game View Resolution").w + 28.0f));
+    editor->use_game_view_resolution = ldk_ui_toggle_button(ui,
+        "Use Game View Resolution", editor->use_game_view_resolution);
+    ldk_ui_pop_id(ui);
+    u32 aspect = editor->game_preview_aspect;
+    if (aspect >= sizeof(ratios) / sizeof(ratios[0]))
+      aspect = 0;
+    ldk_engine_editor_game_preview_set(editor->use_game_view_resolution,
+        ratios[aspect][0], ratios[aspect][1]);
+  }
+
   s_editor_layout_combo_box(editor);
 
   if (compact_vertical_padding)

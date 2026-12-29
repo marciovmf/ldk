@@ -449,6 +449,8 @@ typedef struct LDKEditorContext
   bool play_busy_updated;
   bool exclusive_mode;
   bool game_only_active;
+  u32 game_preview_aspect;
+  bool use_game_view_resolution;
   bool game_only_previous_present_game;
   bool game_only_previous_camera_enabled;
   u32 game_only_previous_width;

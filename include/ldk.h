@@ -311,6 +311,11 @@ extern "C"
    * Used on the next frame before camera submission and target allocation. */
   LDK_API void ldk_engine_editor_presentation_area_set(
       float x, float y, float width, float height);
+  /* Editor-only preview. Aspect (0,0) follows the project, (1,0) follows
+   * the Game panel, and positive pairs select a fixed aspect ratio.
+   * Does not edit the project configuration or standalone presentation. */
+  LDK_API void ldk_engine_editor_game_preview_set(bool use_game_view_resolution,
+      u32 aspect_width, u32 aspect_height);
   LDK_API bool ldk_input_game_ui_has_text_focus(void);
 #endif
 

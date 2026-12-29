@@ -69,6 +69,8 @@ struct LDKRoot
   bool vsync_applied;
 #ifdef LDK_EDITOR
   LDKUIRect editor_presentation_area;
+  bool editor_use_game_view_resolution;
+  u32 editor_preview_aspect_width, editor_preview_aspect_height;
 #endif
   LDKEventQueue event_queue;
   bool typed_backlog_reported;
@@ -895,6 +897,14 @@ void ldk_engine_editor_presentation_area_set(
       width >= 1.0f && height >= 1.0f &&
       width < (float)INT32_MAX && height < (float)INT32_MAX)
     g_engine.editor_presentation_area = (LDKUIRect){x, y, width, height};
+}
+
+void ldk_engine_editor_game_preview_set(bool use_game_view_resolution,
+    u32 aspect_width, u32 aspect_height)
+{
+  g_engine.editor_use_game_view_resolution = use_game_view_resolution;
+  g_engine.editor_preview_aspect_width = aspect_width;
+  g_engine.editor_preview_aspect_height = aspect_height;
 }
 
 void ldk_input_game_view_clear(void)
@@ -2363,6 +2373,42 @@ void ldk_engine_stop(i32 exit_code)
   s_game_mouse_capture_release(e);
 }
 
+#ifdef LDK_EDITOR
+/* Fit an aspect ratio into a physical pixel extent. 64-bit products avoid
+ * overflow and integer extents keep the final presentation pixel-aligned. */
+static void s_editor_preview_extent_fit(u32 bound_width, u32 bound_height,
+    u32 aspect_width, u32 aspect_height, u32 *width, u32 *height)
+{
+  *width = bound_width;
+  *height = bound_height;
+  if (!aspect_width || !aspect_height)
+    return;
+  if ((u64)bound_width * aspect_height > (u64)bound_height * aspect_width)
+  {
+    u32 fitted = (u32)(((u64)bound_height * aspect_width + aspect_height / 2u) / aspect_height);
+    *width = fitted ? fitted : 1u;
+  }
+  else
+  {
+    u32 fitted = (u32)(((u64)bound_width * aspect_height + aspect_width / 2u) / aspect_width);
+    *height = fitted ? fitted : 1u;
+  }
+}
+
+static LDKUIRect s_editor_preview_pixel_area(LDKUIRect area)
+{
+  float x = ceilf(area.x), y = ceilf(area.y);
+  float right = floorf(area.x + area.w), bottom = floorf(area.y + area.h);
+  return (LDKUIRect){x, y, fmaxf(right - x, 0.0f), fmaxf(bottom - y, 0.0f)};
+}
+
+static bool s_editor_preview_active(const LDKRoot *e)
+{
+  return !e->renderer.present_game && (e->editor_use_game_view_resolution ||
+      e->editor_preview_aspect_width || e->editor_preview_aspect_height);
+}
+#endif
+
 static bool s_engine_render_resolution_apply(LDKRoot *e)
 {
   LDKUIRect area = s_window_presentation_area(e);
@@ -2371,6 +2417,32 @@ static bool s_engine_render_resolution_apply(LDKRoot *e)
     area = e->editor_presentation_area;
 #endif
   u32 width, height;
+#ifdef LDK_EDITOR
+  bool preview = s_editor_preview_active(e);
+  if (preview)
+  {
+    LDKUIRect pixels = s_editor_preview_pixel_area(area);
+    u32 panel_width = (u32)pixels.w, panel_height = (u32)pixels.h;
+    u32 rw = (u32)e->config.resolution_width;
+    u32 rh = (u32)e->config.resolution_height;
+    u32 aw = e->editor_preview_aspect_width;
+    u32 ah = e->editor_preview_aspect_height;
+    if (!aw && !ah && e->config.presentation_mode == LDK_PRESENTATION_MODE_PILLARBOX)
+    {
+      aw = rw;
+      ah = rh;
+    }
+    else if (!ah) /* Free Aspect or Project Aspect with Expand. */
+    {
+      aw = panel_width ? panel_width : rw;
+      ah = panel_height ? panel_height : rh;
+    }
+    bool native = e->editor_use_game_view_resolution && panel_width && panel_height;
+    s_editor_preview_extent_fit(native ? panel_width : rw,
+        native ? panel_height : rh, aw, ah, &width, &height);
+  }
+  else
+#endif
   if (!ldk_presentation_extent_calculate(e->config.presentation_mode,
           (u32)e->config.resolution_width, (u32)e->config.resolution_height,
           area.w > 0.0f ? (u32)area.w : 0u,
@@ -2380,7 +2452,22 @@ static bool s_engine_render_resolution_apply(LDKRoot *e)
   if (!ldk_renderer_game_resolution_set(&e->renderer, width, height))
     return false;
 #ifdef LDK_EDITOR
-  if (e->config.presentation_mode == LDK_PRESENTATION_MODE_EXPAND)
+  if (preview)
+  {
+    if (e->editor_use_game_view_resolution)
+    {
+      LDKUIRect pixels = s_editor_preview_pixel_area(area);
+      if (width <= pixels.w && height <= pixels.h)
+      {
+        area = (LDKUIRect){pixels.x + floorf((pixels.w - width) * 0.5f),
+            pixels.y + floorf((pixels.h - height) * 0.5f), (float)width, (float)height};
+      }
+    }
+    g_input_game_view = s_presentation_input_view(e, area);
+  }
+  else if (e->config.presentation_mode == LDK_PRESENTATION_MODE_EXPAND ||
+      (!e->renderer.present_game && g_input_game_view.valid &&
+       (g_input_game_view.game_width != width || g_input_game_view.game_height != height)))
     g_input_game_view = s_presentation_input_view(e, area);
 #endif
   return true;
