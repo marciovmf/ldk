@@ -448,6 +448,7 @@ typedef struct LDKEditorContext
   LDKOSBusyDialog *play_busy_dialog;
   bool play_busy_updated;
   bool exclusive_mode;
+  bool game_view_expanded;
   bool game_only_active;
   bool game_screenshot_requested;
   u32 game_preview_aspect;

@@ -141,6 +141,7 @@ typedef struct LDKEditorDockState
   LDKEditorInspectorWindowData inspector;
 
   LDKUIId target_overlay_window_id;
+  LDKUIId expanded_game_ui_id;
   LDKEditorWindowId auto_hide_active;
   LDKUIRect auto_hide_rect;
   LDKUIId auto_hide_ui_id;

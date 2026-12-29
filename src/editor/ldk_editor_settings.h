@@ -11,6 +11,8 @@ void ldki_editor_settings_show(LDKEditor *editor, void *data);
 
 bool ldki_editor_ini_bool_write(
     const XFSPath *path, const char *key, bool value);
+void ldki_editor_game_view_expanded_set(
+    struct LDKEditorContext *editor, bool expanded);
 /* Persists the current scene as the last scene of the current project. */
 void ldki_editor_last_scene_path_update(struct LDKEditorContext *editor);
 bool ldki_editor_last_project_path_write(

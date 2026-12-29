@@ -4,73 +4,11 @@
 #include "ldk_editor_settings.h"
 #include "ldk_editor_toolbar.h"
 #include "ldk_os.h"
-#include <module/ldk_audio.h>
 #include <module/ldk_scene_manager.h>
 #include <module/ldk_ui.h>
-#include <stdx/stdx_ini.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-
-/* Game View preview preferences are editor-local, not project settings. */
-static const char *const s_game_preview_aspects[] = {
-    "Project Aspect", "Free Aspect", "1:1", "4:3", "16:9",
-    "16:10", "21:9", "9:16"};
-static const u32 s_game_preview_ratios[][2] = {
-    {0, 0}, {1, 0}, {1, 1}, {4, 3}, {16, 9},
-    {16, 10}, {21, 9}, {9, 16}};
-
-static u32 s_game_preview_aspect_count(void)
-{
-  return (u32)(sizeof(s_game_preview_aspects) /
-      sizeof(s_game_preview_aspects[0]));
-}
-
-static void s_editor_game_preview_apply(LDKEditorContext *editor)
-{
-  u32 aspect = editor->game_preview_aspect;
-  if (aspect >= s_game_preview_aspect_count())
-    aspect = 0;
-  ldk_engine_editor_game_preview_set(editor->use_game_view_resolution,
-      s_game_preview_ratios[aspect][0], s_game_preview_ratios[aspect][1]);
-}
-
-void ldki_editor_game_preview_config_load(
-    LDKEditorContext *editor, const XIni *ini)
-{
-  const char *aspect = x_ini_get(
-      ini, ".editor", "game_preview_aspect", s_game_preview_aspects[0]);
-  editor->game_preview_aspect = 0;
-  for (u32 i = 0; i < s_game_preview_aspect_count(); ++i)
-  {
-    if (aspect && strcmp(aspect, s_game_preview_aspects[i]) == 0)
-    {
-      editor->game_preview_aspect = i;
-      break;
-    }
-  }
-  editor->use_game_view_resolution =
-      x_ini_get_bool(ini, ".editor", "use_game_view_resolution", false);
-  s_editor_game_preview_apply(editor);
-}
-
-static bool s_editor_game_preview_config_write(
-    const LDKEditorContext *editor, u32 aspect, bool use_resolution)
-{
-  XIni ini = {0};
-  XIniError error = {0};
-  if (aspect >= s_game_preview_aspect_count() ||
-      !x_ini_load_file(editor->editor_config_path.buf, &ini, &error))
-    return false;
-
-  bool ok = x_ini_set(&ini, ".editor", "game_preview_aspect",
-                 s_game_preview_aspects[aspect]) &&
-            x_ini_set_bool(&ini, ".editor", "use_game_view_resolution",
-                use_resolution) &&
-            x_ini_write_file(editor->editor_config_path.buf, &ini, &error);
-  x_ini_free(&ini);
-  return ok;
-}
 
 static bool s_editor_layouts_save(void)
 {
@@ -203,6 +141,7 @@ static void s_editor_layout_combo_box(LDKEditorContext *editor)
   {
     if (stored_layout_count > 0 && ldki_editor_dock_set_current(items[result]))
     {
+      ldki_editor_game_view_expanded_set(editor, false);
       if (!s_editor_layouts_save())
       {
         ldki_editor_log_error(editor,
@@ -346,69 +285,6 @@ static void s_editor_on_play_popup(LDKEditorContext *editor,
   ldk_ui_end_popup(ui);
 }
 
-static bool s_editor_audio_volume_save(
-    LDKEditorContext *editor, float volume)
-{
-  XIni ini = {0};
-  XIniError error = {0};
-  bool result;
-
-  if (!x_ini_load_file(editor->editor_config_path.buf, &ini, &error))
-  {
-    return false;
-  }
-
-  result = x_ini_set_f32(&ini, ".editor", "audio_volume", volume) &&
-           x_ini_write_file(editor->editor_config_path.buf, &ini, &error);
-  x_ini_free(&ini);
-  return result;
-}
-
-static void s_editor_audio_volume_popup(LDKEditorContext *editor,
-    LDKUIId popup_id)
-{
-  LDKUIContext *ui = &editor->ui;
-  LDKAudio *audio = (LDKAudio *)ldk_module_get(LDK_MODULE_AUDIO);
-  float volume;
-  float next_volume;
-  char volume_text[8];
-
-  if (!ldk_ui_begin_popup(ui, popup_id))
-  {
-    return;
-  }
-
-  if (!audio || !audio->is_initialized)
-  {
-    ldk_ui_close_current_popup(ui);
-    ldk_ui_end_popup(ui);
-    return;
-  }
-
-  volume = ldk_audio_master_volume_get(audio) * 100.0f;
-  ldk_ui_begin_horizontal(ui);
-  ldk_ui_set_next_width(ui, ldk_ui_px(160.0f));
-  next_volume = ldk_ui_slider(ui, volume, 0.0f, 100.0f);
-  snprintf(volume_text, sizeof(volume_text), "%.0f%%", next_volume);
-  ldk_ui_set_next_weight(ui, 0.0f);
-  ldk_ui_label(ui, volume_text);
-  ldk_ui_end_horizontal(ui);
-
-  if (next_volume != volume)
-  {
-    if (!ldk_audio_master_volume_set(audio, next_volume / 100.0f))
-    {
-      ldki_editor_log_warning(editor, "Failed to set master audio volume.");
-    }
-    else if (!s_editor_audio_volume_save(editor, next_volume / 100.0f))
-    {
-      ldki_editor_log_warning(editor, "Failed to save master audio volume.");
-    }
-  }
-
-  ldk_ui_end_popup(ui);
-}
-
 static void s_editor_debug_menu_show(LDKEditorContext *editor, float width,
     const LDKRendererDebugTarget *targets, u32 count)
 {
@@ -486,7 +362,6 @@ static void s_editor_debug_menu_show(LDKEditorContext *editor, float width,
 static void s_editor_tool_bar(LDKEditorContext *editor)
 {
   LDKUIContext *ui = &editor->ui;
-  const LDKUIId audio_popup_id = 0x41554456u;
   const LDKUIId on_play_popup_id = 0x4F4E504Cu;
   LDKUIRect toolbar_rect = {ui->viewport.x,
       ui->viewport.y + LDK_EDITOR_MENU_BAR_HEIGHT(ui), ui->viewport.w,
@@ -542,42 +417,6 @@ static void s_editor_tool_bar(LDKEditorContext *editor)
     }
   }
 
-  {
-    LDKAudio *audio = (LDKAudio *)ldk_module_get(LDK_MODULE_AUDIO);
-    LDKUIIcon icon = {0};
-    LDKUIRect button_rect;
-    bool clicked;
-
-    icon.color_role = LDK_UI_ICON_COLOR_DEFAULT;
-    icon.size = ldk_sizef(
-        LDK_UI_DEFAULT_CONTROL_HEIGHT, LDK_UI_DEFAULT_CONTROL_HEIGHT);
-    icon.texture =
-        ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
-    icon.uv = ldk_editor_icon_rects[
-        ldk_audio_master_volume_get(audio) <= 0.0f
-            ? LDK_EDITOR_ICON_AUDIO_MUTE
-            : LDK_EDITOR_ICON_AUDIO];
-
-    ldk_ui_set_next_weight(ui, 0.0f);
-    ldk_ui_set_next_disabled(ui, !audio || !audio->is_initialized);
-    clicked = ldk_ui_icon_button(ui, icon, NULL);
-    button_rect = ldk_ui_last_rect(ui);
-
-    if (clicked)
-    {
-      if (ldk_ui_popup_is_open(ui, audio_popup_id))
-      {
-        ldk_ui_close_popup(ui, audio_popup_id);
-      }
-      else
-      {
-        LDKUIPoint position = {
-            button_rect.x, button_rect.y + button_rect.h};
-        ldk_ui_open_popup_at(ui, audio_popup_id, position);
-      }
-    }
-  }
-
   /* Keep the playback icons in the same centered position. */
   LDKUIIcon icon = {0};
   icon.color_role = LDK_UI_ICON_COLOR_DEFAULT;
@@ -585,28 +424,6 @@ static void s_editor_tool_bar(LDKEditorContext *editor)
     ldk_sizef(LDK_UI_DEFAULT_CONTROL_HEIGHT, LDK_UI_DEFAULT_CONTROL_HEIGHT);
   icon.texture =
     ldk_renderer_texture_ui_handle(editor->renderer, editor->ui_atlas);
-
-  ldk_ui_set_next_weight(ui, 0.0f);
-
-  ldk_ui_push_id_cstr(ui, "show-statistics");
-  icon.uv = ldk_editor_icon_rects[LDK_EDITOR_ICON_STATS];
-  ldk_ui_set_next_weight(ui, 0.0f);
-  bool show_statistics =
-      ldk_ui_toggle_icon_button(ui, icon, NULL, editor->show_statistics);
-  ldk_ui_pop_id(ui);
-  if (show_statistics != editor->show_statistics)
-  {
-    if (!ldki_editor_ini_bool_write(
-            &editor->editor_config_path, "show_statistics", show_statistics))
-    {
-      ldki_editor_log_warning(
-          editor, "Could not save the Statistics preference.");
-    }
-    else
-    {
-      editor->show_statistics = show_statistics;
-    }
-  }
 
   ldk_ui_set_next_width(ui, ldk_ui_px(132.0f));
   ldk_ui_combo_box_popup(ui, "On Play", on_play_popup_id);
@@ -737,37 +554,6 @@ static void s_editor_tool_bar(LDKEditorContext *editor)
 
   ldk_ui_spacer(ui);
 
-  /* Preview only; persist changes in editor.ini, not Project Settings. */
-  {
-    ldk_ui_push_id_cstr(ui, "game-preview-aspect");
-    ldk_ui_set_next_width(ui, ldk_ui_px(140.0f));
-    u32 aspect = ldk_ui_combo_box(ui, s_game_preview_aspects,
-        s_game_preview_aspect_count(), editor->game_preview_aspect);
-    ldk_ui_pop_id(ui);
-    ldk_ui_push_id_cstr(ui, "game-preview-resolution");
-    ldk_ui_set_next_width(ui, ldk_ui_px(
-        ldk_ttf_measure_text_cstr(ui->font, "Use Game View Resolution").w + 28.0f));
-    bool use_resolution = ldk_ui_toggle_button(ui,
-        "Use Game View Resolution", editor->use_game_view_resolution);
-    ldk_ui_pop_id(ui);
-
-    if (aspect != editor->game_preview_aspect ||
-        use_resolution != editor->use_game_view_resolution)
-    {
-      if (s_editor_game_preview_config_write(editor, aspect, use_resolution))
-      {
-        editor->game_preview_aspect = aspect;
-        editor->use_game_view_resolution = use_resolution;
-      }
-      else
-      {
-        ldki_editor_log_warning(editor,
-            "Could not save Game View preview preferences.");
-      }
-    }
-    s_editor_game_preview_apply(editor);
-  }
-
   s_editor_layout_combo_box(editor);
 
   if (compact_vertical_padding)
@@ -778,7 +564,6 @@ static void s_editor_tool_bar(LDKEditorContext *editor)
   }
   ldk_ui_end_horizontal(ui);
   ldk_ui_end_window(ui);
-  s_editor_audio_volume_popup(editor, audio_popup_id);
   s_editor_on_play_popup(editor, on_play_popup_id);
 }
 

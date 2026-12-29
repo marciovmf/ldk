@@ -4,7 +4,7 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_console.h"
 #include "ldk_editor_font.h"
-#include "ldk_editor_toolbar.h"
+#include "ldk_editor_game_viewer.h"
 #include "inspector/ldk_editor_inspector.h"
 #include "scene/ldk_editor_scene_ops.h"
 #include "ldk_os.h"
@@ -888,6 +888,25 @@ bool ldki_editor_ini_bool_write(
   return result;
 }
 
+/* Manual docking expansion is independent of exclusive mode on Play. */
+void ldki_editor_game_view_expanded_set(
+    LDKEditorContext *editor, bool expanded)
+{
+  if (editor == NULL || editor->game_view_expanded == expanded)
+  {
+    return;
+  }
+
+  /* Keep the UI navigable even if saving the preference fails. */
+  editor->game_view_expanded = expanded;
+  if (!ldki_editor_ini_bool_write(
+          &editor->editor_config_path, "game_view_expanded", expanded))
+  {
+    ldki_editor_log_warning(
+        editor, "Could not save the Game View expansion preference.");
+  }
+}
+
 static bool s_editor_file_association_legacy_command_parse(
     const char *command, LDKEditorFileAssociation *association)
 {
@@ -1148,6 +1167,8 @@ bool ldki_editor_config_load_from_ini(
   editor->profile = x_ini_get_bool(ini, EDITOR, "profile", false);
   editor->exclusive_mode =
       x_ini_get_bool(ini, EDITOR, "expand_on_play", false);
+  editor->game_view_expanded =
+      x_ini_get_bool(ini, EDITOR, "game_view_expanded", false);
   editor->show_statistics =
       x_ini_get_bool(ini, EDITOR, "show_statistics", false);
   editor->show_all_colliders =

@@ -1,5 +1,6 @@
 #include "../../ldk_stdx.h"
 #include "../ldk_editor_internal.h"
+#include "../ldk_editor_settings.h"
 #include "ldk_editor_dock_private.h"
 #include "../schematics/ldk_editor_schematics.h"
 #include "module/ldk_ui.h"
@@ -334,6 +335,20 @@ bool ldki_editor_window_show(LDKEditorWindowId window_id)
   if (window == NULL)
   {
     return false;
+  }
+
+  if (dock->initialized && dock->editor != NULL &&
+      dock->editor->game_view_expanded)
+  {
+    if (window_id == LDK_EDITOR_WINDOW_GAME && window->open)
+    {
+      dock->pending_focus_window = window_id;
+      return true;
+    }
+    if (window_id != LDK_EDITOR_WINDOW_GAME)
+    {
+      ldki_editor_game_view_expanded_set(dock->editor, false);
+    }
   }
 
   if (dock->initialized && !window->open &&
@@ -910,6 +925,10 @@ bool ldki_editor_window_hide(LDKEditorWindowId window_id)
   }
 
   was_open = window->open;
+  if (window_id == LDK_EDITOR_WINDOW_GAME && s_editor_dock.initialized)
+  {
+    ldki_editor_game_view_expanded_set(s_editor_dock.editor, false);
+  }
   if (s_editor_dock.auto_hide_active == window_id)
     s_editor_dock_auto_hide_collapse(&s_editor_dock);
   window->auto_hide_edge = LDK_EDITOR_DOCK_PINNED;
@@ -963,6 +982,11 @@ bool ldki_editor_window_remove(LDKEditorWindowId window_id)
   if (!s_editor_dock_window_detach(dock, window_id))
   {
     return false;
+  }
+
+  if (window_id == LDK_EDITOR_WINDOW_GAME)
+  {
+    ldki_editor_game_view_expanded_set(dock->editor, false);
   }
 
   if (dock->drag.window == window_id)
@@ -2241,6 +2265,13 @@ bool ldki_editor_window_is_focused(
     return false;
   }
 
+  if (editor->game_view_expanded)
+  {
+    return window_id == LDK_EDITOR_WINDOW_GAME &&
+        s_editor_dock.expanded_game_ui_id != 0 &&
+        editor->ui.focused_window_id == s_editor_dock.expanded_game_ui_id;
+  }
+
   if (window->auto_hide_edge != LDK_EDITOR_DOCK_PINNED)
     return s_editor_dock.auto_hide_active == window_id &&
         editor->ui.focused_window_id == window->ui_window_id;
@@ -2955,6 +2986,75 @@ static void s_editor_dock_auto_hide_focus_update(LDKEditorDockState *dock,
     s_editor_dock_auto_hide_collapse(dock);
 }
 
+static bool s_editor_dock_expanded_game_draw(LDKEditorDockState *dock,
+    LDKEditorContext *editor, LDKUIRect workspace)
+{
+  LDKUIContext *ui = &editor->ui;
+  LDKEditorDockWindow *game =
+      ldki_editor_dock_window_get(dock, LDK_EDITOR_WINDOW_GAME);
+
+  if (editor->game_view_expanded && (game == NULL || !game->open))
+  {
+    ldki_editor_game_view_expanded_set(editor, false);
+  }
+
+  if (!editor->game_view_expanded)
+  {
+    if (dock->expanded_game_ui_id != 0)
+    {
+      s_editor_dock_ui_window_deactivate(ui, dock->expanded_game_ui_id);
+      if (game != NULL)
+      {
+        game->ui_window_id = 0;
+      }
+      dock->expanded_game_ui_id = 0;
+    }
+    return false;
+  }
+
+  if (dock->expanded_game_ui_id == 0)
+  {
+    /* Deactivate the previous UI windows, including cached hit regions.
+     * Their dock nodes, floating rectangles and auto-hide edges stay intact. */
+    ldki_editor_dock_auto_hide_reset(dock);
+    for (u32 i = 0; i < dock->window_count; ++i)
+    {
+      LDKEditorDockWindow *window = &dock->windows[i];
+      s_editor_dock_ui_window_deactivate(ui, window->ui_window_id);
+      window->ui_window_id = 0;
+    }
+    for (i32 i = 0; i < LDK_EDITOR_DOCK_NODE_CAPACITY; ++i)
+    {
+      LDKEditorDockNode *node = &dock->nodes[i];
+      if (node->used && node->type == LDK_EDITOR_DOCK_NODE_LEAF)
+      {
+        node->data.leaf.ui_window_id = 0;
+        node->data.leaf.tab_bar_rect_valid = false;
+        node->data.leaf.pressed_window = LDK_EDITOR_WINDOW_ID_INVALID;
+      }
+    }
+
+    s_editor_dock_target_overlay_disable(dock, ui);
+    ldki_editor_dock_drag_reset(&dock->drag);
+    ldki_editor_dock_resize_reset(&dock->resize);
+    dock->pin_requested = LDK_EDITOR_WINDOW_ID_INVALID;
+    dock->pin_requested_edge = LDK_EDITOR_DOCK_PINNED;
+    dock->pending_focus_window = LDK_EDITOR_WINDOW_GAME;
+  }
+
+  ldk_ui_push_id_cstr(ui, "Dock Expanded Game");
+  ui->stable_next_item_id = true;
+  ldk_ui_begin_window_fixed(ui, "GAME", workspace,
+      LDK_UI_WINDOW_BORDER | LDK_UI_WINDOW_TITLE_BAR |
+          LDK_UI_WINDOW_NO_PADDING);
+  ldk_ui_pop_id(ui);
+  dock->expanded_game_ui_id = ui->last_id;
+  game->ui_window_id = dock->expanded_game_ui_id;
+  ldki_editor_dock_window_content_draw(dock, editor, game->window.id);
+  ldk_ui_end_window(ui);
+  return true;
+}
+
 void ldki_editor_dock_update(LDKEditorContext *editor)
 {
   LDKEditorDockState *dock = &s_editor_dock;
@@ -2965,6 +3065,11 @@ void ldki_editor_dock_update(LDKEditorContext *editor)
 
   LDKUIContext *ui = &editor->ui;
   LDKUIRect full_workspace = s_editor_dock_workspace_rect(ui);
+  if (s_editor_dock_expanded_game_draw(dock, editor, full_workspace))
+  {
+    return;
+  }
+
   LDKUIRect rails[3] = {0};
   LDKUIRect workspace = s_editor_dock_rails_layout(dock, full_workspace, rails);
   s_editor_dock_auto_hide_focus_update(dock, ui, rails);
@@ -3055,8 +3160,19 @@ void ldki_editor_dock_update(LDKEditorContext *editor)
 void ldki_editor_dock_frame_end(LDKEditorContext *editor)
 {
   LDKEditorDockState *dock = &s_editor_dock;
-  if (editor == NULL || !dock->initialized ||
-      dock->auto_hide_active == LDK_EDITOR_WINDOW_ID_INVALID ||
+  if (editor == NULL || !dock->initialized)
+    return;
+
+  if (editor->game_view_expanded)
+  {
+    if (dock->pending_focus_window == LDK_EDITOR_WINDOW_GAME &&
+        dock->expanded_game_ui_id != 0 &&
+        ldk_ui_window_focus(&editor->ui, dock->expanded_game_ui_id))
+      dock->pending_focus_window = LDK_EDITOR_WINDOW_ID_INVALID;
+    return;
+  }
+
+  if (dock->auto_hide_active == LDK_EDITOR_WINDOW_ID_INVALID ||
       dock->pending_focus_window != dock->auto_hide_active)
     return;
 
