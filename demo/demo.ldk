@@ -150,6 +150,7 @@ game.box=
 893154950fb043dfaa01290b8d6d6448=asset/skybox/sky_01.skybox
 89848c49fd5c4302a9c90299b67fd9dc=asset/script/testbed_resources.script
 8c971596f2f4427f9d000b8841780955=asset/texture/water/clouds_2.png
+8cea86f510ca467e986297a08151f0ed=scene/tftf_island.scene
 8cfbbfc2e7ae46b9a26aba62147cc1d9=assets/skybox/sky_05/pz.png
 8e3cc4afa76143158b2719669e7671a8=assets/skybox/sky_02/pz.png
 927f0a631e9c4fc49f10dc34fd84dcbb=assets/skybox/sky_02/py.png

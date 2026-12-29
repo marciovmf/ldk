@@ -55,6 +55,7 @@ scene:
             dof_near_transition: 7.73930645
             dof_far_transition: 34.9202843
             blur_strength: 0.160122320
+            dof_scale_with_viewport: false
             blur_focus_size: 0.214034691
             blur_focus_feather: 0.421982437
             blur_inverted: false
@@ -80,7 +81,7 @@ scene:
             heat_speed: 1.00000000
             inverse_enabled: false
             black_and_white_enabled: false
-            pixelation_enabled: true
+            pixelation_enabled: false
             pixelation_size: 1.00000000
             dither_enabled: true
             dither_color_levels: 5.00000000
@@ -648,9 +649,9 @@ scene:
                 - name: "Shallow Water"
                   min_height: 0.0
                   blend_width: 0.0
-                  color: 2240577791
-                  noise_low_color: 2459536639
-                  noise_high_color: 2021750271
+                  color: 1349222655
+                  noise_low_color: 1483966207
+                  noise_high_color: 1214478591
                   sprite_id: 1
                   uv_scale: 1.0, 1.0
                   texture_weight: 0.0799999982
@@ -661,9 +662,9 @@ scene:
                 - name: "Sand"
                   min_height: 0.140000001
                   blend_width: 0.131164595
-                  color: 2812975359
-                  noise_low_color: 2560527615
-                  noise_high_color: 3015157759
+                  color: 2980815103
+                  noise_low_color: 3048252927
+                  noise_high_color: 2879757311
                   sprite_id: 2
                   uv_scale: 1.0, 1.0
                   texture_weight: 0.0799999982
@@ -674,9 +675,9 @@ scene:
                 - name: "Dry"
                   min_height: 0.170000002
                   blend_width: 0.0153194265
-                  color: 2173008383
-                  noise_low_color: 2375123967
-                  noise_high_color: 1954115071
+                  color: 2307161343
+                  noise_low_color: 2374533375
+                  noise_high_color: 2206103551
                   sprite_id: 3
                   uv_scale: 1.0, 1.0
                   texture_weight: 0.0799999982
@@ -687,9 +688,9 @@ scene:
                 - name: "Grass"
                   min_height: 0.200000003
                   blend_width: 0.176042676
-                  color: 1500077055
-                  noise_low_color: 1752787711
-                  noise_high_color: 1297895679
+                  color: 2004184575
+                  noise_low_color: 2071556607
+                  noise_high_color: 1903126527
                   sprite_id: 4
                   uv_scale: 1.0, 1.0
                   texture_weight: 0.0799999982
@@ -700,9 +701,9 @@ scene:
                 - name: "Forest"
                   min_height: 0.211200893
                   blend_width: 0.0404324383
-                  color: 994656511
-                  noise_low_color: 1213812223
-                  noise_high_color: 809317887
+                  color: 1717919743
+                  noise_low_color: 1785291775
+                  noise_high_color: 1616861695
                   sprite_id: 5
                   uv_scale: 1.0, 1.0
                   texture_weight: 0.0799999982
@@ -713,9 +714,9 @@ scene:
                 - name: "Thorns"
                   min_height: 0.25
                   blend_width: 0.00499999989
-                  color: 1448760319
-                  noise_low_color: 1701273087
-                  noise_high_color: 1196312575
+                  color: 2526054399
+                  noise_low_color: 2593426687
+                  noise_high_color: 2424996607
                   sprite_id: 6
                   uv_scale: 1.0, 1.0
                   texture_weight: 0.0799999982
@@ -726,9 +727,9 @@ scene:
                 - name: "Mountain"
                   min_height: 0.258184999
                   blend_width: 0.00800000038
-                  color: 2240645119
-                  noise_low_color: 1954445311
-                  noise_high_color: 2560596223
+                  color: 2139194367
+                  noise_low_color: 2004450303
+                  noise_high_color: 2273938431
                   sprite_id: 0
                   uv_scale: 1.0, 1.0
                   texture_weight: 0.0799999982
@@ -773,8 +774,8 @@ scene:
                     interaction_recovery_time: 0.0
                     bottom_opacity: 0.0
                     bottom_fade_range: 0.25
-                    bottom_color: 2004840703
-                    top_color: 1432311039
+                    bottom_color: 2004118527
+                    top_color: 1296844543
                     use_terrain_bottom_color: false
                     use_noise_color: false
                     use_custom_noise_palette: false
@@ -818,7 +819,7 @@ scene:
                     bottom_opacity: 0.0
                     bottom_fade_range: 0.25
                     bottom_color: 1045381887
-                    top_color: 910769151
+                    top_color: 3840457983
                     use_terrain_bottom_color: true
                     use_noise_color: true
                     use_custom_noise_palette: true
@@ -866,10 +867,10 @@ scene:
                     use_terrain_bottom_color: false
                     use_noise_color: true
                     use_custom_noise_palette: true
-                    noise_color_stop_0_color: 1920954623
-                    noise_color_stop_1_color: 2106161663
-                    noise_color_stop_2_color: 1500338687
-                    noise_color_stop_3_color: 1247694335
+                    noise_color_stop_0_color: 1432048127
+                    noise_color_stop_1_color: 1751932927
+                    noise_color_stop_2_color: 1331121151
+                    noise_color_stop_3_color: 1129005823
                 - id: 4
                   density_scale: 1.0
                   seed: 1015574056
@@ -906,7 +907,7 @@ scene:
                     bottom_opacity: 0.0
                     bottom_fade_range: 0.25
                     bottom_color: 1129006079
-                    top_color: 892283903
+                    top_color: 2217685247
                     use_terrain_bottom_color: true
                     use_noise_color: true
                     use_custom_noise_palette: true
@@ -949,8 +950,8 @@ scene:
                     interaction_recovery_time: 2.0
                     bottom_opacity: 1.0
                     bottom_fade_range: 0.25
-                    bottom_color: 1045515007
-                    top_color: 1500472319
+                    bottom_color: 877419007
+                    top_color: 1399748863
                     use_terrain_bottom_color: false
                     use_noise_color: false
                     use_custom_noise_palette: false
@@ -1572,8 +1573,8 @@ scene:
         depth: 600.000000
         cell_size: 1.00000000
         chunk_size: 32
-        shallow_color: 1247828076
-        deep_color: 422324223
+        shallow_color: 1384884588
+        deep_color: 389303807
         depth_color_distance: 0.100000001
         edge_fade_distance: 0.300000012
         wave_0_height: 0.0599999987
@@ -1600,7 +1601,7 @@ scene:
         noise_speed: 0.100000001
         distortion_strength: 0.900065482
         foam_texture: "guid:d0d925a271be42a19505d1cb28acbfe0"
-        foam_color: 3116479935
+        foam_color: 3790203071
         foam_width: 0.300000012
         foam_strength: 0.385282397
         foam_scale: 0.850000024
