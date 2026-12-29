@@ -341,6 +341,117 @@ void ldki_editor_cmake_discover(LDKEditorContext *editor)
   x_ini_free(&ini);
 }
 
+/* The GUI runs with the project as its working directory. Resolve any
+ * relative paths against the editor's current directory before launching it. */
+static bool s_editor_cmake_gui_absolute_path(
+    const XFSPath *path, XFSPath *out)
+{
+  if (path->length == 0)
+    return false;
+
+  if (s_editor_cmake_path_absolute(path->buf))
+  {
+    *out = *path;
+    return true;
+  }
+
+  return x_fs_cwd_get(out) > 0 && out->length < sizeof(out->buf) &&
+      x_fs_path_join(out, path->buf) > 0;
+}
+
+bool ldki_editor_project_cmake_gui_open(LDKEditorContext *editor)
+{
+  if (editor == NULL || !editor->project.loaded ||
+      editor->editor_state != LDK_EDITOR_STATE_STOPED ||
+      editor->project_build.active ||
+      editor->pending_project_action.type != LDK_EDITOR_PROJECT_ACTION_NONE)
+  {
+    return false;
+  }
+
+  if (editor->cmake_path.length == 0)
+    ldki_editor_cmake_discover(editor);
+
+  XFSPath cmake = {0};
+  if (!s_editor_cmake_path_absolute(editor->cmake_path.buf) ||
+      !s_editor_cmake_path_resolve(editor->cmake_path.buf, &cmake))
+  {
+    ldki_editor_log_error(editor,
+        "No valid CMake executable. Configure it in Editor Settings > Build Tools.");
+    return false;
+  }
+
+#if defined(_WIN32)
+  const char *gui_name = "cmake-gui.exe";
+#else
+  const char *gui_name = "cmake-gui";
+#endif
+  XFSPath gui_path = {0};
+  XFSPath gui = {0};
+  XSlice basename = x_fs_path_basename_cstr(cmake.buf);
+  size_t directory_length = cmake.length - basename.length;
+  int written = snprintf(gui_path.buf, sizeof(gui_path.buf),
+      "%.*s%s", (int)directory_length, cmake.buf, gui_name);
+  if (written < 0 || (size_t)written >= sizeof(gui_path.buf) ||
+      !s_editor_cmake_path_resolve(gui_path.buf, &gui))
+  {
+    ldki_editor_log_error(editor,
+        "CMake GUI not found alongside the configured CMake executable.");
+    return false;
+  }
+
+  XFSPath project_root = {0};
+  XFSPath source_path = {0};
+  XFSPath build_path = {0};
+  if (!s_editor_cmake_gui_absolute_path(
+          &editor->project.project_root_path, &project_root) ||
+      !s_editor_cmake_gui_absolute_path(&editor->engine_root, &source_path) ||
+      !s_editor_cmake_gui_absolute_path(
+          &editor->project.cmake_root_path, &build_path))
+  {
+    ldki_editor_log_error(editor, "Invalid CMake project or workspace path.");
+    return false;
+  }
+
+  /* CMake accepts forward slashes on Windows, including at the end of a
+   * path, where a backslash would otherwise escape the closing quote. */
+#if defined(_WIN32)
+  for (size_t i = 0; i < source_path.length; ++i)
+    if (source_path.buf[i] == '\\')
+      source_path.buf[i] = '/';
+  for (size_t i = 0; i < build_path.length; ++i)
+    if (build_path.buf[i] == '\\')
+      build_path.buf[i] = '/';
+#endif
+  char arguments[sizeof(source_path.buf) + sizeof(build_path.buf) + 32];
+  written = snprintf(arguments, sizeof(arguments), "-S \"%s\" -B \"%s\"",
+      source_path.buf, build_path.buf);
+  if (written < 0 || (size_t)written >= sizeof(arguments))
+  {
+    ldki_editor_log_error(editor, "CMake GUI arguments are too long.");
+    return false;
+  }
+
+  const LDKOSProcessDesc desc = {
+      .executable = gui.buf,
+      .arguments = arguments,
+      .working_directory = project_root.buf,
+      .new_console = false};
+  ldk_log_info("[CMake] Opening GUI\n\"%s\" %s\n",
+      desc.executable, desc.arguments);
+  LDKOSProcessResult result = ldk_os_process_launch(&desc);
+  if (!result.started)
+  {
+    char message[128];
+    snprintf(message, sizeof(message),
+        "Could not open CMake GUI (OS error %u).", result.os_error);
+    ldki_editor_log_error(editor, message);
+    return false;
+  }
+
+  return true;
+}
+
 const char *ldki_editor_cmake_native_arch_get(void)
 {
 #if defined(X_ARCH_X64)

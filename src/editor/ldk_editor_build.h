@@ -22,6 +22,7 @@ bool ldki_editor_package_build_request(
 bool ldki_editor_project_build_cancel_request(LDKEditorContext *editor);
 bool ldki_editor_cmake_path_validate(const char *path, XFSPath *out_path);
 void ldki_editor_cmake_discover(LDKEditorContext *editor);
+bool ldki_editor_project_cmake_gui_open(LDKEditorContext *editor);
 void ldki_editor_project_build_state_clear(LDKEditorContext *editor);
 bool ldki_editor_project_build_update(LDKEditorContext *editor,
     LDKEditorProjectBuildResult *completion);

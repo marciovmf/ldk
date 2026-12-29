@@ -455,10 +455,10 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
       ldki_editor_project_clean_build_request(editor);
     }
 
+    ldk_ui_set_next_disabled(ui, !can_modify);
     if (ldk_ui_button(ui, "Open CMake GUI"))
     {
-      printf("Run the CMake clean target for the current build configuration?\n");
-      //ldki_editor_project_clean_build_request(editor);
+      ldki_editor_project_cmake_gui_open(editor);
     }
     ldk_ui_spacer(ui);
     ldk_ui_end_horizontal(ui);
