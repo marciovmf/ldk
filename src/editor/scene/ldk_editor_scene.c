@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../ldk_post_processing_scene.h"
 
 typedef struct LDKSceneEntityMapEntry
 {
@@ -1188,6 +1189,8 @@ static bool s_apply_component_fields(const TMLDocument *doc,
     return true;
   }
 
+  s_post_processing_scene_migrate(doc, fields_node, meta, component);
+
   for (i = 0; i < fields_node->entry_count; ++i)
   {
     const TMLEntry *entry = tml_node_entry_at(doc, fields_node, i);
@@ -1208,7 +1211,11 @@ static bool s_apply_component_fields(const TMLDocument *doc,
     memcpy(field_name, entry->name.data, entry->name.size);
     field_name[entry->name.size] = 0;
 
-    field = ldk_scene_component_field_find(meta, field_name);
+    const char *effective_name = s_post_processing_scene_field_name(
+        doc, fields_node, meta, field_name);
+    if (!effective_name)
+      continue;
+    field = ldk_scene_component_field_find(meta, effective_name);
     if (!field)
     {
       /*

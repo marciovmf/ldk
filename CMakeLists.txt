@@ -848,7 +848,7 @@ list(APPEND LDK_SOURCE
   ${INCLUDE_DIR}/ldk_package.h      src/ldk_package.c
   ${INCLUDE_DIR}/ldk_project.h      src/ldk_project.c
   ${INCLUDE_DIR}/ldk_package.h      src/ldk_package.c
-  ${INCLUDE_DIR}/ldk_scene.h        src/ldk_scene.c src/ldk_scene_internal.h
+  ${INCLUDE_DIR}/ldk_scene.h        src/ldk_scene.c src/ldk_scene_internal.h src/ldk_post_processing_scene.h
   ${LDK_SCRIPT_MODEL_SOURCES}
   src/ldk_script_runtime.h          src/ldk_script_runtime.c
   src/ldk_script_services.c

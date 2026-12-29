@@ -180,22 +180,30 @@ extern "C" {
     bool black_and_white_enabled;
     //@end_group
 
-    //@begin_group "Retro"
+    //@begin_group "Pixelation"
     //@inspect header_toggle
-    bool retro_enabled;
+    bool pixelation_enabled;
     //@inspect slider min=1.0 max=16.0 label="Pixel Size"
-    float retro_pixel_size;
+    float pixelation_size;
+    //@end_group
+
+    //@begin_group "Dithering"
+    //@inspect header_toggle
+    bool dither_enabled;
     //@inspect slider min=2.0 max=16.0 label="Color Levels"
-    float retro_color_levels;
-    //@inspect slider min=0.0 max=1.0 label="Dither Strength"
-    float retro_dither_strength;
-    // Additional ordered-dot contrast, independently of color levels.
-    //@inspect slider min=0.0 max=1.0 label="Dither Contrast"
-    float retro_dither_contrast;
+    float dither_color_levels;
+    //@inspect slider min=0.0 max=1.0 label="Strength"
+    float dither_strength;
+    // 0 = nearest-level posterization, 1 = ordered dithering across
+    // the entire interval. Intermediate values leave solid tonal plateaus.
+    //@inspect slider min=0.0 max=1.0 label="Transition Width"
+    float dither_transition_width;
     //@inspect slider min=1.0 max=8.0 label="Pattern Scale"
-    float retro_pattern_scale;
+    float dither_pattern_scale;
+    //@inspect label="Scale With Viewport"
+    bool dither_scale_with_viewport;
     //@inspect label="Dither Pattern"
-    LDKRetroDitherPattern retro_dither_pattern;
+    LDKRetroDitherPattern dither_pattern;
     //@end_group
 
     //@begin_group "Drunk"
@@ -214,36 +222,36 @@ extern "C" {
     //@end_group
 
     //@begin_group "Dither Region"
-    // Optional screen-space region for Retro dithering. With both modes off,
+    // Optional screen-space region for dithering. With both modes off,
     // dithering covers the whole screen as before. The horizontal band wins
     // when both toggles are on, preserving existing radial-enabled scenes.
     // These masks only affect dither strength, not pixelation or blur.
     //@inspect label="Radial Enabled"
-    bool retro_dither_radial_enabled;
+    bool dither_radial_enabled;
     // Radial radius uses the normalized screen half-diagonal, accounting for
     // aspect ratio to remain circular in pixels. Ignored by horizontal band.
     //@inspect slider min=0.0 max=1.0 label=Radius
-    float retro_dither_radius;
+    float dither_radius;
     // The radial mode measures feather in half-diagonal units; the band mode
     // measures it in viewport height. In either case this extends outwards
     // from the fully dithered area, never cutting it with a hard edge.
     //@inspect slider min=0.0 max=1.0 label=Feather
-    float retro_dither_feather;
+    float dither_feather;
     // UV-space offsets from the screen center: +0.1 shifts by 10% of the
     // viewport width/height. Horizontal band uses only offset_y (the X offset
     // does not alter a band that crosses the entire viewport).
     //@inspect slider min=-1.0 max=1.0 label="Offset X"
-    float retro_dither_offset_x;
+    float dither_offset_x;
     //@inspect slider min=-1.0 max=1.0 label="Offset Y"
-    float retro_dither_offset_y;
+    float dither_offset_y;
     // New horizontal band controls follow the original radial fields so
     // existing component member offsets remain unchanged.
     //@inspect label="Horizontal Band Enabled"
-    bool retro_dither_horizontal_band_enabled;
+    bool dither_horizontal_band_enabled;
     // Half the vertical height of the fully dithered horizontal band, in
     // normalized viewport height (0.25 = middle 50% of the screen).
     //@inspect slider min=0.0 max=0.5 label="Band Half Height"
-    float retro_dither_band_half_height;
+    float dither_band_half_height;
     //@end_group
     //@begin_group "SSAO"
     //@inspect header_toggle

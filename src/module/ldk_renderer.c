@@ -1560,6 +1560,18 @@ static bool s_renderer_view_requires_hdr(LDKRendererView const* view)
               view->post_processing.bloom_intensity > 0.0f));
 }
 
+static bool s_renderer_pixelation_active(const LDKRendererPostProcessing* p)
+{
+  return p->enabled && p->pixelation_enabled &&
+      isfinite(p->pixelation_size) && p->pixelation_size >= 1.5f;
+}
+
+static bool s_renderer_dither_active(const LDKRendererPostProcessing* p)
+{
+  return p->enabled && p->dither_enabled &&
+      isfinite(p->dither_strength) && p->dither_strength > 0.0f;
+}
+
 /* SSAO is resolved upstream. Blur may be applied later in encoded space. */
 static bool s_renderer_simple_post_allowed(const LDKRendererPostProcessing* p)
 {
@@ -1567,7 +1579,8 @@ static bool s_renderer_simple_post_allowed(const LDKRendererPostProcessing* p)
       !p->bloom_enabled && !p->color_enabled && !p->vignette_enabled &&
       !p->screen_distortion_enabled && !p->chromatic_aberration_enabled &&
       !p->heat_enabled && !p->inverse_enabled && !p->black_and_white_enabled &&
-      !p->retro_enabled && !p->drunk_enabled);
+      !s_renderer_pixelation_active(p) && !s_renderer_dither_active(p) &&
+      !p->drunk_enabled);
 }
 
 static bool s_renderer_encode_only(const LDKRendererPostProcessing* p, bool blur)

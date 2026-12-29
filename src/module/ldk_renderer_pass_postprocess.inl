@@ -16,7 +16,7 @@
 // always execute once, and the two orders share the exact focus mask formula.
 // The final post_process_texture handle remains stable for editor/UI clients.
 //
-// Optional radial or horizontal-band Retro dithering is resolved in the
+// Optional radial or horizontal-band dithering is resolved in the
 // existing main color pass, in screen UVs. Both modes only modulate dither
 // strength; they do not depend on blur order and add no extra render targets
 // or fullscreen draws. Blur focus remains independent.
@@ -1307,9 +1307,7 @@ static u32 s_renderer_blur_resolution_divisor(
           (post_processing->screen_distortion_enabled &&
            isfinite(post_processing->screen_distortion_strength) &&
            post_processing->screen_distortion_strength != 0.0f) ||
-          (post_processing->retro_enabled &&
-           s_renderer_clamp_finite(post_processing->retro_pixel_size,
-               1.0f, 16.0f, 2.0f) >= 1.5f))
+          s_renderer_pixelation_active(post_processing))
         return 1u;
     }
     else if (drunk ||
@@ -1877,37 +1875,45 @@ static bool s_renderer_post_process_color_draw(LDKRenderer* renderer,
   params.stylization_options[2] =
       post_processing->black_and_white_enabled ? 1.0f : 0.0f;
   params.stylization_options[3] =
-      post_processing->retro_enabled ? 1.0f : 0.0f;
-  params.retro[0] = s_renderer_clamp_finite(
-      post_processing->retro_pixel_size, 1.0f, 16.0f, 2.0f);
-  params.retro[1] = s_renderer_clamp_finite(
-      post_processing->retro_color_levels, 2.0f, 16.0f, 4.0f);
+      s_renderer_dither_active(post_processing) ? 1.0f : 0.0f;
+  // Zero means disabled; quantize integer sizes once per view on the CPU.
+  params.retro[0] = s_renderer_pixelation_active(post_processing)
+      ? floorf(s_renderer_clamp_finite(post_processing->pixelation_size,
+          1.0f, 16.0f, 1.0f) + 0.5f) : 0.0f;
+  params.retro[1] = floorf(s_renderer_clamp_finite(
+      post_processing->dither_color_levels, 2.0f, 16.0f, 4.0f) + 0.5f);
   params.retro[2] =
-      s_renderer_saturate(post_processing->retro_dither_strength);
-  params.retro[3] = s_renderer_clamp_finite(
-      post_processing->retro_pattern_scale, 1.0f, 8.0f, 1.0f);
+      s_renderer_saturate(post_processing->dither_strength);
+  float pattern_scale = s_renderer_clamp_finite(
+      post_processing->dither_pattern_scale, 1.0f, 8.0f, 1.0f);
+  if (post_processing->dither_scale_with_viewport)
+    pattern_scale *= (float)view->height / 1080.0f;
+  params.retro[3] = fmaxf(floorf(pattern_scale + 0.5f), 1.0f);
   params.retro_options[0] =
-      post_processing->retro_dither_pattern <= 2u
-      ? (float)post_processing->retro_dither_pattern
+      post_processing->dither_pattern <= 2u
+      ? (float)post_processing->dither_pattern
       : 2.0f;
-  params.retro_options[1] =
-      s_renderer_saturate(post_processing->retro_dither_contrast);
+  // Zero selects nearest-level posterization. Positive values are the
+  // reciprocal width, so fragments need no extra division.
+  float width = s_renderer_clamp_finite(
+      post_processing->dither_transition_width, 0.0f, 1.0f, 0.35f);
+  params.retro_options[1] = width > 0.0f ? 1.0f / fmaxf(width, 1e-5f) : 0.0f;
   // 0: fullscreen, 1: radial, 2: horizontal band. The new mode takes
   // precedence without invalidating scenes that already enable radial.
   params.retro_options[2] =
-      post_processing->retro_dither_horizontal_band_enabled ? 2.0f
-      : post_processing->retro_dither_radial_enabled ? 1.0f : 0.0f;
+      post_processing->dither_horizontal_band_enabled ? 2.0f
+      : post_processing->dither_radial_enabled ? 1.0f : 0.0f;
   params.retro_options[3] = s_renderer_clamp_finite(
-      post_processing->retro_dither_band_half_height,
+      post_processing->dither_band_half_height,
       0.0f, 0.5f, 0.20f);
   params.retro_focus[0] = 0.5f + s_renderer_clamp_finite(
-      post_processing->retro_dither_offset_x, -1.0f, 1.0f, 0.0f);
+      post_processing->dither_offset_x, -1.0f, 1.0f, 0.0f);
   params.retro_focus[1] = 0.5f + s_renderer_clamp_finite(
-      post_processing->retro_dither_offset_y, -1.0f, 1.0f, 0.0f);
+      post_processing->dither_offset_y, -1.0f, 1.0f, 0.0f);
   params.retro_focus[2] =
-      s_renderer_saturate(post_processing->retro_dither_radius);
+      s_renderer_saturate(post_processing->dither_radius);
   params.retro_focus[3] =
-      s_renderer_saturate(post_processing->retro_dither_feather);
+      s_renderer_saturate(post_processing->dither_feather);
   params.drunk_primary[0] =
       s_renderer_saturate(post_processing->drunk_strength);
   params.drunk_primary[1] = s_renderer_clamp_finite(

@@ -1713,12 +1713,12 @@
   "  return vec2(radial.x / aspect, radial.y) + vec2(0.5);\n" \
   "}\n"
 
-#define LDK_RHI_GL33_POST_RETRO_UV_GLSL \
-  "vec2 ldk_retro_uv(vec2 uv, vec2 texture_size)\n" \
+#define LDK_RHI_GL33_POST_PIXELATION_UV_GLSL \
+  "vec2 ldk_pixelation_uv(vec2 uv, vec2 texture_size)\n" \
   "{\n" \
-  "  if (u_stylization_options.w <= 0.5)\n" \
+  "  if (u_retro.x <= 1.0)\n" \
   "    return uv;\n" \
-  "  float pixel_size = max(floor(u_retro.x + 0.5), 1.0);\n" \
+  "  float pixel_size = u_retro.x;\n" \
   "  vec2 size = max(texture_size, vec2(1.0));\n" \
   "  vec2 pixel = floor(uv * size / pixel_size) * pixel_size +\n" \
   "      vec2(pixel_size * 0.5);\n" \
@@ -1860,7 +1860,7 @@
   "  vec2 texel_size = 1.0 / max(texture_size, vec2(1.0));\n" \
   "  return uv + vec2(wave_x, wave_y) * texel_size * u_heat.y;\n" \
   "}\n" \
-  LDK_RHI_GL33_POST_RETRO_UV_GLSL \
+  LDK_RHI_GL33_POST_PIXELATION_UV_GLSL \
   "vec4 ldk_sample_color(sampler2D source, vec2 uv)\n" \
   "{\n" \
   "  vec4 center = texture(source, uv);\n" \
@@ -1883,13 +1883,13 @@
   "{\n" \
   "  // Retro and heat are measured in original scene pixels, not blur texels.\n" \
   "  vec2 texture_size = vec2(textureSize(LDK_TEXTURE_1, 0));\n" \
-  "  vec2 base_uv = ldk_retro_uv(uv, texture_size);\n" \
+  "  vec2 base_uv = ldk_pixelation_uv(uv, texture_size);\n" \
   "  vec4 base = ldk_sample_color(source, base_uv);\n" \
   "  if (u_stylization_options.x <= 0.5 || u_heat.x <= 0.0 ||\n" \
   "      u_heat.y <= 0.0)\n" \
   "    return base;\n" \
   "  vec2 heat_uv = ldk_heat_uv(uv, texture_size);\n" \
-  "  heat_uv = ldk_retro_uv(heat_uv, texture_size);\n" \
+  "  heat_uv = ldk_pixelation_uv(heat_uv, texture_size);\n" \
   "  vec4 distorted = ldk_sample_color(source, heat_uv);\n" \
   "  return mix(base, distorted, clamp(u_heat.x, 0.0, 1.0));\n" \
   "}\n" \
@@ -1942,32 +1942,32 @@
   LDK_RHI_GL33_DOF_UPSAMPLE_GLSL \
   "// Compute the Bayer rank from interleaved bits instead of dynamically\n" \
   "// indexing arrays. The existing 4x4 pattern is transposed relative to 8x8.\n" \
-  "int ldk_retro_bayer_rank4(ivec2 cell)\n" \
+  "int ldk_post_bayer_rank4(ivec2 cell)\n" \
   "{\n" \
   "  int xy = cell.x ^ cell.y;\n" \
   "  return ((xy & 1) << 3) | ((cell.x & 1) << 2) |\n" \
   "      (xy & 2) | ((cell.x & 2) >> 1);\n" \
   "}\n" \
-  "float ldk_retro_threshold()\n" \
+  "float ldk_post_dither_threshold()\n" \
   "{\n" \
-  "  float pattern_scale = max(floor(u_retro.w + 0.5), 1.0);\n" \
+  "  float pattern_scale = u_retro.w;\n" \
   "  ivec2 cell = ivec2(floor(gl_FragCoord.xy / pattern_scale));\n" \
   "  int pattern = int(u_retro_options.x + 0.5);\n" \
   "  if (pattern == 2)\n" \
   "  {\n" \
-  "    int rank = (ldk_retro_bayer_rank4(cell) << 2) |\n" \
+  "    int rank = (ldk_post_bayer_rank4(cell) << 2) |\n" \
   "        (((cell.x ^ cell.y) & 4) >> 1) | ((cell.x & 4) >> 2);\n" \
   "    return (float(rank) + 0.5) / 64.0;\n" \
   "  }\n" \
   "  if (pattern == 1)\n" \
-  "    return (float(ldk_retro_bayer_rank4(cell.yx)) + 0.5) / 16.0;\n" \
+  "    return (float(ldk_post_bayer_rank4(cell.yx)) + 0.5) / 16.0;\n" \
   "  // Clustered 4x4: one nibble per cell, two unsigned 32-bit words.\n" \
   "  int index = ((cell.y & 3) << 2) | (cell.x & 3);\n" \
   "  uint ranks = index < 8 ? 0x7104D65Cu : 0xE9AF823Bu;\n" \
   "  uint rank = (ranks >> uint((index & 7) << 2)) & 15u;\n" \
   "  return (float(rank) + 0.5) / 16.0;\n" \
   "}\n" \
-  "vec3 ldk_retro_dither(vec3 color, vec2 screen_uv)\n" \
+  "vec3 ldk_post_dither(vec3 color, vec2 screen_uv)\n" \
   "{\n" \
   "  float strength = clamp(u_retro.z, 0.0, 1.0);\n" \
   "  // Dither-only screen-space region. No influence on blur or pixelation.\n" \
@@ -1992,23 +1992,22 @@
   "  if (strength <= 0.0)\n" \
   "    return color;\n" \
   "  vec3 source = clamp(color, 0.0, 1.0);\n" \
-  "  float levels = max(floor(u_retro.y + 0.5), 2.0);\n" \
-  "  float max_level = levels - 1.0;\n" \
+  "  float max_level = u_retro.y - 1.0;\n" \
   "  float luminance = dot(source, vec3(0.2126, 0.7152, 0.0722));\n" \
   "  float scaled = luminance * max_level;\n" \
   "  float lower = floor(scaled);\n" \
   "  float fraction = scaled - lower;\n" \
-  "  float threshold = ldk_retro_threshold();\n" \
-  "  float quantized_luminance = (lower +\n" \
-  "      step(threshold, fraction)) / max_level;\n" \
-  "  // A second coverage signal follows absolute luminance, not the\n" \
-  "  // fractional position inside a quantization interval.\n" \
-  "  // Both signals are unbiased across a Bayer cell. Add their\n" \
-  "  // contrast without eliminating the Color Levels contribution.\n" \
-  "  float coverage = step(threshold, luminance);\n" \
-  "  float contrast = clamp(u_retro_options.y, 0.0, 1.0);\n" \
-  "  float dithered_luminance = quantized_luminance +\n" \
-  "      contrast * (coverage - luminance);\n" \
+  "  // Narrow the ordered transition around the midpoint of each interval.\n" \
+  "  // At zero width there is no Bayer evaluation (plain posterization).\n" \
+  "  float upper;\n" \
+  "  if (u_retro_options.y > 0.0)\n" \
+  "  {\n" \
+  "    float coverage = clamp((fraction - 0.5) * u_retro_options.y + 0.5, 0.0, 1.0);\n" \
+  "    upper = step(ldk_post_dither_threshold(), coverage);\n" \
+  "  }\n" \
+  "  else\n" \
+  "    upper = step(0.5, fraction);\n" \
+  "  float dithered_luminance = (lower + upper) / max_level;\n" \
   "  // Shift RGB channels together to retain the source chromaticity.\n" \
   "  // RGB gamut clipping is unavoidable for saturated endpoints.\n" \
   "  vec3 chroma = source - vec3(luminance);\n" \
@@ -2025,7 +2024,7 @@
   "  {\n" \
   "    if (u_blur_options.w > 1.5)\n" \
   "      color = ldk_dof_upsample(LDK_TEXTURE_2, LDK_TEXTURE_4,\n" \
-  "          ldk_retro_uv(sample_uv, vec2(textureSize(LDK_TEXTURE_1, 0))), original,\n" \
+  "          ldk_pixelation_uv(sample_uv, vec2(textureSize(LDK_TEXTURE_1, 0))), original,\n" \
   "          u_dof_focus, u_dof_projection, u_blur_options.y);\n" \
   "    else\n" \
   "    {\n" \
@@ -2074,7 +2073,7 @@
   LDK_GL33_POST_SRGB \
   "  // Quantize perceptual brightness, not linear light or RGB channels.\n" \
   "  if (u_stylization_options.w > 0.5)\n" \
-  "    color.rgb = ldk_retro_dither(color.rgb, v_uv);\n" \
+  "    color.rgb = ldk_post_dither(color.rgb, v_uv);\n" \
   "  out_color = color;\n" \
   "}\n"
 
@@ -2131,12 +2130,12 @@
   "uniform sampler2D LDK_TEXTURE_3;\n" \
   LDK_RHI_GL33_BLUR_MASK_GLSL \
   LDK_RHI_GL33_POST_DISTORT_UV_GLSL \
-  LDK_RHI_GL33_POST_RETRO_UV_GLSL \
+  LDK_RHI_GL33_POST_PIXELATION_UV_GLSL \
   LDK_RHI_GL33_POST_DRUNK_UV_GLSL \
   LDK_RHI_GL33_DOF_COC_GLSL \
   "vec2 ldk_dof_depth_uv(vec2 uv)\n" \
   "{\n" \
-  "  return ldk_retro_uv(ldk_drunk_uv(ldk_distort_uv(uv)), vec2(textureSize(LDK_TEXTURE_1, 0)));\n" \
+  "  return ldk_pixelation_uv(ldk_drunk_uv(ldk_distort_uv(uv)), vec2(textureSize(LDK_TEXTURE_1, 0)));\n" \
   "}\n" \
   LDK_RHI_GL33_DOF_DISK_GLSL \
   LDK_RHI_GL33_DOF_RESOLVE_GLSL \

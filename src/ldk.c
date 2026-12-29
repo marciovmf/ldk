@@ -2886,20 +2886,24 @@ void ldk_engine_frame(void)
             post_processing->inverse_enabled;
         renderer_post_processing.black_and_white_enabled =
             post_processing->black_and_white_enabled;
-        renderer_post_processing.retro_enabled =
-            post_processing->retro_enabled;
-        renderer_post_processing.retro_pixel_size =
-            post_processing->retro_pixel_size;
-        renderer_post_processing.retro_color_levels =
-            post_processing->retro_color_levels;
-        renderer_post_processing.retro_dither_strength =
-            post_processing->retro_dither_strength;
-        renderer_post_processing.retro_dither_contrast =
-            post_processing->retro_dither_contrast;
-        renderer_post_processing.retro_pattern_scale =
-            post_processing->retro_pattern_scale;
-        renderer_post_processing.retro_dither_pattern =
-            (u32)post_processing->retro_dither_pattern;
+        renderer_post_processing.pixelation_enabled =
+            post_processing->pixelation_enabled;
+        renderer_post_processing.dither_enabled =
+            post_processing->dither_enabled;
+        renderer_post_processing.pixelation_size =
+            post_processing->pixelation_size;
+        renderer_post_processing.dither_color_levels =
+            post_processing->dither_color_levels;
+        renderer_post_processing.dither_strength =
+            post_processing->dither_strength;
+        renderer_post_processing.dither_transition_width =
+            post_processing->dither_transition_width;
+        renderer_post_processing.dither_scale_with_viewport =
+            post_processing->dither_scale_with_viewport;
+        renderer_post_processing.dither_pattern_scale =
+            post_processing->dither_pattern_scale;
+        renderer_post_processing.dither_pattern =
+            (u32)post_processing->dither_pattern;
         renderer_post_processing.drunk_enabled =
             post_processing->drunk_enabled;
         renderer_post_processing.drunk_strength =
@@ -2912,20 +2916,20 @@ void ldk_engine_frame(void)
             post_processing->drunk_chromatic_aberration;
         renderer_post_processing.drunk_movement =
             post_processing->drunk_movement;
-        renderer_post_processing.retro_dither_radial_enabled =
-            post_processing->retro_dither_radial_enabled;
-        renderer_post_processing.retro_dither_horizontal_band_enabled =
-            post_processing->retro_dither_horizontal_band_enabled;
-        renderer_post_processing.retro_dither_radius =
-            post_processing->retro_dither_radius;
-        renderer_post_processing.retro_dither_band_half_height =
-            post_processing->retro_dither_band_half_height;
-        renderer_post_processing.retro_dither_feather =
-            post_processing->retro_dither_feather;
-        renderer_post_processing.retro_dither_offset_x =
-            post_processing->retro_dither_offset_x;
-        renderer_post_processing.retro_dither_offset_y =
-            post_processing->retro_dither_offset_y;
+        renderer_post_processing.dither_radial_enabled =
+            post_processing->dither_radial_enabled;
+        renderer_post_processing.dither_horizontal_band_enabled =
+            post_processing->dither_horizontal_band_enabled;
+        renderer_post_processing.dither_radius =
+            post_processing->dither_radius;
+        renderer_post_processing.dither_band_half_height =
+            post_processing->dither_band_half_height;
+        renderer_post_processing.dither_feather =
+            post_processing->dither_feather;
+        renderer_post_processing.dither_offset_x =
+            post_processing->dither_offset_x;
+        renderer_post_processing.dither_offset_y =
+            post_processing->dither_offset_y;
       }
       (void)ldk_renderer_view_post_processing_set(
           &e->renderer, view_id, &renderer_post_processing);

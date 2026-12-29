@@ -688,28 +688,30 @@ extern "C" {
     float heat_speed;
     bool inverse_enabled;
     bool black_and_white_enabled;
-    bool retro_enabled;
-    float retro_pixel_size;
-    float retro_color_levels;
-    float retro_dither_strength;
-    float retro_dither_contrast;
-    float retro_pattern_scale;
-    u32 retro_dither_pattern; // LDKRetroDitherPattern values.
+    bool pixelation_enabled;
+    float pixelation_size;
+    bool dither_enabled;
+    float dither_color_levels;
+    float dither_strength;
+    float dither_transition_width;
+    float dither_pattern_scale;
+    bool dither_scale_with_viewport;
+    u32 dither_pattern; // LDKRetroDitherPattern values.
     bool drunk_enabled;
     float drunk_strength;
     float drunk_speed;
     float drunk_ghosting;
     float drunk_chromatic_aberration;
     float drunk_movement;
-    // Optional screen-space masks for Retro dithering. The horizontal band
+    // Optional screen-space masks for dithering. The horizontal band
     // takes precedence over radial when both are on. Blur focus is separate.
-    bool retro_dither_radial_enabled;
-    float retro_dither_radius;
-    float retro_dither_feather;
-    float retro_dither_offset_x;
-    float retro_dither_offset_y;
-    bool retro_dither_horizontal_band_enabled;
-    float retro_dither_band_half_height;
+    bool dither_radial_enabled;
+    float dither_radius;
+    float dither_feather;
+    float dither_offset_x;
+    float dither_offset_y;
+    bool dither_horizontal_band_enabled;
+    float dither_band_half_height;
     bool ssao_enabled;
     float ssao_radius;
     float ssao_intensity;
