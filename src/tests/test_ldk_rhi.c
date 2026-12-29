@@ -917,10 +917,89 @@ static int test_renderer_shared_image_refresh(void)
   return 0;
 }
 
+static bool test_screenshot_read_rgba8(void* user_data, LDKRHITexture texture,
+    uint32_t width, uint32_t height, void* data, uint64_t size)
+{
+  u32 *calls = (u32*)user_data;
+  ++*calls;
+  const u8 pixels[] = {1, 2, 3, 4, 5, 6, 7, 8,
+      9, 10, 11, 12, 13, 14, 15, 16};
+  if (texture != 12 || width != 2 || height != 2 || size != sizeof(pixels))
+    return false;
+  memcpy(data, pixels, sizeof(pixels));
+  return true;
+}
+
+static int test_renderer_game_screenshot(void)
+{
+  u32 calls = 0;
+  LDKRHIContext rhi = {0};
+  rhi.backend_type = LDK_RHI_BACKEND_OPENGL33;
+  rhi.backend_user_data = &calls;
+  rhi.functions.texture_read_rgba8 = test_screenshot_read_rgba8;
+  LDKRendererView view = {0};
+  view.id = 1;
+  view.width = 2;
+  view.height = 2;
+  view.target.color_texture = 11;
+  view.post_process_texture = 12;
+  static LDKRenderer renderer;
+  memset(&renderer, 0, sizeof(renderer));
+  renderer.rhi = &rhi;
+  renderer.views = &view;
+  renderer.view_count = 1;
+  renderer.game_view = view.id;
+
+  /* A stale/unrendered view must not yield a screenshot. */
+  ASSERT_TRUE(ldk_renderer_game_image_capture(&renderer) == NULL);
+  ASSERT_EQ(calls, 0u);
+  renderer.last_frame_stats.game.rendered_view_count = 1;
+
+  /* finish_views clears the submitted Game View before RENDER_AFTER. */
+  renderer.last_rendered_game_view = renderer.game_view;
+  renderer.game_view = LDK_RENDERER_VIEW_INVALID;
+  view.submitted = false;
+
+  u8 small_buffer[8];
+  ASSERT_FALSE(ldk_rhi_texture_read_rgba8(
+      &rhi, 12, 2, 2, small_buffer, sizeof(small_buffer)));
+  rhi.pass_active = true;
+  ASSERT_TRUE(ldk_renderer_game_image_capture(&renderer) == NULL);
+  ASSERT_EQ(calls, 0u);
+  rhi.pass_active = false;
+
+  /* Prefer the final post-process texture, flip GL's rows, make alpha opaque. */
+  LDKImage *image = ldk_renderer_game_image_capture(&renderer);
+  ASSERT_TRUE(image != NULL);
+  const u8 expected[] = {9, 10, 11, 255, 13, 14, 15, 255,
+      1, 2, 3, 255, 5, 6, 7, 255};
+  ASSERT_EQ(calls, 1u);
+  ASSERT_EQ(ldk_image_get_width(image), 2u);
+  ASSERT_EQ(ldk_image_get_height(image), 2u);
+  ASSERT_TRUE(memcmp(ldk_image_get_pixels(image), expected, sizeof(expected)) == 0);
+  ldk_image_destroy(image);
+
+  /* The capture must not read a stale view if the last frame did not
+   * render a Game View, or a view already submitted for the next frame. */
+  renderer.last_rendered_game_view = LDK_RENDERER_VIEW_INVALID;
+  ASSERT_TRUE(ldk_renderer_game_image_capture(&renderer) == NULL);
+  ASSERT_EQ(calls, 1u);
+  renderer.last_rendered_game_view = view.id;
+  view.submitted = true;
+  ASSERT_TRUE(ldk_renderer_game_image_capture(&renderer) == NULL);
+  ASSERT_EQ(calls, 1u);
+  view.submitted = false;
+
+  view.post_process_texture = 0;
+  ASSERT_TRUE(ldk_renderer_game_image_capture(&renderer) == NULL);
+  return 0;
+}
+
 int main(void)
 {
   STDXTestCase tests[] =
   {
+    X_TEST(test_renderer_game_screenshot),
     X_TEST(test_renderer_debug_catalog_and_request),
     X_TEST(test_renderer_shared_mesh_update),
     X_TEST(test_renderer_wireframe_overlay_submit),

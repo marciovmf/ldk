@@ -975,6 +975,10 @@ extern "C"
     void (*draw_instanced)(void* backend_user_data, const LDKRHIDrawInstancedDesc* desc);
     void (*draw_indexed)(void* backend_user_data, const LDKRHIDrawIndexedDesc* desc);
     void (*draw_indexed_instanced)(void* backend_user_data, const LDKRHIDrawIndexedInstancedDesc* desc);
+    /* Synchronous readback of a complete 2D color texture into RGBA8.
+     * Rows use the backend's native texture orientation. */
+    bool (*texture_read_rgba8)(void* backend_user_data, LDKRHITexture texture,
+        uint32_t width, uint32_t height, void* data, uint64_t size);
   } LDKRHIFunctions;
 
   /** @group ldk.module.rhi */
@@ -1273,6 +1277,10 @@ extern "C"
   LDK_API bool ldk_rhi_texture_update_region(LDKRHIContext *context,
       LDKRHITexture texture, uint32_t x, uint32_t y,
       uint32_t width, uint32_t height, const void *data, uint32_t size);
+  /** Synchronously read a complete 2D RGBA8 color texture outside a render pass. */
+  LDK_API bool ldk_rhi_texture_read_rgba8(LDKRHIContext* context,
+      LDKRHITexture texture, uint32_t width, uint32_t height,
+      void* data, uint64_t size);
 
   /**
    * @brief Creates a sampler object.
@@ -1783,6 +1791,10 @@ extern "C"
   LDK_API bool ldk_rhi_texture_update_region(LDKRHIContext *context,
       LDKRHITexture texture, uint32_t x, uint32_t y,
       uint32_t width, uint32_t height, const void *data, uint32_t size);
+  /** Synchronously read a complete 2D RGBA8 color texture outside a render pass. */
+  LDK_API bool ldk_rhi_texture_read_rgba8(LDKRHIContext* context,
+      LDKRHITexture texture, uint32_t width, uint32_t height,
+      void* data, uint64_t size);
 
   /**
    * @brief Creates a sampler object from filtering and wrapping state.

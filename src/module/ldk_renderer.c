@@ -628,12 +628,17 @@ static void s_renderer_destroy_views(LDKRenderer* renderer)
   renderer->views = NULL;
   renderer->view_count = 0;
   renderer->view_capacity = 0;
+  renderer->last_rendered_game_view = LDK_RENDERER_VIEW_INVALID;
   renderer->game_view = LDK_RENDERER_VIEW_INVALID;
   renderer->shared_game_culling_view = LDK_RENDERER_VIEW_INVALID;
 }
 
-static void s_renderer_finish_views(LDKRenderer* renderer)
+static void s_renderer_finish_views(LDKRenderer* renderer, bool rendered_game)
 {
+  // Capture is requested after this cleanup has reset game_view. Remember
+  // only the view that actually rendered in this frame, before clearing it.
+  renderer->last_rendered_game_view = rendered_game
+      ? renderer->game_view : LDK_RENDERER_VIEW_INVALID;
   u32 index = 0;
 
   while (index < renderer->view_count)
@@ -2174,7 +2179,7 @@ void ldki_renderer_render_frame_with_scene_view(
   renderer->submitted_light_count = 0;
   renderer->submitted_ui = NULL;
   renderer->submitted_game_ui = NULL;
-  s_renderer_finish_views(renderer);
+  s_renderer_finish_views(renderer, rendered_game);
 
   u64 frame_end_ticks = ldk_os_time_ticks_get();
   renderer->current_frame_stats.cpu_time_ms =
@@ -2204,6 +2209,54 @@ LDKUITextureHandle ldk_renderer_game_texture_get(
   }
 
   return ldk_renderer_view_texture_get(renderer, renderer->game_view);
+}
+
+LDKImage* ldk_renderer_game_image_capture(LDKRenderer* renderer)
+{
+  if (!renderer || !renderer->last_frame_stats.game.rendered_view_count)
+    return NULL;
+
+  const LDKRendererView* view =
+      s_renderer_view_find_const(renderer, renderer->last_rendered_game_view);
+  if (!view || view->submitted || !view->width || !view->height ||
+      view->height > SIZE_MAX / 4u / view->width)
+    return NULL;
+
+  LDKRHITexture texture = s_renderer_view_output_texture(view);
+  size_t stride = (size_t)view->width * 4u;
+  size_t size = stride * view->height;
+  u8* pixels = malloc(size);
+  if (!pixels)
+    return NULL;
+  if (!ldk_rhi_texture_read_rgba8(renderer->rhi, texture,
+          view->width, view->height, pixels, size))
+  {
+    free(pixels);
+    return NULL;
+  }
+
+  /* The Game View displays the GL texture with vertically flipped UVs. */
+  if (ldk_renderer_view_texture_uv_get(renderer).h < 0.0f)
+  {
+    for (u32 y = 0; y < view->height / 2u; ++y)
+    {
+      u8* top = pixels + (size_t)y * stride;
+      u8* bottom = pixels + (size_t)(view->height - 1u - y) * stride;
+      for (size_t x = 0; x < stride; ++x)
+      {
+        u8 temp = top[x];
+        top[x] = bottom[x];
+        bottom[x] = temp;
+      }
+    }
+  }
+  /* Screenshots are opaque, irrespective of game compositing alpha. */
+  for (size_t i = 3; i < size; i += 4)
+    pixels[i] = 255;
+
+  LDKImage* image = ldk_image_create(view->width, view->height, pixels);
+  free(pixels);
+  return image;
 }
 
 LDKUITextureHandle ldk_renderer_view_texture_get(

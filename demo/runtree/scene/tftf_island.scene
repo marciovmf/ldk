@@ -55,7 +55,7 @@ scene:
             dof_near_transition: 7.73930645
             dof_far_transition: 34.9202843
             blur_strength: 0.160122320
-            dof_scale_with_viewport: false
+            blur_scale_with_viewport: false
             blur_focus_size: 0.214034691
             blur_focus_feather: 0.421982437
             blur_inverted: false

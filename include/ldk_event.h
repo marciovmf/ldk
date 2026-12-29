@@ -77,6 +77,7 @@ typedef struct
 {
   LDKEventType type;
   u32 character;
+  bool repeat;
 } LDKTextEvent;
 
 // LDKWindowEvent

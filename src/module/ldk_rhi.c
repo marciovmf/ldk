@@ -1177,6 +1177,20 @@ bool ldk_rhi_texture_update_region(LDKRHIContext *context,
       context->backend_user_data, texture, x, y, width, height, data, size);
 }
 
+bool ldk_rhi_texture_read_rgba8(LDKRHIContext* context,
+    LDKRHITexture texture, uint32_t width, uint32_t height,
+    void* data, uint64_t size)
+{
+  if (!ldk_rhi_has_backend(context) || context->pass_active ||
+      !ldk_rhi_is_valid_texture(texture) ||
+      ldk_rhi_is_deferred_delete_pending(context, LDK_RHI_DEFERRED_DELETE_TEXTURE, texture) ||
+      !width || !height || !data || size / 4u / width < height ||
+      !context->functions.texture_read_rgba8)
+    return false;
+  return context->functions.texture_read_rgba8(context->backend_user_data,
+      texture, width, height, data, size);
+}
+
 LDKRHISampler ldk_rhi_sampler_create(LDKRHIContext* context, const LDKRHISamplerDesc* desc)
 {
   if (!ldk_rhi_has_backend(context) || !ldk_rhi_is_valid_sampler_desc(desc) || context->functions.create_sampler == NULL)

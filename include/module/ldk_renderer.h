@@ -663,7 +663,7 @@ extern "C" {
     float dof_near_transition;
     float dof_far_transition;
     float blur_strength;
-    bool dof_scale_with_viewport;
+    bool blur_scale_with_viewport;
     float blur_focus_x;
     float blur_focus_y;
     float blur_focus_size;
@@ -1219,6 +1219,9 @@ extern "C" {
     float animation_time_seconds;
 
     bool is_initialized;
+
+    // Last completed Game View, independent of the next frame submission.
+    LDKRendererViewId last_rendered_game_view;
   } LDKRenderer;
 
   /**
@@ -1502,6 +1505,10 @@ extern "C" {
    */
   LDK_API LDKUITextureHandle ldk_renderer_game_texture_get(
       LDKRenderer const* renderer);
+  /** Read the most recently rendered game view, including game UI, into a
+   * top-down opaque RGBA8 image. Call after rendering, before submitting the
+   * next frame; caller owns the image. */
+  LDK_API LDKImage* ldk_renderer_game_image_capture(LDKRenderer* renderer);
 
   /**
    * @brief Return the color texture rendered for a submitted view.

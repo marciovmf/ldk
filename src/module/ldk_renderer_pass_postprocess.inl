@@ -1348,6 +1348,19 @@ static float s_renderer_dither_pattern_scale(
   return fmaxf(floorf(scale + 0.5f), 1.0f);
 }
 
+/* Shared blur scale in full-resolution output pixels. The strength slider
+ * remains normalized; only the effective sampling radius is scaled. This
+ * must not depend on the resolution of the intermediate blur target. */
+static float s_renderer_blur_pixel_scale(
+    const LDKRendererPostProcessing *post_processing,
+    const LDKRendererView *view)
+{
+  float scale = s_renderer_saturate(post_processing->blur_strength);
+  if (post_processing->blur_scale_with_viewport)
+    scale *= s_renderer_post_viewport_scale(post_processing, view);
+  return scale;
+}
+
 /* Shared separable blur: works on scene-linear LDR/HDR (before) and on the
  * already encoded LDR post-process texture (after) without resampling scene. */
 static void s_renderer_dof_params_get(
@@ -1362,9 +1375,7 @@ static void s_renderer_dof_params_get(
       : 0.0f;
   if (options[3] > 0.5f)
   {
-    options[1] = 12.0f * s_renderer_saturate(post_processing->blur_strength);
-    if (post_processing->dof_scale_with_viewport)
-      options[1] *= s_renderer_post_viewport_scale(post_processing, view);
+    options[1] = 12.0f * s_renderer_blur_pixel_scale(post_processing, view);
   }
   focus[0] = s_renderer_clamp_finite(
       post_processing->dof_focus_distance, 0.0f, FLT_MAX, 15.0f);
@@ -1447,10 +1458,10 @@ static bool s_renderer_blur_draw(LDKRenderer* renderer,
 
   s_renderer_blur_profile_extent(renderer, view, width, height);
 
-  float strength = s_renderer_saturate(view->post_processing.blur_strength);
-  // Keep the Gaussian tap spacing in original screen pixels, independent
-  // of the size of the intermediate targets. Upsampling is bilinear.
-  float sample_scale = strength * 4.0f;
+  // Gaussian tap spacing in full-resolution output pixels, independent
+  // of the size of the intermediate targets. DOF uses its own radius below.
+  float sample_scale = dof ? 0.0f :
+      4.0f * s_renderer_blur_pixel_scale(&view->post_processing, view);
   LDKRendererFrameDomainStats* stats =
       s_renderer_frame_stats_for_view(renderer, view);
 

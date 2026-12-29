@@ -336,6 +336,19 @@ bool ldki_editor_event_keyboard(const LDKEvent *event, void *state)
 bool ldki_editor_event_text(const LDKEvent *event, void *state)
 {
   LDKEditorContext *editor = (LDKEditorContext *)state;
+  bool game_focused = editor->game_only_active ||
+      ldki_editor_window_is_focused(editor, LDK_EDITOR_WINDOW_GAME);
+  bool text_editing = editor->ui.input_box_id != 0 &&
+      editor->ui.focused_id == editor->ui.input_box_id;
+  if (event->window == editor->window && game_focused &&
+      !text_editing && !ldk_input_game_ui_has_text_focus() &&
+      event->text_event.type == LDK_TEXT_EVENT_CHARACTER_INPUT &&
+      event->text_event.character == '#')
+  {
+    if (!event->text_event.repeat)
+      editor->game_screenshot_requested = true;
+    return true;
+  }
   if (ldk_input_mouse_capture_is_active() ||
       (editor->exclusive_mode &&
        editor->editor_state == LDK_EDITOR_STATE_PLAYING))

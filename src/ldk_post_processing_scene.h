@@ -1,4 +1,4 @@
-/* Compatibility for scenes saved before Pixelation and Dithering split. */
+/* Compatibility for renamed post-processing scene fields. */
 #ifndef LDK_POST_PROCESSING_SCENE_H
 #define LDK_POST_PROCESSING_SCENE_H
 #include <component/ldk_post_processing.h>
@@ -31,6 +31,7 @@ static const char *s_post_processing_scene_field_name(const TMLDocument *doc,
       strcmp(name, "retro_dither_contrast") == 0)
     return NULL;
   static const struct { const char *old_name; const char *new_name; } aliases[] = {
+    {"dof_scale_with_viewport", "blur_scale_with_viewport"},
     {"retro_pixel_size", "pixelation_size"},
     {"retro_color_levels", "dither_color_levels"},
     {"retro_dither_strength", "dither_strength"},

@@ -50,6 +50,7 @@ typedef struct LDKEditorProjectSettingsDraft
   XFSPath project_file_path;
   char game_name[X_SMALLSTR_MAX_LENGTH];
   char icon_path[X_FS_PATH_MAX_LENGTH];
+  char screenshot_location[sizeof(((XFSPath *)0)->buf)];
   char resolution_width[32];
   char resolution_height[32];
   char build_config[X_SMALLSTR_MAX_LENGTH];
@@ -77,6 +78,8 @@ static void s_editor_project_settings_draft_reset(
       editor->project.game_name.buf);
   snprintf(draft->icon_path, sizeof(draft->icon_path), "%s",
       editor->project.icon_path.buf);
+  snprintf(draft->screenshot_location, sizeof(draft->screenshot_location), "%s",
+      editor->project.screenshot_location.buf);
   snprintf(draft->resolution_width, sizeof(draft->resolution_width), "%d",
       editor->project.project_resolution_width);
   snprintf(draft->resolution_height, sizeof(draft->resolution_height), "%d",
@@ -306,6 +309,12 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
         editor, "Project root", editor->project.project_root_path.buf);
     s_editor_project_read_only_row(
         editor, "RunTree", editor->project.run_root_path.buf);
+    ldk_ui_begin_disabled(ui, !can_modify);
+    if (s_editor_project_input_row(editor, "Screenshot location",
+            draft.screenshot_location, (u32)sizeof(draft.screenshot_location)) &
+        LDK_UI_INPUT_BOX_CHANGED)
+      draft.dirty = true;
+    ldk_ui_end_disabled(ui);
   }
   ldk_ui_end_area(ui);
 
@@ -486,6 +495,14 @@ void ldki_editor_project_window_show(LDKEditor *opaque_editor, void *data)
       x_smallstr_from_cstr(&updated.cmake_generator, draft.cmake_generator);
       x_smallstr_from_cstr(&updated.cmake_arch, draft.cmake_arch);
       x_fs_path_set(&updated.icon_path, draft.icon_path);
+      if (!x_fs_path_set(&updated.screenshot_location,
+              draft.screenshot_location[0] ? draft.screenshot_location :
+                  LDK_PROJECT_DEFAULT_SCREENSHOT_LOCATION))
+      {
+        ldki_editor_log_error(editor, "Invalid screenshot location.");
+        ldk_ui_end_horizontal(ui);
+        return;
+      }
       updated.project_resolution_width = resolution_width;
       updated.project_resolution_height = resolution_height;
       updated.vsync = draft.vsync;

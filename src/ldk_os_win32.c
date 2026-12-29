@@ -1680,6 +1680,7 @@ static LRESULT s_window_proc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     e->type = LDK_EVENT_TYPE_TEXT;
     e->window = window;
     e->text_event.character = (u32)wParam;
+    e->text_event.repeat = (lParam & (1L << 30)) != 0;
     switch (wParam)
     {
     case VK_BACK:

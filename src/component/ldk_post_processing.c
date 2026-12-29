@@ -40,7 +40,7 @@ static LDKPostProcessing s_post_processing_make_default(void)
   post_processing.dof_near_transition = 8.0f;
   post_processing.dof_far_transition = 20.0f;
   post_processing.blur_strength = 0.5f;
-  post_processing.dof_scale_with_viewport = false;
+  post_processing.blur_scale_with_viewport = false;
   post_processing.blur_focus_size = 0.25f;
   post_processing.blur_focus_feather = 0.15f;
   post_processing.blur_inverted = false;

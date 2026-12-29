@@ -1017,6 +1017,48 @@ static LDKRHITexture ldk_rhi_gl33_texture_create(void* backend_user_data, const 
   return (LDKRHITexture)texture;
 }
 
+static bool ldk_rhi_gl33_texture_read_rgba8(void* backend_user_data,
+    LDKRHITexture texture, uint32_t width, uint32_t height,
+    void* data, uint64_t size)
+{
+  LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
+  if (!width || !height || !data || size / 4u / width < height ||
+      texture >= backend->texture_capacity)
+    return false;
+
+  const LDKRHIGL33TextureInfo* info = &backend->textures[texture];
+  if (info->target != GL_TEXTURE_2D || info->width != width ||
+      info->height != height ||
+      (info->format != LDK_RHI_FORMAT_RGBA8_UNORM &&
+       info->format != LDK_RHI_FORMAT_RGBA8_SRGB))
+    return false;
+
+  /* Read the original texture's encoded color bytes, not its sRGB view.
+   * Preserve all touched GL state, including pixel pack buffer binding. */
+  GLint binding, pbo, alignment, row_length, skip_rows, skip_pixels;
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+  glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pbo);
+  glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+  glGetIntegerv(GL_PACK_ROW_LENGTH, &row_length);
+  glGetIntegerv(GL_PACK_SKIP_ROWS, &skip_rows);
+  glGetIntegerv(GL_PACK_SKIP_PIXELS, &skip_pixels);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+  glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+  glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+  glBindTexture(GL_TEXTURE_2D, (GLuint)texture);
+  glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+  bool ok = glGetError() == GL_NO_ERROR;
+  glBindTexture(GL_TEXTURE_2D, (GLuint)binding);
+  glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+  glPixelStorei(GL_PACK_ROW_LENGTH, row_length);
+  glPixelStorei(GL_PACK_SKIP_ROWS, skip_rows);
+  glPixelStorei(GL_PACK_SKIP_PIXELS, skip_pixels);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, (GLuint)pbo);
+  return ok;
+}
+
 static void ldk_rhi_gl33_texture_destroy(void* backend_user_data, LDKRHITexture texture)
 {
   LDKRHIGL33Backend* backend = (LDKRHIGL33Backend*)backend_user_data;
@@ -2249,6 +2291,7 @@ bool ldk_rhi_gl33_initialize(LDKRHIContext* context)
   functions.texture_destroy = ldk_rhi_gl33_texture_destroy;
   functions.texture_update = ldk_rhi_gl33_texture_update;
   functions.texture_update_region = ldk_rhi_gl33_texture_update_region;
+  functions.texture_read_rgba8 = ldk_rhi_gl33_texture_read_rgba8;
   functions.create_sampler = ldk_rhi_gl33_create_sampler;
   functions.destroy_sampler = ldk_rhi_gl33_destroy_sampler;
   functions.shader_module_create = ldk_rhi_gl33_shader_module_create;

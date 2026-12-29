@@ -2886,8 +2886,8 @@ void ldk_engine_frame(void)
         renderer_post_processing.enabled = true;
         renderer_post_processing.viewport_reference_height =
             e->post_process_reference_height;
-        renderer_post_processing.dof_scale_with_viewport =
-            post_processing->dof_scale_with_viewport;
+        renderer_post_processing.blur_scale_with_viewport =
+            post_processing->blur_scale_with_viewport;
         renderer_post_processing.ssao_enabled = post_processing->ssao_enabled;
         renderer_post_processing.ssao_radius = post_processing->ssao_radius;
         renderer_post_processing.ssao_intensity = post_processing->ssao_intensity;

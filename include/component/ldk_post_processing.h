@@ -111,9 +111,10 @@ extern "C" {
     float dof_far_transition;
     //@inspect slider min=0.0 max=1.0 label=Strength
     float blur_strength;
-    // Keep the DOF radius proportional to the project's reference height.
-    //@inspect label="DOF Scale With Viewport"
-    bool dof_scale_with_viewport;
+    // Keep Gaussian tap spacing and the DOF radius proportional to the
+    // project's reference height. Focus distances and masks are unchanged.
+    //@inspect label="Scale With Viewport"
+    bool blur_scale_with_viewport;
     //@inspect slider min=0.0 max=1.0 label="Focus Size"
     float blur_focus_size;
     //@inspect slider min=0.0 max=1.0 label="Focus Feather"

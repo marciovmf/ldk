@@ -348,6 +348,7 @@ static void s_project_append_project_file_text(
       "[.editor]\n"
       "play_current_scene = false\n"
       "build_on_play = false\n"
+      "screenshot_location = \"%s\"\n"
       "\n"
       "[.flags]\n"
       "tag_0 = \"tag_0\"\n"
@@ -410,7 +411,7 @@ static void s_project_append_project_file_text(
       "fullscreen = false\n",
       project->name.buf, project->cmake_generator.buf,
       has_arch ? project->cmake_arch.buf : "", project->build_config.buf,
-      project->game_name.buf, project->icon_path.buf);
+      project->screenshot_location.buf, project->game_name.buf, project->icon_path.buf);
 }
 
 static void s_project_append_game_cmake_text(XStrBuilder *builder)
@@ -707,6 +708,7 @@ bool ldk_project_create(const LDKProjectCreateDesc *desc)
   x_smallstr_from_cstr(&project.cmake_arch,
       s_string_is_empty(desc->cmake_arch) ? "" : desc->cmake_arch);
   x_fs_path_set(&project.icon_path, "assets/ldk.ico");
+  x_fs_path_set(&project.screenshot_location, LDK_PROJECT_DEFAULT_SCREENSHOT_LOCATION);
 
   x_fs_path_set(&project.project_root_path, desc->project_root_path);
   x_fs_path_normalize(&project.project_root_path);
@@ -876,6 +878,12 @@ bool ldk_project_load(LDKProject *project, const char *project_file_path)
   project->build_on_play =
       x_ini_get_bool(&ini, ".editor", "build_on_play", false);
 
+  const char *screenshot_location = x_ini_get(&ini, ".editor",
+      "screenshot_location", LDK_PROJECT_DEFAULT_SCREENSHOT_LOCATION);
+  if (s_string_is_empty(screenshot_location) ||
+      !x_fs_path_set(&project->screenshot_location, screenshot_location))
+    x_fs_path_set(&project->screenshot_location, LDK_PROJECT_DEFAULT_SCREENSHOT_LOCATION);
+
   project->project_resolution_width =
       x_ini_get_i32(&ini, "graphics", "resolution_width", 1024);
   project->project_resolution_height =
@@ -986,6 +994,9 @@ bool ldk_project_save(LDKProject *project)
            project->cmake_arch.buf) &&
        x_ini_set(&ini, ".project", "project_build_config",
            project->build_config.buf) &&
+       x_ini_set(&ini, ".editor", "screenshot_location",
+           project->screenshot_location.buf[0] ? project->screenshot_location.buf :
+               LDK_PROJECT_DEFAULT_SCREENSHOT_LOCATION) &&
        x_ini_set_i32(&ini, "graphics", "resolution_width",
            project->project_resolution_width) &&
        x_ini_set_i32(&ini, "graphics", "resolution_height",

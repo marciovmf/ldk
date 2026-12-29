@@ -4,6 +4,10 @@
 #include "ldk_editor_collider_gizmo.h"
 #include "ldk_editor_input.h"
 #include "ldk_editor_ui.h"
+#include "ldk_editor_console.h"
+#include <ldk_script.h>
+#include <ldk_image.h>
+#include <time.h>
 #include <ldk_os.h>
 #include <component/ldk_camera.h>
 #include <module/ldk_ecs.h>
@@ -11,6 +15,130 @@
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
+
+/* Resolve the configured directory against the project root (not RunTree).
+ * Use checked lengths before joining because XFSPath has fixed storage. */
+static bool s_screenshot_directory(const LDKProject *project, XFSPath *out)
+{
+  const char *location = project->screenshot_location.buf[0]
+      ? project->screenshot_location.buf : LDK_PROJECT_DEFAULT_SCREENSHOT_LOCATION;
+  char path[sizeof(out->buf)];
+  int length;
+  if (x_fs_path_is_absolute_cstr(location))
+    length = snprintf(path, sizeof(path), "%s", location);
+  else if (x_fs_path_is_absolute(&project->project_root_path))
+    length = snprintf(path, sizeof(path), "%s/%s",
+        project->project_root_path.buf, location);
+  else
+  {
+    XFSPath cwd = {0};
+    if (!x_fs_cwd_get(&cwd))
+      return false;
+    length = snprintf(path, sizeof(path), "%s/%s/%s",
+        cwd.buf, project->project_root_path.buf, location);
+  }
+  if (length <= 0 || (size_t)length >= sizeof(path) ||
+      !x_fs_path_set(out, path))
+    return false;
+  x_fs_path_normalize(out);
+  return x_fs_path_is_absolute(out) &&
+      x_fs_directory_create_recursive(out->buf);
+}
+
+void ldki_editor_game_screenshot_save(LDKEditorContext *editor)
+{
+  if (!editor->game_screenshot_requested)
+    return;
+  editor->game_screenshot_requested = false;
+
+  if (!editor->project.loaded)
+  {
+    ldki_editor_log_error(editor, "Cannot save screenshot: no project loaded.");
+    return;
+  }
+
+  XFSPath directory = {0};
+  if (!s_screenshot_directory(&editor->project, &directory))
+  {
+    ldki_editor_log_error(editor, "Cannot save screenshot: invalid or inaccessible screenshot location.");
+    return;
+  }
+
+  LDKImage *image = ldk_renderer_game_image_capture(editor->renderer);
+  if (!image)
+  {
+    ldki_editor_log_error(editor, "Cannot save screenshot: Game View render target unavailable.");
+    return;
+  }
+
+  const char *scene_path = editor->current_scene_path.buf;
+  if (editor->editor_state != LDK_EDITOR_STATE_STOPED)
+  {
+    const char *runtime_path = ldk_script_scene_current_path();
+    if (runtime_path && runtime_path[0])
+      scene_path = runtime_path;
+  }
+  XSlice basename = x_fs_path_basename_cstr(scene_path);
+  char scene_name[X_SMALLSTR_MAX_LENGTH + 1];
+  size_t scene_length = basename.length;
+  if (scene_length >= sizeof(scene_name))
+    scene_length = sizeof(scene_name) - 1;
+  memcpy(scene_name, basename.ptr, scene_length);
+  scene_name[scene_length] = 0;
+  char *extension = strrchr(scene_name, '.');
+  if (extension && extension != scene_name)
+    *extension = 0;
+  if (!scene_name[0])
+    snprintf(scene_name, sizeof(scene_name), "untitled");
+  for (char *p = scene_name; *p; ++p)
+    if ((unsigned char)*p < 32 || strchr("<>:\"/\\|?*", *p))
+      *p = '_';
+
+  char date[7];
+  time_t now = time(NULL);
+  struct tm *local = localtime(&now);
+  if (!local || !strftime(date, sizeof(date), "%y%m%d", local))
+  {
+    ldk_image_destroy(image);
+    ldki_editor_log_error(editor, "Cannot save screenshot: invalid local date.");
+    return;
+  }
+
+  char path[sizeof(directory.buf)];
+  XFSPath output = {0};
+  bool available = false;
+  u32 width = ldk_image_get_width(image);
+  u32 height = ldk_image_get_height(image);
+  /* Preserve previous screenshots when the requested base name collides. */
+  for (u32 attempt = 1; attempt <= 9999; ++attempt)
+  {
+    int length = attempt == 1
+        ? snprintf(path, sizeof(path), "%s/%s-%s-%ux%u.png",
+            directory.buf, date, scene_name, width, height)
+        : snprintf(path, sizeof(path), "%s/%s-%s-%ux%u-%02u.png",
+            directory.buf, date, scene_name, width, height, attempt);
+    if (length <= 0 || (size_t)length >= sizeof(path) ||
+        !x_fs_path_set(&output, path))
+      break;
+    x_fs_path_normalize(&output);
+    if (!x_fs_path_exists(&output))
+    {
+      available = true;
+      break;
+    }
+  }
+
+  bool saved = available && ldk_image_save_png(image, output.buf);
+  ldk_image_destroy(image);
+  if (!saved)
+  {
+    ldki_editor_log_error(editor, "Failed to save Game View screenshot.");
+    return;
+  }
+  char message[sizeof(output.buf) + 32];
+  snprintf(message, sizeof(message), "Screenshot saved to %s", output.buf);
+  ldki_editor_log_info(editor, message);
+}
 
 void ldki_editor_game_only_update(LDKEditorContext *editor)
 {

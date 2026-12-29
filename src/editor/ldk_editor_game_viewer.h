@@ -3,6 +3,7 @@
 
 #include "ldk_editor_internal.h"
 
+void ldki_editor_game_screenshot_save(LDKEditorContext *editor);
 void ldki_editor_game_only_update(LDKEditorContext *editor);
 void ldki_editor_game_window(LDKEditor *opaque_editor, void *data);
 void ldki_editor_statistics_time_update(

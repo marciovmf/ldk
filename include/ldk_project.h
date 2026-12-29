@@ -52,6 +52,8 @@ extern "C"
   } LDKProjectBuildDesc;
 
   /** @group ldk.project */
+#define LDK_PROJECT_DEFAULT_SCREENSHOT_LOCATION ".ldk/screenshots/"
+
   typedef struct LDKProject
   {
     bool loaded;
@@ -63,6 +65,7 @@ extern "C"
     XSmallstr cmake_generator;
     XSmallstr cmake_arch;
     XFSPath icon_path;
+    XFSPath screenshot_location;
     XFSPath assets_path;
     XFSPath cache_path;
     XFSPath cmake_root_path;

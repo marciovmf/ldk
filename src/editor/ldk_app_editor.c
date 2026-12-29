@@ -163,6 +163,8 @@ static bool on_event_frame(const LDKEvent *event, void *state)
 
   if (event->frame_event.type == LDK_FRAME_EVENT_RENDER_AFTER)
   {
+    ldki_editor_game_screenshot_save(editor);
+
     /* The engine has presented the first editor frame. */
     s_editor_startup_busy_close();
 
@@ -241,6 +243,7 @@ static bool on_event_window(const LDKEvent *event, void *state)
       event->window_event.type == LDK_WINDOW_EVENT_MINIMIZED ||
       event->window_event.type == LDK_WINDOW_EVENT_CLOSE)
   {
+    editor->game_screenshot_requested = false;
     ldki_editor_schematics_capture_stop();
     ldki_editor_camera_navigation_stop(editor);
     ldki_editor_dock_switcher_cancel(editor);
