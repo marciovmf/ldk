@@ -4,6 +4,7 @@
 #include "ldk_editor_internal.h"
 #include "ldk_editor_console.h"
 #include "ldk_editor_font.h"
+#include "ldk_editor_toolbar.h"
 #include "inspector/ldk_editor_inspector.h"
 #include "scene/ldk_editor_scene_ops.h"
 #include "ldk_os.h"
@@ -1154,6 +1155,7 @@ bool ldki_editor_config_load_from_ini(
   editor->file_explorer_open_folders_single_click = x_ini_get_bool(
       ini, EDITOR, "file_explorer_open_folders_single_click", false);
 
+  ldki_editor_game_preview_config_load(editor, ini);
   ldki_editor_inspector_defaults_load(ini);
 
   memset(editor->file_associations, 0, sizeof(editor->file_associations));

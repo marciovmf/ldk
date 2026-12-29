@@ -1327,6 +1327,27 @@ static u32 s_renderer_blur_resolution_divisor(
   }
 }
 
+/* Shared project reference for pixel-based effects. Keep direct renderer
+ * users compatible when they do not supply a project reference. */
+static float s_renderer_post_viewport_scale(
+    const LDKRendererPostProcessing *post_processing,
+    const LDKRendererView *view)
+{
+  return (float)view->height / (float)(post_processing->viewport_reference_height
+      ? post_processing->viewport_reference_height : 1080u);
+}
+
+static float s_renderer_dither_pattern_scale(
+    const LDKRendererPostProcessing *post_processing,
+    const LDKRendererView *view)
+{
+  float scale = s_renderer_clamp_finite(
+      post_processing->dither_pattern_scale, 1.0f, 8.0f, 1.0f);
+  if (post_processing->dither_scale_with_viewport)
+    scale *= s_renderer_post_viewport_scale(post_processing, view);
+  return fmaxf(floorf(scale + 0.5f), 1.0f);
+}
+
 /* Shared separable blur: works on scene-linear LDR/HDR (before) and on the
  * already encoded LDR post-process texture (after) without resampling scene. */
 static void s_renderer_dof_params_get(
@@ -1342,6 +1363,8 @@ static void s_renderer_dof_params_get(
   if (options[3] > 0.5f)
   {
     options[1] = 12.0f * s_renderer_saturate(post_processing->blur_strength);
+    if (post_processing->dof_scale_with_viewport)
+      options[1] *= s_renderer_post_viewport_scale(post_processing, view);
   }
   focus[0] = s_renderer_clamp_finite(
       post_processing->dof_focus_distance, 0.0f, FLT_MAX, 15.0f);
@@ -1884,11 +1907,7 @@ static bool s_renderer_post_process_color_draw(LDKRenderer* renderer,
       post_processing->dither_color_levels, 2.0f, 16.0f, 4.0f) + 0.5f);
   params.retro[2] =
       s_renderer_saturate(post_processing->dither_strength);
-  float pattern_scale = s_renderer_clamp_finite(
-      post_processing->dither_pattern_scale, 1.0f, 8.0f, 1.0f);
-  if (post_processing->dither_scale_with_viewport)
-    pattern_scale *= (float)view->height / 1080.0f;
-  params.retro[3] = fmaxf(floorf(pattern_scale + 0.5f), 1.0f);
+  params.retro[3] = s_renderer_dither_pattern_scale(post_processing, view);
   params.retro_options[0] =
       post_processing->dither_pattern <= 2u
       ? (float)post_processing->dither_pattern

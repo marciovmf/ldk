@@ -111,6 +111,9 @@ extern "C" {
     float dof_far_transition;
     //@inspect slider min=0.0 max=1.0 label=Strength
     float blur_strength;
+    // Keep the DOF radius proportional to the project's reference height.
+    //@inspect label="DOF Scale With Viewport"
+    bool dof_scale_with_viewport;
     //@inspect slider min=0.0 max=1.0 label="Focus Size"
     float blur_focus_size;
     //@inspect slider min=0.0 max=1.0 label="Focus Feather"
@@ -200,6 +203,7 @@ extern "C" {
     float dither_transition_width;
     //@inspect slider min=1.0 max=8.0 label="Pattern Scale"
     float dither_pattern_scale;
+    // Pattern Scale is measured in pixels at the project's reference height.
     //@inspect label="Scale With Viewport"
     bool dither_scale_with_viewport;
     //@inspect label="Dither Pattern"

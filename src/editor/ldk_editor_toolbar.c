@@ -12,6 +12,66 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Game View preview preferences are editor-local, not project settings. */
+static const char *const s_game_preview_aspects[] = {
+    "Project Aspect", "Free Aspect", "1:1", "4:3", "16:9",
+    "16:10", "21:9", "9:16"};
+static const u32 s_game_preview_ratios[][2] = {
+    {0, 0}, {1, 0}, {1, 1}, {4, 3}, {16, 9},
+    {16, 10}, {21, 9}, {9, 16}};
+
+static u32 s_game_preview_aspect_count(void)
+{
+  return (u32)(sizeof(s_game_preview_aspects) /
+      sizeof(s_game_preview_aspects[0]));
+}
+
+static void s_editor_game_preview_apply(LDKEditorContext *editor)
+{
+  u32 aspect = editor->game_preview_aspect;
+  if (aspect >= s_game_preview_aspect_count())
+    aspect = 0;
+  ldk_engine_editor_game_preview_set(editor->use_game_view_resolution,
+      s_game_preview_ratios[aspect][0], s_game_preview_ratios[aspect][1]);
+}
+
+void ldki_editor_game_preview_config_load(
+    LDKEditorContext *editor, const XIni *ini)
+{
+  const char *aspect = x_ini_get(
+      ini, ".editor", "game_preview_aspect", s_game_preview_aspects[0]);
+  editor->game_preview_aspect = 0;
+  for (u32 i = 0; i < s_game_preview_aspect_count(); ++i)
+  {
+    if (aspect && strcmp(aspect, s_game_preview_aspects[i]) == 0)
+    {
+      editor->game_preview_aspect = i;
+      break;
+    }
+  }
+  editor->use_game_view_resolution =
+      x_ini_get_bool(ini, ".editor", "use_game_view_resolution", false);
+  s_editor_game_preview_apply(editor);
+}
+
+static bool s_editor_game_preview_config_write(
+    const LDKEditorContext *editor, u32 aspect, bool use_resolution)
+{
+  XIni ini = {0};
+  XIniError error = {0};
+  if (aspect >= s_game_preview_aspect_count() ||
+      !x_ini_load_file(editor->editor_config_path.buf, &ini, &error))
+    return false;
+
+  bool ok = x_ini_set(&ini, ".editor", "game_preview_aspect",
+                 s_game_preview_aspects[aspect]) &&
+            x_ini_set_bool(&ini, ".editor", "use_game_view_resolution",
+                use_resolution) &&
+            x_ini_write_file(editor->editor_config_path.buf, &ini, &error);
+  x_ini_free(&ini);
+  return ok;
+}
+
 static bool s_editor_layouts_save(void)
 {
   XStrBuilder *out = x_strbuilder_create();
@@ -677,30 +737,35 @@ static void s_editor_tool_bar(LDKEditorContext *editor)
 
   ldk_ui_spacer(ui);
 
-  /* Preview only; these controls deliberately do not write Project Settings. */
+  /* Preview only; persist changes in editor.ini, not Project Settings. */
   {
-    static const char *const aspects[] = {
-        "Project Aspect", "Free Aspect", "1:1", "4:3", "16:9",
-        "16:10", "21:9", "9:16"};
-    static const u32 ratios[][2] = {
-        {0, 0}, {1, 0}, {1, 1}, {4, 3}, {16, 9},
-        {16, 10}, {21, 9}, {9, 16}};
     ldk_ui_push_id_cstr(ui, "game-preview-aspect");
     ldk_ui_set_next_width(ui, ldk_ui_px(140.0f));
-    editor->game_preview_aspect = ldk_ui_combo_box(ui, aspects,
-        (u32)(sizeof(aspects) / sizeof(aspects[0])), editor->game_preview_aspect);
+    u32 aspect = ldk_ui_combo_box(ui, s_game_preview_aspects,
+        s_game_preview_aspect_count(), editor->game_preview_aspect);
     ldk_ui_pop_id(ui);
     ldk_ui_push_id_cstr(ui, "game-preview-resolution");
     ldk_ui_set_next_width(ui, ldk_ui_px(
         ldk_ttf_measure_text_cstr(ui->font, "Use Game View Resolution").w + 28.0f));
-    editor->use_game_view_resolution = ldk_ui_toggle_button(ui,
+    bool use_resolution = ldk_ui_toggle_button(ui,
         "Use Game View Resolution", editor->use_game_view_resolution);
     ldk_ui_pop_id(ui);
-    u32 aspect = editor->game_preview_aspect;
-    if (aspect >= sizeof(ratios) / sizeof(ratios[0]))
-      aspect = 0;
-    ldk_engine_editor_game_preview_set(editor->use_game_view_resolution,
-        ratios[aspect][0], ratios[aspect][1]);
+
+    if (aspect != editor->game_preview_aspect ||
+        use_resolution != editor->use_game_view_resolution)
+    {
+      if (s_editor_game_preview_config_write(editor, aspect, use_resolution))
+      {
+        editor->game_preview_aspect = aspect;
+        editor->use_game_view_resolution = use_resolution;
+      }
+      else
+      {
+        ldki_editor_log_warning(editor,
+            "Could not save Game View preview preferences.");
+      }
+    }
+    s_editor_game_preview_apply(editor);
   }
 
   s_editor_layout_combo_box(editor);

@@ -62,7 +62,7 @@ void ldki_editor_game_only_update(LDKEditorContext *editor)
         ldk_engine_config_get()->presentation_mode == LDK_PRESENTATION_MODE_PILLARBOX)
     {
       // Preserve the editor's legacy native-resolution exclusive mode.
-      (void)ldk_engine_render_resolution_set(size.w, size.h);
+      (void)ldk_engine_editor_render_resolution_override_set(size.w, size.h);
       ldk_input_game_view_set(0.0f, 0.0f, (float)size.w, (float)size.h,
           editor->renderer->game_width, editor->renderer->game_height);
     }

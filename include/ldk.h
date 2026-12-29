@@ -316,6 +316,9 @@ extern "C"
    * Does not edit the project configuration or standalone presentation. */
   LDK_API void ldk_engine_editor_game_preview_set(bool use_game_view_resolution,
       u32 aspect_width, u32 aspect_height);
+  /* Temporary native-size exclusive play, without altering the project
+   * reference height used by pixel-based post processing. */
+  LDK_API bool ldk_engine_editor_render_resolution_override_set(i32 width, i32 height);
   LDK_API bool ldk_input_game_ui_has_text_focus(void);
 #endif
 

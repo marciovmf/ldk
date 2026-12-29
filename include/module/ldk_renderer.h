@@ -663,6 +663,7 @@ extern "C" {
     float dof_near_transition;
     float dof_far_transition;
     float blur_strength;
+    bool dof_scale_with_viewport;
     float blur_focus_x;
     float blur_focus_y;
     float blur_focus_size;
@@ -696,6 +697,9 @@ extern "C" {
     float dither_transition_width;
     float dither_pattern_scale;
     bool dither_scale_with_viewport;
+    // Pixel-based post effects use this reference height when scaling.
+    // Zero retains the legacy 1080p reference for direct renderer callers.
+    u32 viewport_reference_height;
     u32 dither_pattern; // LDKRetroDitherPattern values.
     bool drunk_enabled;
     float drunk_strength;

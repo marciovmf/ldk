@@ -66,6 +66,7 @@ struct LDKRoot
   LDKSceneManager scene_manager;
   LDKECS ecs;
   LDKConfig config;
+  u32 post_process_reference_height;
   bool vsync_applied;
 #ifdef LDK_EDITOR
   LDKUIRect editor_presentation_area;
@@ -2153,6 +2154,8 @@ bool ldk_engine_initialize_with_config(const LDKConfig *config)
 
   memset(e, 0, sizeof(*e));
   e->config = *config;
+  e->post_process_reference_height = config->resolution_height > 0
+      ? (u32)config->resolution_height : 1080u;
 
   x_log_init(&e->logger, XLOG_OUTPUT_BOTH, XLOG_LEVEL_DEBUG,
       x_fs_path_cstr(&e->config.log_file));
@@ -2304,8 +2307,20 @@ bool ldk_engine_render_resolution_set(i32 width, i32 height)
   LDKRoot *e = &g_engine;
   e->config.resolution_width = width;
   e->config.resolution_height = height;
+  e->post_process_reference_height = (u32)height;
   return true;
 }
+
+#ifdef LDK_EDITOR
+bool ldk_engine_editor_render_resolution_override_set(i32 width, i32 height)
+{
+  if (!g_engine_initialized || width <= 0 || height <= 0)
+    return false;
+  g_engine.config.resolution_width = width;
+  g_engine.config.resolution_height = height;
+  return true;
+}
+#endif
 
 bool ldk_engine_vsync_set(bool vsync)
 {
@@ -2869,6 +2884,10 @@ void ldk_engine_frame(void)
               *entity, LDK_COMPONENT_TYPE_POST_PROCESSING))
       {
         renderer_post_processing.enabled = true;
+        renderer_post_processing.viewport_reference_height =
+            e->post_process_reference_height;
+        renderer_post_processing.dof_scale_with_viewport =
+            post_processing->dof_scale_with_viewport;
         renderer_post_processing.ssao_enabled = post_processing->ssao_enabled;
         renderer_post_processing.ssao_radius = post_processing->ssao_radius;
         renderer_post_processing.ssao_intensity = post_processing->ssao_intensity;
